@@ -16,7 +16,9 @@ Un équivalent libre de Superwhisper, construit sur **Parakeet TDT v3** de NVIDI
 
 ## État
 
-🚧 En cours d'implémentation. La spécification est figée, le code est en cours d'écriture.
+✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, fenêtre de paramètres, annulation par `Échap`, reprise après veille, installeur Inno Setup avec modèle embarqué.
+
+Pistes v2 : vocabulaire personnalisé (hotwords sherpa-onnx), push-to-talk maintenu, icône dédiée.
 
 ## Documents
 
