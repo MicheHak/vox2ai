@@ -75,6 +75,36 @@ Consigne : pas de dépendance NuGet MCP tierce. `System.Text.Json` fait partie d
 framework (.NET 8), ce n'est pas une dépendance MCP : je l'utilise pour
 parser/sérialiser. Aucun package ajouté au `.csproj` côté JSON-RPC.
 
-### D-4 — ACL du named pipe : voir §3 (dépend de l'API .NET disponible)
+### D-4 — ACL du named pipe : API in-box, aucun package ajouté
 
-Décision documentée dans la section Étape 3 ci-dessous une fois l'API vérifiée.
+Vérifié empiriquement (build verte) : sur `net8.0-windows`, les types
+`NamedPipeServerStreamAcl`, `PipeSecurity`, `PipeAccessRule` et
+`WindowsIdentity` sont **disponibles en-boîte** — aucun package NuGet
+(`System.IO.Pipes.AccessControl`) à ajouter. C'était le point d'incertitude de
+l'étape 3 ; il est levé, le `.csproj` reste inchangé côté dépendances.
+
+**ACL posée** (piège n°6) : une seule règle `Allow` pour le SID de l'utilisateur
+courant (`WindowsIdentity.GetCurrent().User`), droits
+`ReadWrite | CreateNewInstance`. `CreateNewInstance` est nécessaire pour que les
+instances de serveur suivantes (`maxNumberOfServerInstances: 4`) puissent être
+créées malgré l'ACL restrictive ; `ReadWrite` couvre à la fois le service et le
+client (même SID). Résultat : aucun autre utilisateur/process ne peut ouvrir le
+pipe et déclencher le micro.
+
+### D-5 — Protocole du pipe interne (privé, pas du JSON-RPC)
+
+Une ligne JSON UTF-8 par message, `\n` terminateur, **une requête / une réponse
+par connexion** (le pont MCP ouvre une nouvelle connexion par `tools/call`).
+`op` accepté : `dictate`. `timeoutMs` par défaut 120 000 si absent/≤0. Réponses :
+`ok:true,text` ou `ok:false,reason∈{busy,cancelled,timeout,failed,bad_request}`
+(+`error` détaillé pour `failed`). 4 instances de serveur en parallèle → deux
+Claude Code simultanés ne s'interbloquent pas.
+
+### D-6 — Démarrage du serveur MCP après chargement du moteur
+
+Le pipe n'est ouvert qu'à la transition `Loading → Idle` (moteur prêt) : une
+dictée sans moteur échouerait de toute façon. Le démarrage est enveloppé dans un
+`try/catch` — un échec du pipe ne doit jamais empêcher la dictée manuelle de
+fonctionner (§13 « ne jamais planter »). `claude mcp list` (qui ne fait que
+`initialize`/`tools/list`, sans toucher au pipe) fonctionne même moteur non
+chargé.

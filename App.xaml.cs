@@ -25,6 +25,8 @@ public partial class App : Application
     private TextInjector? _injector;
     private HistoryService? _history;
     private TranscriptionSession? _session;
+    private DictationBroker? _broker;
+    private McpPipeServer? _pipeServer;
     private HotkeyManager? _hotkeys;
     private EscapeHook? _escapeHook;
     private PowerMonitor? _powerMonitor;
@@ -69,6 +71,11 @@ public partial class App : Application
         _injector = new TextInjector(_log);
         _history = new HistoryService(_log, _settings);
         _session = new TranscriptionSession(_log, _state, _capture, _devices, _engine, _settings, _injector, _history);
+
+        // Lot 14 : passerelle async au-dessus de la session pour les dictées
+        // déclenchées par un agent MCP. Le serveur named pipe n'est démarré
+        // qu'une fois le moteur chargé (voir plus bas, branche Loading → Idle).
+        _broker = new DictationBroker(_session, Dispatcher, _log);
 
         CreateTrayIcon();
         _state.StateChanged += (_, args) =>
@@ -153,6 +160,18 @@ public partial class App : Application
                 if (ok)
                 {
                     _state!.TryTransition(AppState.Idle, $"modèle chargé en {sw.Elapsed.TotalSeconds:F1} s");
+                    // Lot 14 : le serveur MCP n'est utile qu'une fois le moteur prêt
+                    // (une dictée sans moteur échouerait). Un échec de démarrage du
+                    // pipe ne doit jamais empêcher l'app de fonctionner (§13).
+                    try
+                    {
+                        _pipeServer = new McpPipeServer(_broker!, _log!);
+                        _pipeServer.Start();
+                    }
+                    catch (Exception ex)
+                    {
+                        _log!.Error("Démarrage du serveur MCP impossible — dictée manuelle intacte", ex);
+                    }
                 }
                 else
                 {
@@ -409,6 +428,7 @@ public partial class App : Application
         _badge?.Close();
         _escapeHook?.Dispose();
         _powerMonitor?.Dispose();
+        _pipeServer?.Dispose();
         _hotkeys?.Dispose();
         _tray?.Dispose();
         _tray = null;
