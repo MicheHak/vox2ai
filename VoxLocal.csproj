@@ -17,6 +17,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>VoxLocal</AssemblyName>
     <RootNamespace>VoxLocal</RootNamespace>
+    <!-- Lot 14 : point d'entrée explicite (Program.Main gère le mode MCP stdio
+         avant WPF). Sans ça, WPF utiliserait le Main généré dans App.g.cs. -->
+    <StartupObject>VoxLocal.Program</StartupObject>
   </PropertyGroup>
 
   <!-- Dépendances §2.2 — versions vérifiées sur NuGet le 22/07/2026 -->

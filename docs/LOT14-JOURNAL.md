@@ -100,6 +100,30 @@ par connexion** (le pont MCP ouvre une nouvelle connexion par `tools/call`).
 (+`error` détaillé pour `failed`). 4 instances de serveur en parallèle → deux
 Claude Code simultanés ne s'interbloquent pas.
 
+### D-7 — Découpage étape 4 / étape 5 du pont JSON-RPC
+
+`Program.Main` (étape 4) ne compile pas sans `McpStdioBridge.RunAsync` (étape 5).
+Plutôt qu'un stub jetable, j'ai réparti ainsi pour garder deux commits verts et
+utiles :
+- **Étape 4** : `Program.cs` + `StartupObject` + pont avec la boucle stdio,
+  `initialize`, `tools/list` (description `ask_user` définitive), `ping`,
+  erreurs JSON-RPC, et un `tools/call` qui renvoie une erreur applicative
+  « pas encore câblé ». **Testable** : `initialize` et `tools/list` répondent
+  du JSON-RPC propre et rien d'autre sur stdout — c'est le jalon de l'étape 4.
+- **Étape 5** : passage de la boucle en dispatch concurrent + annulation
+  (`notifications/cancelled`), `tools/call` réel via le pipe, et détection de
+  déconnexion côté tray pour couper le micro si l'agent abandonne.
+
+### D-8 — `id` JSON-RPC renvoyé tel quel via `JsonNode`
+
+Le pont réutilise l'`id` de la requête sans le réinterpréter (nombre ou chaîne),
+via `System.Text.Json.Nodes`. Enveloppe `{"jsonrpc":"2.0","id":…,"result"|"error":…}`.
+Les notifications (`notifications/initialized`, `notifications/cancelled`, ou
+toute méthode sans `id`) ne reçoivent **aucune** réponse (règle JSON-RPC 2.0).
+Erreur de parsing → `id:null`, code -32700. Méthode inconnue avec `id` → -32601.
+`ToJsonString()` produit du JSON compact (aucun retour à la ligne littéral →
+respecte « pas de newline embarqué »).
+
 ### D-6 — Démarrage du serveur MCP après chargement du moteur
 
 Le pipe n'est ouvert qu'à la transition `Loading → Idle` (moteur prêt) : une
