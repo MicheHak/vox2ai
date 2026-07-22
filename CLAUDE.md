@@ -60,6 +60,7 @@ HotkeyManager (fenêtre message-only, WM_HOTKEY + debounce 250 ms)
         Segments clos → décodage FIFO (instance « finale ») → accumulateur
         Boucle partielle (thread BelowNormal, instance « partielle ») → aperçus gris du badge
         Fin (raccourci / silence 2 s / Échap / 55 s) → redécodage intégral si ≤ 20 s de parole
+        VocabularyService (§9.6) : règles de remplacement utilisateur sur le texte final
     → TextInjector (thread STA : presse-papiers + Ctrl+V, réactivation de la cible si besoin)
     → HistoryService (toujours AVANT l'injection : le texte n'est jamais perdu)
 BadgeWindow et l'icône de zone de notification ne font qu'écouter StateChanged + les événements de texte.
@@ -97,7 +98,11 @@ Trois mécanismes du pipeline ont l'air d'être de la sur-ingénierie mais corri
 2. **Redécodage intégral en fin de session** (≤ 20 s de parole) : les segments décodés isolément produisent une ponctuation hachée (« Le nouveau. Repertoire. ») et perdent les mots courts aux frontières. Le texte final vient d'une passe unique sur tout l'audio ; la concaténation de segments (rembourrés 250/150 ms) ne sert qu'au-delà de 20 s.
 3. **Silence à deux niveaux** : 400 ms clôt un segment (la session continue), seul `AutoStopSilenceMs` (2 s, désactivable) termine la dictée. Revenir au « 400 ms = fin » couperait la dictée à chaque respiration.
 
-Limite connue, côté modèle et non côté code : le mélange FR/EN dans une phrase (« merge » → « marge »). Piste v2 : hotwords sherpa-onnx (exige `modified_beam_search` au lieu de `greedy_search`).
+Limite connue, côté modèle et non côté code : le mélange FR/EN dans une phrase (« merge » → « marge », charabia sur les enchaînements anglais). Atténuation livrée : le **vocabulaire personnel** (§9.6, onglet Paramètres → Vocabulaire) corrige les erreurs stables. Les hotwords sherpa-onnx (vraie polarisation du décodeur) sont **bloqués** : `modified_beam_search` hallucine sur ~20 % des requêtes avec ce modèle (issue k2-fsa/sherpa-onnx n°3267) — réévaluer à chaque montée de version de sherpa-onnx.
+
+## Travaux planifiés
+
+`docs/PLAN-LOT14-MCP.md` : plan détaillé (non implémenté) d'un lot 14 — serveur MCP `ask_user` pour que les agents Claude Code posent des questions et reçoivent la réponse à l'oral via VoxLocal. Si ce lot est lancé, suivre ce plan étape par étape : ses six pièges (stdout sacré, silence initial 15 s → 45 s, `forceAutoStop`, stdio obligatoire, description d'outil = prompt, ACL du pipe) ont été audités contre le code réel.
 
 ## Conventions
 

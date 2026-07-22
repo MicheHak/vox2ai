@@ -16,9 +16,11 @@ Un équivalent libre de Superwhisper, construit sur **Parakeet TDT v3** de NVIDI
 
 ## État
 
-✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, fenêtre de paramètres, annulation par `Échap`, reprise après veille, installeur Inno Setup avec modèle embarqué.
+✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, **vocabulaire personnel** (corrections « marge » → « merge » pour le franglais), fenêtre de paramètres, annulation par `Échap`, reprise après veille, installeur Inno Setup avec modèle embarqué.
 
-Pistes v2 : vocabulaire personnalisé (hotwords sherpa-onnx), push-to-talk maintenu, icône dédiée.
+Limite connue : le mélange français/anglais dans une même phrase (code-switching) reste fragile — c'est une limite du modèle Parakeet v3, atténuée par le vocabulaire personnel (spec §9.6).
+
+Pistes suivantes : serveur MCP `ask_user` pour répondre à l'oral aux agents Claude Code ([plan détaillé](docs/PLAN-LOT14-MCP.md)), hotwords sherpa-onnx (bloqués par un bug amont de `modified_beam_search`), push-to-talk maintenu, icône dédiée.
 
 ## Documents
 

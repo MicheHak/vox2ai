@@ -1428,6 +1428,19 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 - Exécutable publié : 176 Mo sans compression, 77 Mo avec `EnableCompressionInSingleFile` — réglage ajouté au csproj de référence (§2.3).
 - Le chemin de sortie `bin\Release\net8.0-windows\win-x64\publish\` attendu par build.ps1 et l'installeur est confirmé avec `<Platforms>x64</Platforms>`.
 
+**Corrections et ajouts issus des tests terrain (lots 4-13, 22-23/07/2026)**
+
+| # | Changement | Section |
+|---|---|---|
+| 13 | Seuil VAD abaissé à 0,4 ; RMS max et gain journalisés à chaque session | §5.4 |
+| 14 | Contrôle automatique de gain — micro de test à 1-3 % de l'amplitude utile | §5.2 |
+| 15 | Injection systématique, même si le presse-papiers contenait du non-texte | §8.4 |
+| 16 | Réactivation de la fenêtre cible avant collage ; barre des tâches exclue des cibles | §8.6 |
+| 17 | Rembourrage des segments (250/150 ms) et redécodage intégral ≤ 20 s de parole | §5.6 |
+| 18 | Retour sonore de début et de fin de dictée (WAV utilisateur embarqués) | §7.8 |
+| 19 | Vocabulaire personnel — dictionnaire de remplacements du texte final | §9.6 |
+| 20 | Transition `Idle → Loading` autorisée pour le retéléchargement du modèle | §4.3, §3.4 |
+
 ## Annexe E — Positionnement face à Superwhisper
 
 VoxLocal vise l'équivalent libre et gratuit de Superwhisper (macOS/Windows/iOS, abonnement). État de la comparaison, fonctionnalité par fonctionnalité :
