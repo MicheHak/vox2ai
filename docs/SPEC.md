@@ -113,7 +113,7 @@ Au démarrage, l'application tente d'acquérir un `Mutex` nommé `Local\VoxLocal
 - Base : NVIDIA Parakeet TDT 0.6B v3 (600 M paramètres, architecture Token-and-Duration Transducer)
 - Quantification : INT8
 - Langues : 25 langues européennes avec **détection automatique** — aucune sélection manuelle de langue n'est nécessaire ni proposée dans l'UI
-  - **Limite connue (test terrain, 23/07/2026)** : le mélange de langues au sein d'une même phrase (code-switching) n'est pas supporté — la langue est détectée pour la passe entière. Un mot purement anglais dans une phrase française est rapproché du mot français le plus proche (« merge » → « marge »), tandis que les anglicismes francisés (« merger », « le repo ») et les expressions sans homophone proche (« slash review ») passent correctement. Atténuation prévue en v2 : vocabulaire personnalisé via les hotwords sherpa-onnx (exige `modified_beam_search`, Annexe E).
+  - **Limite connue (test terrain, 23/07/2026)** : le mélange de langues au sein d'une même phrase (code-switching) n'est pas supporté — la langue est détectée pour la passe entière. Un mot purement anglais dans une phrase française est rapproché du mot français le plus proche (« merge » → « marge »), tandis que les anglicismes francisés (« merger », « le repo ») et les expressions sans homophone proche (« slash review ») passent correctement. Atténuation livrée en v1 : dictionnaire personnel de remplacements (§9.6). Les hotwords sherpa-onnx (vraie polarisation du décodeur) restent une piste v2 : ils exigent `modified_beam_search`, qui hallucine sur ~20 % des requêtes avec ce modèle (issue n°3267) — à réévaluer aux prochaines versions.
 - Ponctuation et capitalisation : **produites nativement par le modèle**. Aucun post-traitement n'est requis.
 - Licence : CC-BY-4.0
 - Exécution : **CPU uniquement**, via ONNX Runtime. Aucun GPU requis.
@@ -971,6 +971,17 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
 - **Retélécharger le modèle** — déclenche le téléchargeur de secours (§3.4)
 - Ouvrir le dossier des journaux
 
+### 9.6 Onglet « Vocabulaire »
+
+> **Ajout v1.2 (23/07/2026)** — réponse pragmatique à la limite de code-switching du modèle (§3.1), tant que les hotwords sherpa-onnx restent inutilisables sur Parakeet v3 (issue k2-fsa/sherpa-onnx n°3267 : ~20 % d'hallucinations en `modified_beam_search`).
+
+Dictionnaire personnel de remplacements, appliqué au **texte final uniquement** (jamais aux aperçus), juste avant l'historique et l'injection :
+
+- Règles « mot entendu → mot voulu » (ex. « marge » → « merge »), mots ou expressions entiers, insensibles à la casse, majuscule initiale préservée
+- Une seule règle par mot source ; ajout, remplacement et suppression immédiats
+- Déterministe et sans coût mesurable ; le journal ne consigne que le **nombre** de remplacements
+- Limite assumée : c'est du remplacement textuel — une règle « marge → merge » s'applique aussi au sens français de « marge ». L'utilisateur ne crée que les règles sans ambiguïté pour son propre usage.
+
 ---
 
 ## 10. Persistance
@@ -1003,8 +1014,9 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
     "opacity": 0.92,
     "textSize": "Normal"
   },
-  "behavior": { "startWithWindows": false, "preserveClipboard": true },
-  "history": { "maxEntries": 100 }
+  "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
+  "history": { "maxEntries": 100 },
+  "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
 }
 ```
 

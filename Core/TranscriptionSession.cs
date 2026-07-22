@@ -531,6 +531,19 @@ public sealed class TranscriptionSession : IDisposable
             if (_cancelled)
                 text = "";
 
+            // §9.6 : vocabulaire personnel — appliqué au texte final, avant
+            // l'historique et l'injection (jamais le texte dans le journal)
+            if (text.Length > 0)
+            {
+                var rules = _settings.Current.Vocabulary.Rules;
+                if (rules.Count > 0)
+                {
+                    text = VocabularyService.Apply(text, rules, out int applied);
+                    if (applied > 0)
+                        _log.Info($"Vocabulaire : {applied} remplacement(s) appliqué(s).");
+                }
+            }
+
             if (!_cancelled && text.Length > 0)
             {
                 _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]

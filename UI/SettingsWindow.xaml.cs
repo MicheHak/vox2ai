@@ -115,6 +115,8 @@ public partial class SettingsWindow : Window
             HistoryMaxBox.Text = s.History.MaxEntries.ToString();
             ModelDirBox.Text = SpeechEngine.Validate().ModelDir ?? SpeechEngine.ModelsRoot;
 
+            RefreshVocabularyList();
+
             UpdateDeviceControlsForState(_state.State);
         }
         finally
@@ -343,6 +345,40 @@ public partial class SettingsWindow : Window
     }
 
     private void OnResetPositionClick(object sender, RoutedEventArgs e) => _badge.ResetPosition();
+
+    // ─── Vocabulaire (§9.6) ──────────────────────────────────────────────────
+
+    private void RefreshVocabularyList()
+    {
+        VocabList.Items.Clear();
+        foreach (var rule in _settings.Current.Vocabulary.Rules)
+            VocabList.Items.Add(new ListBoxItem { Content = $"{rule.From}  →  {rule.To}", Tag = rule });
+    }
+
+    private void OnVocabAddClick(object sender, RoutedEventArgs e)
+    {
+        var from = VocabFromBox.Text.Trim();
+        var to = VocabToBox.Text.Trim();
+        if (from.Length == 0 || to.Length == 0) return;
+
+        var rules = _settings.Current.Vocabulary.Rules;
+        // une seule règle par mot source : la nouvelle remplace l'ancienne
+        rules.RemoveAll(r => string.Equals(r.From, from, StringComparison.OrdinalIgnoreCase));
+        rules.Add(new VocabularyRule { From = from, To = to });
+        _settings.Save();
+        RefreshVocabularyList();
+        VocabFromBox.Clear();
+        VocabToBox.Clear();
+        VocabFromBox.Focus();
+    }
+
+    private void OnVocabRemoveClick(object sender, RoutedEventArgs e)
+    {
+        if ((VocabList.SelectedItem as ListBoxItem)?.Tag is not VocabularyRule rule) return;
+        _settings.Current.Vocabulary.Rules.Remove(rule);
+        _settings.Save();
+        RefreshVocabularyList();
+    }
 
     // ─── Avancé (§9.5) ───────────────────────────────────────────────────────
 

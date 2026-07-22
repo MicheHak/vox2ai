@@ -12,6 +12,7 @@ public sealed class Settings
     public BadgeSettings Badge { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
+    public VocabularySettings Vocabulary { get; set; } = new();
 
     public static Settings CreateDefault()
     {
@@ -79,4 +80,17 @@ public sealed class BehaviorSettings
 public sealed class HistorySettings
 {
     public int MaxEntries { get; set; } = 100;
+}
+
+/// <summary>Vocabulaire personnel (§9.6) : corrections déterministes du texte final,
+/// principalement pour les mots anglais francisés de travers par le modèle.</summary>
+public sealed class VocabularySettings
+{
+    public List<VocabularyRule> Rules { get; set; } = new();
+}
+
+public sealed class VocabularyRule
+{
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
 }

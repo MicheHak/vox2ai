@@ -86,6 +86,25 @@
             </ScrollViewer>
         </TabItem>
 
+        <TabItem Header="Vocabulaire">
+            <StackPanel Margin="14">
+                <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,0,0,10"
+                           Text="Corrige les mots que le modèle transcrit mal — typiquement les mots anglais dans une phrase française (« marge » → « merge ») ou vos noms propres. Remplacement de mots entiers, sans distinction de casse, appliqué au texte final juste avant l'insertion." />
+                <TextBlock Text="Nouvelle règle" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBox x:Name="VocabFromBox" Width="170" Padding="4,2"
+                             ToolTip="Ce que le modèle écrit (ex. : marge)" />
+                    <TextBlock Text="  →  " VerticalAlignment="Center" />
+                    <TextBox x:Name="VocabToBox" Width="170" Padding="4,2"
+                             ToolTip="Ce que vous vouliez dire (ex. : merge)" />
+                    <Button Content="Ajouter" Padding="10,2" Margin="10,0,0,0" Click="OnVocabAddClick" />
+                </StackPanel>
+                <ListBox x:Name="VocabList" Height="230" />
+                <Button Content="Supprimer la règle sélectionnée" Padding="10,2" Margin="0,8,0,0"
+                        HorizontalAlignment="Left" Click="OnVocabRemoveClick" />
+            </StackPanel>
+        </TabItem>
+
         <TabItem Header="Badge">
             <StackPanel Margin="14">
                 <CheckBox x:Name="BadgeEnabledBox" Content="Afficher le badge"

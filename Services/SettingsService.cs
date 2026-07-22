@@ -119,5 +119,6 @@ public sealed class SettingsService
             s.Transcription.AutoStopSilenceMs = Math.Min(5000, s.Audio.SilenceDurationMs + 600);
         s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.60, 1.00);
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
+        s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
     }
 }
