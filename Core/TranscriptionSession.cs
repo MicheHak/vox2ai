@@ -1,0 +1,593 @@
+// Core/TranscriptionSession.cs — orchestration d'une session de dictée :
+// machine à états (§4.3), limites de durée (§4.4), VAD par blocs de 512 (§5.4),
+// segments accumulés puis restitués en une seule fois (§5.6).
+using System.Diagnostics;
+using SherpaOnnx;
+using VoxLocal.Services;
+
+namespace VoxLocal.Core;
+
+public sealed record SessionResult(string Text, double AudioSeconds, bool Cancelled, string? Notice);
+
+public sealed class TranscriptionSession : IDisposable
+{
+    private const int InitialSilenceTimeoutMs = 15_000;   // §4.4
+    private const int MaxSessionMs = 55_000;              // §4.4 — < capacité de l'anneau (60 s)
+    private const int VadBlockSize = 512;                 // §5.4 — exactement 512 échantillons
+
+    // Qualité (v1.2, test terrain) : redécodage intégral en fin de session pour
+    // une ponctuation cohérente, et rembourrage des segments pour ne pas rogner
+    // les mots courts aux frontières (§5.6).
+    private const int FullRedecodeMaxSeconds = 20;
+    private const int SegmentPadPreMs = 250;
+    private const int SegmentPadPostMs = 150;
+
+    private readonly Logger _log;
+    private readonly StateMachine _state;
+    private readonly AudioCapture _capture;
+    private readonly AudioDeviceManager _devices;
+    private readonly SpeechEngine _engine;
+    private readonly SettingsService _settings;
+    private readonly TextInjector _injector;
+    private readonly HistoryService _history;
+    private IntPtr _targetWindow;
+    private bool _clipboardFallback;
+
+    private readonly object _vadGate = new();
+    private VoiceActivityDetector? _vad;
+    private readonly float[] _block = new float[VadBlockSize];
+    private int _blockFill;
+
+    private readonly object _segmentsGate = new();
+    private readonly List<string> _segments = new();
+    private Task _decodeChain = Task.CompletedTask;
+
+    // Pseudo-streaming (§5.5) : boucle des décodages partiels
+    private Thread? _partialThread;
+    private volatile bool _partialLoopStop;
+    private int _partialBusy;                 // Interlocked : tick ignoré si décodage en cours
+    private long _currentSegmentStart;        // début (échantillons session) du segment ouvert
+
+    private long _sessionSamples;
+    private long _lastSpeechSample;
+    private long _firstSpeechSample = -1;
+    private bool _speechSeen;
+    private float _maxRms;   // diagnostic : niveau micro maximal observé (§10.3, métrique)
+
+    // Audio complet de la session (≤ 56 s, ~3,6 Mo) : sert au redécodage intégral
+    // et au rembourrage des segments. Jamais écrit sur disque, effacé à chaque
+    // fin de session (§10.2). Protégé par _vadGate.
+    private readonly float[] _sessionAudio = new float[(MaxSessionMs / 1000 + 2) * SpeechEngine.SampleRate];
+    private int _stopRequested;   // Interlocked : une seule fin de session
+    private bool _cancelled;
+    private string? _endNotice;
+
+    public TranscriptionSession(
+        Logger log,
+        StateMachine state,
+        AudioCapture capture,
+        AudioDeviceManager devices,
+        SpeechEngine engine,
+        SettingsService settings,
+        TextInjector injector,
+        HistoryService history)
+    {
+        _log = log;
+        _state = state;
+        _capture = capture;
+        _devices = devices;
+        _engine = engine;
+        _settings = settings;
+        _injector = injector;
+        _history = history;
+    }
+
+    /// <summary>Texte accumulé (segments décodés) — thread d'arrière-plan, marshaler côté UI.</summary>
+    public event Action<string>? AccumulatedTextChanged;
+
+    /// <summary>Aperçu provisoire (accumulé, provisoire du segment en cours) —
+    /// thread des partiels, marshaler côté UI (§5.5.1).</summary>
+    public event Action<string, string>? PartialTextChanged;
+
+    /// <summary>Fin de session — thread d'arrière-plan, marshaler côté UI.</summary>
+    public event Action<SessionResult>? SessionEnded;
+
+    public bool IsActive { get; private set; }
+
+    /// <summary>
+    /// Démarre une session. targetWindow : fenêtre au premier plan au moment du
+    /// déclenchement (§8.6) — IntPtr.Zero pour une dictée sans injection.
+    /// clipboardFallbackIfNoTarget : sans cible, copier le texte final dans le
+    /// presse-papiers et le signaler (déclenchement via l'icône) ; false pour la
+    /// fenêtre de debug, qui affiche elle-même le texte.
+    /// </summary>
+    public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error)
+    {
+        error = null;
+        if (IsActive)
+        {
+            error = "Une session est déjà en cours.";
+            return false;
+        }
+        if (!_engine.IsLoaded)
+        {
+            error = _engine.LoadFailureMessage ?? "Le moteur de reconnaissance n'est pas encore chargé.";
+            return false;
+        }
+
+        var resolution = _devices.Resolve(_settings.Current.Audio);   // §5.1.3
+        if (resolution.Device is null)
+        {
+            error = "Aucun micro détecté.";
+            _state.TryTransition(AppState.Error, "aucun micro");
+            return false;
+        }
+        if (resolution.Kind == DeviceResolutionKind.ByNameIdUpdated)
+            _settings.Save();
+
+        if (!_state.TryTransition(AppState.Listening, "début de session"))
+        {
+            error = $"État courant incompatible ({_state.State}).";
+            return false;
+        }
+
+        // Réinitialisation complète
+        _targetWindow = targetWindow;
+        _clipboardFallback = clipboardFallbackIfNoTarget;
+        lock (_segmentsGate) _segments.Clear();
+        _decodeChain = Task.CompletedTask;
+        _blockFill = 0;
+        _sessionSamples = 0;
+        _lastSpeechSample = 0;
+        _firstSpeechSample = -1;
+        _speechSeen = false;
+        _maxRms = 0f;
+        _stopRequested = 0;
+        _cancelled = false;
+        _endNotice = resolution.UserNotice;
+        lock (_vadGate)
+        {
+            _vad?.Dispose();
+            _vad = _engine.CreateVad(_settings.Current.Audio.SilenceDurationMs);
+        }
+
+        _currentSegmentStart = 0;
+        _partialLoopStop = false;
+        _partialBusy = 0;
+
+        _capture.SamplesAvailable += OnSamples;
+        _capture.CaptureStopped += OnCaptureLost;
+        try
+        {
+            _capture.Start(resolution.Device);
+        }
+        catch (Exception ex)
+        {
+            _capture.SamplesAvailable -= OnSamples;
+            _capture.CaptureStopped -= OnCaptureLost;
+            _log.Error("Échec du démarrage de la capture", ex);
+            _state.TryTransition(AppState.Idle, "échec de capture");
+            error = $"Impossible d'ouvrir le micro : {ex.Message}";
+            return false;
+        }
+
+        // §5.5.1 : boucle partielle sur thread dédié en BelowNormal — jamais en
+        // concurrence avec le décodage final. Désactivée si l'utilisateur a coupé
+        // l'aperçu ou en mode mémoire réduite (§5.5.3).
+        if (_settings.Current.Transcription.ShowPartialText &&
+            !_settings.Current.Transcription.LowMemoryMode)
+        {
+            _partialThread = new Thread(PartialLoop)
+            {
+                IsBackground = true,
+                Priority = ThreadPriority.BelowNormal,
+                Name = "VoxLocal.Partials",
+            };
+            _partialThread.Start();
+        }
+
+        IsActive = true;
+        _log.Info("Session de dictée démarrée.");
+        return true;
+    }
+
+    /// <summary>
+    /// Boucle des décodages partiels (§5.5.1) — affichage seulement, jamais la
+    /// source de vérité. Garde-fou de durée : 400 ms jusqu'à 12 s de parole,
+    /// 1 000 ms jusqu'à 25 s, désactivée au-delà (dégradation silencieuse).
+    /// </summary>
+    private void PartialLoop()
+    {
+        while (!_partialLoopStop && _stopRequested == 0)
+        {
+            long speechMs = 0;
+            if (_speechSeen && _firstSpeechSample >= 0)
+                speechMs = (_sessionSamples - _firstSpeechSample) * 1000 / SpeechEngine.SampleRate;
+
+            int interval = speechMs < 12_000
+                ? _settings.Current.Transcription.PartialIntervalMs
+                : speechMs < 25_000 ? 1000 : -1;
+
+            Thread.Sleep(interval < 0 ? 500 : interval);
+            if (_partialLoopStop || _stopRequested != 0) break;
+            if (!_speechSeen || interval < 0) continue;
+
+            // Non-réentrance : tick ignoré, jamais mis en file (§5.5.1)
+            if (Interlocked.CompareExchange(ref _partialBusy, 1, 0) != 0) continue;
+            try
+            {
+                float[]? chunk = null;
+                lock (_vadGate)
+                {
+                    long start = Math.Max(0, _currentSegmentStart);
+                    long end = Math.Min(_sessionSamples, _sessionAudio.Length);
+                    int length = (int)(end - start);
+                    if (length >= SpeechEngine.SampleRate / 2)   // au moins 0,5 s
+                    {
+                        chunk = new float[length];
+                        Array.Copy(_sessionAudio, (int)start, chunk, 0, length);
+                    }
+                }
+                if (chunk is null) continue;
+
+                string? partial = _engine.DecodePartial(chunk);
+                if (partial is { Length: > 0 } && _stopRequested == 0 && !_partialLoopStop)
+                {
+                    string accumulated;
+                    lock (_segmentsGate)
+                        accumulated = string.Join(" ", _segments);
+                    PartialTextChanged?.Invoke(accumulated, partial);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error("Échec d'un décodage partiel", ex);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _partialBusy, 0);
+            }
+        }
+    }
+
+    /// <summary>Fin volontaire (raccourci au lot 6, bouton en attendant). Immédiate : le VAD est forcé.</summary>
+    public void RequestStop()
+    {
+        if (!IsActive) return;
+        EndSession(_speechSeen ? null : "Aucune parole détectée", decode: _speechSeen, "arrêt demandé");
+    }
+
+    /// <summary>Annulation (Échap au lot 12) : audio et accumulateur jetés, rien n'est restitué (§5.6).</summary>
+    public void Cancel()
+    {
+        if (!IsActive) return;
+        _cancelled = true;
+        EndSession("Dictée annulée", decode: false, "annulation");
+    }
+
+    // ─── Thread audio ────────────────────────────────────────────────────────
+
+    private void OnSamples(float[] buffer, int count)
+    {
+        if (_stopRequested != 0) return;
+
+        float rms = _capture.RmsLevel;
+        if (rms > _maxRms) _maxRms = rms;
+
+        lock (_vadGate)
+        {
+            var vad = _vad;
+            if (vad is null) return;
+
+            // Copie dans l'audio de session (redécodage final + rembourrage)
+            if (_sessionSamples < _sessionAudio.Length)
+            {
+                int toCopy = (int)Math.Min(count, _sessionAudio.Length - _sessionSamples);
+                Array.Copy(buffer, 0, _sessionAudio, (int)_sessionSamples, toCopy);
+            }
+
+            int index = 0;
+            while (index < count)
+            {
+                int take = Math.Min(VadBlockSize - _blockFill, count - index);
+                Array.Copy(buffer, index, _block, _blockFill, take);
+                _blockFill += take;
+                index += take;
+
+                if (_blockFill == VadBlockSize)   // exactement 512, jamais autre chose (§5.4)
+                {
+                    vad.AcceptWaveform(_block);
+                    _blockFill = 0;
+
+                    if (vad.IsSpeechDetected())
+                    {
+                        _lastSpeechSample = _sessionSamples + index;
+                        if (!_speechSeen)
+                        {
+                            _speechSeen = true;
+                            // La parole réelle a commencé un peu avant la détection :
+                            // le redécodage intégral part 0,5 s en amont.
+                            _firstSpeechSample = Math.Max(0,
+                                _sessionSamples + index - SpeechEngine.SampleRate / 2);
+                            _currentSegmentStart = _firstSpeechSample;
+                            _state.TryTransition(AppState.Speaking,
+                                $"parole détectée (RMS {_capture.RmsLevel:F3})");
+                        }
+                    }
+                    DrainClosedSegmentsLocked(vad);
+                }
+            }
+            _sessionSamples += count;
+        }
+
+        EvaluateTimeouts();
+    }
+
+    /// <summary>Segments clos par le VAD (pause de SilenceDurationMs ou 30 s de parole, §5.6).</summary>
+    private void DrainClosedSegmentsLocked(VoiceActivityDetector vad)
+    {
+        while (!vad.IsEmpty())
+        {
+            var segment = vad.Front();
+            // Rembourrage 250/150 ms depuis l'audio de session : le VAD rogne
+            // l'attaque des mots courts en début de segment (v1.2, test terrain).
+            var samples = ExtractPaddedLocked(segment.Start, segment.Samples.Length) ?? segment.Samples;
+            // Le segment ouvert suivant commence après celui-ci (boucle partielle, §5.5.1)
+            _currentSegmentStart = (long)segment.Start + segment.Samples.Length;
+            vad.Pop();
+
+            if (_stopRequested == 0 && _speechSeen)
+                _state.TryTransition(AppState.Speaking,
+                    $"segment clos ({samples.Length / (double)SpeechEngine.SampleRate:F1} s)");
+            QueueSegmentDecode(samples);
+        }
+    }
+
+    /// <summary>Extrait [début-250 ms ; fin+150 ms] depuis l'audio de session. Appeler sous _vadGate.</summary>
+    private float[]? ExtractPaddedLocked(int segmentStart, int segmentLength)
+    {
+        long available = Math.Min(_sessionSamples, _sessionAudio.Length);
+        if (segmentStart < 0 || segmentStart >= available) return null;
+
+        int pre = SpeechEngine.SampleRate * SegmentPadPreMs / 1000;
+        int post = SpeechEngine.SampleRate * SegmentPadPostMs / 1000;
+        int start = Math.Max(0, segmentStart - pre);
+        long end = Math.Min(available, (long)segmentStart + segmentLength + post);
+        int length = (int)(end - start);
+        if (length <= 0) return null;
+
+        var result = new float[length];
+        Array.Copy(_sessionAudio, start, result, 0, length);
+        return result;
+    }
+
+    /// <summary>
+    /// Décodage des segments clos pendant que la session continue : sérialisé en
+    /// FIFO par chaînage de tâches (§5.6) — jamais deux décodages concurrents.
+    /// </summary>
+    private void QueueSegmentDecode(float[] samples)
+    {
+        _decodeChain = _decodeChain.ContinueWith(_ =>
+        {
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                string text = _engine.DecodeFinal(samples);
+                // §10.3 : métriques uniquement, jamais le texte transcrit
+                _log.Info($"Segment décodé : {samples.Length / (double)SpeechEngine.SampleRate:F1} s " +
+                          $"d'audio → {text.Length} caractères en {sw.ElapsedMilliseconds} ms");
+                if (text.Length > 0)
+                {
+                    string accumulated;
+                    lock (_segmentsGate)
+                    {
+                        _segments.Add(text);
+                        accumulated = string.Join(" ", _segments);
+                    }
+                    AccumulatedTextChanged?.Invoke(accumulated);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error("Échec du décodage d'un segment", ex);
+            }
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>Limites de durée (§4.4), mesurées en échantillons — insensible aux aléas d'horloge.</summary>
+    private void EvaluateTimeouts()
+    {
+        if (_stopRequested != 0) return;
+
+        long elapsedMs = _sessionSamples * 1000 / SpeechEngine.SampleRate;
+
+        if (!_speechSeen)
+        {
+            if (elapsedMs >= InitialSilenceTimeoutMs)
+                EndSession("Aucune parole détectée", decode: false, "silence initial (15 s)");
+            return;
+        }
+
+        if (elapsedMs >= MaxSessionMs)
+        {
+            EndSession("Dictée trop longue", decode: true, "durée maximale de session (55 s)");
+            return;
+        }
+
+        var transcription = _settings.Current.Transcription;
+        if (transcription.AutoStopEnabled)
+        {
+            long silenceMs = (_sessionSamples - _lastSpeechSample) * 1000 / SpeechEngine.SampleRate;
+            if (silenceMs >= transcription.AutoStopSilenceMs)
+                EndSession(null, decode: true, "arrêt automatique (silence)");
+        }
+    }
+
+    // ─── Fin de session ──────────────────────────────────────────────────────
+
+    private void OnCaptureLost(Exception? ex)
+    {
+        // §5.1.5 : périphérique retiré pendant la dictée → arrêt propre,
+        // transcription de l'audio déjà capturé.
+        EndSession("Micro déconnecté — transcription de l'audio capturé",
+            decode: _speechSeen, "périphérique perdu");
+    }
+
+    private void EndSession(string? notice, bool decode, string reason)
+    {
+        if (Interlocked.Exchange(ref _stopRequested, 1) != 0) return;
+        if (notice is not null) _endNotice = notice;
+
+        // §5.5.2 : la boucle partielle est arrêtée immédiatement pour libérer
+        // le CPU au profit du décodage final.
+        _partialLoopStop = true;
+
+        // Détachement immédiat — possiblement appelé depuis le thread audio :
+        // l'arrêt effectif de la capture se fait sur un thread de travail
+        // (StopRecording depuis DataAvailable provoquerait un interblocage).
+        _capture.SamplesAvailable -= OnSamples;
+        _capture.CaptureStopped -= OnCaptureLost;
+
+        if (decode)
+            _state.TryTransition(AppState.Processing, reason);
+        else
+            _log.Info($"Fin de session sans décodage ({reason}).");
+
+        Task.Run(() => FinalizeSession(decode));
+    }
+
+    private void FinalizeSession(bool decode)
+    {
+        try
+        {
+            _partialThread?.Join(500);
+            _partialThread = null;
+            _capture.Stop();
+
+            if (decode && !_cancelled)
+            {
+                lock (_vadGate)
+                {
+                    var vad = _vad;
+                    if (vad is not null)
+                    {
+                        // Dernier bloc partiel complété de silence : toujours 512 (§5.4)
+                        if (_blockFill > 0)
+                        {
+                            Array.Clear(_block, _blockFill, VadBlockSize - _blockFill);
+                            vad.AcceptWaveform(_block);
+                            _blockFill = 0;
+                        }
+                        vad.Flush();   // clôture du segment encore ouvert (§5.4, §5.6)
+                        DrainClosedSegmentsLocked(vad);
+                    }
+                }
+            }
+
+            if (!_decodeChain.Wait(TimeSpan.FromSeconds(30)))
+                _log.Warn("File de décodage non drainée après 30 s.");
+
+            string text;
+            lock (_segmentsGate)
+                text = string.Join(" ", _segments).Trim();   // concaténation, espace (§5.6)
+            double audioSeconds = _sessionSamples / (double)SpeechEngine.SampleRate;
+
+            // Diagnostic niveau micro : un RMS max < 0,01 signale un micro muet ou
+            // très faible ; la parole normale se situe typiquement entre 0,02 et 0,3.
+            _log.Info($"RMS max de la session : {_maxRms:F3} (gain auto ×{_capture.CurrentAgcGain:F1}) — " +
+                      $"parole détectée : {(_speechSeen ? "oui" : "non")}");
+
+            // Redécodage intégral (v1.2, test terrain) : les segments décodés
+            // isolément produisent une ponctuation hachée (« Le nouveau. Repertoire. »)
+            // et perdent les mots courts aux frontières. Pour les dictées courtes,
+            // une passe unique sur tout l'audio donne au modèle le contexte complet.
+            // Au-delà de FullRedecodeMaxSeconds, la concaténation rapide est conservée.
+            if (decode && !_cancelled && _speechSeen && _firstSpeechSample >= 0)
+            {
+                long available = Math.Min(_sessionSamples, _sessionAudio.Length);
+                int start = (int)Math.Min(_firstSpeechSample, available);
+                int length = (int)(available - start);
+                if (length > 0 && length <= FullRedecodeMaxSeconds * SpeechEngine.SampleRate)
+                {
+                    try
+                    {
+                        var full = new float[length];
+                        lock (_vadGate)
+                            Array.Copy(_sessionAudio, start, full, 0, length);
+                        var sw = Stopwatch.StartNew();
+                        string fullText = _engine.DecodeFinal(full);
+                        _log.Info($"Redécodage intégral : {length / (double)SpeechEngine.SampleRate:F1} s " +
+                                  $"→ {fullText.Length} caractères en {sw.ElapsedMilliseconds} ms");
+                        if (fullText.Length > 0)
+                            text = fullText;
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Error("Échec du redécodage intégral — texte segmenté conservé", ex);
+                    }
+                }
+            }
+
+            if (_cancelled)
+                text = "";
+
+            if (!_cancelled && text.Length > 0)
+            {
+                _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]
+
+                if (_targetWindow != IntPtr.Zero)
+                {
+                    // §4.3 : Processing → Injecting → Idle
+                    _state.TryTransition(AppState.Injecting, "insertion du texte");
+                    var report = _injector.Inject(text, _targetWindow,
+                        _settings.Current.Behavior.PreserveClipboard);
+                    if (report.UserNotice is not null)
+                        _endNotice = _endNotice is null
+                            ? report.UserNotice
+                            : $"{_endNotice} — {report.UserNotice}";
+                }
+                else if (_clipboardFallback)
+                {
+                    // Déclenchement sans cible (icône, barre des tâches au premier plan)
+                    _injector.CopyToClipboard(text);
+                    var notice = "Texte copié dans le presse-papiers (aucune fenêtre cible).";
+                    _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";
+                }
+            }
+
+            _state.TryTransition(AppState.Idle,
+                text.Length > 0
+                    ? $"session terminée — {text.Length} caractères, {audioSeconds:F1} s d'audio"
+                    : "session terminée — texte vide");
+
+            SessionEnded?.Invoke(new SessionResult(text, audioSeconds, _cancelled, _endNotice));
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Échec de la fin de session", ex);
+            _state.TryTransition(AppState.Error, "fin de session");
+            SessionEnded?.Invoke(new SessionResult("", 0, true, "Erreur interne — voir le journal"));
+        }
+        finally
+        {
+            lock (_vadGate)
+            {
+                _vad?.Dispose();
+                _vad = null;
+                // §10.2 : l'audio est libéré à la fin de chaque session
+                Array.Clear(_sessionAudio, 0, (int)Math.Min(_sessionSamples, _sessionAudio.Length));
+            }
+            IsActive = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (IsActive) Cancel();
+        lock (_vadGate)
+        {
+            _vad?.Dispose();
+            _vad = null;
+        }
+    }
+}

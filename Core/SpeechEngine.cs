@@ -1,0 +1,308 @@
+// Core/SpeechEngine.cs — sherpa-onnx : validation du modèle (§3.5), chargement
+// séquentiel des deux instances OfflineRecognizer (§5.5.3, §5.7, §5.8), VAD (§5.4).
+using System.Diagnostics;
+using System.IO;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+using SherpaOnnx;
+using VoxLocal.Models;
+using VoxLocal.Services;
+
+namespace VoxLocal.Core;
+
+public sealed record ModelPaths(string Encoder, string Decoder, string Joiner, string Tokens);
+
+public sealed record ModelValidation(
+    bool IsValid,
+    string? ModelDir,
+    ModelPaths? Paths,
+    string? SileroVadPath,
+    IReadOnlyList<string> MissingFiles);
+
+/// <summary>
+/// Moteur de reconnaissance. Deux instances distinctes de OfflineRecognizer
+/// (§5.5.3) : « final » (source de vérité) et « partiel » (affichage seulement,
+/// lot 9). Jamais partagées : une instance sherpa-onnx n'est pas conçue pour des
+/// appels concurrents. Chargées séquentiellement, une seule fois, résidentes (§5.8).
+/// </summary>
+public sealed class SpeechEngine : IDisposable
+{
+    public const int SampleRate = 16000;
+
+    private readonly Logger _log;
+    private readonly object _finalGate = new();     // sérialisation FIFO des décodages finaux (§5.6)
+    private readonly object _partialGate = new();
+    private OfflineRecognizer? _finalRecognizer;
+    private OfflineRecognizer? _partialRecognizer;
+    private string? _sileroVadPath;
+
+    public SpeechEngine(Logger log)
+    {
+        _log = log;
+    }
+
+    public bool IsLoaded { get; private set; }
+
+    public string? LoadFailureMessage { get; private set; }
+
+    /// <summary>Levé (sur le thread de chargement) à la fin de la tentative de chargement.</summary>
+    public event Action<bool>? LoadCompleted;
+
+    public static string ModelsRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VoxLocal", "models");
+
+    /// <summary>Résolution par motif (§3.5) — jamais de noms codés en dur.</summary>
+    public static ModelPaths? ResolveModelPaths(string modelDir)
+    {
+        if (!Directory.Exists(modelDir)) return null;
+
+        var encoder = Find(modelDir, "*encoder*.onnx");
+        var decoder = Find(modelDir, "*decoder*.onnx");
+        var joiner = Find(modelDir, "*joiner*.onnx");
+        var tokens = Find(modelDir, "tokens.txt") ?? Find(modelDir, "*token*.txt");
+
+        if (encoder is null || decoder is null || joiner is null || tokens is null)
+            return null;
+
+        return new ModelPaths(encoder, decoder, joiner, tokens);
+    }
+
+    private static string? Find(string dir, string pattern)
+        => Directory.EnumerateFiles(dir, pattern, SearchOption.TopDirectoryOnly)
+            .OrderBy(f => f.Length)   // privilégie le nom le plus court
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Validation complète (§3.5 v1.2) : le dossier du modèle est lui aussi résolu
+    /// par motif — d'abord le nom canonique, puis le premier sous-dossier valide
+    /// (l'archive officielle se décompresse sous son propre nom). En cas d'échec,
+    /// MissingFiles nomme précisément ce qui manque.
+    /// </summary>
+    public static ModelValidation Validate()
+    {
+        var missing = new List<string>();
+        var root = ModelsRoot;
+
+        // VAD : nom exact, puis motif
+        string? silero = null;
+        if (Directory.Exists(root))
+        {
+            var exact = Path.Combine(root, "silero_vad.onnx");
+            silero = File.Exists(exact) ? exact : Find(root, "*vad*.onnx");
+        }
+        if (silero is null)
+            missing.Add(@"silero_vad.onnx (attendu dans %LOCALAPPDATA%\VoxLocal\models)");
+
+        // Dossier du modèle : canonique, puis balayage des sous-dossiers
+        string? dir = null;
+        ModelPaths? paths = null;
+        var canonical = Path.Combine(root, "parakeet-tdt-0.6b-v3-int8");
+        paths = ResolveModelPaths(canonical);
+        if (paths is not null)
+        {
+            dir = canonical;
+        }
+        else if (Directory.Exists(root))
+        {
+            foreach (var sub in Directory.EnumerateDirectories(root))
+            {
+                if (Path.GetFileName(sub).Equals("test_wavs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                paths = ResolveModelPaths(sub);
+                if (paths is not null)
+                {
+                    dir = sub;
+                    break;
+                }
+            }
+        }
+
+        if (paths is null)
+        {
+            // Nommer précisément les manques dans le meilleur candidat (§3.5)
+            string? candidate = Directory.Exists(canonical)
+                ? canonical
+                : Directory.Exists(root)
+                    ? Directory.EnumerateDirectories(root)
+                        .FirstOrDefault(d => !Path.GetFileName(d).Equals("test_wavs", StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+            if (candidate is null)
+            {
+                missing.Add(@"dossier du modèle Parakeet (aucun sous-dossier valide dans %LOCALAPPDATA%\VoxLocal\models)");
+            }
+            else
+            {
+                var name = Path.GetFileName(candidate);
+                if (Find(candidate, "*encoder*.onnx") is null) missing.Add($"{name}\\*encoder*.onnx");
+                if (Find(candidate, "*decoder*.onnx") is null) missing.Add($"{name}\\*decoder*.onnx");
+                if (Find(candidate, "*joiner*.onnx") is null) missing.Add($"{name}\\*joiner*.onnx");
+                if (Find(candidate, "tokens.txt") is null && Find(candidate, "*token*.txt") is null)
+                    missing.Add($"{name}\\tokens.txt");
+            }
+        }
+
+        bool valid = paths is not null && silero is not null;
+        return new ModelValidation(valid, dir, paths, silero, missing);
+    }
+
+    /// <summary>
+    /// Chargement séquentiel (§5.8) : final puis partiel, jamais en parallèle.
+    /// En mode mémoire réduite (§5.5.3), seule l'instance finale est créée.
+    /// À appeler sur un thread d'arrière-plan : 2 à 5 s par instance.
+    /// </summary>
+    public bool Load(Settings settings)
+    {
+        try
+        {
+            var validation = Validate();
+            if (!validation.IsValid)
+            {
+                LoadFailureMessage = "Fichier(s) de modèle manquant(s) : "
+                    + string.Join(" ; ", validation.MissingFiles)
+                    + ". Consultez BUILD.md section 2.";
+                _log.Error(LoadFailureMessage);
+                LoadCompleted?.Invoke(false);
+                return false;
+            }
+
+            _sileroVadPath = validation.SileroVadPath;
+            _log.Info($"Modèle : {validation.ModelDir}");
+
+            int cores = Environment.ProcessorCount;
+            int finalThreads = Math.Clamp(settings.Transcription.FinalThreads, 1, 8);
+            int partialThreads = Math.Clamp(cores / 4, 1, 2);   // plafonné à 2 (§5.7)
+
+            var sw = Stopwatch.StartNew();
+            _finalRecognizer = CreateRecognizer(validation.Paths!, finalThreads);
+            _log.Info($"Reconnaisseur final chargé ({finalThreads} threads) en {sw.ElapsedMilliseconds} ms");
+
+            if (!settings.Transcription.LowMemoryMode)
+            {
+                sw.Restart();
+                _partialRecognizer = CreateRecognizer(validation.Paths!, partialThreads);
+                _log.Info($"Reconnaisseur partiel chargé ({partialThreads} threads) en {sw.ElapsedMilliseconds} ms");
+            }
+            else
+            {
+                _log.Info("Mode mémoire réduite : pas d'instance partielle (§5.5.3).");
+            }
+
+            IsLoaded = true;
+            LoadCompleted?.Invoke(true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LoadFailureMessage = $"Échec du chargement du modèle : {ex.Message}";
+            _log.Error("Échec du chargement du modèle", ex);
+            LoadCompleted?.Invoke(false);
+            return false;
+        }
+    }
+
+    /// <summary>Configuration §5.7 — identique pour les deux instances, sauf NumThreads.</summary>
+    private static OfflineRecognizer CreateRecognizer(ModelPaths paths, int numThreads)
+    {
+        var config = new OfflineRecognizerConfig();
+        config.ModelConfig.Transducer.Encoder = paths.Encoder;
+        config.ModelConfig.Transducer.Decoder = paths.Decoder;
+        config.ModelConfig.Transducer.Joiner = paths.Joiner;
+        config.ModelConfig.Tokens = paths.Tokens;
+        config.ModelConfig.ModelType = "nemo_transducer";
+        config.ModelConfig.NumThreads = numThreads;
+        config.ModelConfig.Provider = "cpu";
+        config.ModelConfig.Debug = 0;
+        config.DecodingMethod = "greedy_search";
+        config.FeatConfig.SampleRate = SampleRate;
+        config.FeatConfig.FeatureDim = 80;
+        return new OfflineRecognizer(config);
+    }
+
+    /// <summary>
+    /// Un VAD neuf par session : l'objet est à état, le recréer garantit un
+    /// départ propre. Configuration §5.4 — alimenté ensuite par blocs de 512.
+    /// </summary>
+    public VoiceActivityDetector CreateVad(int silenceDurationMs)
+    {
+        if (_sileroVadPath is null)
+            throw new InvalidOperationException("Moteur non chargé.");
+
+        var vadConfig = new VadModelConfig();
+        vadConfig.SileroVad.Model = _sileroVadPath;
+        // 0,4 au lieu du 0,5 de la spec : à 0,5, le micro-réseau du portable de
+        // test passait sous le seuil et la parole n'était pas détectée.
+        vadConfig.SileroVad.Threshold = 0.4f;
+        vadConfig.SileroVad.MinSilenceDuration = silenceDurationMs / 1000.0f;
+        vadConfig.SileroVad.MinSpeechDuration = 0.25f;
+        vadConfig.SileroVad.MaxSpeechDuration = 30.0f;
+        vadConfig.SileroVad.WindowSize = 512;
+        vadConfig.SampleRate = SampleRate;
+        vadConfig.NumThreads = 1;
+        return new VoiceActivityDetector(vadConfig, bufferSizeInSeconds: 60.0f);
+    }
+
+    /// <summary>Décodage final (source de vérité). Sérialisé par verrou : FIFO (§5.6).</summary>
+    public string DecodeFinal(float[] samples)
+    {
+        var recognizer = _finalRecognizer
+            ?? throw new InvalidOperationException("Moteur non chargé.");
+        lock (_finalGate)
+        {
+            using var stream = recognizer.CreateStream();
+            stream.AcceptWaveform(SampleRate, samples);
+            recognizer.Decode(stream);
+            return stream.Result.Text.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Décodage partiel (affichage seulement, lot 9). Renvoie null en mode
+    /// mémoire réduite : l'appelant n'affiche simplement pas d'aperçu.
+    /// </summary>
+    public string? DecodePartial(float[] samples)
+    {
+        var recognizer = _partialRecognizer;
+        if (recognizer is null) return null;
+        lock (_partialGate)
+        {
+            using var stream = recognizer.CreateStream();
+            stream.AcceptWaveform(SampleRate, samples);
+            recognizer.Decode(stream);
+            return stream.Result.Text.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Transcription d'un fichier WAV (§16.1 étape 4 : « décodage d'un WAV de
+    /// test »). Pipeline NAudio : mono par moyenne + rééchantillonnage 16 kHz.
+    /// </summary>
+    public string TranscribeWavFile(string path)
+    {
+        using var reader = new AudioFileReader(path);
+        ISampleProvider provider = reader;
+        if (reader.WaveFormat.Channels > 1)
+            provider = new AnyToMonoSampleProvider(provider);
+        if (provider.WaveFormat.SampleRate != SampleRate)
+            provider = new WdlResamplingSampleProvider(provider, SampleRate);
+
+        var all = new List<float>(capacity: SampleRate * 30);
+        var buffer = new float[SampleRate];
+        int read;
+        while ((read = provider.Read(buffer, 0, buffer.Length)) > 0)
+            for (int i = 0; i < read; i++)
+                all.Add(buffer[i]);
+
+        return DecodeFinal(all.ToArray());
+    }
+
+    public void Dispose()
+    {
+        IsLoaded = false;
+        _finalRecognizer?.Dispose();
+        _finalRecognizer = null;
+        _partialRecognizer?.Dispose();
+        _partialRecognizer = null;
+    }
+}

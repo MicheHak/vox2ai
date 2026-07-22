@@ -1,0 +1,150 @@
+<Window x:Class="VoxLocal.UI.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:VoxLocal.UI.Controls"
+        Title="VoxLocal — Paramètres"
+        Width="580" Height="620"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True">
+    <!-- §9.1 : contrairement au badge, cette fenêtre PEUT prendre le focus. -->
+    <TabControl Margin="12">
+
+        <TabItem Header="Général">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="14">
+                    <TextBlock Text="Raccourci d'activation" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Cliquez dans le champ puis appuyez sur la combinaison voulue."
+                               Foreground="DimGray" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <controls:HotkeyRecorder x:Name="Recorder" Width="220" HorizontalAlignment="Left" Padding="6,4" />
+                    <TextBlock x:Name="HotkeyStatus" Foreground="DimGray" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                    <CheckBox x:Name="StartWithWindowsBox" Content="Démarrer avec Windows"
+                              Margin="0,18,0,0" Checked="OnStartWithWindowsChanged" Unchecked="OnStartWithWindowsChanged" />
+                    <CheckBox x:Name="SoundFeedbackBox" Content="Sons de début et de fin de dictée"
+                              Margin="0,8,0,0" Checked="OnSoundFeedbackChanged" Unchecked="OnSoundFeedbackChanged" />
+
+                    <TextBlock Text="Périphérique d'entrée" FontWeight="SemiBold" Margin="0,18,0,4" />
+                    <DockPanel>
+                        <Button x:Name="RefreshDevicesButton" DockPanel.Dock="Right" Content="Actualiser"
+                                Margin="8,0,0,0" Padding="10,2" Click="OnRefreshDevicesClick" />
+                        <ComboBox x:Name="DeviceCombo" SelectionChanged="OnDeviceSelectionChanged" />
+                    </DockPanel>
+
+                    <TextBlock Text="Tester le micro" FontWeight="SemiBold" Margin="0,18,0,4" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="MicTestButton" Content="Tester (5 s)" Padding="10,2" Click="OnMicTestClick" />
+                        <TextBlock x:Name="MicTestStatus" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="DimGray" />
+                    </StackPanel>
+                    <controls:LevelMeter x:Name="MicMeter" Height="14" Margin="0,8,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="Transcription">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="14">
+                    <TextBlock FontWeight="SemiBold" Margin="0,0,0,4">
+                        <Run Text="Durée de silence avant fin de segment — " /><Run Text="{Binding Value, ElementName=SilenceSlider, StringFormat={}{0:0} ms}" />
+                    </TextBlock>
+                    <Slider x:Name="SilenceSlider" Minimum="200" Maximum="1500" TickFrequency="50"
+                            IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
+                    <TextBlock Text="Une pause de cette durée termine une phrase, sans arrêter la dictée."
+                               Foreground="DimGray" TextWrapping="Wrap" Margin="0,2,0,14" />
+
+                    <CheckBox x:Name="AutoStopBox" Content="Arrêt automatique après silence (mains libres)"
+                              Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
+                    <TextBlock FontWeight="SemiBold" Margin="0,10,0,4">
+                        <Run Text="Durée de silence avant arrêt automatique — " /><Run Text="{Binding Value, ElementName=AutoStopSlider, StringFormat={}{0:0} ms}" />
+                    </TextBlock>
+                    <Slider x:Name="AutoStopSlider" Minimum="1000" Maximum="5000" TickFrequency="250"
+                            IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
+                    <TextBlock Text="Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement."
+                               Foreground="DimGray" TextWrapping="Wrap" Margin="0,2,0,14" />
+
+                    <TextBlock FontWeight="SemiBold" Margin="0,0,0,4">
+                        <Run Text="Intervalle des aperçus — " /><Run Text="{Binding Value, ElementName=PartialSlider, StringFormat={}{0:0} ms}" />
+                    </TextBlock>
+                    <Slider x:Name="PartialSlider" Minimum="200" Maximum="1000" TickFrequency="50"
+                            IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" Margin="0,0,0,14" />
+
+                    <TextBlock FontWeight="SemiBold" Margin="0,0,0,4">
+                        <Run Text="Threads du décodage final — " /><Run Text="{Binding Value, ElementName=ThreadsSlider, StringFormat={}{0:0}}" />
+                    </TextBlock>
+                    <Slider x:Name="ThreadsSlider" Minimum="1" Maximum="8" TickFrequency="1"
+                            IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
+                    <TextBlock Text="Prend effet au prochain démarrage de l'application."
+                               Foreground="DimGray" Margin="0,2,0,14" />
+
+                    <CheckBox x:Name="ShowPartialBox" Content="Afficher le texte provisoire pendant la dictée"
+                              Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
+                    <CheckBox x:Name="LowMemoryBox" Content="Mode mémoire réduite (une seule instance, pas d'aperçus)"
+                              Margin="0,8,0,0" Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
+                    <TextBlock Text="Le mode mémoire réduite prend effet au prochain démarrage."
+                               Foreground="DimGray" Margin="0,2,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="Badge">
+            <StackPanel Margin="14">
+                <CheckBox x:Name="BadgeEnabledBox" Content="Afficher le badge"
+                          Checked="OnBadgeChanged" Unchecked="OnBadgeChanged" />
+                <Button x:Name="ResetPositionButton" Content="Réinitialiser la position" Padding="10,2"
+                        HorizontalAlignment="Left" Margin="0,14,0,0" Click="OnResetPositionClick" />
+                <TextBlock FontWeight="SemiBold" Margin="0,18,0,4">
+                    <Run Text="Opacité — " /><Run Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:0} %}" />
+                </TextBlock>
+                <Slider x:Name="OpacitySlider" Minimum="60" Maximum="100" TickFrequency="2"
+                        IsSnapToTickEnabled="True" ValueChanged="OnBadgeValueChanged" />
+                <TextBlock Text="Taille du texte" FontWeight="SemiBold" Margin="0,18,0,4" />
+                <ComboBox x:Name="TextSizeCombo" Width="160" HorizontalAlignment="Left"
+                          SelectionChanged="OnBadgeChanged">
+                    <ComboBoxItem Content="Petite" />
+                    <ComboBoxItem Content="Normale" />
+                    <ComboBoxItem Content="Grande" />
+                </ComboBox>
+            </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Avancé">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="14">
+                    <CheckBox x:Name="PreserveClipboardBox" Content="Préserver le presse-papiers après l'injection"
+                              Checked="OnAdvancedChanged" Unchecked="OnAdvancedChanged" />
+
+                    <TextBlock Text="Dossier du modèle" FontWeight="SemiBold" Margin="0,18,0,4" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Ouvrir" Padding="10,2" Margin="8,0,0,0"
+                                Click="OnOpenModelDirClick" />
+                        <TextBox x:Name="ModelDirBox" IsReadOnly="True" />
+                    </DockPanel>
+
+                    <TextBlock Text="Historique" FontWeight="SemiBold" Margin="0,18,0,4" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Nombre d'entrées conservées :" VerticalAlignment="Center" />
+                        <TextBox x:Name="HistoryMaxBox" Width="70" Margin="8,0,0,0" LostFocus="OnHistoryMaxChanged" />
+                        <Button Content="Effacer l'historique" Padding="10,2" Margin="16,0,0,0" Click="OnClearHistoryClick" />
+                    </StackPanel>
+
+                    <Separator Margin="0,18,0,14" />
+
+                    <TextBlock Text="Modèle de reconnaissance" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="RedownloadButton" Content="Retélécharger le modèle…" Padding="10,2"
+                                Click="OnRedownloadClick" />
+                        <Button x:Name="RedownloadCancelButton" Content="Annuler" Padding="10,2" Margin="8,0,0,0"
+                                IsEnabled="False" Click="OnRedownloadCancelClick" />
+                    </StackPanel>
+                    <ProgressBar x:Name="DownloadProgress" Height="14" Margin="0,8,0,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="DownloadStatus" Foreground="DimGray" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+                    <Separator Margin="0,18,0,14" />
+                    <Button Content="Ouvrir le dossier des journaux" Padding="10,2"
+                            HorizontalAlignment="Left" Click="OnOpenLogsClick" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+    </TabControl>
+</Window>

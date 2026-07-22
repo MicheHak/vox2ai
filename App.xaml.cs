@@ -1,0 +1,439 @@
+// App.xaml.cs — démarrage : instance unique (§2.5), journal, paramètres,
+// machine à états, périphériques, icône de zone de notification (§11).
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using H.NotifyIcon;
+using VoxLocal.Core;
+using VoxLocal.Models;
+using VoxLocal.Native;
+using VoxLocal.Services;
+using VoxLocal.UI;
+
+namespace VoxLocal;
+
+public partial class App : Application
+{
+    private Mutex? _singleInstanceMutex;
+    private bool _ownsMutex;
+    private Logger? _log;
+    private SettingsService? _settings;
+    private StateMachine? _state;
+    private AudioDeviceManager? _devices;
+    private AudioCapture? _capture;
+    private SpeechEngine? _engine;
+    private TextInjector? _injector;
+    private HistoryService? _history;
+    private TranscriptionSession? _session;
+    private HotkeyManager? _hotkeys;
+    private EscapeHook? _escapeHook;
+    private PowerMonitor? _powerMonitor;
+    private ModelDownloader? _downloader;
+    private SoundService? _sounds;
+    private TaskbarIcon? _tray;
+    private BadgeWindow? _badge;
+    private SettingsWindow? _settingsWindow;
+    private MenuItem? _dictateMenuItem;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // Mode utilitaire sans interface : VoxLocal.exe --transcribe entrée.wav sortie.txt
+        // (§16.1 étape 4 : « décodage d'un WAV de test »). Contourne le mutex : opération batch.
+        if (e.Args.Length >= 3 && e.Args[0] == "--transcribe")
+        {
+            RunHeadlessTranscribe(e.Args[1], e.Args[2]);
+            return;
+        }
+
+        // §2.5 : instance unique — la seconde instance se termine silencieusement
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\VoxLocal.SingleInstance", out _ownsMutex);
+        if (!_ownsMutex)
+        {
+            Shutdown(0);
+            return;
+        }
+
+        _log = new Logger();
+        _log.Info("— Démarrage de VoxLocal —");
+        InstallExceptionHandlers();
+
+        _settings = new SettingsService(_log);
+        _settings.Load();
+
+        _state = new StateMachine(_log);
+        _devices = new AudioDeviceManager(_log);
+        _capture = new AudioCapture(_log);
+        _engine = new SpeechEngine(_log);
+        _injector = new TextInjector(_log);
+        _history = new HistoryService(_log, _settings);
+        _session = new TranscriptionSession(_log, _state, _capture, _devices, _engine, _settings, _injector, _history);
+
+        CreateTrayIcon();
+        _state.StateChanged += (_, args) =>
+            Dispatcher.BeginInvoke(new Action(() => UpdateTrayForState(args.To)));
+
+        // Avis de fin de session (fenêtre perdue, presse-papiers occupé…) → notification
+        _session.SessionEnded += result =>
+        {
+            if (result.Notice is not null)
+                Dispatcher.BeginInvoke(new Action(() => ShowTrayNotification(result.Notice)));
+        };
+
+        // §7.8 : retour sonore — début d'enregistrement et fin d'enregistrement
+        // (arrêt, annulation ou timeout ; jamais sur les transitions internes)
+        _sounds = new SoundService(_log, _settings);
+        _state.StateChanged += (_, args) =>
+        {
+            if (args.From == AppState.Idle && args.To == AppState.Listening)
+                _sounds!.PlayStart();
+            else if (args.From is AppState.Listening or AppState.Speaking &&
+                     args.To is AppState.Processing or AppState.Idle or AppState.Error)
+                _sounds!.PlayEnd();
+        };
+
+        // §7 : badge flottant — HWND créé tout de suite (styles étendus appliqués),
+        // fenêtre montrée uniquement par les changements d'état
+        _badge = new BadgeWindow(_log, _settings, _state, _capture, _session);
+        new System.Windows.Interop.WindowInteropHelper(_badge).EnsureHandle();
+
+        // §6.2 : raccourci global sur fenêtre message-only, créée sur le thread UI
+        _hotkeys = new HotkeyManager(_log);
+        _hotkeys.HotkeyPressed += (_, _) => ToggleDictation();
+        if (!_hotkeys.TryRegister(_settings.Current.Hotkey.Modifiers, _settings.Current.Hotkey.VirtualKey, out var hotkeyError))
+        {
+            // §6.4 : au démarrage, notification + ouverture des paramètres
+            ShowTrayNotification(hotkeyError!);
+            OpenSettingsWindow();
+        }
+
+        _downloader = new ModelDownloader(_log);
+
+        // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture
+        _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
+        _hotkeys.EscapePressed += (_, _) => _session!.Cancel();
+        _state.StateChanged += (_, args) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (args.To is AppState.Listening or AppState.Speaking)
+                _escapeHook!.Install();
+            else
+                _escapeHook!.Uninstall();
+        }));
+
+        // §5.1.8 : reprise après veille — réénumération après 2 s
+        _powerMonitor = new PowerMonitor(_log, _hotkeys.Handle);
+        _hotkeys.SystemResumed += async (_, _) =>
+        {
+            _log!.Info("Reprise du système — réénumération des périphériques dans 2 s (§5.1.8).");
+            await Task.Delay(2000);
+            if (_session!.IsActive)
+                _session.RequestStop();   // la capture d'avant-veille est invalidée
+            int count = _devices!.EnumerateCaptureDevices().Count;
+            _log.Info($"Reprise : {count} périphérique(s) de capture actif(s).");
+        };
+
+        // Résolution du périphérique au démarrage (§5.1.3), journalisée
+        var resolution = _devices.Resolve(_settings.Current.Audio);
+        if (resolution.Kind == DeviceResolutionKind.ByNameIdUpdated)
+            _settings.Save();
+        if (resolution.UserNotice is not null)
+            ShowTrayNotification(resolution.UserNotice);
+        _log.Info($"Périphérique résolu : {resolution.Kind}" +
+                  (resolution.Device is null ? "" : $" — {resolution.Device.FriendlyName}"));
+
+        // §5.8 : chargement du modèle une seule fois, sur un thread d'arrière-plan.
+        // L'état reste Loading (icône bleue, raccourci inopérant) jusqu'à la fin.
+        Task.Run(() =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool ok = _engine!.Load(_settings!.Current);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ok)
+                {
+                    _state!.TryTransition(AppState.Idle, $"modèle chargé en {sw.Elapsed.TotalSeconds:F1} s");
+                }
+                else
+                {
+                    // §4.3 Loading → Error, §13 : message nommant les fichiers manquants
+                    _state!.TryTransition(AppState.Error, "modèle absent ou invalide");
+                    ShowTrayNotification(_engine.LoadFailureMessage ?? "Modèle introuvable.");
+                }
+            }));
+        });
+    }
+
+    /// <summary>Transcrit un WAV vers un fichier texte puis quitte. Aucune fenêtre, aucune icône.</summary>
+    private void RunHeadlessTranscribe(string wavPath, string outputPath)
+    {
+        Logger? log = null;
+        try
+        {
+            log = new Logger();
+            var settings = Settings.CreateDefault();
+            settings.Transcription.LowMemoryMode = true;   // une seule instance suffit ici
+            using var engine = new SpeechEngine(log);
+            if (!engine.Load(settings))
+            {
+                File.WriteAllText(outputPath, "ERREUR: " + (engine.LoadFailureMessage ?? "chargement impossible"));
+                Shutdown(2);
+                return;
+            }
+            var text = engine.TranscribeWavFile(wavPath);
+            File.WriteAllText(outputPath, text);
+            Shutdown(0);
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outputPath, "ERREUR: " + ex.Message); } catch { }
+            Shutdown(1);
+        }
+        finally
+        {
+            log?.Dispose();
+        }
+    }
+
+    /// <summary>§13 : ne jamais planter — journaliser et tenter de poursuivre.</summary>
+    private void InstallExceptionHandlers()
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            _log?.Error("Exception non gérée (AppDomain)", args.ExceptionObject as Exception);
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            _log?.Error("Exception non observée (Task)", args.Exception);
+            args.SetObserved();
+        };
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            _log?.Error("Exception non gérée (Dispatcher)", args.Exception);
+            args.Handled = true;
+            _state?.TryTransition(AppState.Error, args.Exception.GetType().Name);
+        };
+    }
+
+    private void CreateTrayIcon()
+    {
+        var menu = new ContextMenu();
+
+        menu.Items.Add(new MenuItem { Header = "VoxLocal", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        menu.Items.Add(new Separator());
+
+        _dictateMenuItem = new MenuItem
+        {
+            Header = "Démarrer / arrêter la dictée",
+            InputGestureText = _settings!.Current.Hotkey.Display,
+        };
+        _dictateMenuItem.Click += (_, _) => ToggleDictationDeferred();
+        menu.Items.Add(_dictateMenuItem);
+        menu.Items.Add(new Separator());
+
+        var history = new MenuItem { Header = "Historique récent" };
+        history.Items.Add(new MenuItem { Header = "(vide)", IsEnabled = false });
+        history.SubmenuOpened += (_, _) => PopulateHistoryMenu(history);
+        menu.Items.Add(history);
+
+        var settingsItem = new MenuItem { Header = "Paramètres…" };
+        settingsItem.Click += (_, _) => OpenSettingsWindow();
+        menu.Items.Add(settingsItem);
+        menu.Items.Add(new Separator());
+
+        var about = new MenuItem { Header = "À propos" };
+        about.Click += (_, _) => MessageBox.Show(
+            "VoxLocal — dictée vocale 100 % locale.\n" +
+            "Parakeet TDT v3 via sherpa-onnx.\n\n" +
+            "En cours de développement — lots 1-3 : socle, périphériques, capture.",
+            "À propos de VoxLocal", MessageBoxButton.OK, MessageBoxImage.Information);
+        menu.Items.Add(about);
+
+        var quit = new MenuItem { Header = "Quitter" };
+        quit.Click += (_, _) => ExitApplication();
+        menu.Items.Add(quit);
+
+        _tray = new TaskbarIcon
+        {
+            ToolTipText = "VoxLocal — Chargement…",
+            ContextMenu = menu,
+            Icon = TrayIconFactory.For(AppState.Loading),
+        };
+        // §11.2 : double-clic sur l'icône = déclencher une dictée
+        _tray.TrayMouseDoubleClick += (_, _) => ToggleDictationDeferred();
+        _tray.ForceCreate(enablesEfficiencyMode: false);
+    }
+
+    /// <summary>
+    /// Bascule dictée (§6.1) : premier appui = démarrer, second = arrêter et
+    /// transcrire. Appelé sur le thread UI par HotkeyManager, le menu et le
+    /// double-clic sur l'icône.
+    /// </summary>
+    private void ToggleDictation()
+    {
+        switch (_state!.State)
+        {
+            case AppState.Loading:
+                // §5.8 : raccourci inopérant pendant le chargement, avec retour visuel
+                ShowTrayNotification("Le modèle se charge encore — réessayez dans quelques secondes.");
+                break;
+
+            case AppState.Idle:
+            {
+                // §8.6 : la cible de l'injection est la fenêtre au premier plan
+                // au moment du déclenchement. La barre des tâches (déclenchement
+                // via l'icône) n'est pas une cible : le texte sera copié.
+                var target = Win32.GetForegroundWindow();
+                if (Win32.IsShellWindow(target))
+                    target = IntPtr.Zero;
+                if (!_session!.TryStart(target, clipboardFallbackIfNoTarget: true, out var error) && error is not null)
+                    ShowTrayNotification(error);
+                break;
+            }
+
+            case AppState.Listening:
+            case AppState.Speaking:
+                _session!.RequestStop();
+                break;
+
+            // Processing / Injecting / Error : appui ignoré
+        }
+    }
+
+    /// <summary>
+    /// Variante différée pour le menu et le double-clic : laisse le menu se fermer
+    /// et le focus revenir à l'application de l'utilisateur avant de mémoriser la
+    /// fenêtre cible.
+    /// </summary>
+    private void ToggleDictationDeferred()
+        => Task.Delay(300).ContinueWith(_ =>
+            Dispatcher.BeginInvoke(new Action(ToggleDictation)));
+
+    /// <summary>§10.2, §11.2 : les 10 dernières transcriptions, clic pour recopier.</summary>
+    private void PopulateHistoryMenu(MenuItem parent)
+    {
+        parent.Items.Clear();
+        var entries = _history!.GetRecent(10);
+        if (entries.Count == 0)
+        {
+            parent.Items.Add(new MenuItem { Header = "(vide)", IsEnabled = false });
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            string label = entry.Text.Length > 45 ? entry.Text[..45] + "…" : entry.Text;
+            var item = new MenuItem
+            {
+                Header = label.Replace("_", "__"),   // « _ » est l'accélérateur des menus
+                ToolTip = $"{entry.Timestamp:HH:mm} — {entry.DurationSeconds:F0} s — cliquer pour copier",
+            };
+            var text = entry.Text;
+            item.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetText(text);
+                    ShowTrayNotification("Texte copié dans le presse-papiers.");
+                }
+                catch (Exception ex)
+                {
+                    _log?.Warn($"Copie impossible : {ex.Message}");
+                }
+            };
+            parent.Items.Add(item);
+        }
+    }
+
+    private void UpdateTrayForState(AppState state)
+    {
+        if (_tray is null) return;
+        try
+        {
+            _tray.Icon = TrayIconFactory.For(state);
+            _tray.ToolTipText = state switch
+            {
+                AppState.Loading => "VoxLocal — Chargement du modèle…",
+                AppState.Idle => "VoxLocal — Au repos",
+                AppState.Listening => "VoxLocal — À l'écoute…",
+                AppState.Speaking => "VoxLocal — Parole détectée",
+                AppState.Processing => "VoxLocal — Transcription…",
+                AppState.Injecting => "VoxLocal — Insertion du texte",
+                AppState.Error => "VoxLocal — Erreur",
+                _ => "VoxLocal",
+            };
+        }
+        catch (Exception ex)
+        {
+            // Ne jamais laisser l'icône provoquer une boucle d'erreurs (§13) :
+            // une mise à jour d'icône ratée se journalise et s'oublie.
+            _log?.Warn($"Mise à jour de l'icône impossible : {ex.Message}");
+        }
+    }
+
+    private void ShowTrayNotification(string message)
+    {
+        try
+        {
+            _tray?.ShowNotification("VoxLocal", message);
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn($"Notification impossible : {ex.Message}");
+        }
+    }
+
+    private void OpenSettingsWindow()
+    {
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+        _settingsWindow = new SettingsWindow(
+            _log!, _settings!, _devices!, _capture!, _state!, _session!, _engine!,
+            _hotkeys!, _history!, _badge!, _downloader!,
+            hotkeyChanged: () =>
+            {
+                if (_dictateMenuItem is not null)
+                    _dictateMenuItem.InputGestureText = _settings!.Current.Hotkey.Display;
+            });
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+    }
+
+    private void ExitApplication()
+    {
+        _log?.Info("— Arrêt de VoxLocal —");
+        _settingsWindow?.Close();
+        _badge?.Close();
+        _escapeHook?.Dispose();
+        _powerMonitor?.Dispose();
+        _hotkeys?.Dispose();
+        _tray?.Dispose();
+        _tray = null;
+        _session?.Dispose();
+        _capture?.Dispose();
+        _engine?.Dispose();
+        _devices?.Dispose();
+        _sounds?.Dispose();
+        _state?.Dispose();
+        if (_ownsMutex)
+        {
+            try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+        }
+        _singleInstanceMutex?.Dispose();
+        _log?.Dispose();
+        _log = null;
+        Shutdown(0);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // Filet de sécurité si l'arrêt vient d'ailleurs que du menu Quitter
+        _tray?.Dispose();
+        _log?.Dispose();
+        base.OnExit(e);
+    }
+}
+

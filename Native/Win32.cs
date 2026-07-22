@@ -1,0 +1,214 @@
+// Native/Win32.cs — P/Invoke centralisés (§4.1). S'étoffe au fil des lots.
+using System.Runtime.InteropServices;
+
+namespace VoxLocal.Native;
+
+internal static class Win32
+{
+    // ─── Clavier / disposition ───────────────────────────────────────────────
+
+    /// <summary>Disposition clavier du thread appelant — sert au choix du raccourci
+    /// par défaut selon AZERTY/QWERTY (§6.1, Annexe B).</summary>
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetKeyboardLayout(uint idThread);
+
+    // ─── Raccourci global (§6.2) ─────────────────────────────────────────────
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    internal const uint MOD_ALT = 0x0001;
+    internal const uint MOD_CONTROL = 0x0002;
+    internal const uint MOD_SHIFT = 0x0004;
+    internal const uint MOD_WIN = 0x0008;
+    internal const uint MOD_NOREPEAT = 0x4000;   // obligatoire (§6.2)
+
+    internal const int WM_HOTKEY = 0x0312;
+    internal const int HOTKEY_ID = 0xA001;
+
+    /// <summary>Parent des fenêtres message-only.</summary>
+    internal static readonly IntPtr HWND_MESSAGE = new(-3);
+
+    /// <summary>Affichage lisible d'une touche (« ² », « F5 »…) pour HotkeyRecorder (§6.5).</summary>
+    [DllImport("user32.dll")]
+    internal static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetKeyNameText(int lParam, System.Text.StringBuilder lpString, int cchSize);
+
+    internal static string KeyDisplayName(uint vk)
+    {
+        uint scanCode = MapVirtualKey(vk, 0);   // MAPVK_VK_TO_VSC
+        var sb = new System.Text.StringBuilder(64);
+        return GetKeyNameText((int)(scanCode << 16), sb, sb.Capacity) > 0
+            ? sb.ToString()
+            : $"0x{vk:X2}";
+    }
+
+    // ─── Hook clavier bas niveau — Échap uniquement (§6.6) ───────────────────
+
+    internal const int WH_KEYBOARD_LL = 13;
+    internal const int WM_KEYDOWN_MSG = 0x0100;
+    internal const int VK_ESCAPE = 0x1B;
+
+    /// <summary>Message applicatif posté par le hook vers la fenêtre message-only.</summary>
+    internal const int WM_APP_ESCAPE = 0x8001;   // WM_APP + 1
+
+    internal delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    internal static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    [DllImport("user32.dll")]
+    internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    // ─── Reprise après veille (§5.1.8, correction v1.2) ──────────────────────
+
+    internal const int WM_POWERBROADCAST = 0x0218;
+    internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
+    internal const int PBT_APMRESUMESUSPEND = 0x0007;
+    internal const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0x0000;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr RegisterSuspendResumeNotification(IntPtr hRecipient, uint flags);
+
+    [DllImport("user32.dll")]
+    internal static extern bool UnregisterSuspendResumeNotification(IntPtr handle);
+
+    // ─── Badge : ne jamais voler le focus (§7.2) ─────────────────────────────
+
+    internal const int GWL_EXSTYLE = -20;
+    internal const int WS_EX_NOACTIVATE = 0x08000000;
+    internal const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    internal static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    internal static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    // ─── Fenêtre cible de l'injection (§8.6) ─────────────────────────────────
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    internal const int SW_RESTORE = 9;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    /// <summary>La barre des tâches et la zone de notification ne sont pas des
+    /// cibles d'injection valides (déclenchement via l'icône, §11.2).</summary>
+    internal static bool IsShellWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return true;
+        var sb = new System.Text.StringBuilder(128);
+        if (GetClassName(hwnd, sb, sb.Capacity) == 0) return false;
+        var cls = sb.ToString();
+        return cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+            or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland"
+            or "XamlExplorerHostIslandWindow" or "Progman" or "WorkerW";
+    }
+
+    // ─── État des modificateurs (§8.5) ───────────────────────────────────────
+
+    [DllImport("user32.dll")]
+    internal static extern short GetAsyncKeyState(int vKey);
+
+    internal const int VK_SHIFT = 0x10;
+    internal const int VK_MENU = 0x12;     // Alt
+    internal const int VK_LWIN = 0x5B;
+    internal const int VK_RWIN = 0x5C;
+    internal const int VK_CONTROL = 0x11;
+    internal const int VK_V = 0x56;
+
+    internal static bool IsKeyDown(int vKey) => (GetAsyncKeyState(vKey) & 0x8000) != 0;
+
+    // ─── SendInput (§8.5) — jamais keybd_event, obsolète ─────────────────────
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    internal const uint INPUT_KEYBOARD = 1;
+    internal const uint KEYEVENTF_KEYUP = 0x0002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct INPUT
+    {
+        public uint type;
+        public InputUnion U;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public HARDWAREINPUT hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct HARDWAREINPUT
+    {
+        public uint uMsg;
+        public ushort wParamL;
+        public ushort wParamH;
+    }
+
+    internal static INPUT KeyDown(ushort vk) => new()
+    {
+        type = INPUT_KEYBOARD,
+        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk } },
+    };
+
+    internal static INPUT KeyUp(ushort vk) => new()
+    {
+        type = INPUT_KEYBOARD,
+        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } },
+    };
+}

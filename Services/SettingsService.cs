@@ -1,0 +1,123 @@
+// Services/SettingsService.cs — persistance JSON atomique (§10.1)
+using System.IO;
+using System.Text.Json;
+using VoxLocal.Models;
+
+namespace VoxLocal.Services;
+
+/// <summary>
+/// %APPDATA%\VoxLocal\settings.json. Écriture atomique : fichier temporaire puis
+/// File.Replace (File.Move à la toute première écriture). Un fichier corrompu ne
+/// bloque jamais le démarrage : renommé en .bak, valeurs par défaut recréées.
+/// </summary>
+public sealed class SettingsService
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    private readonly Logger _log;
+    private readonly object _gate = new();
+    private readonly string _path;
+
+    public SettingsService(Logger log)
+    {
+        _log = log;
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoxLocal");
+        Directory.CreateDirectory(dir);
+        _path = Path.Combine(dir, "settings.json");
+        Current = Settings.CreateDefault();
+    }
+
+    public Settings Current { get; private set; }
+
+    public Settings Load()
+    {
+        lock (_gate)
+        {
+            if (!File.Exists(_path))
+            {
+                Current = Settings.CreateDefault();
+                SaveLocked();
+                _log.Info("settings.json absent — valeurs par défaut créées.");
+                return Current;
+            }
+
+            try
+            {
+                var json = File.ReadAllText(_path);
+                var loaded = JsonSerializer.Deserialize<Settings>(json, JsonOpts)
+                             ?? throw new JsonException("Désérialisation nulle");
+                Sanitize(loaded);
+                Current = loaded;
+                _log.Info("settings.json chargé.");
+            }
+            catch (Exception ex)
+            {
+                _log.Error("settings.json illisible — retour aux valeurs par défaut", ex);
+                TryBackupCorrupt();
+                Current = Settings.CreateDefault();
+                SaveLocked();
+            }
+            return Current;
+        }
+    }
+
+    public void Save()
+    {
+        lock (_gate)
+        {
+            SaveLocked();
+        }
+    }
+
+    private void SaveLocked()
+    {
+        try
+        {
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
+            if (File.Exists(_path))
+                File.Replace(tmp, _path, destinationBackupFileName: null);
+            else
+                File.Move(tmp, _path);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Échec d'écriture de settings.json", ex);
+        }
+    }
+
+    private void TryBackupCorrupt()
+    {
+        try
+        {
+            var bak = _path + ".bak";
+            if (File.Exists(bak)) File.Delete(bak);
+            File.Move(_path, bak);
+        }
+        catch
+        {
+            // best-effort
+        }
+    }
+
+    /// <summary>Bornes des réglages (§9.3, §4.4) appliquées au chargement.</summary>
+    private static void Sanitize(Settings s)
+    {
+        s.Audio.SilenceDurationMs = Math.Clamp(s.Audio.SilenceDurationMs, 200, 1500);
+        s.Transcription.PartialIntervalMs = Math.Clamp(s.Transcription.PartialIntervalMs, 200, 1000);
+        s.Transcription.FinalThreads = Math.Clamp(s.Transcription.FinalThreads, 1, 8);
+        s.Transcription.AutoStopSilenceMs = Math.Clamp(s.Transcription.AutoStopSilenceMs, 1000, 5000);
+        // AutoStopSilenceMs strictement supérieur à SilenceDurationMs (§4.4)
+        if (s.Transcription.AutoStopSilenceMs <= s.Audio.SilenceDurationMs)
+            s.Transcription.AutoStopSilenceMs = Math.Min(5000, s.Audio.SilenceDurationMs + 600);
+        s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.60, 1.00);
+        s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
+    }
+}
