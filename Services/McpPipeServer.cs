@@ -42,6 +42,8 @@ public sealed class McpPipeServer : IDisposable
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
     public McpPipeServer(DictationBroker broker, Logger log)
     {
         _broker = broker;
@@ -109,37 +111,104 @@ public sealed class McpPipeServer : IDisposable
     private async Task HandleConnectionAsync(NamedPipeServerStream server, CancellationToken ct)
     {
         // Une requête / une réponse par connexion (le pont MCP ouvre une nouvelle
-        // connexion par tools/call).
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        using var reader = new StreamReader(server, utf8, detectEncodingFromByteOrderMarks: false,
-            bufferSize: 1024, leaveOpen: true);
-        using var writer = new StreamWriter(server, utf8, bufferSize: 1024, leaveOpen: true)
-        {
-            AutoFlush = false,
-            NewLine = "\n",
-        };
-
-        string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+        // connexion par tools/call). Lecture en octets bruts (pas de StreamReader)
+        // pour pouvoir ensuite surveiller la déconnexion sur le même flux sans
+        // conflit de buffer.
+        string? line = await ReadLineRawAsync(server, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(line)) return;
 
-        string response;
+        // Annulation liée : soit l'arrêt du serveur (ct), soit la déconnexion du
+        // client (l'agent a abandonné l'appel d'outil → couper le micro).
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var workTask = ProcessRequestAsync(line!, linked.Token);
+        var watchTask = WatchDisconnectAsync(server, linked.Token);
+
+        var first = await Task.WhenAny(workTask, watchTask).ConfigureAwait(false);
+        bool clientGone = first == watchTask;
+        if (clientGone)
+        {
+            // Client parti avant la fin de la dictée → annuler (couper le micro).
+            _log.Info("Serveur MCP : client déconnecté pendant la dictée — annulation.");
+            linked.Cancel();
+        }
+
+        string? response = null;
         try
         {
-            response = await ProcessRequestAsync(line, ct).ConfigureAwait(false);
+            // On attend toujours la fin effective (le micro est relâché ici),
+            // même si le client est déjà parti.
+            response = await workTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            throw;
+            // dictée annulée (client parti ou serveur en arrêt) : rien à renvoyer
         }
         catch (Exception ex)
         {
             _log.Error("Serveur MCP : traitement de la requête échoué", ex);
             response = Serialize(new PipeResponse { Ok = false, Reason = "failed", Error = "erreur interne" });
         }
+        finally
+        {
+            linked.Cancel();                       // stoppe le watch s'il tourne encore
+            try { await watchTask.ConfigureAwait(false); } catch { /* annulé/cassé */ }
+        }
 
-        await writer.WriteLineAsync(response.AsMemory(), ct).ConfigureAwait(false);
-        await writer.FlushAsync(ct).ConfigureAwait(false);
-        try { server.WaitForPipeDrain(); } catch { /* client déjà parti */ }
+        if (clientGone || response is null) return;   // client parti : ne pas écrire
+
+        try
+        {
+            byte[] bytes = Utf8NoBom.GetBytes(response + "\n");
+            await server.WriteAsync(bytes, ct).ConfigureAwait(false);
+            await server.FlushAsync(ct).ConfigureAwait(false);
+            server.WaitForPipeDrain();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"Serveur MCP : réponse non délivrée (client parti) — {ex.Message}");
+        }
+    }
+
+    /// <summary>Lit une ligne UTF-8 (jusqu'à \n) en octets bruts. null si déconnexion immédiate.</summary>
+    private static async Task<string?> ReadLineRawAsync(Stream stream, CancellationToken ct)
+    {
+        var buffer = new List<byte>(256);
+        var one = new byte[1];
+        while (true)
+        {
+            int n = await stream.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
+            if (n == 0)   // fin de flux
+                return buffer.Count == 0 ? null : Utf8NoBom.GetString(buffer.ToArray());
+            if (one[0] == (byte)'\n') break;
+            if (one[0] == (byte)'\r') continue;
+            buffer.Add(one[0]);
+        }
+        return Utf8NoBom.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// Se termine quand le client ferme sa connexion (lecture qui renvoie 0 ou
+    /// pipe cassé). Le client ne devrait plus rien envoyer après sa requête : cette
+    /// lecture ne sert qu'à détecter la déconnexion. Annulable (ct) pour être
+    /// stoppée quand la dictée se termine normalement.
+    /// </summary>
+    private static async Task WatchDisconnectAsync(NamedPipeServerStream server, CancellationToken ct)
+    {
+        var one = new byte[1];
+        try
+        {
+            await server.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
+            // 0 octet = déconnexion ; tout octet inattendu → on considère aussi la
+            // connexion comme terminée. Dans les deux cas, on rend la main.
+        }
+        catch (OperationCanceledException)
+        {
+            throw;   // la dictée a fini la première : arrêt normal du watch
+        }
+        catch
+        {
+            // pipe cassé = déconnexion : on rend la main sans erreur
+        }
     }
 
     private async Task<string> ProcessRequestAsync(string line, CancellationToken ct)
