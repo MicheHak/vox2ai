@@ -11,7 +11,11 @@ public sealed record SessionResult(string Text, double AudioSeconds, bool Cancel
 
 public sealed class TranscriptionSession : IDisposable
 {
-    private const int InitialSilenceTimeoutMs = 15_000;   // §4.4
+    // §4.4 — délai de silence initial avant l'abandon « Aucune parole détectée ».
+    // Défaut dictée manuelle : 15 s. Rendu paramétrable au lot 14 : les sessions
+    // MCP passent 45 s, le temps que l'utilisateur lise la question de l'agent
+    // et réfléchisse avant de parler (piège n°2 du plan LOT 14).
+    private const int DefaultInitialSilenceTimeoutMs = 15_000;
     private const int MaxSessionMs = 55_000;              // §4.4 — < capacité de l'anneau (60 s)
     private const int VadBlockSize = 512;                 // §5.4 — exactement 512 échantillons
 
@@ -32,6 +36,10 @@ public sealed class TranscriptionSession : IDisposable
     private readonly HistoryService _history;
     private IntPtr _targetWindow;
     private bool _clipboardFallback;
+    // lot 14 : paramètres de session portés par TryStart. Valeurs par défaut =
+    // comportement de la dictée manuelle inchangé.
+    private int _initialSilenceMs = DefaultInitialSilenceTimeoutMs;
+    private bool _forceAutoStop;   // force l'arrêt sur silence même si AutoStopEnabled=false (sessions MCP)
 
     private readonly object _vadGate = new();
     private VoiceActivityDetector? _vad;
@@ -100,8 +108,14 @@ public sealed class TranscriptionSession : IDisposable
     /// clipboardFallbackIfNoTarget : sans cible, copier le texte final dans le
     /// presse-papiers et le signaler (déclenchement via l'icône) ; false pour la
     /// fenêtre de debug, qui affiche elle-même le texte.
+    /// initialSilenceTimeoutMs : délai d'abandon si aucune parole n'est détectée
+    /// (null = défaut §4.4, 15 s ; lot 14 : 45 s pour les appels MCP, le temps de
+    /// lire la question). forceAutoStop : termine la session sur silence même si
+    /// l'utilisateur a désactivé l'arrêt automatique (obligatoire pour les
+    /// sessions MCP, sinon l'agent attend jusqu'à MaxSessionMs — piège n°3).
     /// </summary>
-    public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error)
+    public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
+                         int? initialSilenceTimeoutMs = null, bool forceAutoStop = false)
     {
         error = null;
         if (IsActive)
@@ -134,6 +148,8 @@ public sealed class TranscriptionSession : IDisposable
         // Réinitialisation complète
         _targetWindow = targetWindow;
         _clipboardFallback = clipboardFallbackIfNoTarget;
+        _initialSilenceMs = initialSilenceTimeoutMs ?? DefaultInitialSilenceTimeoutMs;
+        _forceAutoStop = forceAutoStop;
         lock (_segmentsGate) _segments.Clear();
         _decodeChain = Task.CompletedTask;
         _blockFill = 0;
@@ -403,8 +419,9 @@ public sealed class TranscriptionSession : IDisposable
 
         if (!_speechSeen)
         {
-            if (elapsedMs >= InitialSilenceTimeoutMs)
-                EndSession("Aucune parole détectée", decode: false, "silence initial (15 s)");
+            if (elapsedMs >= _initialSilenceMs)
+                EndSession("Aucune parole détectée", decode: false,
+                    $"silence initial ({_initialSilenceMs / 1000} s)");
             return;
         }
 
@@ -415,7 +432,10 @@ public sealed class TranscriptionSession : IDisposable
         }
 
         var transcription = _settings.Current.Transcription;
-        if (transcription.AutoStopEnabled)
+        // lot 14 : une session MCP (forceAutoStop) doit toujours pouvoir se
+        // terminer d'elle-même sur silence, même si l'utilisateur a désactivé
+        // l'arrêt automatique pour sa dictée manuelle (piège n°3 du plan LOT 14).
+        if (transcription.AutoStopEnabled || _forceAutoStop)
         {
             long silenceMs = (_sessionSamples - _lastSpeechSample) * 1000 / SpeechEngine.SampleRate;
             if (silenceMs >= transcription.AutoStopSilenceMs)
