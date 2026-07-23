@@ -153,6 +153,20 @@ Je ne l'active pas sans ton accord et sans la mesure. Le construire à l'aveugle
 contredirait « dans le doute, ne corrige pas » et alourdirait le chemin audio critique
 pour un gain non prouvé.
 
+### ✅ Résultat MESURÉ (23/07, journal réel — mesure faite par l'utilisateur)
+
+Analyse du journal du jour sur ~40 sessions de dictée réelles :
+
+- **RMS max quand parole détectée : 0,12 à 0,28** (typiquement 0,18–0,26) → **sain**
+  (plage parole normale 0,02–0,3).
+- **Gain AGC : le plus souvent ×15** (plafond), parfois ×7–11 sur les passages plus forts.
+
+**Verdict Phase 0 confirmé par les données : rien à corriger.** Le micro AMD est bien
+faible (l'AGC pousse au plafond ×15), **mais l'AGC compense correctement** et atteint un
+niveau sain à chaque session. Le correctif « gain fixe / AgcMode » spécifié ci-dessus est
+donc **inutile** en l'état ; il ne le deviendrait que si un jour le gain plafonnait à ×15
+**sans** atteindre ~0,1 de RMS. Le casque micro n'est pas urgent. **Aucune action.**
+
 ---
 
 ## Phase A — Ce qui est livré
