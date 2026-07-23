@@ -33,7 +33,11 @@ public partial class SettingsWindow : Window
     private readonly DispatcherTimer _micMeterTimer;
     private readonly DispatcherTimer _micStopTimer;
     private CancellationTokenSource? _downloadCts;
-    private bool _initializing;
+    // true DÈS la construction (initialiseur de champ exécuté avant InitializeComponent) :
+    // pendant le parse XAML, poser Minimum sur un Slider coerce sa Value (0 → Minimum) et
+    // lève ValueChanged AVANT que _settings ne soit assigné. Le garde-fou doit donc déjà
+    // être actif à ce moment-là, sinon NullReferenceException à l'ouverture des réglages.
+    private bool _initializing = true;
     private bool _refreshingDevices;
 
     public SettingsWindow(
