@@ -152,3 +152,171 @@ Si (et seulement si) la mesure donne `X < 0,02`, j'implémenterais un réglage m
 Je ne l'active pas sans ton accord et sans la mesure. Le construire à l'aveugle
 contredirait « dans le doute, ne corrige pas » et alourdirait le chemin audio critique
 pour un gain non prouvé.
+
+---
+
+## Phase A — Ce qui est livré
+
+**Statut : A1 → A5 livrés, verts (build + 44 tests). A6 reporté (voir plus bas).**
+
+### Fichiers touchés
+
+| Fichier | Action |
+|---|---|
+| `Core/TranscriptPostProcessor.cs` | **créé** — wrapper des couches (exact / fuzzy / hésitations) |
+| `Services/FuzzyVocabularyService.cs` | **créé** — matching fuzzy normalisé + Levenshtein borné |
+| `Core/HesitationFilter.cs` | **créé** — retrait « euh / heu / hum » isolés |
+| `Models/Settings.cs` | +`enum TranscriptionMode`, +`DefaultMode`, +`RemoveHesitations`, +`TechnicalTerms` + seed |
+| `Core/TranscriptionSession.cs` | bloc §9.6 remplacé par l'appel wrapper ; +param `mode` sur `TryStart` |
+| `Core/DictationBroker.cs` | les sessions MCP passent `mode: Prompt` |
+| `Services/SettingsService.cs` | `Sanitize` nettoie/déduplique `TechnicalTerms` |
+| `UI/SettingsWindow.xaml(.cs)` | mode + hésitations + termes techniques (onglet Vocabulaire) |
+| `VoxLocal.csproj` | `<Compile Remove="Tests\**">` (le projet racine globalise `**/*.cs`) |
+| `Tests/` | **créé** — xUnit isolé, exclu du build de prod et de l'installeur |
+| `Services/VocabularyService.cs` | **inchangé** (réutilisé tel quel) |
+
+### Le pipeline (cible du plan, réalisée)
+
+```
+redécodage intégral → texte
+  └─ TranscriptPostProcessor.Process(text, mode, settings, out report)
+       ├─ exact (VocabularyService.Apply)   — TOUS les modes
+       ├─ fuzzy technique                    — mode Prompt, si TechnicalTerms non vide
+       └─ retrait hésitations                — mode Prompt, si RemoveHesitations = true
+            └─ _history.Add → injection
+```
+
+### Comment activer / tester (sans micro)
+
+```powershell
+$dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
+Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
+& $dotnet build VoxLocal.csproj -c Release --no-restore     # doit être vert
+& $dotnet test Tests/VoxLocal.Tests.csproj -c Release       # 44 tests verts
+```
+
+Réglages (onglet **Vocabulaire**) : mode par défaut, case « Retirer les hésitations »,
+liste des termes techniques. Tout est persisté dans `settings.json` à chaque changement.
+
+---
+
+## Décisions autonomes + justifications (à relire — certaines touchent le comportement)
+
+> Ces choix relèvent des « détails techniques » que tu m'as délégués, **mais** deux
+> d'entre eux effleurent tes décisions n° 1/n° 2 : je les ai tranchés dans le sens
+> **« préserve le comportement d'aujourd'hui »** (ta règle) et je te les signale pour
+> veto éventuel.
+
+1. **Retrait des hésitations : défaut OFF.** Le plan le voit actif en mode Prompt, mais
+   l'activer par défaut *altère la sortie actuelle* (les « euh » disparaîtraient) → c'est
+   ta **décision n° 2**, et ta règle « tout nouveau réglage défaut = préserve le
+   comportement d'aujourd'hui » impose OFF. J'ai donc livré le mécanisme + le réglage,
+   **défaut OFF**. Le garde-fou de non-régression (« Prompt sans nouveau terme = sortie
+   identique ») ne tient que si ce retrait est OFF — le test le prouve. **Si tu veux le
+   défaut ON, dis-le : c'est un one-liner (`RemoveHesitations = true`) + ajuster le test.**
+
+2. **Seed des termes techniques : fortement trié pour la sécurité.** Le seed suggéré au
+   plan (`git rebase`, `async await`, `Claude Code`, `pull request`, `MCP`, `npm`…)
+   contient des termes **dangereux en fuzzy** : leur voisin français est à distance 1-2.
+   J'ai exclu du seed par défaut :
+
+   | Terme écarté | Voisin français | Distance | Conséquence si gardé |
+   |---|---|---|---|
+   | `await` | **avait** | 1 | « il avait » → « il await » |
+   | `code` | **coder** | 1 | « il faut coder » → « il faut code » |
+   | `Claude` | **chaude** | 1 | « eau chaude » → « eau Claude » |
+   | `commit` | **commet** | 1 | « il commet » → « il commit » |
+   | `merge` | **marge** | 1 | (déjà une règle exacte de l'user) |
+   | `Linux` | **lieux** | 1 | « les lieux » → « les Linux » |
+   | `request` | **requête** | 2 | « une requête » → « une request » |
+   | `base` (via rebase, protégé) | **base** | 2 | protégé par le seuil ≤1 |
+
+   Seed livré (long, distinctif, **aucun voisin français proche**) :
+   `TypeScript, JavaScript, Parakeet, VoxLocal, useState, Kubernetes, rebase`.
+   Le seed n'est injecté **que pour une nouvelle installation** (`CreateDefault`) : un
+   `settings.json` existant garde sa liste vide → **aucune régression pour toi**.
+   L'UI prévient l'utilisateur d'éviter les termes proches du français.
+
+3. **Fuzzy : seuils conservateurs (≤ 1 pour 4-6 car., ≤ 2 pour ≥ 7).** Volontairement.
+   Les tests montrent qu'ils protègent « base », « comité », « commet », « lieux ». Ils
+   ont un **coût assumé** : le cas emblématique du plan **« ribeïse » → « rebase » (distance
+   d'édition = 3) n'est PAS corrigé**. Le rendre corrigeable exigerait un seuil qui
+   accepterait aussi des collisions françaises à distance 2-3 (« base » → « rebase »,
+   « requête » → « request »). Conformément au garde-fou « abîmer du texte correct est
+   PIRE », j'ai **choisi la sûreté**. Pour un mot systématiquement mal transcrit comme
+   « ribeïse », **l'outil juste est une règle EXACTE** (`ribeïse → rebase`), déjà
+   disponible. Documenté par un test explicite.
+
+4. **Répétitions immédiates de mots : NON retirées** (le plan les listait). En français
+   elles abîment du texte correct : réfléchis (« nous nous préparons »), emphases (« très
+   très bien »), noms propres, nombres. Même derrière le réglage opt-in, le risque
+   « abîmer » est réel. **Reporté** (design allowlist noté ci-dessous). Seul le retrait
+   des « euh » isolés — sûr grâce aux limites de mot — est livré.
+
+5. **`TranscriptionMode.Prompt = 0`** (première valeur de l'enum) : défense en profondeur
+   — un `settings.json` où le champ manque retombe sur Prompt (= comportement historique),
+   même si la désérialisation ignorait l'initialiseur.
+
+6. **Fuzzy = mots simples uniquement.** Les termes multi-mots (`git rebase`) et l'exact
+   restent du ressort des **règles** de `VocabularyService` (qui gèrent déjà le multi-mot).
+   Un terme multi-mots saisi dans « Termes techniques » est ignoré par le fuzzy (testé).
+
+7. **Journalisation §10.3 respectée.** Le wrapper ne logge que des **comptes**
+   (`exacts=…, fuzzy=…, hésitations=…`), jamais le texte transcrit.
+
+---
+
+## 📋 Recette manuelle (à dérouler avec ton micro, §9 du plan)
+
+- [ ] **Non-régression.** Dicte une phrase FR normale en mode Prompt (défaut) →
+      **identique à avant**. (Le retrait des hésitations est OFF, aucun terme perso.)
+- [ ] **Fuzzy positif.** Ajoute/garde `rebase` ; dicte « fais un rebaze de la branche » →
+      « rebase ». Dicte « du typescrit » → « TypeScript ».
+- [ ] **Anti-régression FR.** Dicte « le comité se réunit » et « range ça dans la marge »
+      → **ni « commit » ni « merge »** (mots français intacts).
+- [ ] **`commit` correct.** Dicte « puis un commit » → « commit » **inchangé** (le modèle
+      le transcrit bien ; on ne le touche pas).
+- [ ] **Mode Littéral.** Bascule en Littéral, dicte du code (`useState`, `git`) →
+      **aucune correction fuzzy**, aucun mot mangé. (Les règles exactes, elles, s'appliquent.)
+- [ ] **Hésitations (opt-in).** Coche « Retirer les hésitations », dicte « euh je pense euh
+      que oui » → « je pense que oui ». Dicte « euhorie » → **intact**.
+- [ ] **Persistance.** Ajoute un terme technique, ferme/rouvre les réglages → **présent**.
+      Change le mode par défaut → **conservé**.
+- [ ] **Phase 0 (rappel).** Déroule la *recette de mesure RMS* plus haut avant de conclure
+      quoi que ce soit sur le micro.
+
+---
+
+## Risques / points en suspens
+
+1. **Défaut du retrait d'hésitations (décision n° 2)** — livré OFF pour la non-régression ;
+   à toi de dire si tu le veux ON par défaut.
+2. **Seed par défaut actif sur les nouvelles installs** — fuzzy déclenché d'emblée pour un
+   nouvel utilisateur. Seed trié pour être sûr, mais **je n'ai pas pu le valider au micro**.
+   Si tu préfères un seed **vide** par défaut (opt-in total), c'est une ligne à retirer.
+3. **« ribeïse » non corrigé** — choix de sûreté assumé ; règle exacte comme échappatoire.
+4. **Micro (Phase 0)** — verdict « rien à corriger à l'aveugle » **conditionné à ta mesure
+   RMS**. Le vrai levier reste peut-être un casque micro.
+5. **UI non exécutée** — le XAML **compile** ; le rendu visuel et la persistance sont dans
+   la recette manuelle (je ne peux pas piloter la fenêtre ici).
+6. **Fuzzy mono-mot** — « use state » (deux mots) ne devient pas « useState ». Contournement :
+   règle exacte. Le contexte auto (A6) adresserait mieux ce genre de cas.
+
+---
+
+## A6 — Contexte auto : REPORTÉ au lot 17 (design)
+
+Non livré ce soir : le maillon dur n'est pas le fuzzy (déjà là) mais **détecter le repo de
+l'application cible** depuis une fenêtre au premier plan quelconque (VS Code, terminal…),
+ce qui demande du Win32/WMI fragile (process de la fenêtre → répertoire de travail), plus
+risqué que rentable dans une nuit courte. Injecter des noms de fichiers en termes fuzzy
+éphémères **peut abîmer du texte** s'ils sont courts ou proches du français → à border
+soigneusement. Design retenu pour le lot 17 :
+
+- Résoudre le dossier de travail de la fenêtre cible (titre de fenêtre → chemin, ou
+  process → `GetCurrentDirectory` via WMI), avec repli silencieux si indéterminé.
+- En dériver des **cibles fuzzy éphémères** (jamais persistées, mode Prompt) : **branche
+  git**, **noms de fichiers ≥ 5 car. et sans voisin français**, quelques **symboles**
+  fréquents. Réutiliser `FuzzyVocabularyService.Apply` en lui passant `TechnicalTerms ∪
+  contexte` — l'algorithme est déjà prêt, il ne manque que la source des termes.
+- Garde-fou identique : seuils stricts, ≥ 4 car., tout journalisé en compte.
