@@ -115,7 +115,10 @@ public partial class SettingsWindow : Window
             HistoryMaxBox.Text = s.History.MaxEntries.ToString();
             ModelDirBox.Text = SpeechEngine.Validate().ModelDir ?? SpeechEngine.ModelsRoot;
 
+            DefaultModeCombo.SelectedIndex = (int)s.Transcription.DefaultMode;   // Prompt=0, Literal=1
+            RemoveHesitationsBox.IsChecked = s.Transcription.RemoveHesitations;
             RefreshVocabularyList();
+            RefreshTechTermList();
 
             UpdateDeviceControlsForState(_state.State);
         }
@@ -346,6 +349,20 @@ public partial class SettingsWindow : Window
 
     private void OnResetPositionClick(object sender, RoutedEventArgs e) => _badge.ResetPosition();
 
+    // ─── Post-traitement : mode + hésitations (lot 16, §3/§A3) ───────────────
+
+    private void OnPostProcessChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var t = _settings.Current.Transcription;
+        // DefaultModeCombo : index 0 = Prompt, 1 = Littéral (aligné sur l'enum).
+        t.DefaultMode = DefaultModeCombo.SelectedIndex == 1
+            ? TranscriptionMode.Literal
+            : TranscriptionMode.Prompt;
+        t.RemoveHesitations = RemoveHesitationsBox.IsChecked == true;
+        _settings.Save();
+    }
+
     // ─── Vocabulaire (§9.6) ──────────────────────────────────────────────────
 
     private void RefreshVocabularyList()
@@ -378,6 +395,39 @@ public partial class SettingsWindow : Window
         _settings.Current.Vocabulary.Rules.Remove(rule);
         _settings.Save();
         RefreshVocabularyList();
+    }
+
+    // ─── Termes techniques (fuzzy, lot 16 §A2) ───────────────────────────────
+
+    private void RefreshTechTermList()
+    {
+        TechTermList.Items.Clear();
+        foreach (var term in _settings.Current.Vocabulary.TechnicalTerms)
+            TechTermList.Items.Add(new ListBoxItem { Content = term, Tag = term });
+    }
+
+    private void OnTechTermAddClick(object sender, RoutedEventArgs e)
+    {
+        var term = TechTermBox.Text.Trim();
+        if (term.Length == 0) return;
+
+        var terms = _settings.Current.Vocabulary.TechnicalTerms;
+        // un seul exemplaire par terme (insensible à la casse) : le nouveau remplace l'ancien
+        terms.RemoveAll(t => string.Equals(t, term, StringComparison.OrdinalIgnoreCase));
+        terms.Add(term);
+        _settings.Save();
+        RefreshTechTermList();
+        TechTermBox.Clear();
+        TechTermBox.Focus();
+    }
+
+    private void OnTechTermRemoveClick(object sender, RoutedEventArgs e)
+    {
+        if ((TechTermList.SelectedItem as ListBoxItem)?.Tag is not string term) return;
+        _settings.Current.Vocabulary.TechnicalTerms.RemoveAll(
+            t => string.Equals(t, term, StringComparison.OrdinalIgnoreCase));
+        _settings.Save();
+        RefreshTechTermList();
     }
 
     // ─── Avancé (§9.5) ───────────────────────────────────────────────────────

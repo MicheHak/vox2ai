@@ -87,22 +87,58 @@
         </TabItem>
 
         <TabItem Header="Vocabulaire">
-            <StackPanel Margin="14">
-                <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,0,0,10"
-                           Text="Corrige les mots que le modèle transcrit mal — typiquement les mots anglais dans une phrase française (« marge » → « merge ») ou vos noms propres. Remplacement de mots entiers, sans distinction de casse, appliqué au texte final juste avant l'insertion." />
-                <TextBlock Text="Nouvelle règle" FontWeight="SemiBold" Margin="0,0,0,4" />
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                    <TextBox x:Name="VocabFromBox" Width="170" Padding="4,2"
-                             ToolTip="Ce que le modèle écrit (ex. : marge)" />
-                    <TextBlock Text="  →  " VerticalAlignment="Center" />
-                    <TextBox x:Name="VocabToBox" Width="170" Padding="4,2"
-                             ToolTip="Ce que vous vouliez dire (ex. : merge)" />
-                    <Button Content="Ajouter" Padding="10,2" Margin="10,0,0,0" Click="OnVocabAddClick" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="14">
+
+                    <!-- Lot 16 (§3) : mode de post-traitement -->
+                    <TextBlock Text="Mode de post-traitement par défaut" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <ComboBox x:Name="DefaultModeCombo" Width="360" HorizontalAlignment="Left"
+                              SelectionChanged="OnPostProcessChanged">
+                        <ComboBoxItem Content="Prompt — parler à un agent / prose (corrections actives)" />
+                        <ComboBoxItem Content="Littéral — dicter du code (remplacements exacts seuls)" />
+                    </ComboBox>
+                    <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,2,0,10"
+                               Text="En mode Littéral, seules les corrections exactes ci-dessous s'appliquent : ni correction approximative, ni retrait d'hésitations (utile pour dicter des identifiants comme useState ou git)." />
+
+                    <CheckBox x:Name="RemoveHesitationsBox" Content="Retirer les hésitations (« euh », « heu », « hum ») — mode Prompt"
+                              Checked="OnPostProcessChanged" Unchecked="OnPostProcessChanged" />
+                    <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,2,0,10"
+                               Text="Désactivé par défaut : la sortie reste identique à aujourd'hui. Une fois activé, retire les « euh » isolés (jamais « euhorie » ni « heureux »)." />
+
+                    <Separator Margin="0,4,0,12" />
+
+                    <!-- Corrections exactes (existant, tous modes) -->
+                    <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,0,0,10"
+                               Text="Corrige les mots que le modèle transcrit mal — typiquement les mots anglais dans une phrase française (« marge » → « merge ») ou vos noms propres. Remplacement de mots entiers, sans distinction de casse, appliqué au texte final juste avant l'insertion. Actif dans les deux modes." />
+                    <TextBlock Text="Nouvelle correction exacte" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBox x:Name="VocabFromBox" Width="150" Padding="4,2"
+                                 ToolTip="Ce que le modèle écrit (ex. : marge)" />
+                        <TextBlock Text="  →  " VerticalAlignment="Center" />
+                        <TextBox x:Name="VocabToBox" Width="150" Padding="4,2"
+                                 ToolTip="Ce que vous vouliez dire (ex. : merge)" />
+                        <Button Content="Ajouter" Padding="10,2" Margin="10,0,0,0" Click="OnVocabAddClick" />
+                    </StackPanel>
+                    <ListBox x:Name="VocabList" Height="130" />
+                    <Button Content="Supprimer la correction sélectionnée" Padding="10,2" Margin="0,8,0,0"
+                            HorizontalAlignment="Left" Click="OnVocabRemoveClick" />
+
+                    <Separator Margin="0,14,0,12" />
+
+                    <!-- Lot 16 (§A2) : termes techniques (fuzzy, mode Prompt) -->
+                    <TextBlock Text="Termes techniques (correction approximative)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock TextWrapping="Wrap" Foreground="DimGray" Margin="0,0,0,8"
+                               Text="Forme canonique d'un mot technique (ex. : TypeScript, rebase, Parakeet). En mode Prompt, un mot proche (≥ 4 lettres) est corrigé vers cette forme (« rebaze » → « rebase »). Seuils volontairement stricts pour ne jamais abîmer un mot français correct. Évitez les termes proches d'un mot français (await ≈ avait, code ≈ coder)." />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBox x:Name="TechTermBox" Width="220" Padding="4,2"
+                                 ToolTip="Forme canonique (ex. : TypeScript)" />
+                        <Button Content="Ajouter" Padding="10,2" Margin="10,0,0,0" Click="OnTechTermAddClick" />
+                    </StackPanel>
+                    <ListBox x:Name="TechTermList" Height="120" />
+                    <Button Content="Supprimer le terme sélectionné" Padding="10,2" Margin="0,8,0,0"
+                            HorizontalAlignment="Left" Click="OnTechTermRemoveClick" />
                 </StackPanel>
-                <ListBox x:Name="VocabList" Height="230" />
-                <Button Content="Supprimer la règle sélectionnée" Padding="10,2" Margin="0,8,0,0"
-                        HorizontalAlignment="Left" Click="OnVocabRemoveClick" />
-            </StackPanel>
+            </ScrollViewer>
         </TabItem>
 
         <TabItem Header="Badge">
