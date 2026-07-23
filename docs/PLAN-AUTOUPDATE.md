@@ -1,8 +1,24 @@
 # PLAN — Installeur léger, modèle téléchargé au 1ᵉʳ lancement, et mises à jour automatiques
 
-> **Statut : PLAN, non implémenté.** Aucun code n'est modifié tant que ce plan n'est pas validé.
-> Rédigé le 23/07/2026. Suit la règle n°1 du projet : **on documente dans la spec AVANT de coder** (voir Phase 0).
+> **Statut (23/07/2026) : Phases 1 et 2-intégration FAITES, mergées dans `main`, poussées.** Reste = **rendre l'auto-update réel** (voir « Point de reprise » ci-dessous). Signature **reportée** (utilisateur unique).
 > Objectif utilisateur : *« que ce soit simple, que l'utilisateur n'ait rien à faire »* — installeur léger, le modèle se télécharge tout seul, le logiciel se met à jour tout seul.
+
+---
+
+## Point de reprise — prochaine session (turnkey)
+
+**Déjà fait & prouvé :** installeur léger 72 Mo + modèle au 1ᵉʳ lancement (Phase 1) ; intégration Velopack + auto-update **validé end-to-end en test local** (Phase 2). Release GitHub `v1.0.0` publiée avec l'installeur **Inno** (donc pas encore d'auto-update pour les téléchargeurs). Contexte complet : `CLAUDE.md` « État actuel » + §5 Phases ci-dessous.
+
+**But de la reprise :** publier la version **Velopack** pour que l'auto-update fonctionne réellement (usage perso, signature reportée).
+
+1. **Construire l'installeur Velopack** : `.\scripts\build-velopack.ps1 -Version 1.0.0` (packId `VoxLocal` ; sortie `installer\velopack-releases\`). vpk déjà installé (voir `CLAUDE.md`).
+2. **⚠️ Régler l'emplacement du modèle** : packId `VoxLocal` ⇒ Velopack gère `%LocalAppData%\VoxLocal`, où vit `\models`. Vérifier qu'install / update / **désinstall** cohabitent avec `\models` **sans l'effacer** (sinon : déplacer `SpeechEngine.ModelsRoot` hors de la racine Velopack, ou assumer que la désinstall retélécharge). À décider + tester avant diffusion.
+3. **Publier le flux Velopack** sur la release `v1.0.0` : `vpk upload github` (repo `MicheHak/SpeachToText`, `gh` authentifié) OU attacher les assets de `installer\velopack-releases\` (RELEASES, releases.win.json, *.nupkg) à la release. Rappel : `App.UpdateFeedUrl` = `.../releases/latest/download` → les fichiers de flux doivent être à cette URL.
+4. **Réinstaller** avec `VoxLocal-win-Setup.exe` ; confirmer dans le journal « aucune nouvelle version » (⇒ `IsInstalled` vrai + flux joignable).
+5. **Test réel** : `build-velopack.ps1 -Version 1.0.1` + upload → l'app installée doit détecter, télécharger et appliquer 1.0.1 à la fermeture.
+6. **Plus tard (non bloquant)** : migrer les 3 comportements Inno (VC++, démarrage Windows, désinstall), retirer Inno Setup. Signature reportée.
+
+**Pièges vécus :** ne PAS lancer le Setup Velopack via `Start-Process -Wait` (bloque) — lancer sans `-Wait` puis sonder ; l'install réussit quand même. L'auto-update ne s'applique qu'à une **sortie propre** (`App.ExitApplication`), pas à un `Stop-Process` ; pour tester l'apply hors UI : `%LocalAppData%\<PackId>\Update.exe apply --norestart -p <nupkg>`.
 
 ---
 
