@@ -123,16 +123,18 @@ Au démarrage, l'application tente d'acquérir un `Mutex` nommé `Local\VoxLocal
 
 > **Changement v1.2 (commercialisation, 23/07/2026).** La v1.0–v1.1 **embarquait** le modèle dans l'installeur (~505 Mo). Pour la préparation à la vente, le modèle **n'est plus embarqué** : l'installeur ne contient que l'exécutable (~77 Mo) et le modèle est **téléchargé au premier lancement**. Justification : installeur léger ; prérequis de l'auto-update Velopack (ne pas repackager 650 Mo à chaque version) ; ouverture de la mise à jour du modèle à distance. Détails : `docs/PLAN-AUTOUPDATE.md` ; contexte : `docs/COMMERCIALISATION.md`. **Contrepartie assumée** : un état intermédiaire existe désormais (application installée, modèle en cours de téléchargement au premier lancement) — couvert par l'écran §3.4.
 
-Emplacement après téléchargement (inchangé) :
+> **Correction v1.2 (auto-update, 23/07/2026).** Le modèle est désormais stocké **hors** de la racine que Velopack possède. Avec le packId `VoxLocal`, Velopack gère entièrement `%LOCALAPPDATA%\VoxLocal` (install, mises à jour et **désinstallation** — cette dernière efface toute la racine). Y laisser le modèle l'exposait à une suppression à la désinstallation (et à l'ancien uninstaller Inno, qui fait un `DelTree` de ce dossier). Le modèle vit donc dans un dossier **voisin** : `%LOCALAPPDATA%\VoxLocalData\models`. Il survit ainsi à install / update / désinstallation du logiciel. `SpeechEngine.MigrateLegacyModelIfNeeded` déplace une fois pour toutes un modèle laissé à l'ancien emplacement (renommage instantané, aucun retéléchargement). Détails : `docs/PLAN-AUTOUPDATE.md` ; journal : Annexe D.
+
+Emplacement après téléchargement :
 
 ```
-%LOCALAPPDATA%\VoxLocal\models\parakeet-tdt-0.6b-v3-int8\
+%LOCALAPPDATA%\VoxLocalData\models\parakeet-tdt-0.6b-v3-int8\
 ```
 
 Le modèle VAD **`silero_vad.onnx`** (licence MIT, environ 2 Mo) est téléchargé au même moment :
 
 ```
-%LOCALAPPDATA%\VoxLocal\models\silero_vad.onnx
+%LOCALAPPDATA%\VoxLocalData\models\silero_vad.onnx
 ```
 
 **Confidentialité : la seule requête réseau est le téléchargement (public) du modèle, au premier lancement ou lors d'un retéléchargement explicite.** Aucune donnée utilisateur — voix, audio, texte transcrit — n'est jamais envoyée. La promesse se formule « votre voix ne quitte jamais votre PC ».
@@ -1460,6 +1462,7 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 |---|---|---|
 | 21 | Installeur allégé : le modèle n'est plus embarqué (~505 Mo → ~77 Mo) mais **téléchargé au premier lancement** via un écran dédié (`ModelDownloadWindow`). Prérequis de l'auto-update et de la MAJ de modèle à distance. **Contrepartie** : attente au premier lancement, connexion réseau requise à ce moment | §3.2, §3.3, §3.4, §5.8, §12, §13 |
 | 22 | **Auto-update Velopack — intégration applicative faite** (paquet `Velopack` 1.2.0, hook `Program.Main`, `UpdateService`, réglage `CheckForUpdates`, application à la fermeture). Reste : packaging `vpk` (remplace Inno Setup) + publication GitHub Releases ; Phase 3 (modèle à distance) | §12.5, `docs/PLAN-AUTOUPDATE.md` |
+| 23 | **Auto-update RÉEL (23/07/2026)** : flux Velopack publié sur GitHub Releases (`v1.0.0` + `v1.0.1`, `vpk upload github`) ; boucle complète prouvée de bout en bout sur cette machine (1.0.0 → détecte 1.0.1 → télécharge le delta de 160 Ko → applique → rouvre en 1.0.1). **Emplacement du modèle déplacé** hors de la racine Velopack (`%LOCALAPPDATA%\VoxLocal` → `%LOCALAPPDATA%\VoxLocalData\models`) pour survivre à install/update/désinstall ; migration auto (`SpeechEngine.MigrateLegacyModelIfNeeded`). Reste : retirer l'install Inno (uninstaller devenu dangereux — `DelTree` de la racine Velopack), migrer « démarrer avec Windows » / VC++, signer | §3.2, §12.5, `docs/PLAN-AUTOUPDATE.md` |
 
 ## Annexe E — Positionnement face à Superwhisper
 

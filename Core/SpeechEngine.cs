@@ -48,9 +48,52 @@ public sealed class SpeechEngine : IDisposable
     /// <summary>Levé (sur le thread de chargement) à la fin de la tentative de chargement.</summary>
     public event Action<bool>? LoadCompleted;
 
+    // §3.2 (correction v1.2, auto-update) : le modèle vit HORS de la racine que
+    // Velopack possède (%LOCALAPPDATA%\VoxLocal, packId « VoxLocal »). Sinon une
+    // désinstallation Velopack — ou l'ancien uninstaller Inno (DelTree du dossier) —
+    // effacerait les 650 Mo. Placé dans un dossier voisin, il survit à
+    // install / update / désinstallation du logiciel.
     public static string ModelsRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "VoxLocalData", "models");
+
+    /// <summary>Ancien emplacement (v1.0.0 Inno), à l'intérieur de la racine Velopack.</summary>
+    private static string LegacyModelsRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VoxLocal", "models");
+
+    /// <summary>
+    /// §3.2 : déplace une seule fois le modèle de l'ancien emplacement (sous la racine
+    /// Velopack) vers le nouveau, hors de cette racine. Même volume ⇒ renommage
+    /// instantané, aucun retéléchargement. Idempotent ; ne jette jamais (§13).
+    /// </summary>
+    public static void MigrateLegacyModelIfNeeded(Logger? log = null)
+    {
+        try
+        {
+            var legacy = LegacyModelsRoot;
+            var target = ModelsRoot;
+            if (string.Equals(legacy, target, StringComparison.OrdinalIgnoreCase)) return;
+            if (!Directory.Exists(legacy)) return;
+
+            if (Directory.Exists(target))
+            {
+                // déjà migré si le nouvel emplacement contient un modèle
+                if (Directory.EnumerateFileSystemEntries(target).Any()) return;
+                Directory.Delete(target);   // vide ⇒ on peut le remplacer par le Move
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.Move(legacy, target);
+            log?.Info("Modèle déplacé hors de la racine Velopack (§3.2, migration auto-update).");
+        }
+        catch (Exception ex)
+        {
+            // §13 : un échec de migration ne doit pas empêcher l'app de démarrer ;
+            // au pire, le modèle sera retéléchargé au nouvel emplacement.
+            log?.Warn($"Migration du modèle impossible : {ex.Message}");
+        }
+    }
 
     /// <summary>Résolution par motif (§3.5) — jamais de noms codés en dur.</summary>
     public static ModelPaths? ResolveModelPaths(string modelDir)

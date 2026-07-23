@@ -12,10 +12,11 @@ Tout est **mergé dans `main`** (branche `auto-update` fusionnée en fast-forwar
 
 - **Audit de commercialisation** → `docs/COMMERCIALISATION.md` : licences = feu vert (modèle Parakeet CC-BY-4.0, VAD MIT, sherpa-onnx Apache-2.0, NuGet/.NET MIT → usage commercial OK, seule obligation = fichier d'attributions). Couvre aussi signature de code (Certum ~150 €/an), distribution (Merchant of Record : Paddle/Gumroad), clés de licence offline, juridique.
 - **Installeur léger** (§3.2) : le modèle **n'est plus embarqué** (installeur ~72 Mo au lieu de 505). Il est **téléchargé au premier lancement** via `UI/ModelDownloadWindow` + `App.EnsureModelThenLoad` (réutilise `Services/ModelDownloader`, ex-« secours »).
-- **Auto-update Velopack** (§12.5) : `Services/UpdateService` + hook `VelopackApp.Build().Run()` en tête de `Program.Main` + réglage `Behavior.CheckForUpdates`. Vérifie/télécharge en fond, applique à la fermeture sans redémarrage forcé. **Mécanisme prouvé en test local end-to-end.**
-- **Release publiée** : `github.com/MicheHak/SpeachToText`, tag `v1.0.0`, installeur Inno attaché. ⚠️ **L'auto-update n'est PAS encore actif pour les téléchargeurs** — cette release contient l'installeur **Inno** (pas le flux Velopack), et un installeur Inno ne s'auto-update pas.
+- **Auto-update Velopack** (§12.5) : `Services/UpdateService` + hook `VelopackApp.Build().Run()` en tête de `Program.Main` + réglage `Behavior.CheckForUpdates`. Vérifie/télécharge en fond, applique à la fermeture sans redémarrage forcé.
+- **Auto-update RÉEL et prouvé** (23/07/2026, soir) : flux Velopack **publié sur GitHub Releases** (`v1.0.0` + `v1.0.1`, via `vpk upload github`). Boucle complète démontrée de bout en bout sur cette machine : 1.0.0 installée → détecte 1.0.1 → télécharge le **delta (~160 Ko)** → applique → rouvre en 1.0.1. `App.UpdateFeedUrl` = `.../releases/latest/download` (source web Velopack ; `releases.win.json` + nupkg servis à cette URL).
+- **Emplacement du modèle déplacé** (§3.2) : `SpeechEngine.ModelsRoot` = `%LOCALAPPDATA%\VoxLocalData\models` — **hors** de la racine que Velopack possède (`%LOCALAPPDATA%\VoxLocal`), pour survivre à install/update/**désinstall**. Migration auto une-fois via `SpeechEngine.MigrateLegacyModelIfNeeded` (appelée dans `App.EnsureModelThenLoad`).
 
-**Reste à faire (voir `docs/PLAN-AUTOUPDATE.md`)** : migrer 3 comportements d'Inno vers Velopack (vérif VC++, « démarrer avec Windows », nettoyage désinstall), décider l'emplacement du modèle vs racine Velopack `%LocalAppData%\VoxLocal`, retirer Inno, **signer** (certificat Certum), et **publier le flux Velopack** (`vpk upload github`) pour activer les MAJ automatiques côté utilisateurs.
+**Reste à faire (voir `docs/PLAN-AUTOUPDATE.md`)** : **retirer l'ancienne install Inno** — ⚠️ son uninstaller est devenu **dangereux** (`DelTree` de `%LOCALAPPDATA%\VoxLocal`, qui est maintenant la racine Velopack) : le retirer chirurgicalement, pas via son uninstaller. Repointer la clé Run « démarrer avec Windows » (pointe encore vers l'exe Inno) vers le stub Velopack. Puis migrer vérif VC++ + « démarrer avec Windows » dans l'app, et **signer** (certificat Certum).
 
 ## Règle n° 1 : la spec est normative
 
@@ -54,13 +55,13 @@ Il n'y a **pas de suite de tests automatisés**. La validation se fait par :
 ```powershell
 # Transcription d'un WAV sans micro ni UI (sortie dans un fichier texte)
 .\bin\Release\net8.0-windows\win-x64\VoxLocal.exe --transcribe `
-  "$env:LOCALAPPDATA\VoxLocal\models\sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8\test_wavs\fr.wav" sortie.txt
+  "$env:LOCALAPPDATA\VoxLocalData\models\sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8\test_wavs\fr.wav" sortie.txt
 
 # Journal du jour — transitions d'état, métriques, RMS micro, gain AGC ; JAMAIS de texte transcrit
 Get-Content "$env:LOCALAPPDATA\VoxLocal\logs\voxlocal-$(Get-Date -Format 'yyyy-MM-dd').log"
 ```
 
-Emplacements de données : modèle dans `%LOCALAPPDATA%\VoxLocal\models\` (~650 Mo, **hors git**, **téléchargé au 1er lancement** — §3.2 ; `installer/payload/models/` n'est **plus embarqué** dans l'installeur, il ne sert plus qu'au test local `build.ps1 -DeployModel`) ; réglages dans `%APPDATA%\VoxLocal\settings.json` ; historique dans `%APPDATA%\VoxLocal\history.json`.
+Emplacements de données : modèle dans `%LOCALAPPDATA%\VoxLocalData\models\` (~650 Mo, **hors git**, **hors racine Velopack** — §3.2, pour survivre à la désinstall ; **téléchargé au 1er lancement** ; `installer/payload/models/` n'est **plus embarqué** dans l'installeur, il ne sert plus qu'au test local `build.ps1 -DeployModel`) ; réglages dans `%APPDATA%\VoxLocal\settings.json` ; historique dans `%APPDATA%\VoxLocal\history.json`.
 
 Particularités de cette machine :
 - `curl.exe` échoue en TLS sans `--ssl-no-revoke`.

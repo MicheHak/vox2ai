@@ -174,6 +174,9 @@ public partial class App : Application
     /// </summary>
     private void EnsureModelThenLoad()
     {
+        // §3.2 : migrer le modèle hors de la racine Velopack si nécessaire (auto-update).
+        SpeechEngine.MigrateLegacyModelIfNeeded(_log);
+
         if (SpeechEngine.Validate().IsValid)
         {
             StartModelLoad();
