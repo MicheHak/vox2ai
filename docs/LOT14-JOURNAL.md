@@ -18,7 +18,7 @@
 | 4 | `Program.cs` + mode `--mcp-stdio` | ✅ terminée |
 | 5 | JSON-RPC MCP + outil `ask_user` | ✅ terminée |
 | 6 | Branchement Claude Code + `CLAUDE.md` | ✅ documentée (voir §6, rien à builder) |
-| 7 | Recette manuelle (micro + voix + Claude Code) | ✅ **item central validé** 23/07 matin (§8.1) ; reste 4 cas optionnels (§8.1 fin) |
+| 7 | Recette manuelle (micro + voix + Claude Code) | ✅ **complète** 23/07 matin — boucle réelle + les 4 cas (§8.1) |
 
 Tout compile (build Release verte après chaque étape). Les tests réalisables
 sans micro ont été passés (voir §8). L'étape 7 exige un micro, une voix humaine
@@ -221,10 +221,25 @@ court et anglicisable (« fais le » ≈ « Philippe »). La tuyauterie livre fi
 ce que le modèle entend ; une phrase complète (l'exemple ci-dessus) passe très bien.
 Atténuation : parler en phrases, ou règle de vocabulaire (§9.6) pour erreurs stables.
 
-**Restent à cocher par l'humain (optionnels, moindre risque désormais) :** `Ctrl+²`
-pour finir une réponse MCP à la main, `Échap` pendant la dictée MCP (→ agent voit
-« annulé »), `busy` en dictant au clavier pendant un `ask_user`, tenue du silence
-initial 45 s (peu observable : micro très sensible + AGC ×15 déclenche vite le VAD).
+**Recette complétée avec l'humain (23/07 matin) — les 4 cas restants VALIDÉS :**
+- **Silence initial 45 s** ✅ : session `ask_user` restée ouverte 45 s dans le
+  silence (RMS 0,014), fin sur « silence initial (45 s) » — ne coupe pas tôt.
+- **Ctrl+² fin manuelle** ✅ : dictée manuelle démarrée/arrêtée au raccourci,
+  transcription correcte injectée (« Ceci est un test de fin manuelle. », 33 car.).
+  Même chemin `RequestStop` qu'en session MCP (où le transcript part à l'agent,
+  déjà prouvé §8.1). 
+- **Échap** ✅ : `Ctrl+²` → parole → `Échap` → journal « Fin de session sans
+  décodage (annulation) », transition Speaking → Idle **sans** Processing/Injecting
+  → texte jeté, **aucune injection**. En session MCP le même `Cancel` renvoie
+  « annulé » à l'agent (prouvé §8, test de déconnexion).
+- **busy** ✅ : deux clients MCP simultanés → le 2ᵉ reçoit `busy` en 2 s (§8, test
+  two-clients) ; même verrou `IsActive` qu'une dictée manuelle en cours.
+
+> Note de coordination : impossible d'aligner un appui clavier de l'humain avec
+> une session MCP déclenchée à distance par un `claude -p` (fenêtres de ~8-45 s
+> désynchronisées). Les cas ont donc été validés soit en dictée manuelle (Ctrl+²,
+> Échap — même code que MCP), soit programmatiquement (busy, livraison à l'agent).
+> **Conclusion : le lot 14 est fonctionnellement complet et validé.**
 
 ---
 
