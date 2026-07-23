@@ -3,6 +3,7 @@
 // segments accumulés puis restitués en une seule fois (§5.6).
 using System.Diagnostics;
 using SherpaOnnx;
+using VoxLocal.Models;
 using VoxLocal.Services;
 
 namespace VoxLocal.Core;
@@ -40,6 +41,9 @@ public sealed class TranscriptionSession : IDisposable
     // comportement de la dictée manuelle inchangé.
     private int _initialSilenceMs = DefaultInitialSilenceTimeoutMs;
     private bool _forceAutoStop;   // force l'arrêt sur silence même si AutoStopEnabled=false (sessions MCP)
+    // lot 16 : mode de post-traitement de la session (§3). Résolu au démarrage depuis
+    // le paramètre optionnel de TryStart, ou à défaut TranscriptionSettings.DefaultMode.
+    private TranscriptionMode _mode = TranscriptionMode.Prompt;
 
     private readonly object _vadGate = new();
     private VoiceActivityDetector? _vad;
@@ -113,9 +117,12 @@ public sealed class TranscriptionSession : IDisposable
     /// lire la question). forceAutoStop : termine la session sur silence même si
     /// l'utilisateur a désactivé l'arrêt automatique (obligatoire pour les
     /// sessions MCP, sinon l'agent attend jusqu'à MaxSessionMs — piège n°3).
+    /// mode : mode de post-traitement du transcript (lot 16, §3) — null = défaut
+    /// utilisateur (TranscriptionSettings.DefaultMode). Les sessions MCP passent Prompt.
     /// </summary>
     public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
-                         int? initialSilenceTimeoutMs = null, bool forceAutoStop = false)
+                         int? initialSilenceTimeoutMs = null, bool forceAutoStop = false,
+                         TranscriptionMode? mode = null)
     {
         error = null;
         if (IsActive)
@@ -150,6 +157,7 @@ public sealed class TranscriptionSession : IDisposable
         _clipboardFallback = clipboardFallbackIfNoTarget;
         _initialSilenceMs = initialSilenceTimeoutMs ?? DefaultInitialSilenceTimeoutMs;
         _forceAutoStop = forceAutoStop;
+        _mode = mode ?? _settings.Current.Transcription.DefaultMode;
         lock (_segmentsGate) _segments.Clear();
         _decodeChain = Task.CompletedTask;
         _blockFill = 0;
@@ -551,17 +559,16 @@ public sealed class TranscriptionSession : IDisposable
             if (_cancelled)
                 text = "";
 
-            // §9.6 : vocabulaire personnel — appliqué au texte final, avant
-            // l'historique et l'injection (jamais le texte dans le journal)
+            // Lot 16 (§2) : post-traitement du texte final, avant l'historique et
+            // l'injection (jamais le texte dans le journal, §10.3). Le wrapper enchaîne
+            // vocabulaire exact (tous modes), fuzzy technique + retrait des hésitations
+            // (mode Prompt). En mode Prompt sans nouveau terme ni hésitation activée,
+            // la sortie est identique à l'ancien VocabularyService.Apply (non-régression).
             if (text.Length > 0)
             {
-                var rules = _settings.Current.Vocabulary.Rules;
-                if (rules.Count > 0)
-                {
-                    text = VocabularyService.Apply(text, rules, out int applied);
-                    if (applied > 0)
-                        _log.Info($"Vocabulaire : {applied} remplacement(s) appliqué(s).");
-                }
+                text = TranscriptPostProcessor.Process(text, _mode, _settings.Current, out var report);
+                if (report.HasChanges)
+                    _log.Info($"Post-traitement ({_mode}) : {report}.");
             }
 
             if (!_cancelled && text.Length > 0)

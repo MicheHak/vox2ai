@@ -88,8 +88,11 @@ public sealed class DictationBroker
                 await _dispatcher.InvokeAsync(() =>
                 {
                     if (_session.IsActive) { humanBusy = true; return; }
+                    // lot 16 (§3) : les sessions MCP parlent à un agent → mode Prompt
+                    // (vocabulaire exact + fuzzy technique + retrait des hésitations).
                     started = _session.TryStart(IntPtr.Zero, clipboardFallbackIfNoTarget: false,
-                        out error, initialSilenceTimeoutMs: McpInitialSilenceMs, forceAutoStop: true);
+                        out error, initialSilenceTimeoutMs: McpInitialSilenceMs, forceAutoStop: true,
+                        mode: VoxLocal.Models.TranscriptionMode.Prompt);
                 });
 
                 if (humanBusy)

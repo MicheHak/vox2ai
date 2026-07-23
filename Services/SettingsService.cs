@@ -120,5 +120,13 @@ public sealed class SettingsService
         s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.60, 1.00);
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
         s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
+
+        // Lot 16 (§A4) : termes techniques — retirer les entrées vides, dédupliquer
+        // (insensible à la casse, on garde la première graphie saisie).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        s.Vocabulary.TechnicalTerms = s.Vocabulary.TechnicalTerms
+            .Select(t => t?.Trim() ?? "")
+            .Where(t => t.Length > 0 && seen.Add(t))
+            .ToList();
     }
 }

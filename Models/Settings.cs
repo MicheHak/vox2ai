@@ -22,6 +22,20 @@ public sealed class Settings
         };
         // §9.3 : défaut = ProcessorCount / 2, borné 1..8
         s.Transcription.FinalThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+
+        // Lot 16 (§A2) : seed des termes techniques, injecté UNIQUEMENT pour une
+        // nouvelle installation (jamais rétro-appliqué à un settings.json existant).
+        // Seed DÉLIBÉRÉMENT restreint à des termes longs et distinctifs, SANS voisin
+        // français proche : le fuzzy ne doit jamais abîmer du français correct. Les
+        // termes courts ou homophones du français (await≈avait, code≈coder,
+        // request≈requête, commit≈commet, merge≈marge, Claude≈chaude, Linux≈lieux)
+        // sont VOLONTAIREMENT exclus du seed — voir docs/LOT16-JOURNAL.md (analyse
+        // de collisions). L'utilisateur reste libre d'en ajouter à ses risques.
+        s.Vocabulary.TechnicalTerms = new List<string>
+        {
+            "TypeScript", "JavaScript", "Parakeet", "VoxLocal",
+            "useState", "Kubernetes", "rebase",
+        };
         return s;
     }
 }
@@ -51,6 +65,21 @@ public sealed class AudioSettings
     public int SilenceDurationMs { get; set; } = 400;
 }
 
+/// <summary>
+/// Mode de post-traitement du transcript final (lot 16, §3 du PLAN-LOT16).
+/// <see cref="Prompt"/> (défaut) : on parle à un agent ou on rédige de la prose —
+/// on applique le vocabulaire exact, le fuzzy technique et le retrait des hésitations.
+/// <see cref="Literal"/> : on dicte du code / des identifiants — SEULES les règles
+/// exactes s'appliquent, jamais le fuzzy (il transformerait useState, git, TryStart).
+/// Prompt = 0 volontairement : un settings.json sans ce champ retombe sur Prompt,
+/// c'est-à-dire le comportement historique (le vocabulaire s'applique). Non-régression.
+/// </summary>
+public enum TranscriptionMode
+{
+    Prompt,
+    Literal,
+}
+
 public sealed class TranscriptionSettings
 {
     public int PartialIntervalMs { get; set; } = 400;
@@ -59,6 +88,15 @@ public sealed class TranscriptionSettings
     public bool LowMemoryMode { get; set; }
     public bool AutoStopEnabled { get; set; } = true;      // arrêt automatique mains libres (§4.4)
     public int AutoStopSilenceMs { get; set; } = 2000;
+
+    // Lot 16 (§3) : mode de post-traitement par défaut d'une nouvelle dictée.
+    // Prompt = comportement historique (le vocabulaire exact s'applique déjà aujourd'hui).
+    public TranscriptionMode DefaultMode { get; set; } = TranscriptionMode.Prompt;
+
+    // Lot 16 (§A3) : retrait des hésitations (« euh », « heu », « hum ») en mode Prompt.
+    // Défaut FALSE : aujourd'hui les « euh » ne sont PAS retirés → défaut = comportement
+    // actuel préservé (garde-fou de non-régression, décision n° 2 réservée à l'utilisateur).
+    public bool RemoveHesitations { get; set; }
 }
 
 public sealed class BadgeSettings
@@ -87,6 +125,12 @@ public sealed class HistorySettings
 public sealed class VocabularySettings
 {
     public List<VocabularyRule> Rules { get; set; } = new();
+
+    // Lot 16 (§A2) : termes techniques canoniques, corrigés en FUZZY (distance d'édition)
+    // en mode Prompt uniquement. Liste vide par défaut ici → un settings.json existant
+    // reste sans fuzzy (non-régression) ; le seed n'est injecté que pour une nouvelle
+    // installation via Settings.CreateDefault(). Voir FuzzyVocabularyService.
+    public List<string> TechnicalTerms { get; set; } = new();
 }
 
 public sealed class VocabularyRule

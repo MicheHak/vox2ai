@@ -36,4 +36,12 @@
     <Resource Include="Assets\end_sound.wav" />
   </ItemGroup>
 
+  <!-- Lot 16 : ce projet est à la racine et globalise **/*.cs. Le projet de tests
+       vit dans Tests\ avec son propre .csproj (xUnit) → l'exclure de la compilation
+       de production, sinon ses fichiers seraient avalés ici (et l'installeur ne
+       package de toute façon que VoxLocal.exe). -->
+  <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
+
 </Project>
