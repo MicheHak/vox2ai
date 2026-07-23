@@ -6,6 +6,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 VoxLocal est une application Windows (C# 12 / .NET 8 / WPF) de dictée vocale 100 % hors ligne — équivalent libre de Superwhisper — construite sur Parakeet TDT 0.6B v3 int8 via sherpa-onnx. La v1.0 est complète (tag `v1.0.0`).
 
+## État actuel (mis à jour le 23/07/2026)
+
+Tout est **mergé dans `main`** (branche `auto-update` fusionnée en fast-forward, poussée sur `origin`). Livré : les 13 lots de la spec, le **lot 14** (serveur MCP `ask_user`, `docs/LOT14-JOURNAL.md`), le **lot 16** (post-traitement : fuzzy + hésitations + modes, `docs/LOT16-JOURNAL.md`), puis :
+
+- **Audit de commercialisation** → `docs/COMMERCIALISATION.md` : licences = feu vert (modèle Parakeet CC-BY-4.0, VAD MIT, sherpa-onnx Apache-2.0, NuGet/.NET MIT → usage commercial OK, seule obligation = fichier d'attributions). Couvre aussi signature de code (Certum ~150 €/an), distribution (Merchant of Record : Paddle/Gumroad), clés de licence offline, juridique.
+- **Installeur léger** (§3.2) : le modèle **n'est plus embarqué** (installeur ~72 Mo au lieu de 505). Il est **téléchargé au premier lancement** via `UI/ModelDownloadWindow` + `App.EnsureModelThenLoad` (réutilise `Services/ModelDownloader`, ex-« secours »).
+- **Auto-update Velopack** (§12.5) : `Services/UpdateService` + hook `VelopackApp.Build().Run()` en tête de `Program.Main` + réglage `Behavior.CheckForUpdates`. Vérifie/télécharge en fond, applique à la fermeture sans redémarrage forcé. **Mécanisme prouvé en test local end-to-end.**
+- **Release publiée** : `github.com/MicheHak/SpeachToText`, tag `v1.0.0`, installeur Inno attaché. ⚠️ **L'auto-update n'est PAS encore actif pour les téléchargeurs** — cette release contient l'installeur **Inno** (pas le flux Velopack), et un installeur Inno ne s'auto-update pas.
+
+**Reste à faire (voir `docs/PLAN-AUTOUPDATE.md`)** : migrer 3 comportements d'Inno vers Velopack (vérif VC++, « démarrer avec Windows », nettoyage désinstall), décider l'emplacement du modèle vs racine Velopack `%LocalAppData%\VoxLocal`, retirer Inno, **signer** (certificat Certum), et **publier le flux Velopack** (`vpk upload github`) pour activer les MAJ automatiques côté utilisateurs.
+
 ## Règle n° 1 : la spec est normative
 
 **`docs/SPEC.md` (v1.2) fait autorité sur toute décision technique.** Chaque choix y est arrêté et référencé dans le code par des commentaires `§x.y`. Le flux de travail établi : toute divergence découverte à l'implémentation ou au test terrain est d'abord **documentée dans la spec** (encadré « Correction v1.2 (test terrain) » avec justification), puis appliquée au code. Ne jamais corriger silencieusement. `docs/PROMPT.md` liste les pièges historiques ; l'Annexe D de la spec journalise toutes les corrections.
@@ -25,11 +36,17 @@ Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 # Publier le single-file (sortie : bin\Release\net8.0-windows\win-x64\publish\VoxLocal.exe, ~77 Mo)
 & $dotnet publish VoxLocal.csproj -c Release --no-restore
 
-# Chaîne complète exe + installeur (505 Mo, ~4 min de compression LZMA2)
-.\scripts\build.ps1              # options : -SkipInstaller, -DeployModel
+# Chaîne complète exe + installeur Inno LÉGER (~72 Mo : le modèle n'est plus embarqué,
+# il se télécharge au premier lancement — §3.2). Options : -SkipInstaller, -DeployModel.
+.\scripts\build.ps1
 
-# Installeur seul
+# Installeur Inno seul
 & $iscc installer\VoxLocal.iss   # → installer\Output\VoxLocal-Setup-1.0.0.exe
+
+# Packaging Velopack (auto-update, §12.5) : publie EN DOSSIER + vpk pack → installeur
+# auto-updatable + flux RELEASES dans installer\velopack-releases\ (n'installe rien).
+# Prérequis : dotnet tool install -g vpk --version 1.2.0
+.\scripts\build-velopack.ps1 -Version 1.0.0
 ```
 
 Il n'y a **pas de suite de tests automatisés**. La validation se fait par :
@@ -43,9 +60,13 @@ Il n'y a **pas de suite de tests automatisés**. La validation se fait par :
 Get-Content "$env:LOCALAPPDATA\VoxLocal\logs\voxlocal-$(Get-Date -Format 'yyyy-MM-dd').log"
 ```
 
-Emplacements de données : modèle dans `%LOCALAPPDATA%\VoxLocal\models\` (~650 Mo, **hors git** — voir BUILD.md §2 ; payload installeur dans `installer/payload/models/`, hors git aussi) ; réglages dans `%APPDATA%\VoxLocal\settings.json` ; historique dans `%APPDATA%\VoxLocal\history.json`.
+Emplacements de données : modèle dans `%LOCALAPPDATA%\VoxLocal\models\` (~650 Mo, **hors git**, **téléchargé au 1er lancement** — §3.2 ; `installer/payload/models/` n'est **plus embarqué** dans l'installeur, il ne sert plus qu'au test local `build.ps1 -DeployModel`) ; réglages dans `%APPDATA%\VoxLocal\settings.json` ; historique dans `%APPDATA%\VoxLocal\history.json`.
 
-Particularité réseau de cette machine : `curl.exe` échoue en TLS sans `--ssl-no-revoke`.
+Particularités de cette machine :
+- `curl.exe` échoue en TLS sans `--ssl-no-revoke`.
+- **`git push`/`fetch` échoue en OpenSSL** (« unable to get local issuer certificate ») → backend **schannel** (déjà réglé en local : `git config --local http.sslBackend schannel` ; sur un nouveau clone, réappliquer). Remote : `origin` = `github.com/MicheHak/SpeachToText`.
+- **`vpk`** (Velopack CLI 1.2.0, `%USERPROFILE%\.dotnet\tools\vpk.exe`) est framework-dependent : lui exposer `DOTNET_ROOT`=`%LOCALAPPDATA%\Microsoft\dotnet` + PATH avant appel (fait par `build-velopack.ps1`), sinon « You must install .NET ».
+- **`gh`** (GitHub CLI) est authentifié comme `MicheHak` (scope `repo`) — utilisable pour les releases.
 
 ## Architecture — la vue qui demande de lire plusieurs fichiers
 
@@ -72,6 +93,8 @@ Points structurants :
 - **Threading** : les événements de session/capture/périphériques arrivent sur des threads audio, COM ou de travail — tout abonné UI doit marshaler via `Dispatcher.BeginInvoke`. Le VAD et l'audio de session vivent sous `_vadGate` ; les décodages finaux sont sérialisés par chaînage de tâches (jamais deux appels concurrents sur une même instance sherpa-onnx).
 - **Deux instances `OfflineRecognizer`** (SpeechEngine) : finale (threads = cœurs/2, borné 8) et partielle (cœurs/4, borné 2), chargées séquentiellement, résidentes. `LowMemoryMode` supprime la partielle.
 - **Confidentialité, non négociable** : l'audio n'est jamais écrit sur disque (buffer de session effacé à chaque fin), le journal ne contient jamais de texte transcrit (uniquement des longueurs et durées).
+- **Provisioning du modèle (§3.2)** : `App.EnsureModelThenLoad` (déclenché par `Dispatcher.BeginInvoke` en fin d'`OnStartup`) — si `SpeechEngine.Validate()` échoue (installeur léger, 1er lancement), `UI/ModelDownloadWindow` télécharge le modèle via `Services/ModelDownloader`, puis `App.StartModelLoad` charge le moteur. Sinon, chargement direct.
+- **Auto-update (§12.5)** : `Services/UpdateService` (Velopack) — vérifie/télécharge en fond une fois le moteur prêt (si `Behavior.CheckForUpdates`), applique à la fermeture via `ApplyPendingOnExit`/`WaitExitThenApplyUpdates` (pas de redémarrage forcé). Garde `IsInstalled` → **no-op** hors installation Velopack (donc inactif sur un build de dev ou un install Inno).
 - **La fenêtre message-only de HotkeyManager** est aussi le réceptacle d'Échap (PostMessage depuis le hook `WH_KEYBOARD_LL`) et de `WM_POWERBROADCAST` (via `RegisterSuspendResumeNotification`). C'est le seul HWND « système » de l'app.
 
 ## Pièges vérifiés à ne pas réintroduire
@@ -89,6 +112,8 @@ Chacun a réellement cassé quelque chose pendant le développement :
 - Ne jamais appeler `_capture.Stop()` depuis le thread audio (interblocage WASAPI) — passer par un thread de travail, comme `FinalizeSession`.
 - `File.Replace` échoue si la destination n'existe pas : `File.Move` à la première écriture.
 - Hook clavier : référence forte au délégué, `CallNextHookEx` systématique, uniquement un `PostMessage` dans le callback.
+- **BOM UTF-8 obligatoire** sur `scripts/*.ps1` (lus par Windows PowerShell 5.1) et `installer/*.iss` (lus par ISCC) : les outils d'édition retirent le BOM → parsing PowerShell cassé / accents mojibake. Restaurer après édition (lire en UTF-8, réécrire en UTF-8 **avec BOM** + CRLF).
+- **Velopack ≠ single-file** : `build-velopack.ps1` publie **en dossier** (`-p:PublishSingleFile=false`) pour des mises à jour delta légères ; l'installeur Inno (`build.ps1`) reste en single-file. Deux chaînes de build distinctes, ne pas les mélanger.
 
 ## Corrections issues des tests terrain (comprendre avant de « simplifier »)
 
@@ -102,7 +127,8 @@ Limite connue, côté modèle et non côté code : le mélange FR/EN dans une ph
 
 ## Travaux planifiés
 
-`docs/PLAN-LOT14-MCP.md` : plan détaillé (non implémenté) d'un lot 14 — serveur MCP `ask_user` pour que les agents Claude Code posent des questions et reçoivent la réponse à l'oral via VoxLocal. Si ce lot est lancé, suivre ce plan étape par étape : ses six pièges (stdout sacré, silence initial 15 s → 45 s, `forceAutoStop`, stdio obligatoire, description d'outil = prompt, ACL du pipe) ont été audités contre le code réel.
+- **Auto-update — Phase 2 finale** (`docs/PLAN-AUTOUPDATE.md`) : retirer Inno Setup au profit de Velopack (migrer vérif VC++ / « démarrer avec Windows » / nettoyage désinstall), décider l'emplacement du modèle vs racine Velopack `%LocalAppData%\VoxLocal`, **signer** (certificat Certum — `docs/COMMERCIALISATION.md` §2), puis **publier le flux Velopack** sur GitHub Releases (`vpk upload github`) pour que les MAJ deviennent automatiques côté utilisateurs. La Phase 3 (héberger le modèle en propre + manifeste pour MAJ du modèle à distance) est optionnelle.
+- **Lot 14 (MCP `ask_user`)** : **IMPLÉMENTÉ et mergé dans `main`** (`docs/LOT14-JOURNAL.md`). `docs/PLAN-LOT14-MCP.md` reste comme référence de conception ; **ne pas le re-suivre comme si rien n'était fait** (ses six pièges — stdout sacré, silence initial 15 s → 45 s, `forceAutoStop`, stdio obligatoire, description d'outil = prompt, ACL du pipe — ont été traités).
 
 ## Conventions
 
