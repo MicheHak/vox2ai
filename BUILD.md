@@ -100,13 +100,15 @@ installer/payload/models/
 Pour tester l'application sans passer par l'installeur, copie aussi ce dossier `models` vers :
 
 ```
-%LOCALAPPDATA%\VoxLocal\models\
+%LOCALAPPDATA%\VoxLocalData\models\
 ```
+
+> **Changement 23/07/2026 (auto-update).** Le modèle vit désormais dans `VoxLocalData`, **hors** de la racine `%LOCALAPPDATA%\VoxLocal` que gère Velopack (sinon la désinstallation l'effacerait — voir SPEC §3.2). Un modèle laissé à l'ancien emplacement `%LOCALAPPDATA%\VoxLocal\models` est déplacé automatiquement au démarrage (`SpeechEngine.MigrateLegacyModelIfNeeded`), mais autant le mettre directement au bon endroit.
 
 En une commande :
 
 ```powershell
-$dest = "$env:LOCALAPPDATA\VoxLocal\models"
+$dest = "$env:LOCALAPPDATA\VoxLocalData\models"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item -Recurse -Force "installer\payload\models\*" $dest
 ```
@@ -191,7 +193,7 @@ Presque toujours le Visual C++ Redistributable manquant. Consulte le journal :
 ```
 
 **« Fichier de modèle manquant » au démarrage**
-Le dossier `%LOCALAPPDATA%\VoxLocal\models\` est vide ou incomplet. Reprends la fin de la section 2.
+Le dossier `%LOCALAPPDATA%\VoxLocalData\models\` est vide ou incomplet. Reprends la fin de la section 2.
 
 **`DllNotFoundException` sur `sherpa-onnx-c-api.dll`**
 `IncludeNativeLibrariesForSelfExtract` est absent du csproj. Vérifie la section §2.3 de la spec.

@@ -35,9 +35,11 @@
 
 ## 2. État actuel (vérifié dans le code)
 
+> **Note (23/07/2026, soir) :** cette table est l'instantané **d'avant** les travaux d'auto-update. Pour l'état à jour, voir le « Point de reprise » en tête. Ce qui a changé depuis : le dossier du modèle (déplacé, ligne ci-dessous) ; le build/packaging (Velopack, plus `vpk`, cf. `scripts/build-velopack.ps1`). Les lignes Inno (VC++, « démarrer avec Windows », nettoyage désinstall) restent exactes tant que ces comportements n'ont pas été migrés dans l'app.
+
 | Élément | Où | Comportement aujourd'hui |
 |---|---|---|
-| Dossier du modèle | [`Core/SpeechEngine.cs:51`](../Core/SpeechEngine.cs#L51) | `%LOCALAPPDATA%\VoxLocal\models` |
+| Dossier du modèle | [`Core/SpeechEngine.cs`](../Core/SpeechEngine.cs) `ModelsRoot` | `%LOCALAPPDATA%\VoxLocalData\models` (déplacé hors racine Velopack le 23/07 ; migration auto `MigrateLegacyModelIfNeeded`) |
 | Validation du modèle | [`Core/SpeechEngine.cs:82`](../Core/SpeechEngine.cs#L82) | `Validate()` → liste les fichiers manquants |
 | Chargement au démarrage | [`App.xaml.cs:154`](../App.xaml.cs#L154) | charge le modèle sur un thread de fond |
 | Modèle absent au démarrage | [`App.xaml.cs:176-181`](../App.xaml.cs#L176-L181) | → état **Erreur** + notification « Modèle introuvable » (**ne télécharge pas**) |

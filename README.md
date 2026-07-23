@@ -16,7 +16,7 @@ Un équivalent libre de Superwhisper, construit sur **Parakeet TDT v3** de NVIDI
 
 ## État
 
-✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, **vocabulaire personnel** (corrections « marge » → « merge » pour le franglais), fenêtre de paramètres, annulation par `Échap`, reprise après veille, installeur Inno Setup avec modèle embarqué.
+✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, **vocabulaire personnel** (corrections « marge » → « merge » pour le franglais), fenêtre de paramètres, annulation par `Échap`, reprise après veille. Distribution : **installeur léger** (le modèle vocal se télécharge au premier lancement) et **mises à jour automatiques et silencieuses** via Velopack (flux publié sur GitHub Releases — voir [`docs/PLAN-AUTOUPDATE.md`](docs/PLAN-AUTOUPDATE.md)).
 
 Limite connue : le mélange français/anglais dans une même phrase (code-switching) reste fragile — c'est une limite du modèle Parakeet v3, atténuée par le vocabulaire personnel (spec §9.6).
 
@@ -29,6 +29,7 @@ Pistes suivantes : serveur MCP `ask_user` pour répondre à l'oral aux agents Cl
 | [`docs/SPEC.md`](docs/SPEC.md) | Spécification technique complète et normative |
 | [`docs/PROMPT.md`](docs/PROMPT.md) | Prompt de démarrage pour la génération de code |
 | [`BUILD.md`](BUILD.md) | Compilation, du source à l'installeur |
+| [`docs/PLAN-AUTOUPDATE.md`](docs/PLAN-AUTOUPDATE.md) | Auto-update Velopack : état, point de reprise, pièges (installeur léger + MAJ automatiques) |
 
 ## Démarrage rapide
 
@@ -52,7 +53,7 @@ Puis `Ctrl + ²` pour dicter.
 | Moteur ASR | Parakeet TDT 0.6B v3 (int8) via sherpa-onnx |
 | Détection de parole | Silero VAD |
 | Audio | NAudio / WASAPI |
-| Installeur | Inno Setup 6 |
+| Installeur / MAJ | Velopack (installeur léger + auto-update) — l'ancien Inno Setup 6 reste dans le dépôt mais est **déprécié** |
 
 Exécution **CPU uniquement**. Aucun GPU requis.
 
