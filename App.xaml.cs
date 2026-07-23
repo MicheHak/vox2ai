@@ -149,8 +149,48 @@ public partial class App : Application
         _log.Info($"Périphérique résolu : {resolution.Kind}" +
                   (resolution.Device is null ? "" : $" — {resolution.Device.FriendlyName}"));
 
-        // §5.8 : chargement du modèle une seule fois, sur un thread d'arrière-plan.
-        // L'état reste Loading (icône bleue, raccourci inopérant) jusqu'à la fin.
+        // §3.2, §3.4, §5.8 : le chargement — et, au premier lancement (installeur
+        // léger), le téléchargement — du modèle est déclenché une fois la boucle de
+        // messages démarrée, pour pouvoir afficher l'écran de téléchargement si besoin.
+        // L'état reste Loading (icône bleue, raccourci inopérant) pendant l'opération.
+        Dispatcher.BeginInvoke(new Action(EnsureModelThenLoad));
+    }
+
+    /// <summary>
+    /// §3.2/§3.4 : au premier lancement, le modèle est absent (installeur léger).
+    /// On le télécharge via un écran dédié avant de charger le moteur. Aux lancements
+    /// suivants, le modèle est présent et on charge directement.
+    /// </summary>
+    private void EnsureModelThenLoad()
+    {
+        if (SpeechEngine.Validate().IsValid)
+        {
+            StartModelLoad();
+            return;
+        }
+
+        _log!.Info("Modèle absent au démarrage — écran de téléchargement (premier lancement, §3.4).");
+        var window = new ModelDownloadWindow(_log!, _downloader!);
+        window.ShowDialog();
+
+        if (window.Succeeded)
+        {
+            StartModelLoad();
+        }
+        else
+        {
+            // §13 : l'utilisateur a fermé ou annulé sans installer le modèle.
+            // L'application reste ouverte ; le modèle reste retéléchargeable depuis
+            // les Paramètres (§9.3).
+            _state!.TryTransition(AppState.Error, "modèle non installé");
+            ShowTrayNotification(
+                "Le modèle n'a pas été téléchargé. Ouvrez les Paramètres pour réessayer.");
+        }
+    }
+
+    /// <summary>§5.8 : chargement du modèle sur un thread d'arrière-plan, une seule fois.</summary>
+    private void StartModelLoad()
+    {
         Task.Run(() =>
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();

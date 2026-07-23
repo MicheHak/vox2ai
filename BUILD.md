@@ -41,6 +41,8 @@ Nécessaire pour décompresser l'archive `.tar.bz2` du modèle, que l'explorateu
 
 ## 2. Récupérer le modèle IA
 
+> **Changement (23/07/2026) — désormais optionnel.** Depuis le passage à l'installeur léger (§3.2 de la spec, `docs/PLAN-AUTOUPDATE.md`), le modèle **n'est plus embarqué dans l'installeur** : l'application le télécharge **au premier lancement**. Cette section n'est donc plus nécessaire pour produire l'installeur. Elle ne sert que si tu veux **tester localement sans passer par le téléchargement** (via `build.ps1 -DeployModel`) ou disposer du modèle hors ligne.
+
 Le modèle n'est pas dans le dépôt : 650 Mo, c'est trop lourd pour Git.
 
 ### Téléchargement
@@ -148,9 +150,9 @@ Appuie sur `Ctrl + ²`, parle, réappuie. C'est déjà pleinement fonctionnel.
 
 Le setup apparaît dans `installer\Output\VoxLocal-Setup-1.0.0.exe`.
 
-Compter plusieurs minutes : la compression LZMA2 de 650 Mo de modèle n'est pas instantanée. C'est normal, ne pas interrompre.
+La compression est désormais rapide : l'installeur ne contient plus le modèle de 650 Mo, seulement l'exécutable (~77 Mo).
 
-Taille attendue du setup : environ 700 Mo.
+Taille attendue du setup : environ 77 Mo (le modèle est téléchargé au premier lancement, §3.2).
 
 ---
 

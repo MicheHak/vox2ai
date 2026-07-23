@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compile VoxLocal et produit l'installeur.
 
@@ -54,18 +54,21 @@ if (-not $dotnet) {
 $sdkVersion = (& $dotnet --version)
 Write-Ok "SDK .NET $sdkVersion ($dotnet)"
 
-# --- Vérification du modèle ------------------------------------------------
+# --- Vérification du modèle (optionnel) ------------------------------------
+# §3.2 : le modèle n'est plus embarqué dans l'installeur (téléchargé au premier
+# lancement). Le payload ne sert plus qu'au test local via -DeployModel.
 
-if (Test-Path $PayloadDir) {
-    $onnxCount = @(Get-ChildItem $PayloadDir -Recurse -Filter *.onnx -ErrorAction SilentlyContinue).Count
-    if ($onnxCount -eq 0) {
-        Write-Warn "Aucun fichier .onnx dans installer\payload\models"
-        Write-Warn "Consulte BUILD.md section 2 pour récupérer le modèle."
+if ($DeployModel) {
+    if (Test-Path $PayloadDir) {
+        $onnxCount = @(Get-ChildItem $PayloadDir -Recurse -Filter *.onnx -ErrorAction SilentlyContinue).Count
+        if ($onnxCount -eq 0) {
+            Write-Warn "Aucun fichier .onnx dans installer\payload\models — voir BUILD.md section 2."
+        } else {
+            Write-Ok "$onnxCount fichier(s) .onnx trouvé(s) dans le payload (test local)"
+        }
     } else {
-        Write-Ok "$onnxCount fichier(s) .onnx trouvé(s) dans le payload"
+        Write-Warn "Dossier installer\payload\models absent — nécessaire pour -DeployModel (BUILD.md section 2)."
     }
-} else {
-    Write-Warn "Dossier installer\payload\models absent — voir BUILD.md section 2"
 }
 
 # --- Compilation -----------------------------------------------------------

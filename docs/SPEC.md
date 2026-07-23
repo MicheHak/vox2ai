@@ -119,45 +119,46 @@ Au démarrage, l'application tente d'acquérir un `Mutex` nommé `Local\VoxLocal
 - Exécution : **CPU uniquement**, via ONNX Runtime. Aucun GPU requis.
 - Taille sur disque : environ 650 Mo décompressé
 
-### 3.2 Distribution — modèle embarqué dans l'installeur
+### 3.2 Distribution — modèle téléchargé au premier lancement
 
-**Le modèle est livré avec l'installeur.** C'est le choix retenu pour la fiabilité : l'installation réussit ou échoue, sans état intermédiaire où l'application serait installée mais inutilisable.
+> **Changement v1.2 (commercialisation, 23/07/2026).** La v1.0–v1.1 **embarquait** le modèle dans l'installeur (~505 Mo). Pour la préparation à la vente, le modèle **n'est plus embarqué** : l'installeur ne contient que l'exécutable (~77 Mo) et le modèle est **téléchargé au premier lancement**. Justification : installeur léger ; prérequis de l'auto-update Velopack (ne pas repackager 650 Mo à chaque version) ; ouverture de la mise à jour du modèle à distance. Détails : `docs/PLAN-AUTOUPDATE.md` ; contexte : `docs/COMMERCIALISATION.md`. **Contrepartie assumée** : un état intermédiaire existe désormais (application installée, modèle en cours de téléchargement au premier lancement) — couvert par l'écran §3.4.
 
-Emplacement après installation :
+Emplacement après téléchargement (inchangé) :
 
 ```
 %LOCALAPPDATA%\VoxLocal\models\parakeet-tdt-0.6b-v3-int8\
 ```
 
-Le modèle VAD **`silero_vad.onnx`** (licence MIT, environ 2 Mo) est installé au même moment :
+Le modèle VAD **`silero_vad.onnx`** (licence MIT, environ 2 Mo) est téléchargé au même moment :
 
 ```
 %LOCALAPPDATA%\VoxLocal\models\silero_vad.onnx
 ```
 
-**Conséquence : l'application ne fait aucune requête réseau en fonctionnement normal.** Le seul code réseau est le téléchargeur de secours décrit ci-dessous, jamais exécuté sauf action explicite de l'utilisateur ou modèle corrompu.
+**Confidentialité : la seule requête réseau est le téléchargement (public) du modèle, au premier lancement ou lors d'un retéléchargement explicite.** Aucune donnée utilisateur — voix, audio, texte transcrit — n'est jamais envoyée. La promesse se formule « votre voix ne quitte jamais votre PC ».
 
-### 3.3 Préparation des fichiers pour l'installeur
+### 3.3 Source de téléchargement du modèle
 
-Avant compilation de l'installeur, le développeur télécharge et décompresse manuellement :
+Le modèle et le VAD sont téléchargés (au premier lancement, §3.4) depuis les *releases* du dépôt k2-fsa/sherpa-onnx :
 
 ```
 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 ```
 
-Le contenu décompressé est placé dans `installer/payload/models/` et référencé par le script Inno Setup (§12.2).
+`installer/payload/models/` n'est **plus requis** pour compiler l'installeur (le modèle n'y est plus embarqué). Ce dossier ne sert désormais qu'au test local via `build.ps1 -DeployModel`. **Dépendance à surveiller** : ces URL appartiennent à k2-fsa ; si elles changent, prévoir un hébergement propre (voir `docs/PLAN-AUTOUPDATE.md`, Phase 3).
 
-### 3.4 Téléchargeur de secours
+### 3.4 Téléchargeur du modèle
 
-L'application conserve un téléchargeur, utilisé **uniquement** dans deux cas :
+Le téléchargeur est désormais utilisé dans **trois** cas :
 
-1. Le modèle est absent ou corrompu au démarrage (§3.5 échoue)
-2. L'utilisateur clique sur « Retélécharger le modèle » dans les paramètres (§9.3)
+1. **Premier lancement** (chemin nominal) : le modèle n'est pas encore présent après l'installation du setup léger (§3.2).
+2. Le modèle est absent ou corrompu au démarrage (§3.5 échoue).
+3. L'utilisateur clique sur « Retélécharger le modèle » dans les paramètres (§9.3).
 
-Ce téléchargeur affiche une barre de progression, permet l'annulation, gère les échecs réseau avec message explicite, et vérifie l'intégrité après décompression via §3.5.
+Au premier lancement, un écran dédié (`ModelDownloadWindow`, §11) affiche l'avancement (« Téléchargement du modèle vocal… », barre de progression) pendant que l'application reste à l'état `Loading`. En cas d'échec ou d'annulation, l'écran propose **Réessayer** ou **Fermer** ; un message clair est affiché si la machine est hors ligne. Le téléchargeur vérifie l'intégrité après décompression via §3.5.
 
-**Il n'est jamais sur le chemin nominal.** Un utilisateur qui installe et utilise l'application normalement ne le verra jamais.
+> **Changement v1.2 (commercialisation).** Ce téléchargeur, auparavant « de secours » et « jamais sur le chemin nominal », devient le mode d'installation **normal** du modèle. La reprise octet par octet (Range HTTP) d'un téléchargement interrompu n'est pas encore implémentée : un échec relance le téléchargement complet (voir `docs/PLAN-AUTOUPDATE.md`, Phase 1.3).
 
 ### 3.5 Validation du modèle au démarrage
 
@@ -617,6 +618,8 @@ Les deux instances sont créées **séquentiellement**, pas en parallèle : deux
 
 Pendant l'état `Loading`, l'icône de notification affiche « Chargement du modèle… » et le raccourci est inopérant — avec un retour visuel (info-bulle) si l'utilisateur l'active.
 
+**Premier lancement (§3.2, §3.4).** Si la validation §3.5 échoue au démarrage parce que le modèle n'a jamais été téléchargé (installeur léger), l'application lance d'abord le téléchargement du modèle (écran dédié), puis enchaîne sur le chargement décrit ici. L'état reste `Loading` pendant toute l'opération.
+
 ---
 
 ## 6. Raccourci clavier global
@@ -1070,11 +1073,11 @@ Double-clic sur l'icône = déclencher une dictée.
 
 > **Section entièrement nouvelle en v1.1.**
 
-### 12.1 Choix : Inno Setup avec modèle embarqué
+### 12.1 Choix : Inno Setup, installeur léger (modèle téléchargé)
 
-**Inno Setup 6.x** (gratuit, licence propre à l'usage commercial et personnel). Le modèle est **inclus dans le setup**, pas téléchargé.
+**Inno Setup 6.x** (gratuit, licence propre à l'usage commercial et personnel). Le modèle **n'est plus inclus** dans le setup : il est téléchargé au premier lancement (§3.2). Le setup ne contient que l'exécutable (~77 Mo).
 
-**Justification** : l'installation réussit ou échoue, sans état intermédiaire où l'application serait installée mais inutilisable. Aucun code réseau sur le chemin nominal, donc aucun échec lié au réseau, à un proxy ou à un antivirus. Le setup pèse environ 700 Mo, ce qui est acceptable pour un usage personnel.
+> **Changement v1.2 (commercialisation).** Le choix initial « modèle embarqué » (fiabilité, aucun état intermédiaire) est abandonné au profit d'un installeur léger, prérequis de l'auto-update. **Migration planifiée** : Inno Setup sera à terme remplacé par **Velopack** pour les mises à jour silencieuses (`docs/PLAN-AUTOUPDATE.md`, Phase 2). Tant que Velopack n'est pas en place, Inno Setup reste l'installeur.
 
 ### 12.2 Script
 
@@ -1102,9 +1105,7 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Source: "..\bin\Release\net8.0-windows\win-x64\publish\VoxLocal.exe"; \
   DestDir: "{app}"; Flags: ignoreversion
 
-Source: "payload\models\*"; \
-  DestDir: "{localappdata}\VoxLocal\models"; \
-  Flags: ignoreversion recursesubdirs createallsubdirs
+; Le modèle n'est plus embarqué : téléchargé au premier lancement (§3.2, §3.4).
 
 [Icons]
 Name: "{group}\VoxLocal"; Filename: "{app}\VoxLocal.exe"
@@ -1167,8 +1168,8 @@ end;
 
 - **`PrivilegesRequired=lowest`** — l'installation se fait par utilisateur, sans UAC. Cohérent avec `asInvoker` (§2.3) et avec le stockage du modèle dans `%LOCALAPPDATA%`.
 - **Désinstallation** — `[UninstallDelete]` supprime le modèle et les données. Proposer une confirmation avant, le modèle représentant 650 Mo à retélécharger.
-- **Compilation** — `Compression=lzma2/max` sur 650 Mo de modèle prend plusieurs minutes. Attendu.
-- **Mise à jour** — réinstaller par-dessus fonctionne : `ignoreversion` écrase l'exécutable, le modèle est réécrit à l'identique.
+- **Compilation** — l'installeur ne contenant plus le modèle (~77 Mo d'exécutable seul), la compression `lzma2/max` est désormais rapide.
+- **Mise à jour** — réinstaller le setup léger par-dessus met à jour l'exécutable ; le modèle déjà téléchargé dans `%LOCALAPPDATA%` est conservé. L'auto-update silencieux (Velopack) est planifié (`docs/PLAN-AUTOUPDATE.md`, Phase 2).
 
 ---
 
@@ -1176,7 +1177,7 @@ end;
 
 | Situation | Comportement attendu |
 |---|---|
-| Modèle absent au démarrage | État `Error`, message nommant les fichiers manquants, proposition de téléchargement |
+| Modèle absent au premier lancement | Écran de téléchargement du modèle (§3.4), puis chargement ; en cas d'échec ou d'annulation, message clair + réessai possible |
 | Modèle corrompu | Idem, avec bouton « Retélécharger » |
 | VC++ Redistributable manquant | Message explicite au premier échec de chargement natif |
 | Aucun périphérique d'entrée | `Error` : « Aucun micro détecté » |
@@ -1440,6 +1441,13 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 18 | Retour sonore de début et de fin de dictée (WAV utilisateur embarqués) | §7.8 |
 | 19 | Vocabulaire personnel — dictionnaire de remplacements du texte final | §9.6 |
 | 20 | Transition `Idle → Loading` autorisée pour le retéléchargement du modèle | §4.3, §3.4 |
+
+**Préparation à la commercialisation (23/07/2026) — voir `docs/PLAN-AUTOUPDATE.md` et `docs/COMMERCIALISATION.md`**
+
+| # | Changement | Section |
+|---|---|---|
+| 21 | Installeur allégé : le modèle n'est plus embarqué (~505 Mo → ~77 Mo) mais **téléchargé au premier lancement** via un écran dédié (`ModelDownloadWindow`). Prérequis de l'auto-update et de la MAJ de modèle à distance. **Contrepartie** : attente au premier lancement, connexion réseau requise à ce moment | §3.2, §3.3, §3.4, §5.8, §12, §13 |
+| 22 | *(Planifié, non implémenté)* Auto-update silencieux du logiciel via Velopack (remplace Inno Setup) ; hébergement propre du modèle + manifeste de version pour MAJ à distance | `docs/PLAN-AUTOUPDATE.md` |
 
 ## Annexe E — Positionnement face à Superwhisper
 

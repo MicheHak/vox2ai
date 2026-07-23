@@ -1,6 +1,7 @@
-; VoxLocal — script d'installation Inno Setup 6
+﻿; VoxLocal — script d'installation Inno Setup 6
 ; Compilation : ISCC.exe VoxLocal.iss
-; Prérequis : dotnet publish effectué, modèle présent dans payload\models\
+; Prérequis : dotnet publish effectué. Le modèle N'EST PLUS embarqué (§3.2) :
+; téléchargé au premier lancement de l'application (installeur léger, ~77 Mo).
 
 #define AppName        "VoxLocal"
 #define AppVersion     "1.0.0"
@@ -37,9 +38,8 @@ Name: "startup";     Description: "Lancer {#AppName} au démarrage de Windows"
 [Files]
 Source: "{#PublishDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
-; Modèle IA (~650 Mo) — installé dans le profil utilisateur
-Source: "payload\models\*"; DestDir: "{localappdata}\{#AppName}\models"; \
-    Flags: ignoreversion recursesubdirs createallsubdirs
+; §3.2 : le modèle n'est plus embarqué — téléchargé au premier lancement
+; (installeur léger). Le nettoyage à la désinstallation reste géré ci-dessous.
 
 [Icons]
 Name: "{group}\{#AppName}";                Filename: "{app}\{#AppExeName}"

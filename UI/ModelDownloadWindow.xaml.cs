@@ -1,0 +1,103 @@
+// UI/ModelDownloadWindow.xaml.cs — écran de premier lancement (§3.2, §3.4).
+// Télécharge le modèle vocal quand il est absent (installeur léger). L'application
+// (App.EnsureModelThenLoad) enchaîne sur le chargement du moteur si Succeeded vaut true.
+using System.ComponentModel;
+using System.Windows;
+using VoxLocal.Services;
+
+namespace VoxLocal.UI;
+
+public partial class ModelDownloadWindow : Window
+{
+    private readonly Logger _log;
+    private readonly ModelDownloader _downloader;
+    private CancellationTokenSource? _cts;
+    private bool _running;
+
+    /// <summary>Vrai si le modèle a été téléchargé, décompressé et validé (§3.5).</summary>
+    public bool Succeeded { get; private set; }
+
+    public ModelDownloadWindow(Logger log, ModelDownloader downloader)
+    {
+        _log = log;
+        _downloader = downloader;
+        InitializeComponent();
+    }
+
+    // Le téléchargement démarre dès que la fenêtre est rendue (§3.4).
+    protected override async void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (_running) return;
+        _running = true;
+        _cts = new CancellationTokenSource();
+
+        RetryButton.Visibility = Visibility.Collapsed;
+        CloseButton.Visibility = Visibility.Collapsed;
+        CancelButton.Visibility = Visibility.Visible;
+        CancelButton.IsEnabled = true;
+        Progress.IsIndeterminate = true;
+
+        try
+        {
+            await _downloader.DownloadAndInstallAsync(
+                new Progress<string>(s => StatusText.Text = s),
+                new Progress<double>(p =>
+                {
+                    if (p < 0)
+                    {
+                        Progress.IsIndeterminate = true;
+                    }
+                    else
+                    {
+                        Progress.IsIndeterminate = false;
+                        Progress.Value = p;
+                    }
+                }),
+                _cts.Token);
+
+            Succeeded = true;
+            _running = false;
+            Close();
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Téléchargement annulé.";
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Échec du téléchargement du modèle au premier lancement", ex);
+            StatusText.Text = "Échec du téléchargement : " + ex.Message
+                + "\nVérifiez votre connexion Internet, puis réessayez.";
+        }
+
+        // Échec ou annulation : proposer Réessayer / Fermer (§3.4).
+        Progress.IsIndeterminate = false;
+        Progress.Value = 0;
+        CancelButton.Visibility = Visibility.Collapsed;
+        RetryButton.Visibility = Visibility.Visible;
+        CloseButton.Visibility = Visibility.Visible;
+        _cts?.Dispose();
+        _cts = null;
+        _running = false;
+    }
+
+    private async void OnRetryClick(object sender, RoutedEventArgs e) => await RunAsync();
+
+    private void OnCancelClick(object sender, RoutedEventArgs e) => _cts?.Cancel();
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    // Fermeture (bouton Fermer ou croix) pendant un téléchargement = annulation.
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        _cts?.Cancel();
+        base.OnClosing(e);
+    }
+}
