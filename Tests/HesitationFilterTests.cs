@@ -30,6 +30,17 @@ public class HesitationFilterTests
     }
 
     [Theory]
+    [InlineData("Euh, je pense que oui", "je pense que oui")]   // hésitation en tête + virgule
+    [InlineData("Euh. Bonjour", "Bonjour")]                     // hésitation en tête + point
+    [InlineData("euh, euh, alors", "alors")]                    // hésitations en cascade en tête
+    public void RetirePonctuationOrphelineEnTete(string input, string expected)
+    {
+        var result = HesitationFilter.Apply(input, out var n);
+        Assert.Equal(expected, result);
+        Assert.True(n >= 1);
+    }
+
+    [Theory]
     [InlineData("euhorie totale")]      // ne PAS amputer « euhorie » → « orie »
     [InlineData("il est heureux")]      // « heu » interne à « heureux »
     [InlineData("un peu d'humour")]     // « hum » interne à « humour »

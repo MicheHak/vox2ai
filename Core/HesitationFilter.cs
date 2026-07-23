@@ -31,7 +31,12 @@ public static class HesitationFilter
     private static readonly Regex MultiSpaceRegex =
         new(@"[ \t]{2,}", RegexOptions.Compiled);
 
-    /// <summary>Retire les hésitations isolées et nettoie les espaces doubles résiduels.</summary>
+    // Une hésitation EN TÊTE (« Euh, je pense… », pattern français très courant) laisse
+    // une ponctuation orpheline en début de chaîne — jamais légitime. On la retire.
+    private static readonly Regex LeadingPunctRegex =
+        new(@"^[\s,;:.]+", RegexOptions.Compiled);
+
+    /// <summary>Retire les hésitations isolées et nettoie les artefacts résiduels.</summary>
     public static string Apply(string text, out int removed)
     {
         removed = CountRegex.Matches(text).Count;
@@ -39,8 +44,7 @@ public static class HesitationFilter
 
         var cleaned = HesitationRegex.Replace(text, "");
         cleaned = MultiSpaceRegex.Replace(cleaned, " ");
-        // Un «  euh  » en tête a pu laisser une espace de tête ; une hésitation avant
-        // ponctuation finale peut laisser une espace de queue.
+        cleaned = LeadingPunctRegex.Replace(cleaned, "");   // « Euh, je pense » → « je pense »
         return cleaned.Trim();
     }
 }
