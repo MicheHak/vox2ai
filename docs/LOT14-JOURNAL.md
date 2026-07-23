@@ -18,7 +18,7 @@
 | 4 | `Program.cs` + mode `--mcp-stdio` | ✅ terminée |
 | 5 | JSON-RPC MCP + outil `ask_user` | ✅ terminée |
 | 6 | Branchement Claude Code + `CLAUDE.md` | ✅ documentée (voir §6, rien à builder) |
-| 7 | Recette manuelle (micro + voix + Claude Code) | ⏳ **à dérouler par l'humain** (voir §7) |
+| 7 | Recette manuelle (micro + voix + Claude Code) | ✅ **item central validé** 23/07 matin (§8.1) ; reste 4 cas optionnels (§8.1 fin) |
 
 Tout compile (build Release verte après chaque étape). Les tests réalisables
 sans micro ont été passés (voir §8). L'étape 7 exige un micro, une voix humaine
@@ -201,6 +201,30 @@ Tous passés. Scripts dans le scratchpad de session (non versionnés).
 transcription d'une vraie réponse orale de bout en bout, la lecture par un agent
 Claude Code, l'arrêt manuel `Ctrl+²` pendant une réponse MCP, l'Échap pendant la
 dictée, le cas `busy` réel (dicter au clavier pendant un `ask_user`). → Recette §7.
+
+### 8.1 Test terrain du 23/07/2026 (matin) — recette réelle, item central VALIDÉ
+
+Enregistrement du serveur : `claude mcp add voxlocal -s user -- "…\VoxLocal.exe"
+--mcp-stdio` → `claude mcp list` = **✔ Connected** (4 serveurs distants + voxlocal).
+
+**Boucle complète prouvée via la VRAIE CLI `claude`** (pas le harnais) :
+`claude -p "appelle mcp__voxlocal__ask_user…" --allowedTools mcp__voxlocal__ask_user`
+→ l'agent a appelé l'outil → badge → réponse orale de l'utilisateur → transcript
+**« Bonjour, qu'est-ce que je peux faire pour toi ? »** (46 car., correct) remis à
+l'agent. Journal VoxLocal : `Session MCP démarrée → parole détectée → arrêt
+automatique (silence) → transcript de 46 caractères remis à l'agent`. La dictée
+MANUELLE `Ctrl+²` fonctionne aussi (l'utilisateur l'a utilisée).
+
+**Observation de qualité (limite modèle, PAS un défaut du lot 14) :** la dictée
+« ok fais le » a été transcrite « Okay, Philippe » — bascule FR→EN sur un fragment
+court et anglicisable (« fais le » ≈ « Philippe »). La tuyauterie livre fidèlement
+ce que le modèle entend ; une phrase complète (l'exemple ci-dessus) passe très bien.
+Atténuation : parler en phrases, ou règle de vocabulaire (§9.6) pour erreurs stables.
+
+**Restent à cocher par l'humain (optionnels, moindre risque désormais) :** `Ctrl+²`
+pour finir une réponse MCP à la main, `Échap` pendant la dictée MCP (→ agent voit
+« annulé »), `busy` en dictant au clavier pendant un `ask_user`, tenue du silence
+initial 45 s (peu observable : micro très sensible + AGC ×15 déclenche vite le VAD).
 
 ---
 
