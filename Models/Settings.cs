@@ -23,18 +23,34 @@ public sealed class Settings
         // §9.3 : défaut = ProcessorCount / 2, borné 1..8
         s.Transcription.FinalThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
-        // Lot 16 (§A2) : seed des termes techniques, injecté UNIQUEMENT pour une
-        // nouvelle installation (jamais rétro-appliqué à un settings.json existant).
-        // Seed DÉLIBÉRÉMENT restreint à des termes longs et distinctifs, SANS voisin
-        // français proche : le fuzzy ne doit jamais abîmer du français correct. Les
-        // termes courts ou homophones du français (await≈avait, code≈coder,
-        // request≈requête, commit≈commet, merge≈marge, Claude≈chaude, Linux≈lieux)
-        // sont VOLONTAIREMENT exclus du seed — voir docs/LOT16-JOURNAL.md (analyse
-        // de collisions). L'utilisateur reste libre d'en ajouter à ses risques.
+        // Lot 16 (§A2) : seed des termes techniques (domaine dev), injecté UNIQUEMENT
+        // pour une nouvelle installation (jamais rétro-appliqué à un settings.json
+        // existant → non-régression). CHAQUE terme a été vérifié SANS voisin français
+        // proche (distance d'édition) : le fuzzy ne doit jamais abîmer du français
+        // correct. Sont VOLONTAIREMENT exclus les termes homophones du français
+        // (await≈avait, code≈coder, request≈requête, commit≈commet, merge≈marge,
+        // Linux≈lieux, branch≈branche, Rust≈ruse, Vue≈vue, Svelte≈svelte,
+        // Vitest≈vitesse, CORS≈corps, Rails≈rails) — voir docs/LOT16-JOURNAL.md.
         s.Vocabulary.TechnicalTerms = new List<string>
         {
-            "TypeScript", "JavaScript", "Parakeet", "VoxLocal",
-            "useState", "Kubernetes", "rebase",
+            // Projet
+            "Parakeet", "VoxLocal",
+            // Langages & runtimes
+            "TypeScript", "JavaScript", "Python", "Kotlin", "Golang", "Elixir", "Haskell", "Scala",
+            // Front
+            "React", "Angular", "Vuejs", "Nextjs", "Redux", "Webpack", "ESLint",
+            "Prettier", "Tailwind", "Bootstrap", "Storybook", "Playwright",
+            // Back & API
+            "Django", "Laravel", "Symfony", "Spring", "FastAPI", "Nestjs", "GraphQL",
+            "endpoint", "webhook", "middleware", "backend", "frontend",
+            // Data & infra
+            "PostgreSQL", "MongoDB", "SQLite", "MariaDB", "Kubernetes", "Docker", "Terraform",
+            "Ansible", "Jenkins", "Nginx", "Kafka", "RabbitMQ", "Elasticsearch", "Prometheus", "Grafana",
+            // Concepts & outils
+            "rebase", "refactoring", "pipeline", "runtime", "framework", "namespace",
+            "singleton", "localhost", "GitHub", "GitLab", "Bitbucket", "Postman", "Swagger",
+            // Hooks React
+            "useState", "useEffect", "useRef", "useMemo", "useContext", "useCallback", "useReducer",
         };
         return s;
     }

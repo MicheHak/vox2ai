@@ -121,11 +121,13 @@ public class TranscriptPostProcessorTests
 
     // ─── Le seed par défaut ne doit pas abîmer du français courant ───────────────
 
-    [Fact]
-    public void SeedParDefaut_NeToucheePasDuFrancaisCourant()
+    [Theory]
+    [InlineData("Je révise le comité de rédaction et je range dans la marge.")]
+    [InlineData("Je code une base de données, je révise la vue et je pousse sur la branche.")]
+    [InlineData("Il commet une erreur dans les lieux qu'il avait choisis.")]   // commet/lieux/avait
+    public void SeedParDefaut_NeToucheePasDuFrancaisCourant(string text)
     {
-        var settings = Settings.CreateDefault();   // seed injecté
-        const string text = "Je révise le comité de rédaction et je range dans la marge.";
+        var settings = Settings.CreateDefault();   // seed complet injecté
         var result = TranscriptPostProcessor.Process(text, TranscriptionMode.Prompt, settings, out var report);
         Assert.Equal(text, result);
         Assert.False(report.HasChanges);
