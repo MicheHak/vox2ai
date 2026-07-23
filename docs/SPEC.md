@@ -1169,7 +1169,19 @@ end;
 - **`PrivilegesRequired=lowest`** — l'installation se fait par utilisateur, sans UAC. Cohérent avec `asInvoker` (§2.3) et avec le stockage du modèle dans `%LOCALAPPDATA%`.
 - **Désinstallation** — `[UninstallDelete]` supprime le modèle et les données. Proposer une confirmation avant, le modèle représentant 650 Mo à retélécharger.
 - **Compilation** — l'installeur ne contenant plus le modèle (~77 Mo d'exécutable seul), la compression `lzma2/max` est désormais rapide.
-- **Mise à jour** — réinstaller le setup léger par-dessus met à jour l'exécutable ; le modèle déjà téléchargé dans `%LOCALAPPDATA%` est conservé. L'auto-update silencieux (Velopack) est planifié (`docs/PLAN-AUTOUPDATE.md`, Phase 2).
+- **Mise à jour** — réinstaller le setup léger par-dessus met à jour l'exécutable ; le modèle déjà téléchargé dans `%LOCALAPPDATA%` est conservé. L'auto-update silencieux (Velopack) est décrit au §12.5.
+
+### 12.5 Mises à jour automatiques (Velopack) — Phase 2
+
+> **Ajout v1.2 (commercialisation).** Intégration de **Velopack** (paquet NuGet `Velopack` 1.2.0) pour des mises à jour **silencieuses**. Statut : **intégration applicative faite** ; le packaging `vpk` (qui remplacera Inno Setup) et la publication sur GitHub Releases sont finalisés à l'étape de packaging (`docs/PLAN-AUTOUPDATE.md`, Phase 2).
+
+**Comportement (l'utilisateur n'a rien à faire) :**
+- `VelopackApp.Build().Run()` est la **première instruction** de `Program.Main` (gère les hooks d'installation/mise à jour puis rend la main ; no-op au lancement normal).
+- Au démarrage, une fois le moteur prêt, si `Behavior.CheckForUpdates` est actif (défaut **oui**, désactivable dans les Paramètres), `UpdateService` vérifie puis **télécharge** la nouvelle version en arrière-plan (`CheckForUpdatesAsync` → `DownloadUpdatesAsync`).
+- La mise à jour est **appliquée à la fermeture**, sans redémarrage forcé (`WaitExitThenApplyUpdates(..., restart: false)`) : jamais d'interruption en pleine dictée. Une notification discrète informe qu'elle s'installera à la fermeture.
+- **Garde-fou** : `UpdateManager.IsInstalled` est faux sur un build de développement ou installé par Inno Setup → la vérification est un **no-op**. Toute erreur réseau est avalée (une MAJ ne bloque jamais l'app, §13).
+
+**Confidentialité :** un contrôle de mise à jour est une requête réseau, mais **aucune donnée utilisateur n'est envoyée** ; d'où le réglage désactivable et la formulation « votre voix ne quitte jamais votre PC » (§3.2).
 
 ---
 
@@ -1447,7 +1459,7 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | # | Changement | Section |
 |---|---|---|
 | 21 | Installeur allégé : le modèle n'est plus embarqué (~505 Mo → ~77 Mo) mais **téléchargé au premier lancement** via un écran dédié (`ModelDownloadWindow`). Prérequis de l'auto-update et de la MAJ de modèle à distance. **Contrepartie** : attente au premier lancement, connexion réseau requise à ce moment | §3.2, §3.3, §3.4, §5.8, §12, §13 |
-| 22 | *(Planifié, non implémenté)* Auto-update silencieux du logiciel via Velopack (remplace Inno Setup) ; hébergement propre du modèle + manifeste de version pour MAJ à distance | `docs/PLAN-AUTOUPDATE.md` |
+| 22 | **Auto-update Velopack — intégration applicative faite** (paquet `Velopack` 1.2.0, hook `Program.Main`, `UpdateService`, réglage `CheckForUpdates`, application à la fermeture). Reste : packaging `vpk` (remplace Inno Setup) + publication GitHub Releases ; Phase 3 (modèle à distance) | §12.5, `docs/PLAN-AUTOUPDATE.md` |
 
 ## Annexe E — Positionnement face à Superwhisper
 

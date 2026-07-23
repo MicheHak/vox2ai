@@ -23,6 +23,8 @@
                               Margin="0,18,0,0" Checked="OnStartWithWindowsChanged" Unchecked="OnStartWithWindowsChanged" />
                     <CheckBox x:Name="SoundFeedbackBox" Content="Sons de début et de fin de dictée"
                               Margin="0,8,0,0" Checked="OnSoundFeedbackChanged" Unchecked="OnSoundFeedbackChanged" />
+                    <CheckBox x:Name="CheckUpdatesBox" Content="Vérifier les mises à jour automatiquement au démarrage"
+                              Margin="0,8,0,0" Checked="OnCheckUpdatesChanged" Unchecked="OnCheckUpdatesChanged" />
 
                     <TextBlock Text="Périphérique d'entrée" FontWeight="SemiBold" Margin="0,18,0,4" />
                     <DockPanel>

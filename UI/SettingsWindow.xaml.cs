@@ -95,6 +95,7 @@ public partial class SettingsWindow : Window
             Recorder.Text = s.Hotkey.Display;
             StartWithWindowsBox.IsChecked = ReadStartWithWindows();
             SoundFeedbackBox.IsChecked = s.Behavior.SoundFeedback;
+            CheckUpdatesBox.IsChecked = s.Behavior.CheckForUpdates;
 
             RefreshDevices();
 
@@ -159,6 +160,15 @@ public partial class SettingsWindow : Window
     {
         if (_initializing) return;
         _settings.Current.Behavior.SoundFeedback = SoundFeedbackBox.IsChecked == true;
+        _settings.Save();
+    }
+
+    // §12.5 : vérification automatique des mises à jour (désactivable pour préserver
+    // la promesse « aucune donnée envoyée »).
+    private void OnCheckUpdatesChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _settings.Current.Behavior.CheckForUpdates = CheckUpdatesBox.IsChecked == true;
         _settings.Save();
     }
 

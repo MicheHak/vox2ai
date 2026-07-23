@@ -129,6 +129,11 @@ public sealed class BehaviorSettings
     public bool StartWithWindows { get; set; }
     public bool PreserveClipboard { get; set; } = true;
     public bool SoundFeedback { get; set; } = true;   // sons de début/fin de dictée (§7.8)
+
+    // Phase 2 (§12.5) : vérification automatique des mises à jour au démarrage.
+    // Défaut TRUE (l'utilisateur n'a rien à faire) ; désactivable pour préserver la
+    // promesse « aucune donnée envoyée » (un contrôle de MAJ = une requête réseau).
+    public bool CheckForUpdates { get; set; } = true;
 }
 
 public sealed class HistorySettings

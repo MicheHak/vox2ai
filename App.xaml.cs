@@ -31,11 +31,16 @@ public partial class App : Application
     private EscapeHook? _escapeHook;
     private PowerMonitor? _powerMonitor;
     private ModelDownloader? _downloader;
+    private UpdateService? _updateService;
     private SoundService? _sounds;
     private TaskbarIcon? _tray;
     private BadgeWindow? _badge;
     private SettingsWindow? _settingsWindow;
     private MenuItem? _dictateMenuItem;
+
+    // §12.5 : flux de mise à jour. Finalisé au packaging (GitHub Releases du dépôt) ;
+    // un dossier local peut le remplacer pour les tests (docs/PLAN-AUTOUPDATE.md, Phase 2).
+    private const string UpdateFeedUrl = "https://github.com/MicheHak/SpeachToText/releases/latest/download";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -116,6 +121,12 @@ public partial class App : Application
         }
 
         _downloader = new ModelDownloader(_log);
+
+        // §12.5 : service de mise à jour. La vérification effective n'a lieu qu'après le
+        // chargement du modèle (voir StartModelLoad) et seulement si activée dans les réglages.
+        _updateService = new UpdateService(_log!, UpdateFeedUrl);
+        _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
+            ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
 
         // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture
         _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
@@ -212,6 +223,11 @@ public partial class App : Application
                     {
                         _log!.Error("Démarrage du serveur MCP impossible — dictée manuelle intacte", ex);
                     }
+
+                    // §12.5 : vérification des mises à jour en arrière-plan, une fois le
+                    // moteur prêt, si l'utilisateur ne l'a pas désactivée dans les réglages.
+                    if (_settings!.Current.Behavior.CheckForUpdates)
+                        _ = _updateService!.CheckAndDownloadAsync();
                 }
                 else
                 {
@@ -464,6 +480,8 @@ public partial class App : Application
     private void ExitApplication()
     {
         _log?.Info("— Arrêt de VoxLocal —");
+        // §12.5 : si une mise à jour a été téléchargée, l'installer après la fermeture.
+        _updateService?.ApplyPendingOnExit();
         _settingsWindow?.Close();
         _badge?.Close();
         _escapeHook?.Dispose();

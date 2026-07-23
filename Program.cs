@@ -10,6 +10,7 @@
 // OutputType reste WinExe : aucune console noire ne clignote au démarrage normal.
 // Quand Claude Code lance « VoxLocal.exe --mcp-stdio », il redirige lui-même
 // stdin/stdout, donc Console.OpenStandard* fonctionne.
+using Velopack;
 using VoxLocal.Services;
 
 namespace VoxLocal;
@@ -19,6 +20,12 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // §12.5 : hook Velopack — DOIT être la toute première instruction. N'agit que
+        // lorsque l'updater relance le programme avec ses arguments de hook (installation
+        // ou mise à jour), puis rend la main ; no-op au lancement normal. Placé avant
+        // --mcp-stdio : Claude Code ne passe jamais d'argument de hook Velopack.
+        VelopackApp.Build().Run();
+
         if (args.Contains("--mcp-stdio"))
             return McpStdioBridge.RunAsync().GetAwaiter().GetResult();   // pas de WPF
 

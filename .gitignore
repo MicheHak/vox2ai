@@ -13,6 +13,7 @@ installer/payload/models/
 
 # Sortie Inno Setup
 installer/Output/
+installer/velopack-releases/
 
 # Divers
 *.log
