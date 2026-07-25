@@ -8,7 +8,18 @@ using VoxLocal.Services;
 
 namespace VoxLocal.Core;
 
-public sealed record SessionResult(string Text, double AudioSeconds, bool Cancelled, string? Notice);
+/// <summary>Devenir du texte final (§7.9.1) — décide si une bulle de note est due.</summary>
+public enum TextDelivery
+{
+    None,           // texte vide, session annulée, ou aucune remise demandée
+    Injected,       // collé dans la fenêtre cible (§8)
+    NoTarget,       // aucune cible : bureau, barre des tâches, ou pas de champ focalisé (§7.9.2)
+    TargetLost,     // cible disparue ou irrécupérable pendant la dictée (§8.6)
+}
+
+public sealed record SessionResult(
+    string Text, double AudioSeconds, bool Cancelled, string? Notice,
+    TextDelivery Delivery = TextDelivery.None);
 
 public sealed class TranscriptionSession : IDisposable
 {
@@ -37,6 +48,10 @@ public sealed class TranscriptionSession : IDisposable
     private readonly HistoryService _history;
     private IntPtr _targetWindow;
     private bool _clipboardFallback;
+    // §7.9.2 : sonde « y a-t-il un champ de saisie ? », lancée par l'appelant au
+    // démarrage et consommée en fin de session. null = pas de sonde → on injecte
+    // (comportement v1.2 : sessions MCP, fenêtre de debug).
+    private Task<bool>? _targetHasTextInput;
     // lot 14 : paramètres de session portés par TryStart. Valeurs par défaut =
     // comportement de la dictée manuelle inchangé.
     private int _initialSilenceMs = DefaultInitialSilenceTimeoutMs;
@@ -119,10 +134,12 @@ public sealed class TranscriptionSession : IDisposable
     /// sessions MCP, sinon l'agent attend jusqu'à MaxSessionMs — piège n°3).
     /// mode : mode de post-traitement du transcript (lot 16, §3) — null = défaut
     /// utilisateur (TranscriptionSettings.DefaultMode). Les sessions MCP passent Prompt.
+    /// targetHasTextInput : sonde §7.9.2 lancée par l'appelant sur targetWindow.
+    /// null = pas de sonde, on injecte comme en v1.2.
     /// </summary>
     public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
                          int? initialSilenceTimeoutMs = null, bool forceAutoStop = false,
-                         TranscriptionMode? mode = null)
+                         TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null)
     {
         error = null;
         if (IsActive)
@@ -155,6 +172,7 @@ public sealed class TranscriptionSession : IDisposable
         // Réinitialisation complète
         _targetWindow = targetWindow;
         _clipboardFallback = clipboardFallbackIfNoTarget;
+        _targetHasTextInput = targetHasTextInput;
         _initialSilenceMs = initialSilenceTimeoutMs ?? DefaultInitialSilenceTimeoutMs;
         _forceAutoStop = forceAutoStop;
         _mode = mode ?? _settings.Current.Transcription.DefaultMode;
@@ -571,16 +589,21 @@ public sealed class TranscriptionSession : IDisposable
                     _log.Info($"Post-traitement ({_mode}) : {report}.");
             }
 
+            var delivery = TextDelivery.None;
+
             if (!_cancelled && text.Length > 0)
             {
                 _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]
 
-                if (_targetWindow != IntPtr.Zero)
+                if (_targetWindow != IntPtr.Zero && TargetAcceptsText())
                 {
                     // §4.3 : Processing → Injecting → Idle
                     _state.TryTransition(AppState.Injecting, "insertion du texte");
                     var report = _injector.Inject(text, _targetWindow,
                         _settings.Current.Behavior.PreserveClipboard);
+                    delivery = report.Outcome == InjectionOutcome.Injected
+                        ? TextDelivery.Injected
+                        : TextDelivery.TargetLost;   // le texte a déjà été copié par l'injecteur
                     if (report.UserNotice is not null)
                         _endNotice = _endNotice is null
                             ? report.UserNotice
@@ -589,7 +612,9 @@ public sealed class TranscriptionSession : IDisposable
                 else if (_clipboardFallback)
                 {
                     // Déclenchement sans cible (icône, barre des tâches au premier plan)
+                    // ou fenêtre sans champ de saisie focalisé (§7.9.2).
                     _injector.CopyToClipboard(text);
+                    delivery = TextDelivery.NoTarget;
                     var notice = "Texte copié dans le presse-papiers (aucune fenêtre cible).";
                     _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";
                 }
@@ -600,7 +625,7 @@ public sealed class TranscriptionSession : IDisposable
                     ? $"session terminée — {text.Length} caractères, {audioSeconds:F1} s d'audio"
                     : "session terminée — texte vide");
 
-            SessionEnded?.Invoke(new SessionResult(text, audioSeconds, _cancelled, _endNotice));
+            SessionEnded?.Invoke(new SessionResult(text, audioSeconds, _cancelled, _endNotice, delivery));
         }
         catch (Exception ex)
         {
@@ -618,6 +643,33 @@ public sealed class TranscriptionSession : IDisposable
                 Array.Clear(_sessionAudio, 0, (int)Math.Min(_sessionSamples, _sessionAudio.Length));
             }
             IsActive = false;
+        }
+    }
+
+    /// <summary>
+    /// §7.9.2 : la cible avait-elle un champ de saisie au démarrage ? Appelé sur
+    /// un thread de travail, jamais sur le thread UI. La sonde a son propre
+    /// timeout (400 ms) et a démarré au moins une seconde plus tôt : la courte
+    /// attente ici ne sert que de filet. Toute incertitude ⇒ true (on injecte).
+    /// </summary>
+    private bool TargetAcceptsText()
+    {
+        if (_targetHasTextInput is null) return true;
+        try
+        {
+            if (!_targetHasTextInput.Wait(600))
+            {
+                _log.Warn("§7.9.2 : sonde du champ de saisie non résolue — injection maintenue.");
+                return true;
+            }
+            if (_targetHasTextInput.Result) return true;
+            _log.Info("§7.9.2 : aucun champ de saisie focalisé au démarrage — bulle de note (§7.9).");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"§7.9.2 : sonde en échec ({ex.GetType().Name}) — injection maintenue.");
+            return true;
         }
     }
 

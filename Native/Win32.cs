@@ -211,4 +211,57 @@ internal static class Win32
         type = INPUT_KEYBOARD,
         U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } },
     };
+
+    // ─── Composition DWM — backdrop des fenêtres classiques (§7.10.7) ────────
+    // Niveau A des règles Liquid Glass : c'est DWM qui floute le bureau derrière la
+    // fenêtre. Windows 11 22621+ ; sur une version antérieure l'appel échoue
+    // proprement (E_INVALIDARG) et l'appelant retombe sur un fond opaque.
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    internal const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    internal const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+
+    internal const int DWMWCP_ROUND = 2;             // coins arrondis (règle 6.4)
+    internal const int DWMSBT_MAINWINDOW = 2;        // Mica — grande surface, plus épaisse
+    internal const int DWMSBT_TRANSIENTWINDOW = 3;   // Acrylic — dialogue passager
+
+    // ─── GDI — échantillonnage du fond derrière une fenêtre (§7.10.8) ───────
+    // Sert au matériau des fenêtres à couches (badge, bulles), que DWM refuse de
+    // flouter. La copie est réduite (StretchBlt HALFTONE) : c'est déjà un flou de
+    // boîte, et ça vaut échantillonnage basse qualité au sens de la règle 12.5.
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    internal static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    internal static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    internal static extern IntPtr SelectObject(IntPtr hdc, IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    internal static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    internal static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    internal static extern int SetStretchBltMode(IntPtr hdc, int mode);
+
+    [DllImport("gdi32.dll")]
+    internal static extern bool StretchBlt(
+        IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest,
+        IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, uint rop);
+
+    internal const int HALFTONE = 4;
+    internal const uint SRCCOPY = 0x00CC0020;
 }

@@ -35,6 +35,7 @@ public partial class App : Application
     private SoundService? _sounds;
     private TaskbarIcon? _tray;
     private BadgeWindow? _badge;
+    private NoteBubbleManager? _bubbles;
     private SettingsWindow? _settingsWindow;
     private MenuItem? _dictateMenuItem;
 
@@ -66,8 +67,18 @@ public partial class App : Application
         _log.Info("— Démarrage de VoxLocal —");
         InstallExceptionHandlers();
 
+        // §7.10 : langage visuel Liquid Glass. À poser AVANT toute fenêtre — les
+        // jetons de couleur alimentent les styles par DynamicResource.
+        UI.Glass.GlassTheme.Initialize();
+
         _settings = new SettingsService(_log);
         _settings.Load();
+
+        // §7.10.6 : le réglage utilisateur arbitre avec les réglages Windows. Posé
+        // après le chargement des paramètres, il réémet les jetons de couleur.
+        UI.Glass.GlassEnvironment.SetMode(
+            UI.Glass.GlassEnvironment.ParseMode(_settings.Current.Appearance.GlassEffects));
+        _log.Info($"Apparence : {UI.Glass.GlassEnvironment.Describe()}");
 
         _state = new StateMachine(_log);
         _devices = new AudioDeviceManager(_log);
@@ -86,12 +97,13 @@ public partial class App : Application
         _state.StateChanged += (_, args) =>
             Dispatcher.BeginInvoke(new Action(() => UpdateTrayForState(args.To)));
 
-        // Avis de fin de session (fenêtre perdue, presse-papiers occupé…) → notification
+        // §7.9 : bulles de notes — remise du texte quand il n'a pas pu être inséré.
+        _bubbles = new NoteBubbleManager(_log, _settings, _injector);
+
+        // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
+        // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
         _session.SessionEnded += result =>
-        {
-            if (result.Notice is not null)
-                Dispatcher.BeginInvoke(new Action(() => ShowTrayNotification(result.Notice)));
-        };
+            Dispatcher.BeginInvoke(new Action(() => OnSessionDelivered(result)));
 
         // §7.8 : retour sonore — début d'enregistrement et fin d'enregistrement
         // (arrêt, annulation ou timeout ; jamais sur les transitions internes)
@@ -364,7 +376,16 @@ public partial class App : Application
                 var target = Win32.GetForegroundWindow();
                 if (Win32.IsShellWindow(target))
                     target = IntPtr.Zero;
-                if (!_session!.TryStart(target, clipboardFallbackIfNoTarget: true, out var error) && error is not null)
+
+                // §7.9.2 : la fenêtre est-elle une cible valide MAIS sans champ de
+                // saisie focalisé ? Sonde asynchrone — jamais d'attente sur le
+                // thread UI, le verdict est consommé en fin de session.
+                var hasInput = _settings!.Current.Bubble.Enabled
+                    ? FocusProbe.HasTextInputAsync(target, _log!)
+                    : null;
+
+                if (!_session!.TryStart(target, clipboardFallbackIfNoTarget: true, out var error,
+                        targetHasTextInput: hasInput) && error is not null)
                     ShowTrayNotification(error);
                 break;
             }
@@ -376,6 +397,38 @@ public partial class App : Application
 
             // Processing / Injecting / Error : appui ignoré
         }
+    }
+
+    /// <summary>
+    /// §7.9.1 : remise du texte final. Si l'injection n'a pas eu lieu (aucune cible,
+    /// aucun champ de saisie focalisé, cible perdue), le texte est présenté dans une
+    /// bulle flottante plutôt que dans une notification qui disparaît. Le texte est
+    /// de toute façon déjà dans l'historique et le presse-papiers.
+    /// </summary>
+    private void OnSessionDelivered(SessionResult result)
+    {
+        bool bubbled = false;
+        if (!result.Cancelled &&
+            result.Text.Length > 0 &&
+            result.Delivery is TextDelivery.NoTarget or TextDelivery.TargetLost &&
+            _settings!.Current.Bubble.Enabled)
+        {
+            bubbled = _bubbles!.Show(result.Text);
+        }
+
+        // La bulle remplace la notification : elle dit la même chose, en persistant.
+        if (result.Notice is not null && !bubbled)
+        {
+            ShowTrayNotification(result.Notice);
+            return;
+        }
+
+        // §7.9.1 : une dictée qui ne produit aucun texte ne doit JAMAIS être muette.
+        // Sans ce retour, « pas de bulle faute de texte » est indistinguable de
+        // « pas de bulle parce qu'un champ de saisie a été détecté » — confusion
+        // vécue au test terrain du 25/07/2026, l'utilisateur a conclu à une panne.
+        if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null)
+            ShowTrayNotification("Aucun texte n'a été transcrit.");
     }
 
     /// <summary>
@@ -486,6 +539,7 @@ public partial class App : Application
         // §12.5 : si une mise à jour a été téléchargée, l'installer après la fermeture.
         _updateService?.ApplyPendingOnExit();
         _settingsWindow?.Close();
+        _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle
         _badge?.Close();
         _escapeHook?.Dispose();
         _powerMonitor?.Dispose();

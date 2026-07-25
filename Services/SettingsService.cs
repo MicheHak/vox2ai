@@ -117,7 +117,17 @@ public sealed class SettingsService
         // AutoStopSilenceMs strictement supérieur à SilenceDurationMs (§4.4)
         if (s.Transcription.AutoStopSilenceMs <= s.Audio.SilenceDurationMs)
             s.Transcription.AutoStopSilenceMs = Math.Min(5000, s.Audio.SilenceDurationMs + 600);
-        s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.60, 1.00);
+        // §7.10 : le matériau n'est plus un simple aplat translucide — il montre ce
+        // qu'il y a derrière, flouté. L'ancien défaut (92 %) le rendait quasi opaque
+        // et le verre invisible. Migration une-fois, gardée à la valeur exacte de
+        // l'ancien défaut pour ne pas écraser un choix délibéré de l'utilisateur.
+        if (s.Version < 2)
+        {
+            if (Math.Abs(s.Badge.Opacity - 0.92) < 0.001) s.Badge.Opacity = 0.72;
+            s.Version = 2;
+        }
+        s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.40, 1.00);
+        s.Bubble.MaxVisible = Math.Clamp(s.Bubble.MaxVisible, 1, 12);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
         s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
 

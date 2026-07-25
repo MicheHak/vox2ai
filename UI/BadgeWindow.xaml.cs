@@ -11,13 +11,12 @@ using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Native;
 using VoxLocal.Services;
+using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
 public partial class BadgeWindow : Window
 {
-    private static readonly Dictionary<string, Brush> BrushCache = new();
-
     private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly StateMachine _state;
@@ -111,15 +110,14 @@ public partial class BadgeWindow : Window
     private void ApplyAppearanceSettings()
     {
         var badge = _settings.Current.Badge;
-        byte alpha = (byte)Math.Round(Math.Clamp(badge.Opacity, 0.60, 1.00) * 255);
-        var background = new SolidColorBrush(Color.FromArgb(alpha, 0x1F, 0x29, 0x37));
-        background.Freeze();
-        Root.Background = background;
+        // Règle 11.6 : l'opacité du matériau reste un réglage utilisateur explicite
+        // (§9.4). Elle pilote toute la pile de couches, pas seulement le fond.
+        Root.MaterialOpacity = Math.Clamp(badge.Opacity, 0.60, 1.00);
         BadgeText.FontSize = badge.TextSize switch
         {
-            "Petite" => 11.0,
-            "Grande" => 15.0,
-            _ => 13.0,
+            "Petite" => 12.0,
+            "Grande" => 16.0,
+            _ => 14.0,
         };
     }
 
@@ -131,8 +129,9 @@ public partial class BadgeWindow : Window
         if (_positionApplied) return;
         _positionApplied = true;
 
+        // SizeToContent : Height vaut NaN tant que la fenêtre n'a pas été mesurée.
         double width = ActualWidth > 0 ? ActualWidth : MinWidth;
-        double height = ActualHeight > 0 ? ActualHeight : Height;
+        double height = ActualHeight > 0 ? ActualHeight : 66;
 
         var badge = _settings.Current.Badge;
         if (badge.Left is double left && badge.Top is double top)
@@ -158,6 +157,8 @@ public partial class BadgeWindow : Window
     private void OnDragStart(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
+        // Règle 2.6 : le matériau s'illumine de l'intérieur, depuis le point de contact.
+        Root.Illuminate(e.GetPosition(Root));
         try
         {
             DragMove();
@@ -168,6 +169,7 @@ public partial class BadgeWindow : Window
         }
         _saveTimer.Stop();
         _saveTimer.Start();
+        ReseatBackdrop();
     }
 
     // ─── États visuels (§7.5) ────────────────────────────────────────────────
@@ -177,6 +179,10 @@ public partial class BadgeWindow : Window
 
     private void HandleState(AppState state, string reason)
     {
+        // §7.10.9 : l'ondulation entretenue n'existe que pendant l'écoute et la
+        // parole ; les branches concernées la réactivent juste après.
+        if (state is not (AppState.Listening or AppState.Speaking)) Root.SetLiquid(false);
+
         switch (state)
         {
             case AppState.Loading:
@@ -201,7 +207,10 @@ public partial class BadgeWindow : Window
 
             case AppState.Listening:
                 _hideTimer.Stop();
-                SetDot("#F59E0B");
+                SetDot("Glass.State.Listening");
+                // §7.10.9 : pendant la dictée le badge est VIVANT — son contour ondule
+                // en continu. Coupé partout ailleurs (coût d'un rendu à 30 Hz).
+                Root.SetLiquid(true, 1.3);
                 StartListeningPulse();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
@@ -215,7 +224,8 @@ public partial class BadgeWindow : Window
             case AppState.Speaking:
                 _hideTimer.Stop();
                 StopListeningPulse();
-                SetDot("#EF4444");
+                SetDot("Glass.State.Speaking");
+                Root.SetLiquid(true, 1.8);   // la parole agite un peu plus la surface
                 if (PartialRun.Text == "À l'écoute…")
                     PartialRun.Text = "";
                 Meter.Visibility = Visibility.Visible;
@@ -225,7 +235,7 @@ public partial class BadgeWindow : Window
 
             case AppState.Processing:
                 StopListeningPulse();
-                SetDot("#3B82F6");
+                SetDot("Glass.State.Processing");
                 _meterTimer.Stop();                        // §7.5 : arrêt immédiat du vumètre
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsPhase = 0;
@@ -234,14 +244,14 @@ public partial class BadgeWindow : Window
                 break;
 
             case AppState.Injecting:
-                SetDot("#22C55E");
+                SetDot("Glass.State.Success");
                 _dotsTimer.Stop();
                 DotsRun.Text = "";
                 break;
 
             case AppState.Error:
                 StopListeningPulse();
-                SetDot("#DC2626");
+                SetDot("Glass.State.Error");
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsTimer.Stop();
@@ -279,29 +289,92 @@ public partial class BadgeWindow : Window
             AccumRun.Text = result.Text;
             PartialRun.Text = "";
             DotsRun.Text = "";
-            var pop = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(150));
+            var pop = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = SpringEase.Morph(0.18),
+            };
             BadgeText.BeginAnimation(OpacityProperty, pop);
         }));
 
-    // ─── Apparition / disparition (§7.6) ─────────────────────────────────────
+    // ─── Apparition / disparition (§7.6, §7.10.5) ────────────────────────────
 
     private void ShowBadge()
     {
         if (!_settings.Current.Badge.Enabled) return;
         _hideTimer.Stop();
+
+        bool materializing = !IsVisible || Opacity < 0.05;
         if (!IsVisible) Show();
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+
+        // §7.10.8 : échantillonner AVANT de monter l'opacité — la fenêtre est encore
+        // entièrement transparente, elle ne contribue donc pas à l'écran et ne se
+        // photographie pas elle-même. C'est ce qui évite tout clignotement.
+        if (materializing)
+        {
+            UpdateLayout();
+            Root.RefreshBackdrop();
+        }
+
+        // Règle 2.7 : l'apparition passe par l'amplitude de RÉFRACTION et l'échelle,
+        // pas par un fondu. L'opacité de la fenêtre reste indispensable (une fenêtre
+        // à couches n'existe pas à opacité 0) mais elle est expédiée en 110 ms —
+        // ce que l'œil lit, c'est le biseau qui se forme et la surface qui s'installe.
+        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(110)));
+        if (!materializing) return;
+
+        Root.Materialize();
+        Root.Ripple(2.0, 1400);   // §7.10.9 : la surface se pose en ondulant
+        AnimateScale(0.94, 380);
+    }
+
+    /// <summary>Après un déplacement, le décor derrière le badge n'est plus le même.
+    /// On efface la fenêtre le temps d'une image, on rééchantillonne, et on la
+    /// rematérialise : le verre « se repose » à son nouvel emplacement.</summary>
+    private void ReseatBackdrop()
+    {
+        if (!GlassEnvironment.AllowMaterial || !IsVisible) return;
+
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 0;
+
+        var settle = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(60) };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            Root.RefreshBackdrop();
+            BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+            Root.Materialize(320);
+        };
+        settle.Start();
     }
 
     private void HideBadge()
     {
         _hideTimer.Stop();
-        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(250));
+        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
         fade.Completed += (_, _) =>
         {
             if (Opacity < 0.05) Visibility = Visibility.Hidden;
         };
         BeginAnimation(OpacityProperty, fade);
+        AnimateScale(null, 220, 0.97);
+    }
+
+    /// <summary>Ressort d'échelle du plan flottant (règle 10.2).</summary>
+    private void AnimateScale(double? from, double milliseconds, double to = 1.0)
+    {
+        if (!GlassEnvironment.AllowMotion)
+        {
+            RootScale.ScaleX = RootScale.ScaleY = to;
+            return;
+        }
+
+        var animation = from is double start
+            ? new DoubleAnimation(start, to, TimeSpan.FromMilliseconds(milliseconds))
+            : new DoubleAnimation(to, TimeSpan.FromMilliseconds(milliseconds));
+        animation.EasingFunction = SpringEase.Morph(milliseconds / 1000.0);
+        RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+        RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
     }
 
     private void StartListeningPulse()
@@ -320,15 +393,21 @@ public partial class BadgeWindow : Window
         Dot.Opacity = 1.0;
     }
 
-    private void SetDot(string hex)
+    /// <summary>Règle 10.4 : morphing plutôt que remplacement — la pastille
+    /// interpole d'une couleur d'état à l'autre au lieu de sauter.</summary>
+    private void SetDot(string token)
     {
-        if (!BrushCache.TryGetValue(hex, out var brush))
+        var color = GlassTheme.ColorOf(token);
+        if (!GlassEnvironment.AllowMotion)
         {
-            brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-            brush.Freeze();
-            BrushCache[hex] = brush;
+            DotBrush.Color = color;
+            return;
         }
-        Dot.Fill = brush;
+        DotBrush.BeginAnimation(SolidColorBrush.ColorProperty,
+            new ColorAnimation(color, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = SpringEase.Morph(0.24),
+            });
     }
 
     protected override void OnClosed(EventArgs e)

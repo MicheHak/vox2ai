@@ -1,0 +1,99 @@
+<Window x:Class="VoxLocal.UI.NoteBubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
+        Title="VoxLocal Note"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        ResizeMode="NoResize"
+        SizeToContent="Height"
+        Width="352"
+        FontFamily="{StaticResource Glass.Font}"
+        Opacity="0">
+    <!-- §7.9.3 : mêmes mesures que le badge (§7.2) — Focusable="False" partout,
+         WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW dans OnSourceInitialized, jamais
+         d'Activate()/Focus(). Cliquer une bulle ne change PAS la fenêtre de
+         premier plan : c'est ce qui rend « Insérer » possible (§7.9.5).
+
+         §7.10.4 : surface de MATÉRIAU, densité « Thick » — grand élément, donc
+         matériau plus épais, ombre plus profonde, réfraction plus marquée
+         (règle 3.1). La marge de 16 porte l'ombre et la mise à l'échelle : le
+         gestionnaire d'empilement la retire de ses calculs (ShadowInset). -->
+    <glass:GlassSurface x:Name="Root"
+                        Density="Thick"
+                        CornerRadius="22"
+                        Margin="16"
+                        Padding="16"
+                        InteractiveLight="True"
+                        Focusable="False"
+                        RenderTransformOrigin="0.5,0.9">
+        <glass:GlassSurface.RenderTransform>
+            <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
+        </glass:GlassSurface.RenderTransform>
+        <Grid Focusable="False">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- §7.9.4 : poignée = déplacer la bulle (DragMove). Arbitrage SPATIAL
+                 avec le glisser-déposer du texte, jamais modal. -->
+            <Grid x:Name="GripArea" Grid.Row="0" Height="18" Background="Transparent"
+                  Cursor="SizeAll" Focusable="False"
+                  ToolTip="Glisser pour déplacer la bulle"
+                  MouseLeftButtonDown="OnGripMouseDown">
+                <glass:SquircleBorder Width="38" Height="4" CornerRadius="999"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      IsHitTestVisible="False"
+                                      Background="{DynamicResource Glass.Stroke.Strong}" />
+            </Grid>
+
+            <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
+            <TextBlock x:Name="NoteText" Grid.Row="1"
+                       FontSize="14"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource Glass.Text.Primary}"
+                       Background="Transparent"
+                       TextWrapping="Wrap"
+                       LineHeight="20"
+                       Margin="0,6,0,0"
+                       Focusable="False"
+                       Cursor="Hand"
+                       MouseLeftButtonDown="OnTextMouseDown"
+                       MouseMove="OnTextMouseMove"
+                       MouseLeftButtonUp="OnTextMouseUp" />
+
+            <TextBlock x:Name="StatusText" Grid.Row="2"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource Glass.State.Warning}"
+                       TextWrapping="Wrap"
+                       Margin="0,8,0,0"
+                       Focusable="False"
+                       Visibility="Collapsed" />
+
+            <!-- Règle 7.5 : action primaire = verre teinté, secondaires = neutre.
+                 Un seul élément teinté par bulle (règle 7.3). -->
+            <StackPanel Grid.Row="3"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        Margin="0,14,0,0"
+                        Focusable="False">
+                <Button Content="Insérer" Style="{StaticResource Glass.Button.Accent}" Focusable="False"
+                        ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
+                <Button Content="Copier" Margin="8,0,0,0" Focusable="False"
+                        ToolTip="Copier dans le presse-papiers" Click="OnCopyClick" />
+                <Button Content="&#x2715;" Style="{StaticResource Glass.Button.Ghost}" Margin="8,0,0,0"
+                        Focusable="False" FontSize="12"
+                        ToolTip="Fermer — le texte reste dans l'historique" Click="OnCloseClick" />
+            </StackPanel>
+        </Grid>
+    </glass:GlassSurface>
+</Window>

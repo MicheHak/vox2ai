@@ -9,6 +9,7 @@ using NAudio.CoreAudioApi;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Services;
+using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
@@ -107,6 +108,14 @@ public partial class SettingsWindow : Window
             ShowPartialBox.IsChecked = s.Transcription.ShowPartialText;
             LowMemoryBox.IsChecked = s.Transcription.LowMemoryMode;
 
+            GlassEffectsCombo.SelectedIndex = GlassEnvironment.ParseMode(s.Appearance.GlassEffects) switch
+            {
+                GlassMode.Always => 1,
+                GlassMode.Never => 2,
+                _ => 0,
+            };
+            UpdateGlassStatus();
+
             BadgeEnabledBox.IsChecked = s.Badge.Enabled;
             OpacitySlider.Value = Math.Round(s.Badge.Opacity * 100);
             TextSizeCombo.SelectedIndex = s.Badge.TextSize switch
@@ -115,6 +124,11 @@ public partial class SettingsWindow : Window
                 "Grande" => 2,
                 _ => 1,
             };
+
+            // §7.9.7 : bulles de notes
+            BubbleEnabledBox.IsChecked = s.Bubble.Enabled;
+            BubbleCloseAfterUseBox.IsChecked = s.Bubble.CloseAfterUse;
+            BubbleMaxBox.Text = s.Bubble.MaxVisible.ToString();
 
             PreserveClipboardBox.IsChecked = s.Behavior.PreserveClipboard;
             HistoryMaxBox.Text = s.History.MaxEntries.ToString();
@@ -341,6 +355,36 @@ public partial class SettingsWindow : Window
 
     // ─── Badge (§9.4) ────────────────────────────────────────────────────────
 
+    /// <summary>§7.10.6 : effets de verre — automatique, forcés ou désactivés.</summary>
+    private void OnGlassEffectsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+
+        string value = GlassEffectsCombo.SelectedIndex switch
+        {
+            1 => "Toujours",
+            2 => "Jamais",
+            _ => "Auto",
+        };
+        _settings.Current.Appearance.GlassEffects = value;
+        _settings.Save();
+
+        GlassEnvironment.SetMode(GlassEnvironment.ParseMode(value));
+        UpdateGlassStatus();
+        _log.Info($"Apparence : {GlassEnvironment.Describe()}");
+    }
+
+    private void UpdateGlassStatus()
+    {
+        GlassEffectsStatus.Text = GlassEnvironment.HighContrast
+            ? "Contraste élevé actif : les surfaces restent opaques (accessibilité)."
+            : GlassEnvironment.AllowMaterial
+                ? "Verre actif — le badge et les bulles laissent voir le fond, flouté."
+                : "Verre inactif — les effets de transparence sont désactivés dans Windows " +
+                  "(Paramètres → Personnalisation → Couleurs). Choisissez « Toujours activés » " +
+                  "pour les conserver dans VoxLocal uniquement.";
+    }
+
     private void OnBadgeChanged(object sender, RoutedEventArgs e) => SaveBadge();
 
     private void OnBadgeValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => SaveBadge();
@@ -362,6 +406,27 @@ public partial class SettingsWindow : Window
     }
 
     private void OnResetPositionClick(object sender, RoutedEventArgs e) => _badge.ResetPosition();
+
+    // ─── Bulles de notes (§7.9.7) ────────────────────────────────────────────
+
+    private void OnBubbleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var bubble = _settings.Current.Bubble;
+        bubble.Enabled = BubbleEnabledBox.IsChecked == true;
+        bubble.CloseAfterUse = BubbleCloseAfterUseBox.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void OnBubbleMaxChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var bubble = _settings.Current.Bubble;
+        if (int.TryParse(BubbleMaxBox.Text, out int max))
+            bubble.MaxVisible = Math.Clamp(max, 1, 12);   // §7.9.6
+        BubbleMaxBox.Text = bubble.MaxVisible.ToString();
+        _settings.Save();
+    }
 
     // ─── Post-traitement : mode + hésitations (lot 16, §3/§A3) ───────────────
 
@@ -559,6 +624,34 @@ public partial class SettingsWindow : Window
 
     // ─── Fermeture ───────────────────────────────────────────────────────────
 
+    /// <summary>§7.10.7 : backdrop DWM. Acrylic plutôt que Mica : Mica ne floute que
+    /// le FOND D'ÉCRAN, si bien qu'au-dessus d'autres fenêtres il ne se voit pas du
+    /// tout — un aplat gris. Acrylic floute ce qui est réellement derrière, seul
+    /// moyen d'obtenir un matériau visible. Si DWM refuse (Windows 10, RDP,
+    /// transparence désactivée), la fenêtre garde son fond opaque : le mode dégradé
+    /// doit être beau, pas cassé (règle 11.7).</summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ApplyBackdrop();
+        GlassEnvironment.Changed += OnAppearanceChanged;
+    }
+
+    private void ApplyBackdrop()
+    {
+        if (WindowBackdrop.TryApply(this, WindowBackdrop.Kind.Transient))
+        {
+            Root.Background = TryFindResource("Glass.Window.Scrim") as System.Windows.Media.Brush;
+            return;
+        }
+        // Repli — ou retour au repli si la transparence vient d'être coupée alors que
+        // le backdrop était actif : sans ça, la fenêtre resterait un trou transparent.
+        Background = TryFindResource("Glass.Window.Solid") as System.Windows.Media.Brush;
+        Root.Background = null;
+    }
+
+    private void OnAppearanceChanged(object? sender, EventArgs e) => ApplyBackdrop();
+
     protected override void OnClosed(EventArgs e)
     {
         StopMicTest();
@@ -566,6 +659,7 @@ public partial class SettingsWindow : Window
         Recorder.HotkeyCaptured -= OnHotkeyCaptured;
         _devices.DevicesChanged -= OnDevicesChanged;
         _state.StateChanged -= OnStateChanged;
+        GlassEnvironment.Changed -= OnAppearanceChanged;
         base.OnClosed(e);
     }
 }

@@ -1,10 +1,14 @@
-# VoxLocal — Spécification technique complète (v1.2)
+# VoxLocal — Spécification technique complète (v1.4)
 
 > **Objectif du document** : cette spécification est conçue pour être donnée telle quelle à un modèle de génération de code afin de produire une application fonctionnelle en une seule passe. Elle est exhaustive et normative : chaque décision technique est arrêtée, aucune n'est laissée à l'interprétation.
 >
 > **Changements depuis la v1.0** : correction de trois erreurs bloquant la compilation, ajout de la gestion complète des périphériques audio, ajout d'un installeur Inno Setup avec modèle embarqué, correction des cibles de performance, et six corrections de robustesse. Le détail figure en Annexe C.
 >
 > **Changements depuis la v1.1** : correction de la reprise après veille (une fenêtre message-only ne reçoit pas les broadcasts), résolution du dossier du modèle par motif, sémantique du silence à deux niveaux (fin de segment ≠ fin de session, comportement « mains libres »), suivi du périphérique par défaut sur le rôle `Console`, instance unique, icônes générées à l'exécution, versions NuGet et archive du modèle vérifiées en ligne. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.2** : bulles de notes (§7.9) — une dictée déclenchée sans champ de saisie focalisé rend son texte dans une bulle flottante persistante, glissable-déposable ou insérable d'un clic, plusieurs bulles pouvant coexister. Détection du champ de saisie par UI Automation, avec biais systématique en faveur de l'injection. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.3** : langage visuel « Liquid Glass » (§7.10) — refonte de l'interface sur les règles Apple transposées à WPF : coins continus, matériau à réfraction de bord avec fond réellement échantillonné et flouté, backdrop DWM Acrylic sur les fenêtres classiques, ressorts, ondulation de silhouette, et un mode dégradé qui reste présentable. Le détail figure en Annexe D.
 
 ---
 
@@ -223,6 +227,7 @@ VoxLocal/
 │   ├── HotkeyManager.cs         // RegisterHotKey + boucle de messages
 │   ├── EscapeHook.cs            // WH_KEYBOARD_LL temporaire
 │   ├── PowerMonitor.cs          // reprise après veille
+│   ├── FocusProbe.cs            // UIA : y a-t-il un champ de saisie ? (§7.9.2)
 │   └── AppState.cs              // enum d'états + événements
 ├── Models/
 │   ├── Settings.cs
@@ -235,7 +240,20 @@ VoxLocal/
 │   └── Logger.cs
 ├── UI/
 │   ├── BadgeWindow.xaml
+│   ├── NoteBubbleWindow.xaml    // bulle de note glissable (§7.9.3)
+│   ├── NoteBubbleManager.cs     // empilement, plafond, reflux (§7.9.6)
 │   ├── SettingsWindow.xaml
+│   ├── Glass/                   // langage visuel Liquid Glass (§7.10)
+│   │   ├── Theme.xaml           // styles des contrôles (fills, pas de matériau)
+│   │   ├── GlassTheme.cs        // jetons de couleur, clair/sombre
+│   │   ├── GlassEnvironment.cs  // capacités + accessibilité + réglage utilisateur
+│   │   ├── GlassSurface.cs      // LE matériau : givre, réfraction, brillance
+│   │   ├── BackdropSampler.cs   // capture/flou/saturation du fond (§7.10.8)
+│   │   ├── WindowBackdrop.cs    // backdrop DWM des fenêtres classiques (§7.10.7)
+│   │   ├── SquircleBorder.cs    // conteneur à coins continus
+│   │   ├── Squircle.cs          // géométrie superellipse + ondulation (§7.10.9)
+│   │   ├── SpringEase.cs        // oscillateur amorti
+│   │   └── PressEffect.cs       // retour d'appui + lueur au contact
 │   └── Controls/
 │       ├── HotkeyRecorder.cs
 │       └── LevelMeter.cs
@@ -860,6 +878,289 @@ Deux sons courts (WAV PCM fournis par l'utilisateur, embarqués en ressources WP
 
 Lecture asynchrone (`SoundPlayer`), jamais bloquante, échec silencieusement journalisé. Désactivable : Paramètres → Général → « Sons de début et de fin de dictée » (`behavior.soundFeedback`, défaut activé).
 
+### 7.9 Bulles de notes — dictée sans champ de saisie
+
+> **Ajout v1.3 (demande utilisateur, 24/07/2026).**
+
+**Problème.** Une dictée déclenchée alors qu'aucun champ de saisie n'a le focus (bureau, Explorateur, PDF, déclenchement depuis l'icône) n'a nulle part où aller. Le comportement v1.2 — copie dans le presse-papiers + notification — perd la note dès la copie suivante et n'offre aucun geste pour la placer.
+
+**Comportement retenu.** Le texte final apparaît dans une **bulle flottante** persistante, que l'utilisateur peut **glisser-déposer** dans n'importe quel champ, ou insérer d'un clic. Plusieurs dictées successives produisent **plusieurs bulles empilées** : la bulle est un artefact durable, pas un état transitoire.
+
+La bulle est une fenêtre **distincte du badge** (`NoteBubbleWindow`). Le badge reste le HUD d'état lié à la machine à états (§7.5), mono-instance et éphémère ; les bulles sont N fenêtres porteuses de texte, sans lien avec l'état courant. Ne pas fusionner les deux : les cycles de vie sont opposés.
+
+#### 7.9.1 Déclenchement
+
+Une bulle est créée en fin de session, si `bubble.enabled`, quand le texte final n'a pas pu être inséré :
+
+| Cas | Détecté par | v1.2 | v1.3 |
+|---|---|---|---|
+| Bureau / barre des tâches | `Win32.IsShellWindow` (§8.6, cas 3) | presse-papiers + notification | **bulle** |
+| Fenêtre au premier plan sans champ de saisie | `FocusProbe` (§7.9.2) | Ctrl+V dans le vide | **bulle** |
+| Cible disparue ou irrécupérable | `InjectionOutcome.TargetLost` (§8.6, cas 1) | presse-papiers + notification | **bulle** |
+
+La copie dans le presse-papiers est **conservée** dans les trois cas (repli inchangé, non-régression) ; seule la notification est remplacée par la bulle.
+
+> **Correction v1.3 (test terrain du 25/07/2026)** : une dictée qui ne produit **aucun texte** (parole détectée mais zéro caractère décodé) ne déclenchait alors plus rien du tout — ni bulle, ni notification, puisque la bulle avait remplacé cette dernière. L'utilisateur n'avait aucun moyen de distinguer « pas de bulle faute de texte » de « pas de bulle parce qu'un champ a été détecté », et a légitimement conclu à une panne. Toute session non annulée se terminant sur un texte vide et sans avis existant émet désormais **« Aucun texte n'a été transcrit. »**. Le silence n'est jamais une réponse acceptable. Le texte est de toute façon déjà dans l'historique — `HistoryService.Add` précède toujours la remise du texte (§4.2), une bulle fermée par erreur ne perd donc jamais rien.
+
+#### 7.9.2 Détection du champ de saisie — `Core/FocusProbe.cs`
+
+**Règle de conception, non négociable : en cas de doute, répondre « il y a un champ ».** Un faux négatif casse la fonction principale (dictée transcrite mais non insérée) ; un faux positif ne fait que reproduire le comportement v1.2. Le biais est donc systématiquement en faveur de l'injection.
+
+Sonde par **UI Automation** (`System.Windows.Automation`, fourni par le runtime Windows Desktop — aucun paquet NuGet). `GetGUIThreadInfo`/`hwndCaret` a été **écarté** : WPF, Chromium et Electron ne créent pas de caret Win32, la sonde répondrait « pas de champ » sur Chrome et VS Code — exactement les cibles les plus fréquentes.
+
+Élément testé : `AutomationElement.FocusedElement`.
+
+> **Correction v1.3 (test terrain du 25/07/2026)** : la première rédaction posait deux règles fourre-tout — « `ControlType == Document` ⇒ vrai » et surtout « `TextPattern` présent ⇒ vrai ». Mesuré en usage réel : les applications Chromium/Electron exposent `TextPattern` sur à peu près n'importe quoi, y compris des `ControlType.Group`. Résultat observé dans le journal : la sonde ne répondait **jamais** « pas de champ », la bulle n'apparaissait donc jamais et la fonctionnalité était morte. Le biais de sécurité était si large qu'il annulait la fonction.
+>
+> La même rédaction affirmait qu'aucune propriété UIA fiable ne distingue un `Document` éditable (Word) d'un `Document` en lecture seule (page web). **C'est faux** : Chrome expose `ValuePattern` avec `IsReadOnly = true` sur le document d'une page. Mesures (25/07/2026) :
+>
+> | Cas | ControlType | ValuePattern | IsReadOnly | TextPattern |
+> |---|---|---|---|---|
+> | Bloc-notes (zone de texte) | Document | oui | faux | oui |
+> | VS Code (champ de saisie) | Edit | oui | faux | oui |
+> | Windows Terminal | Text | non | — | oui |
+> | Calculatrice (bouton) | Text | non | — | non |
+> | Chrome, corps de page | Document | oui | **vrai** | oui |
+
+Table de décision retenue — **`ValuePattern` est le signal décisif, dans les deux sens** :
+
+```
+ValuePattern présent :
+    IsReadOnly faux                          → vrai   (Bloc-notes, VS Code, toute zone de saisie,
+                                                        liste déroulante éditable)
+    IsReadOnly vrai                          → FAUX   (corps de page web — décisif, prime sur
+                                                        le ControlType)
+Sinon (aucun ValuePattern) :
+    ControlType == Edit                      → vrai   (zones de texte n'exposant pas Value)
+    ControlType ∈ {Document, Text} + TextPattern → vrai   (Word, Windows Terminal)
+    sinon                                    → faux   (Group, Button, List, Pane, bureau…)
+```
+
+`TextPattern` n'est plus consulté que sur un `Document` ou un `Text` : sur un `Group`, il signifie « ce groupe contient du texte », jamais « on peut y taper ».
+
+Le biais sûr **demeure sur les échecs** : timeout, exception ou élément indisponible ⇒ « il y a un champ ». Il ne s'applique plus à un verdict UIA obtenu et lisible.
+
+Contraintes d'exécution :
+
+- Lancée **au démarrage de la session**, pas à la fin : la sémantique est la même que celle de la fenêtre cible (§8.6 — l'état au moment du déclenchement fait foi).
+- Exécutée sur un thread du pool (UIA client depuis un thread MTA), **jamais sur le thread UI** : un appel UIA peut bloquer plusieurs secondes sur une application qui ne répond pas.
+- **Timeout 400 ms.** Dépassement, exception, ou élément indisponible → verdict « champ présent ». Une session dure au minimum ~1 s, le résultat est donc toujours disponible avant la fin.
+- Le verdict journalisé (§10.3) porte le `ControlType`, **le nom du processus, l'état de `ValuePattern`/`TextPattern` et la règle qui a tranché** — sans quoi une application qui se déclare mal est indiagnosticable. Jamais de nom d'élément (il peut contenir du contenu utilisateur), jamais de texte transcrit.
+
+**Limite connue et acceptée** : une application dont la zone éditable n'expose ni `ValuePattern` ni un `ControlType` textuel (contrôle entièrement personnalisé annoncé en `Custom` ou `Group`) sera vue comme « sans champ » et produira une bulle au lieu d'une injection. Le journal nomme alors le processus et la règle appliquée, ce qui permet de trancher sur pièce ; la porte de sortie immédiate reste le décochage de `bubble.enabled` (§7.9.7).
+
+#### 7.9.3 Fenêtre `NoteBubbleWindow`
+
+Mêmes propriétés que le badge (§7.1) et **mêmes trois mesures cumulatives contre le vol de focus (§7.2)** : `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `Focusable="False"` sur la fenêtre et tous ses enfants (boutons compris), `ShowActivated="False"`, aucun appel à `Activate()`/`Focus()`.
+
+`WS_EX_NOACTIVATE` est ici doublement utile : cliquer sur une bulle ne change pas la fenêtre de premier plan. C'est ce qui rend « Insérer » (§7.9.5) trivial — au moment du clic, `GetForegroundWindow()` est encore l'application de l'utilisateur, focus intact dans son champ.
+
+Apparence alignée sur le badge (§7.6) : fond `#1F2937`, coins arrondis 16 px, `DropShadowEffect`, Segoe UI Variable 13 px, largeur 300 px, texte sur 3 lignes maximum (`TextWrapping="Wrap"`, `TextTrimming="CharacterEllipsis"`), texte intégral en info-bulle.
+
+Contenu, de gauche à droite : **poignée** `⠿` (déplacement), **texte** (source du glisser-déposer), puis **Insérer** / **Copier** / **✕**.
+
+#### 7.9.4 Deux gestes de glissement, jamais ambigus
+
+Le badge confond aujourd'hui « glisser » et « déplacer la fenêtre » (§7.3). Une bulle doit faire les deux ; l'arbitrage est **spatial**, jamais modal :
+
+- **Glisser depuis la poignée `⠿`** → `DragMove()` : déplace la bulle. Elle devient alors **détachée** et sort de l'empilement automatique (§7.9.6) — le reflux ne doit jamais reprendre une bulle que l'utilisateur a placée lui-même.
+- **Glisser depuis le texte** → `DragDrop.DoDragDrop` : sort le texte de l'application.
+
+Le glisser-déposer est armé sur `MouseLeftButtonDown` et déclenché au-delà de `SystemParameters.MinimumHorizontal/VerticalDragDistance`, afin qu'un simple clic ne démarre pas un drag. `DataObject` alimenté en `UnicodeText` **et** `Text` (les applications anciennes ne demandent que `Text`), effet `Copy`.
+
+Si `DoDragDrop` retourne `Copy` — le dépôt a réussi — la bulle se ferme (`bubble.closeAfterUse`). Retour `None` : rien ne s'est passé, la bulle reste.
+
+> **Limite assumée** : le dépôt de texte n'est pas universel. Navigateurs, Word, VS Code et Slack l'acceptent ; Windows Terminal, certains contrôles personnalisés et quelques applications Electron l'ignorent silencieusement. C'est précisément pourquoi « Insérer » existe : `Ctrl+V`, lui, fonctionne partout. Les deux gestes sont proposés côte à côte, jamais l'un sans l'autre.
+
+#### 7.9.5 Boutons
+
+- **Insérer** — cible = `GetForegroundWindow()` au moment du clic (voir §7.9.3), rejetée si `IsShellWindow`. Réutilise `TextInjector.Inject` tel quel : la réactivation de cible, l'attente de relâchement des modificateurs et la préservation du presse-papiers (§8.2-§8.6) sont déjà éprouvées. Bulle fermée si l'injection réussit et `bubble.closeAfterUse`.
+- **Copier** — `TextInjector.CopyToClipboard`. La bulle **reste ouverte** : copier n'est pas consommer.
+- **✕** — ferme la bulle. Le texte reste dans l'historique.
+
+#### 7.9.6 Empilement de plusieurs bulles — `UI/NoteBubbleManager.cs`
+
+- Ancrage **en bas à droite** de `SystemParameters.WorkArea`, marge 16 px, écart 8 px entre bulles, la plus récente **en bas**.
+- Position calculée uniquement pour les bulles **non détachées** ; recalcul (reflux) à chaque fermeture.
+- Plafond `bubble.maxVisible` (défaut **5**, borné 1..12), appliqué au **nombre total** de bulles, détachées comprises. Au-delà, la bulle **non détachée la plus ancienne** est fermée automatiquement — à défaut (toutes détachées), la plus ancienne tout court. Son texte reste dans l'historique (§10.2) ; la fermeture est journalisée. Sans plafond, une série de dictées noierait l'écran de fenêtres `Topmost`.
+- Toutes les bulles sont fermées à l'arrêt de l'application. Aucune persistance sur disque : l'historique joue déjà ce rôle.
+
+#### 7.9.7 Réglages
+
+Paramètres → onglet « Apparence » (§9.4, ex-« Badge »), groupe « Bulles de notes » :
+
+- « Afficher une bulle quand aucun champ de saisie n'a le focus » (`bubble.enabled`, défaut **activé**)
+- « Nombre maximum de bulles affichées » (`bubble.maxVisible`, défaut 5)
+- « Fermer la bulle après insertion ou dépôt » (`bubble.closeAfterUse`, défaut **activé**)
+
+Décocher `bubble.enabled` rétablit exactement le comportement v1.2 (presse-papiers + notification) — porte de sortie si la sonde §7.9.2 se trompait sur une application donnée.
+
+---
+
+### 7.10 Langage visuel « Liquid Glass »
+
+> **Ajout v1.4 (26/07/2026).** Référence normative : `docs/liquid-glass-regles.md` (règles
+> Apple iOS 26 → 27 transposées à WPF). Les commentaires du code citent ces règles par
+> leur numéro (« règle 2.3 ») et les points ci-dessous par leur section (« §7.10.4 »).
+
+#### 7.10.1 Où le verre a le droit d'exister
+
+Deux couches, jamais mélangées (règle 1.1) :
+
+| Couche | Éléments | Matériau |
+|---|---|---|
+| **Verre** | badge flottant (§7), bulles de notes (§7.9), backdrop des fenêtres | `GlassSurface` / DWM |
+| **Contenu** | onglets, cartes, listes, champs, boutons | fills translucides (`SquircleBorder`) |
+
+Trois interdits qui découlent des règles 1.2, 12.1 et 12.2 et qu'aucune évolution ne doit
+lever : **jamais de verre sur du verre** (les boutons d'une bulle sont des fills), **jamais
+de verre dans une zone qui défile**, **au plus une surface de matériau par fenêtre**.
+
+> Écart assumé à la règle 12.1 (« 3 à 4 surfaces de verre par écran ») : le plafond de
+> bulles est de 5 (§7.9.6). Ces surfaces sont statiques et n'invalident rien au repos ;
+> le budget visé par la règle concerne des backdrops recalculés en continu.
+
+#### 7.10.2 Jetons de couleur
+
+`GlassTheme` écrit ~30 jetons `Glass.*` dans `Application.Resources` ; les styles ne les
+consomment qu'en `DynamicResource`, si bien qu'un changement de thème système ou
+d'accessibilité les réécrit **à chaud**. Le thème clair/sombre suit Windows.
+
+> Écart assumé à la règle 3.2 (« les petits éléments basculent clair/sombre selon le
+> contenu derrière ») : le badge et les bulles suivent le thème système, pas leur fond.
+> Faire basculer une surface indépendamment obligerait à basculer aussi la couleur des
+> textes et des contrôles qu'elle porte, alors que ceux-ci sont pilotés par des jetons
+> globaux — le risque de texte illisible dépasse le gain.
+
+#### 7.10.3 Géométrie
+
+Coins **continus** obligatoires (règle cardinale n° 2) : `Squircle` génère une
+approximation de superellipse (n = 4) par Béziers — extrémités à 1,5 × r du sommet,
+points de contrôle à 0,091 × a, valeur dérivée et non tâtonnée. Un rayon ≥ la moitié du
+petit côté produit une **capsule** (arcs exacts), forme distincte réservée aux actions
+qui doivent ressortir (règle 6.5). Géométries figées et mises en cache par
+(largeur, hauteur, rayon) au quart d'unité. `Border.CornerRadius` de WPF est **proscrit**
+dans toute l'interface : il ne sait faire que des arcs de cercle.
+
+#### 7.10.4 Le matériau (`GlassSurface`)
+
+Couches, du fond vers la surface :
+
+1. **fond échantillonné** (§7.10.8), net au centre — aucune déformation (règle 2.1) ;
+2. **deux anneaux de réfraction** : le même fond redessiné agrandi (×1,12 et ×1,30) le
+   long du bord, tracés comme des traits épais et non comme des géométries booléennes ;
+3. **givre** : dégradé vertical de la teinte de base, minoritaire (~35 → 50 % au réglage
+   par défaut) — c'est ce qui sépare une vitre d'un calque blanchâtre ;
+4. **voile** blanc (règle 7), **brillance** diagonale permanente, **ombre interne** en pied ;
+5. **teinte** éventuelle (règle 7.2), jamais un aplat opaque ;
+6. **biseau** : trois anneaux d'alpha décroissant vers l'intérieur ;
+7. **les deux bordures** (règle 2.3) : liseré externe sombre puis highlight interne
+   diagonal — la lumière entre par le coin supérieur gauche et rebondit en bas à droite ;
+8. **spéculaire** suivant le curseur et **lueur** au point de contact (règles 2.4 et 2.6).
+
+L'ordre 2 → 3 est structurant : dessiner les anneaux **après** le givre affiche le décor
+brut sur le bord, qui se lit comme un cadre sombre et non comme une déformation.
+
+Densité (règle 3.1) : `Thin` pour le badge (petit, plus transparent), `Thick` pour les
+bulles (plus épais, ombre plus profonde, réfraction plus marquée).
+
+#### 7.10.5 Mouvement
+
+`SpringEase` (oscillateur amorti) partout — réponse 0,35 s / amortissement 0,8 pour les
+morphs, 0,15 / 0,55 pour l'appui (règle 10.2). Aucune animation linéaire ni ease-in-out.
+L'apparition module la **réfraction** et l'échelle, pas l'opacité (règle 2.7) ; l'opacité
+de fenêtre reste nécessaire — une fenêtre à couches n'existe pas à opacité nulle — mais
+elle est expédiée en ~120 ms pendant que le biseau se forme sur 380 ms.
+
+Les `Freezable` déclarés dans un `ControlTemplate` sont figés par WPF : animer un
+`ScaleTransform` de template lève une exception. Le retour d'appui passe donc par
+`PressEffect`, qui crée la transformation sur l'élément lui-même.
+
+#### 7.10.6 Accessibilité et capacités
+
+| Réglage Windows | Effet |
+|---|---|
+| `EnableTransparency` = 0 | surfaces opaques, pas de fond échantillonné, pas de backdrop DWM |
+| `SystemParameters.HighContrast` | surfaces système opaques + bordure contrastée, **jamais contournable** |
+| `ClientAreaAnimation` = false | ressorts amortis à ζ = 1, ondulation coupée |
+| Tier de rendu < 1 | spéculaire et lueur coupés |
+
+Le mode dégradé conserve **toute la signature optique** — biseau, double bordure,
+brillance — et ne perd que la transparence (règle 11.7 : il doit être beau, pas cassé).
+
+**Réglage propre à l'application** (`appearance.glassEffects`, §9.4) : `Auto` (défaut,
+suit Windows), `Toujours` (conserve le verre malgré des effets de transparence coupés au
+niveau système — cas fréquent sur les machines réglées pour les performances), `Jamais`.
+Le contraste élevé reste prioritaire dans les trois cas.
+
+#### 7.10.7 Backdrop des fenêtres classiques (niveau A)
+
+Paramètres et téléchargement du modèle obtiennent un **vrai** flou par DWM :
+`DWMWA_SYSTEMBACKDROP_TYPE` = `DWMSBT_TRANSIENTWINDOW` (Acrylic), plus coins arrondis et
+barre de titre selon le thème. Acrylic et non Mica : **Mica ne floute que le fond
+d'écran**, donc au-dessus d'autres fenêtres il ne se voit pas — une dalle grise uniforme.
+
+Le fond WPF n'est rendu transparent **que si DWM a accepté** l'attribut ; sinon la fenêtre
+serait un trou transparent inutilisable (Windows 10, RDP). Si la transparence est coupée
+alors que le backdrop était actif, la fenêtre reprend un fond opaque.
+
+#### 7.10.8 Fond échantillonné (niveau B) — badge et bulles
+
+Le badge et les bulles sont des fenêtres à couches (`AllowsTransparency=True`), que DWM
+**refuse** de flouter : le niveau A leur est inaccessible. `BackdropSampler` copie donc
+le rectangle couvert par la surface (`StretchBlt` réduit ×6, ce qui est déjà un flou de
+boîte), applique deux passes de flou et +70 % de saturation (règle 2.2) sur l'image
+réduite — quelques milliers de pixels, de l'ordre de la milliseconde — et en tire la
+luminance moyenne, qui module l'ombre portée (règle 2.5).
+
+**La capture a lieu pendant que la fenêtre est affichée mais à opacité 0** : une fenêtre à
+couches entièrement transparente ne contribue pas à l'écran, la copie est donc propre —
+ni rétroaction, ni clignotement. Après un déplacement, la surface s'efface le temps d'une
+image, rééchantillonne et se rematérialise.
+
+**Confidentialité (§1.1).** La promesse de VoxLocal porte sur la voix et le texte : rien
+ne sort de la machine, rien n'est écrit sur disque. Cette copie suit la même règle — elle
+vit en mémoire le temps d'un affichage, se limite au rectangle de la fenêtre, n'est ni
+persistée ni transmise, et n'existe pas si la transparence est désactivée.
+
+#### 7.10.9 Le « liquide »
+
+La silhouette **ondule** : chaque point est repoussé le long de sa normale par une somme
+de deux sinusoïdes (3 et 2 lobes) dont les phases dérivent, si bien que le motif ne se
+répète pas à l'œil. Amplitude sous 2 % du petit côté — au-delà, ce n'est plus du verre.
+
+Le coût est un rendu à 30 Hz (plafond de la règle 12.4), donc l'ondulation est **rare par
+construction** : onde amortie à l'apparition et au contact, entretenue seulement pendant
+l'écoute et la parole (badge) ou pendant le survol. Une bulle posée sur le bureau
+n'anime rien. Coupée en « mouvement réduit » (règle 11.5).
+
+#### 7.10.10 Lisibilité — le point qui coûte le plus cher
+
+C'est la contrainte qui gouverne tous les réglages du matériau, et le premier retour
+utilisateur l'a confirmé : un verre réussi mais illisible est un échec.
+
+**Trois leviers, dans cet ordre.**
+
+1. **La graisse avant la couleur.** Le guide Apple est explicite : le texte posé sur un
+   matériau monte d'un cran — Regular → **Medium** pour le petit texte, Regular → **Bold**
+   pour les titres. Appliqué à tous les contrôles de `Theme.xaml` et aux textes du badge
+   et des bulles. *Non appliqué* : l'ouverture du crénage, WPF n'exposant pas de
+   letter-spacing sur `TextBlock`.
+2. **Le givre piloté par le contraste** (`GlassSurface.RequiredFrost`). La part de givre
+   nécessaire est **calculée** à partir de la luminance mesurée du fond échantillonné,
+   pour que la surface reste assez loin de la couleur du texte. Le réglage d'opacité de
+   l'utilisateur devient un **plancher**, jamais un plafond : la règle 11.1 n'est pas
+   négociable, y compris contre une préférence.
+3. **Des couleurs mesurées, pas choisies à l'œil.** `Glass.Text.Secondary` valait
+   `#394453` — une valeur d'aspect parfaitement raisonnable, qui mesurait **4,00:1** sur
+   la fenêtre de réglages au-dessus d'un fond d'écran sombre, donc sous le seuil. Ramenée
+   à `#2A3341`, avec un scrim renforcé.
+
+**Vérification** (capture d'écran réelle, ratio WCAG calculé sur les pixels, fond
+d'écran chargé derrière) : bulle 17,8:1 · badge 13,9:1 · titres de section 12,3:1 ·
+légendes secondaires ≥ 5:1. À refaire après toute retouche des jetons ou du givre —
+l'œil se trompe systématiquement sur un fond flouté.
+
 ---
 
 ## 8. Injection du texte
@@ -932,6 +1233,8 @@ Le texte est injecté dans la fenêtre qui avait le focus **au moment du déclen
 > 2. Cible existante mais plus au premier plan → **la réactiver** : entrée synthétique neutre (levée de la restriction `SetForegroundWindow`), `ShowWindow(SW_RESTORE)` si minimisée, `SetForegroundWindow`, attendre 150 ms. Si elle n'est toujours pas au premier plan → repli « texte copié ».
 > 3. Déclenchement depuis l'icône de notification : la fenêtre au premier plan est alors la barre des tâches (`Shell_TrayWnd` et variantes) — ce n'est pas une cible. Le texte est copié dans le presse-papiers avec la notification « aucune fenêtre cible ».
 
+> **Ajout v1.3 (24/07/2026)** : quatrième cas — la fenêtre est une cible valide mais **aucun champ de saisie n'y a le focus** (Explorateur, PDF, lecteur multimédia). Détecté par `FocusProbe` (§7.9.2) au démarrage de la session, avec biais systématique en faveur de l'injection. La cible est alors annulée en amont (`IntPtr.Zero`), comme pour la barre des tâches. Dans ce cas et dans les cas 1 et 3, le texte est remis via une **bulle de notes** (§7.9) en plus de la copie presse-papiers.
+
 **Applications élevées** — si l'application cible tourne en administrateur et pas VoxLocal, `SendInput` est bloqué par l'UIPI. Le texte reste disponible dans le presse-papiers et l'historique. À documenter.
 
 ---
@@ -961,12 +1264,29 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
 - Afficher le texte provisoire (défaut activé)
 - **Mode mémoire réduite** (défaut désactivé) — une seule instance, pas d'aperçus (§5.5.3)
 
-### 9.4 Onglet « Badge »
+### 9.4 Onglet « Apparence »
 
+> **Renommé en v1.4** (ex-« Badge ») : l'onglet couvre désormais le matériau de toute
+> l'interface, pas seulement le badge.
+
+- **Effets de verre** — Automatique (défaut, suit Windows) / Toujours activés / Désactivés
+  (§7.10.6). Un libellé sous la liste indique l'état effectif et, le cas échéant, que les
+  effets de transparence sont coupés au niveau de Windows.
 - Afficher le badge (défaut activé)
 - Réinitialiser la position
-- Opacité — 60 à 100 %, défaut 92 %
+- **Opacité du matériau** — 40 à 100 %, défaut **72 %** (règle 11.6). S'applique au badge
+  et aux bulles ; à 100 % la surface devient dépolie et opaque.
 - Taille du texte — Petite / Normale / Grande
+
+> **Migration v1.4** (`settings.version` 1 → 2) : l'ancien défaut d'opacité (92 %) rendait
+> le matériau quasi opaque, donc le verre invisible. Il est ramené à 72 % **uniquement**
+> s'il vaut exactement l'ancien défaut — un réglage choisi par l'utilisateur est conservé.
+
+**Groupe « Bulles de notes » (v1.3, §7.9.7)**
+
+- Afficher une bulle quand aucun champ de saisie n'a le focus (défaut activé)
+- Nombre maximum de bulles affichées — 1 à 12, défaut 5
+- Fermer la bulle après insertion ou dépôt (défaut activé)
 
 ### 9.5 Onglet « Avancé »
 
@@ -1016,9 +1336,15 @@ Dictionnaire personnel de remplacements, appliqué au **texte final uniquement**
     "enabled": true,
     "left": 760.0,
     "top": 880.0,
-    "opacity": 0.92,
+    "opacity": 0.72,
     "textSize": "Normal"
   },
+  "bubble": {
+    "enabled": true,
+    "maxVisible": 5,
+    "closeAfterUse": true
+  },
+  "appearance": { "glassEffects": "Auto" },
   "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
   "history": { "maxEntries": 100 },
   "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
@@ -1463,6 +1789,28 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 21 | Installeur allégé : le modèle n'est plus embarqué (~505 Mo → ~77 Mo) mais **téléchargé au premier lancement** via un écran dédié (`ModelDownloadWindow`). Prérequis de l'auto-update et de la MAJ de modèle à distance. **Contrepartie** : attente au premier lancement, connexion réseau requise à ce moment | §3.2, §3.3, §3.4, §5.8, §12, §13 |
 | 22 | **Auto-update Velopack — intégration applicative faite** (paquet `Velopack` 1.2.0, hook `Program.Main`, `UpdateService`, réglage `CheckForUpdates`, application à la fermeture). Reste : packaging `vpk` (remplace Inno Setup) + publication GitHub Releases ; Phase 3 (modèle à distance) | §12.5, `docs/PLAN-AUTOUPDATE.md` |
 | 23 | **Auto-update RÉEL (23/07/2026)** : flux Velopack publié sur GitHub Releases (`v1.0.0` + `v1.0.1`, `vpk upload github`) ; boucle complète prouvée de bout en bout sur cette machine (1.0.0 → détecte 1.0.1 → télécharge le delta de 160 Ko → applique → rouvre en 1.0.1). **Emplacement du modèle déplacé** hors de la racine Velopack (`%LOCALAPPDATA%\VoxLocal` → `%LOCALAPPDATA%\VoxLocalData\models`) pour survivre à install/update/désinstall ; migration auto (`SpeechEngine.MigrateLegacyModelIfNeeded`). Reste : retirer l'install Inno (uninstaller devenu dangereux — `DelTree` de la racine Velopack), migrer « démarrer avec Windows » / VC++, signer | §3.2, §12.5, `docs/PLAN-AUTOUPDATE.md` |
+
+**Bulles de notes (24/07/2026, demande utilisateur) — v1.2 → v1.3**
+
+| # | Ajout | Section |
+|---|---|---|
+| 24 | Une dictée sans champ de saisie ne se contente plus d'une copie presse-papiers : le texte apparaît dans une **bulle flottante persistante**, glissable-déposable dans n'importe quel champ ou insérable d'un clic. Plusieurs dictées successives = **plusieurs bulles empilées** (plafond 5, la plus ancienne cède). Nouveaux fichiers : `Core/FocusProbe.cs`, `UI/NoteBubbleWindow.xaml`, `UI/NoteBubbleManager.cs` | §7.9 |
+| 25 | Quatrième cas de cible invalide : fenêtre valide mais **sans champ de saisie focalisé**, détecté par UI Automation. **Biais systématique en faveur de l'injection** — doute, timeout ou exception ⇒ « il y a un champ » : un faux négatif casserait la fonction principale, un faux positif ne fait que reproduire la v1.2 | §7.9.2, §8.6 |
+| 26 | Réglages `bubble.enabled` / `maxVisible` / `closeAfterUse`. Décocher `enabled` rétablit exactement le comportement v1.2 | §9.4, §10.1 |
+| 27 | **Correction du 25/07/2026 (test terrain, la fonctionnalité était morte)** — les deux règles fourre-tout de la sonde (`Document ⇒ vrai`, `TextPattern ⇒ vrai`) rendaient le verdict toujours positif : Chromium/Electron exposent `TextPattern` jusque sur des `Group`. Journal utilisateur à l'appui, aucune bulle n'est jamais apparue en une journée d'usage. `ValuePattern` devient le signal décisif **dans les deux sens** — `IsReadOnly` vrai sur le corps d'une page web tranche le cas que la spec déclarait à tort indécidable. `TextPattern` n'est plus consulté que sur `Document`/`Text`. Le biais sûr ne s'applique plus qu'aux **échecs** (timeout, exception), pas à un verdict lisible. Journal enrichi : processus + règle appliquée. Vérifié sur Bloc-notes / VS Code / Windows Terminal (vrai) et Calculatrice / corps de page Chrome (faux) | §7.9.2 |
+
+**Langage visuel « Liquid Glass » (26/07/2026, demande utilisateur) — v1.3 → v1.4**
+
+| # | Ajout | Section |
+|---|---|---|
+| 28 | Refonte visuelle complète sur les règles Apple de `docs/liquid-glass-regles.md` : coins continus partout (`Border.CornerRadius` proscrit), matériau à réfraction de bord sur le badge et les bulles, backdrop DWM Acrylic sur les fenêtres classiques, ressorts à la place des easings, grille 8 pt, échelle typographique. Nouveau dossier `UI/Glass/` | §7.10, §4.1 |
+| 29 | **Le flou est réel, pas simulé.** Deux niveaux distincts, imposés par WPF : les fenêtres classiques passent par DWM (`DWMWA_SYSTEMBACKDROP_TYPE`), les fenêtres à couches (badge, bulles) — que DWM refuse de flouter — échantillonnent elles-mêmes le fond via GDI, en mémoire uniquement, pendant qu'elles sont encore à opacité 0 | §7.10.7, §7.10.8 |
+| 30 | **Acrylic et non Mica** pour les fenêtres classiques : Mica ne floute que le fond d'écran, donc au-dessus d'une autre fenêtre il ne produit qu'une dalle grise uniforme — le matériau était invisible | §7.10.7 |
+| 31 | **Piège vécu** : les anneaux de réfraction dessinés *après* le givre affichent le décor brut sur le bord — la surface se lit comme un cadre sombre autour d'une carte claire, pas comme du verre. L'ordre fond → réfraction → givre est structurant | §7.10.4 |
+| 32 | **Piège WPF** : les `Freezable` d'un `ControlTemplate` sont figés ; animer un `ScaleTransform` déclaré en template lève « Cannot animate on an immutable object instance ». Le retour d'appui passe par `PressEffect`, qui pose la transformation sur l'élément | §7.10.5 |
+| 33 | Réglage `appearance.glassEffects` (Auto / Toujours / Jamais) : sans lui, une machine dont les effets de transparence Windows sont coupés — cas fréquent — n'affiche jamais que le mode dégradé opaque, sans que rien ne l'explique. Le contraste élevé reste prioritaire | §7.10.6, §9.4 |
+| 34 | Migration `settings.version` 1 → 2 : opacité du badge 92 % → 72 % **seulement** si elle vaut exactement l'ancien défaut. À 92 %, le nouveau matériau reste quasi opaque et tout le travail optique est invisible | §9.4, §10.1 |
+| 35 | Onglet « Badge » renommé « Apparence » — il couvre désormais le matériau de toute l'interface | §9.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

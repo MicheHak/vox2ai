@@ -5,11 +5,14 @@ namespace VoxLocal.Models;
 
 public sealed class Settings
 {
-    public int Version { get; set; } = 1;
+    // Version 2 (§7.10) : nouveau matériau — migration de l'opacité du badge.
+    public int Version { get; set; } = 2;
     public HotkeySettings Hotkey { get; set; } = new();
     public AudioSettings Audio { get; set; } = new();
     public TranscriptionSettings Transcription { get; set; } = new();
     public BadgeSettings Badge { get; set; } = new();
+    public BubbleSettings Bubble { get; set; } = new();
+    public AppearanceSettings Appearance { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
     public VocabularySettings Vocabulary { get; set; } = new();
@@ -120,8 +123,30 @@ public sealed class BadgeSettings
     public bool Enabled { get; set; } = true;
     public double? Left { get; set; }    // null = position par défaut au premier affichage (§7.4)
     public double? Top { get; set; }
-    public double Opacity { get; set; } = 0.92;
+
+    /// <summary>Opacité du MATÉRIAU (§7.10.4, règle 11.6) — badge et bulles. 0,72 laisse
+    /// voir le fond flouté ; 1,00 rend la surface opaque (mode dépoli).</summary>
+    public double Opacity { get; set; } = 0.72;
     public string TextSize { get; set; } = "Normal";
+}
+
+/// <summary>Apparence globale (§7.10.6). Le défaut « Auto » suit les réglages
+/// d'accessibilité de Windows, comme l'exige la règle 11 ; « Toujours » permet de
+/// conserver le verre malgré des effets de transparence coupés au niveau système.</summary>
+public sealed class AppearanceSettings
+{
+    public string GlassEffects { get; set; } = "Auto";   // Auto | Toujours | Jamais
+}
+
+/// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie
+/// n'a le focus. Décocher <see cref="Enabled"/> rétablit exactement le comportement
+/// v1.2 (copie presse-papiers + notification) — porte de sortie si la sonde
+/// <see cref="Core.FocusProbe"/> se trompait sur une application donnée.</summary>
+public sealed class BubbleSettings
+{
+    public bool Enabled { get; set; } = true;
+    public int MaxVisible { get; set; } = 5;        // §7.9.6, borné 1..12
+    public bool CloseAfterUse { get; set; } = true; // fermer après insertion ou dépôt réussi
 }
 
 public sealed class BehaviorSettings

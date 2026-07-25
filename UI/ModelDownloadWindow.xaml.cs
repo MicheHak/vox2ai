@@ -3,7 +3,9 @@
 // (App.EnsureModelThenLoad) enchaîne sur le chargement du moteur si Succeeded vaut true.
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Media;
 using VoxLocal.Services;
+using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
@@ -22,6 +24,15 @@ public partial class ModelDownloadWindow : Window
         _log = log;
         _downloader = downloader;
         InitializeComponent();
+    }
+
+    /// <summary>§7.10.7 : backdrop Acrylic (dialogue passager). Repli opaque si DWM
+    /// refuse — Windows 10, RDP, transparence désactivée (règle 11.7).</summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (WindowBackdrop.TryApply(this, WindowBackdrop.Kind.Transient))
+            Root.Background = TryFindResource("Glass.Window.Scrim") as Brush;
     }
 
     // Le téléchargement démarre dès que la fenêtre est rendue (§3.4).

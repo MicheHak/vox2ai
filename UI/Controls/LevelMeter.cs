@@ -1,23 +1,20 @@
 // UI/Controls/LevelMeter.cs — vumètre horizontal (§5.1.7, §7.5)
 using System.Windows;
 using System.Windows.Media;
+using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI.Controls;
 
 /// <summary>
-/// Barre de niveau horizontale. Aucune allocation au rendu (§7.5) : brosses
-/// statiques figées. Jamais focusable (§7.2).
+/// Barre de niveau horizontale, en capsule (§7.10.3 — aucun rayon circulaire dans
+/// l'interface). Aucune allocation au rendu (§7.5) : les brosses viennent des jetons
+/// figés de GlassTheme, qui suivent le thème système. Jamais focusable (§7.2).
 /// </summary>
 public sealed class LevelMeter : FrameworkElement
 {
     public static readonly DependencyProperty LevelProperty = DependencyProperty.Register(
         nameof(Level), typeof(double), typeof(LevelMeter),
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    private static readonly Brush BackgroundBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37)));
-    private static readonly Brush LowBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)));
-    private static readonly Brush MidBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)));
-    private static readonly Brush HighBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44)));
 
     public LevelMeter()
     {
@@ -37,18 +34,20 @@ public sealed class LevelMeter : FrameworkElement
         double h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        dc.DrawRoundedRectangle(BackgroundBrush, null, new Rect(0, 0, w, h), 3, 3);
+        double radius = h / 2;
+        dc.DrawRoundedRectangle(GlassTheme.Brush("Glass.Meter.Track"), null, new Rect(0, 0, w, h), radius, radius);
 
         double level = Math.Clamp(Level, 0.0, 1.0);
         if (level <= 0) return;
 
-        var brush = level < 0.60 ? LowBrush : level < 0.85 ? MidBrush : HighBrush;
-        dc.DrawRoundedRectangle(brush, null, new Rect(0, 0, w * level, h), 3, 3);
-    }
+        // Règle 7.6 : la couleur ne porte pas l'information seule — la LONGUEUR de la
+        // barre est le signal ; la teinte ne fait qu'alerter sur la saturation.
+        string token = level < 0.60 ? "Glass.State.Success"
+            : level < 0.85 ? "Glass.State.Listening"
+            : "Glass.State.Speaking";
 
-    private static Brush Frozen(Brush brush)
-    {
-        brush.Freeze();
-        return brush;
+        // Jamais plus court qu'un rond : une capsule tronquée est illisible.
+        double filled = Math.Max(h, w * level);
+        dc.DrawRoundedRectangle(GlassTheme.Brush(token), null, new Rect(0, 0, filled, h), radius, radius);
     }
 }

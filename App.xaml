@@ -5,5 +5,13 @@
     <!-- Pas de StartupUri : aucune fenêtre principale (§1.1), seule l'icône
          de zone de notification apparaît au démarrage (§11). -->
     <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- §7.10 : langage visuel Liquid Glass. Les jetons de couleur sont
+                     posés par GlassTheme.Initialize() (App.OnStartup) et réécrits à
+                     chaud quand le thème système ou l'accessibilité changent. -->
+                <ResourceDictionary Source="UI/Glass/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
