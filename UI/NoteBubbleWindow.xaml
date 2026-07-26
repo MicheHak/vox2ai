@@ -71,9 +71,12 @@
                      doit jamais concurrencer le texte transcrit (règle 8.4). -->
                 <Grid Grid.Row="1" Margin="0,2,0,0" Focusable="False">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
-                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                        <!-- §7.12.4 : la pastille et l'étiquette portent l'état de la
+                             retouche IA (écoute → appel → retouché). C'est aussi le
+                             marqueur qui dit qu'un texte est SORTI de la machine. -->
+                        <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center"
                                  Fill="{DynamicResource Glass.State.Success}" />
-                        <TextBlock Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
+                        <TextBlock x:Name="StatusText" Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
                                    FontSize="10.5" FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource Glass.OnMaterial.Secondary}" />
@@ -108,15 +111,44 @@
                      prolongement immédiat de « Copier » : trois boutons de même poids,
                      alors que fermer n'est pas une action de même nature. -->
                 <Grid Grid.Row="3" Margin="0,14,0,0" Focusable="False">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
-                        <Button Content="Insérer" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- §7.12.5, piège n°7 : un empilement horizontal rigide DÉBORDE dès
+                         que « Annuler » s'ajoute — quatre actions ne tiennent pas dans les
+                         376 de large, et le réglage « texte grand » (§9.4) aggrave le cas.
+                         Le WrapPanel replie proprement sur une seconde ligne au lieu de
+                         glisser sous le bouton de fermeture. Les marges négatives annulent
+                         l'espacement en trop du dernier élément de chaque ligne. -->
+                    <WrapPanel Grid.Column="0" Focusable="False" Margin="0,0,-9,-9">
+                        <!-- §7.12 : bouton IA à GAUCHE de l'action primaire, pour ne pas
+                             déplacer « Insérer » sous le curseur quand il apparaît.
+                             Style NEUTRE et non accentué : la règle 7.3 n'autorise qu'un
+                             seul élément teinté par bulle, et c'est « Insérer ». C'est
+                             l'aura (§7.11) qui porte l'emphase pendant l'opération.
+                             Masqué tant que la retouche IA n'est pas configurée. -->
+                        <Button x:Name="AiButton" Content="✨ IA"
+                                Style="{StaticResource Glass.Button.Material}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Dicter une modification à appliquer à ce texte"
+                                Click="OnAiClick" />
+                        <!-- Libellé court : « Annuler la retouche » à lui seul mangeait un
+                             tiers de la largeur. L'info-bulle porte le sens complet. -->
+                        <Button x:Name="UndoButton" Content="Annuler"
+                                Style="{StaticResource Glass.Button.Material}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Annuler la retouche — revenir au texte dicté d'origine"
+                                Click="OnUndoClick" />
+                        <Button x:Name="InsertButton" Content="Insérer" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
+                                Margin="0,0,9,9"
                                 ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
-                        <Button Content="Copier" Style="{StaticResource Glass.Button.Material}" Margin="9,0,0,0"
-                                Focusable="False"
+                        <Button x:Name="CopyButton" Content="Copier" Style="{StaticResource Glass.Button.Material}"
+                                Margin="0,0,9,9" Focusable="False"
                                 ToolTip="Copier dans le presse-papiers" Click="OnCopyClick" />
-                    </StackPanel>
-                    <Button Content="&#x2715;" Style="{StaticResource Glass.Button.Material.Close}"
-                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                    </WrapPanel>
+                    <Button Grid.Column="1" Content="&#x2715;" Style="{StaticResource Glass.Button.Material.Close}"
+                            Margin="9,0,0,0" VerticalAlignment="Center"
                             Focusable="False" FontSize="12"
                             ToolTip="Fermer — le texte reste dans l'historique" Click="OnCloseClick" />
                 </Grid>

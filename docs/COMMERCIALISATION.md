@@ -277,12 +277,33 @@ Dans l'UE, un consommateur a **14 jours pour se rétracter** sans motif (Directi
 **Action concrète :** au moment de l'achat, ajoutez une **case à cocher** du type *« J'accepte que le téléchargement démarre immédiatement et je renonce à mon droit de rétractation de 14 jours. »* Sans cette case, un client peut réclamer un remboursement pendant 14 jours après l'achat. ⚠️ *La formulation exacte est à valider par un juriste.*
 - Résumé officiel EUR-Lex : https://eur-lex.europa.eu/EN/legal-content/summary/consumer-information-right-of-withdrawal-and-other-consumer-rights.html
 
-## 5.3 — Votre atout : app 100 % hors ligne
+## 5.3 — Votre atout : transcription 100 % hors ligne
 
 C'est un **avantage juridique ET commercial** à mettre en avant :
 - **Aucun traitement de données côté serveur** : la voix, l'audio et le texte transcrit **ne quittent jamais la machine** (le code n'écrit même pas l'audio sur disque, et le journal ne contient jamais de texte transcrit — cf. `CLAUDE.md`). Vous n'êtes donc **pas** responsable de traitement RGPD sur le contenu des utilisateurs : il n'y a rien à sécuriser côté serveur, rien à notifier en cas de fuite, rien à faire supprimer.
 - Votre politique de confidentialité peut donc être **courte et honnête** : les seules données personnelles qui existent (e-mail, paiement) sont **traitées par la plateforme de paiement**, pas par vous ni par l'app.
-- **Argument marketing fort** : « Votre voix ne quitte jamais votre PC. Aucun cloud, aucune donnée envoyée. » — à afficher clairement sur la page de vente. C'est votre différenciateur face à Superwhisper & co.
+- **Argument marketing fort** : « Votre voix ne quitte jamais votre PC. » — à afficher clairement sur la page de vente. C'est votre différenciateur face à Superwhisper & co.
+
+> ⚠️ **Depuis le lot 17 (v1.2.0), ne plus écrire « aucune donnée envoyée » sans nuance.**
+> La **retouche IA** (§7.12) envoie le texte d'une bulle et l'instruction dictée à l'API
+> Anthropic. Elle est **désactivée par défaut**, invisible tant qu'aucune clé n'est
+> renseignée, et n'émet rien sans un clic explicite — mais la formule absolue devient
+> fausse, et une promesse commerciale fausse est un risque juridique, pas seulement une
+> imprécision.
+>
+> **Formulation à retenir** : « La **transcription** est 100 % hors ligne : votre voix ne
+> quitte jamais votre PC. La retouche par IA est **optionnelle**, désactivée par défaut,
+> et n'envoie du texte que lorsque vous le demandez — avec **votre** clé Anthropic. »
+>
+> Deux conséquences pratiques :
+> - **RGPD** : le raisonnement ci-dessus tient toujours pour le cœur du produit. Pour la
+>   retouche, c'est **l'utilisateur** qui contracte avec Anthropic via sa propre clé —
+>   vous ne traitez ni ne stockez ce contenu. À mentionner en une phrase dans la
+>   politique de confidentialité, sans en faire un chapitre.
+> - **Commercial** : c'est le même compromis que Superwhisper (transcription locale +
+>   retouche cloud optionnelle). Le différenciateur n'est donc plus « pas de cloud du
+>   tout » mais « **le cloud seulement si vous le demandez, et sur votre compte** » —
+>   ce qui reste un argument fort, et vérifiable.
 
 ## 5.4 — Le statut pour vendre (France)
 

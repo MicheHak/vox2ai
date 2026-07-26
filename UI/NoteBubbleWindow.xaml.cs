@@ -30,24 +30,54 @@ public partial class NoteBubbleWindow : Window
     private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly TextInjector _injector;
-    private readonly string _text;
+    private readonly DictationBroker? _broker;
+    private readonly AiRewriteService? _ai;
     private readonly DispatcherTimer _statusTimer;
+
+    /// <summary>Texte COURANT de la bulle — c'est lui qu'insèrent, copient et déposent
+    /// les trois chemins de sortie. Muté par la retouche IA (§7.12), d'où l'abandon du
+    /// readonly : trois endroits le lisaient directement, ils doivent tous voir la
+    /// version affichée, jamais l'originale.</summary>
+    private string _text;
+
+    /// <summary>Texte dicté d'origine, conservé pour « Annuler la retouche ». Une seule
+    /// étape de retour : retoucher une bulle déjà retouchée écrase la version
+    /// intermédiaire — une pile d'annulation serait de la sur-ingénierie ici.</summary>
+    private readonly string _originalText;
 
     private Point _dragOrigin;
     private bool _dragArmed;
     private bool _closing;
+    private bool _rewritten;
+
+    /// <summary>Annule la dictée d'instruction ET l'appel API en cours si la bulle est
+    /// fermée entre-temps (§7.12.5, piège n°9).</summary>
+    private CancellationTokenSource? _aiCts;
+
+    /// <summary>§7.12.5, piège n°4 : une bulle occupée ne doit pas être sacrifiée par
+    /// le plafond du gestionnaire — l'utilisateur attend un résultat dessus.</summary>
+    public bool IsBusy { get; private set; }
+
+    /// <summary>Levé quand la hauteur de la bulle a changé (retouche appliquée ou
+    /// annulée) : le gestionnaire doit refluer la pile, sinon la bulle déborde vers
+    /// le bas et chevauche ses voisines (§7.12.5, piège n°1).</summary>
+    public event Action<NoteBubbleWindow>? LayoutChanged;
 
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
+        DictationBroker? broker, AiRewriteService? ai,
         string text, double audioSeconds = 0)
     {
         InitializeComponent();
         _log = log;
         _settings = settings;
         _injector = injector;
+        _broker = broker;
+        _ai = ai;
         _text = text;
+        _originalText = text;
 
-        NoteText.Text = text.Length > DisplayMaxChars ? text[..DisplayMaxChars] + "…" : text;
-        NoteText.ToolTip = text.Length > DisplayMaxChars ? text : null;
+        SetText(text);
+        RefreshAiButton();
 
         // §7.9.7 : durée de la dictée d'origine. Chiffres tabulaires impossibles sur
         // un TextBlock WPF sans police à variantes — le format à une décimale suffit
@@ -142,6 +172,9 @@ public partial class NoteBubbleWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        // §7.12.5, piège n°9 : une retouche peut être en vol. L'abandonner ici évite
+        // qu'elle tente d'écrire dans une fenêtre en train de disparaître.
+        _aiCts?.Cancel();
         Aura.Glow(0, 190);
         Root.FadeAura(190);
         var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(190));
@@ -164,6 +197,200 @@ public partial class NoteBubbleWindow : Window
         animation.EasingFunction = SpringEase.Morph(milliseconds / 1000.0);
         RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
         RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+    }
+
+    // ─── Retouche IA (§7.12, lot 17) ─────────────────────────────────────────
+
+    /// <summary>Point de passage UNIQUE pour changer le texte affiché. Trois chemins de
+    /// sortie lisent <see cref="_text"/> (insertion, copie, glisser-déposer) et
+    /// l'affichage est tronqué : sans ce point unique, les quatre divergeraient à la
+    /// première retouche.</summary>
+    private void SetText(string text)
+    {
+        _text = text;
+        NoteText.Text = text.Length > DisplayMaxChars ? text[..DisplayMaxChars] + "…" : text;
+        NoteText.ToolTip = text.Length > DisplayMaxChars ? text : null;
+    }
+
+    /// <summary>§7.12.1 : le bouton n'existe que si la retouche est activée ET qu'une clé
+    /// est enregistrée. Une fonctionnalité en ligne ne doit pas s'annoncer sur une
+    /// installation qui n'a rien demandé.</summary>
+    private void RefreshAiButton()
+        => AiButton.Visibility = _ai?.IsAvailable == true && _broker is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    private void SetAura(GlassTheme.AuraPalette p, double energy, double milliseconds)
+    {
+        Aura.SetPalette(p.Colors);
+        Aura.Speed = p.Speed;
+        Aura.Glow(energy, milliseconds);
+        Root.SetAura(p.Primary, p.Secondary, energy, p.Speed, milliseconds);
+    }
+
+    /// <summary>Bandeau de statut : pastille + étiquette. C'est le seul endroit qui dit
+    /// à l'utilisateur qu'un texte a quitté sa machine (§7.12.1).</summary>
+    private void SetStatus(string label, string colorKey)
+    {
+        StatusText.Text = label;
+        if (TryFindResource(colorKey) is Brush brush) StatusDot.Fill = brush;
+    }
+
+    /// <summary>Pendant une opération, tout ce qui consommerait ou modifierait le texte
+    /// est verrouillé. « Fermer » reste actif : l'utilisateur doit toujours pouvoir
+    /// se débarrasser d'une bulle, y compris pour abandonner la retouche.</summary>
+    private void SetBusy(bool busy)
+    {
+        IsBusy = busy;
+        AiButton.IsEnabled = !busy;
+        UndoButton.IsEnabled = !busy;
+        InsertButton.IsEnabled = !busy;
+        CopyButton.IsEnabled = !busy;
+        NoteText.IsHitTestVisible = !busy;   // neutralise le glisser-déposer
+    }
+
+    /// <summary>
+    /// Parcours complet : dicter l'instruction, l'appliquer, remplacer le texte.
+    /// La bulle ne prend jamais le focus (§7.9.3) — c'est précisément pourquoi
+    /// l'instruction est DICTÉE et non saisie : aucun champ clavier n'est possible ici.
+    /// </summary>
+    private async void OnAiClick(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || _closing || _broker is null || _ai is null) return;
+
+        var cts = new CancellationTokenSource();
+        _aiCts = cts;
+        SetBusy(true);
+
+        try
+        {
+            // 1) Dictée de l'instruction. Le badge s'affiche comme pour une dictée
+            //    normale ; le bandeau lève l'ambiguïté (ce texte ne sera pas inséré).
+            SetStatus("DITES LA MODIFICATION…", "Glass.State.Listening");
+            SetAura(GlassTheme.AuraListening, 0.85, 260);
+
+            var dictation = await _broker.DictateAsync(
+                reason: "instruction de retouche IA",
+                timeout: TimeSpan.FromSeconds(90),
+                ct: cts.Token,
+                initialSilenceMs: DictationBroker.InstructionInitialSilenceMs,
+                addToHistory: false);   // une consigne n'est pas une transcription (§7.12.5)
+
+            if (_closing || cts.IsCancellationRequested) return;
+
+            switch (dictation.Kind)
+            {
+                case DictationOutcomeKind.Ok:
+                    break;
+                case DictationOutcomeKind.Busy:
+                    RestoreAfterAi("Une autre dictée est en cours.");
+                    return;
+                case DictationOutcomeKind.Cancelled:
+                    RestoreAfterAi(null);   // Échap : l'utilisateur sait ce qu'il a fait
+                    return;
+                case DictationOutcomeKind.TimedOut:
+                    RestoreAfterAi("Aucune instruction entendue.");
+                    return;
+                default:
+                    RestoreAfterAi(dictation.Error ?? "Dictée impossible.");
+                    return;
+            }
+
+            var instruction = dictation.Text ?? "";
+            if (string.IsNullOrWhiteSpace(instruction))
+            {
+                RestoreAfterAi("Aucune instruction entendue.");
+                return;
+            }
+
+            // 2) Appel API. Le halo passe en cycle rapide : c'est le vocabulaire déjà
+            //    établi pour « ça travaille » (§7.11.3).
+            SetStatus("RETOUCHE EN COURS…", "Glass.State.Processing");
+            SetAura(GlassTheme.AuraThinking, 0.9, 220);
+
+            var result = await _ai.RewriteAsync(_text, instruction, cts.Token);
+            if (_closing || cts.IsCancellationRequested) return;
+
+            if (!result.IsOk)
+            {
+                RestoreAfterAi(result.Message ?? "Retouche impossible.");
+                return;
+            }
+
+            // 3) Remplacement. La hauteur change → il FAUT refluer la pile.
+            ApplyRewrite(result.Text!);
+        }
+        catch (Exception ex)
+        {
+            // §13 : un échec de retouche ne doit jamais faire disparaître la bulle —
+            // le texte d'origine est encore la seule copie à l'écran.
+            _log.Error("Retouche IA : échec inattendu", ex);
+            if (!_closing) RestoreAfterAi("Retouche impossible.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiCts, cts)) _aiCts = null;
+            cts.Dispose();
+            if (!_closing) SetBusy(false);
+        }
+    }
+
+    private void ApplyRewrite(string rewritten)
+    {
+        SetText(rewritten);
+        _rewritten = true;
+        UndoButton.Visibility = Visibility.Visible;
+
+        // Marqueur permanent : ce texte est passé par un service en ligne (§7.12.1).
+        SetStatus("RETOUCHÉ PAR IA", "Glass.State.Processing");
+        SetAura(GlassTheme.AuraSuccess, 0.95, 240);
+
+        // La retombée doit être DIFFÉRÉE : enchaîner deux Glow() dans la même passe
+        // remplace l'animation précédente au lieu de la suivre — l'impulsion de succès
+        // ne serait jamais visible.
+        var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            if (!_closing) SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 900);
+        };
+        settle.Start();
+
+        _log.Info($"Retouche IA appliquée ({rewritten.Length} caractères).");
+        NotifyLayoutChanged();
+    }
+
+    private void OnUndoClick(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || _closing || !_rewritten) return;
+
+        SetText(_originalText);
+        _rewritten = false;
+        UndoButton.Visibility = Visibility.Collapsed;
+        SetStatus("TRANSCRIPTION PRÊTE", "Glass.State.Success");
+        ShowStatus("Retouche annulée.");
+        _log.Info("Retouche IA annulée — retour au texte dicté.");
+        NotifyLayoutChanged();
+    }
+
+    /// <summary>Retour à l'état stable après un échec ou une annulation : le texte n'a
+    /// pas bougé, donc la géométrie non plus — inutile de refluer la pile.</summary>
+    private void RestoreAfterAi(string? message)
+    {
+        SetStatus(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
+                  _rewritten ? "Glass.State.Processing" : "Glass.State.Success");
+        SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
+        if (message is not null) ShowStatus(message);
+    }
+
+    /// <summary>§7.12.5, pièges n°1 et n°2 : la hauteur a changé, donc (a) la pile doit
+    /// refluer et (b) l'échantillon du fond sous le verre est périmé — sans le second,
+    /// la bulle afficherait le décor d'avant le redimensionnement.</summary>
+    private void NotifyLayoutChanged()
+    {
+        UpdateLayout();
+        LayoutChanged?.Invoke(this);
+        ReseatBackdrop();
     }
 
     // ─── Déplacement de la bulle (§7.9.4, poignée) ───────────────────────────
@@ -322,6 +549,10 @@ public partial class NoteBubbleWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // Close() peut arriver sans passer par Dismiss() (plafond du gestionnaire,
+        // arrêt de l'application) : c'est le dernier filet pour couper une retouche.
+        _closing = true;
+        _aiCts?.Cancel();
         _statusTimer.Stop();
         base.OnClosed(e);
     }

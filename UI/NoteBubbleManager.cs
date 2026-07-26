@@ -22,15 +22,20 @@ public sealed class NoteBubbleManager
     private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly TextInjector _injector;
+    private readonly DictationBroker? _broker;      // lot 17 : dictée de l'instruction
+    private readonly AiRewriteService? _ai;         // lot 17 : appel Claude
 
     /// <summary>Ordre de création : l'index 0 est la plus ancienne.</summary>
     private readonly List<NoteBubbleWindow> _bubbles = new();
 
-    public NoteBubbleManager(Logger log, SettingsService settings, TextInjector injector)
+    public NoteBubbleManager(Logger log, SettingsService settings, TextInjector injector,
+                             DictationBroker? broker = null, AiRewriteService? ai = null)
     {
         _log = log;
         _settings = settings;
         _injector = injector;
+        _broker = broker;
+        _ai = ai;
     }
 
     /// <summary>
@@ -45,7 +50,12 @@ public sealed class NoteBubbleManager
         {
             EnforceCap();
 
-            var bubble = new NoteBubbleWindow(_log, _settings, _injector, text, audioSeconds);
+            var bubble = new NoteBubbleWindow(_log, _settings, _injector, _broker, _ai,
+                                              text, audioSeconds);
+            // §7.12.5, piège n°1 : une retouche change la hauteur de la bulle. Sans ce
+            // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
+            // défaut qui avait imposé le toast superposé au §7.9.7.
+            bubble.LayoutChanged += _ => Layout();
             bubble.Closed += (_, _) =>
             {
                 _bubbles.Remove(bubble);
@@ -99,13 +109,20 @@ public sealed class NoteBubbleManager
 
     /// <summary>§7.9.6 : plafond sur le nombre TOTAL de bulles, détachées comprises.
     /// Cède la plus ancienne non détachée, à défaut la plus ancienne tout court —
-    /// son texte reste dans l'historique (§10.2).</summary>
+    /// son texte reste dans l'historique (§10.2).
+    ///
+    /// §7.12.5, piège n°4 : une bulle OCCUPÉE (dictée d'instruction ou appel API en
+    /// cours) est protégée au même titre qu'une bulle détachée. Sans cela, démarrer
+    /// une nouvelle dictée pendant une retouche fermait la bulle qu'on était en train
+    /// de retoucher — l'utilisateur attend un résultat dessus.</summary>
     private void EnforceCap()
     {
         int max = Math.Clamp(_settings.Current.Bubble.MaxVisible, 1, 12);
         while (_bubbles.Count >= max)
         {
-            var victim = _bubbles.FirstOrDefault(b => !b.IsDetached) ?? _bubbles[0];
+            var victim = _bubbles.FirstOrDefault(b => !b.IsDetached && !b.IsBusy)
+                         ?? _bubbles.FirstOrDefault(b => !b.IsBusy)
+                         ?? _bubbles[0];
             _log.Info($"Plafond de {max} bulles atteint — fermeture de la plus ancienne " +
                       "(texte conservé dans l'historique).");
             _bubbles.Remove(victim);   // retrait avant Close() : le handler Closed relayerait

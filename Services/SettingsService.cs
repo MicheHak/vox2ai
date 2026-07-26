@@ -129,6 +129,14 @@ public sealed class SettingsService
         s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.40, 1.00);
         s.Bubble.MaxVisible = Math.Clamp(s.Bubble.MaxVisible, 1, 12);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
+
+        // Lot 17 (§7.12) : délai de la retouche IA. En dessous de 5 s aucun appel
+        // n'aboutit ; au-delà de 120 s l'utilisateur croit l'application figée.
+        s.Ai.TimeoutSeconds = Math.Clamp(s.Ai.TimeoutSeconds, 5, 120);
+        // Un modèle inconnu (settings.json bricolé à la main, ou modèle retiré du
+        // catalogue) ferait échouer chaque retouche par un 404 incompréhensible.
+        if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.Model))
+            s.Ai.Model = "claude-sonnet-5";
         s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
 
         // Lot 16 (§A4) : termes techniques — retirer les entrées vides, dédupliquer

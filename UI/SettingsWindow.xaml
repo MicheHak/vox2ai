@@ -539,6 +539,91 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ═════════════════════════════════════════════════════════ IA ══ -->
+            <!-- §9.8 : le SEUL endroit de VoxLocal où quelque chose part sur le
+                 réseau au nom de l'utilisateur. L'onglet doit donc dire, avant
+                 tout réglage, ce qui sort et vers qui (§7.12.1). -->
+            <TabItem Header="IA">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
+                    <StackPanel Margin="30,84,30,28">
+
+                        <glass:SquircleBorder Style="{StaticResource Glass.Card}">
+                            <StackPanel>
+                                <TextBlock Text="Retouche d'une note par Claude"
+                                           Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
+                                           Text="La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle." />
+                                <StackPanel Margin="-12,10,-12,-6">
+                                    <CheckBox x:Name="AiEnabledBox" Style="{StaticResource Glass.Switch}"
+                                              AutomationProperties.Name="Activer la retouche IA"
+                                              Checked="OnAiEnabledChanged" Unchecked="OnAiEnabledChanged">
+                                        <StackPanel>
+                                            <TextBlock Text="Activer la retouche IA" />
+                                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
+                                                       Text="Désactivé, le bouton IA n'apparaît pas dans les bulles et aucune requête n'est possible." />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </StackPanel>
+                            </StackPanel>
+                        </glass:SquircleBorder>
+
+                        <!-- §10.4 : la clé ne va PAS dans settings.json (qui est en clair et
+                             qu'on demande parfois à l'utilisateur d'envoyer pour diagnostic).
+                             Elle est chiffrée par DPAPI dans credentials.dat. -->
+                        <TextBlock Text="Clé API Anthropic" Style="{StaticResource Glass.SectionTitle}"
+                                   Margin="0,26,0,8" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
+                                   Text="À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine." />
+                        <DockPanel>
+                            <Button x:Name="AiKeyActionButton" DockPanel.Dock="Right" Content="Enregistrer"
+                                    Margin="10,0,0,0" MinWidth="104"
+                                    Style="{StaticResource Glass.Button.Accent}" Click="OnAiKeyActionClick" />
+                            <Grid>
+                                <TextBox x:Name="AiKeyBox" AutomationProperties.Name="Clé API Anthropic"
+                                         KeyDown="OnAiKeyKeyDown" />
+                                <TextBlock Text="sk-ant-…" Margin="12,0,0,0" IsHitTestVisible="False"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Glass.Text.Disabled}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=AiKeyBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button x:Name="AiTestButton" Content="Tester la clé"
+                                    Style="{StaticResource Glass.Button.Ghost}" Click="OnAiTestClick" />
+                            <Button x:Name="AiClearKeyButton" Content="Effacer la clé" Margin="10,0,0,0"
+                                    Style="{StaticResource Glass.Button.Danger}" Click="OnAiClearKeyClick" />
+                        </StackPanel>
+                        <TextBlock x:Name="AiKeyStatus" Style="{StaticResource Glass.Caption}" MaxWidth="620"
+                                   HorizontalAlignment="Left" Margin="0,10,0,0" TextWrapping="Wrap" />
+
+                        <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
+
+                        <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
+                        <ComboBox x:Name="AiModelCombo" AutomationProperties.Name="Modèle Claude"
+                                  Width="420" HorizontalAlignment="Left"
+                                  SelectionChanged="OnAiModelChanged" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Une retouche de phrase coûte une fraction de centime avec n'importe lequel de ces modèles. Sonnet 5 est le meilleur compromis ; Haiku suffit pour corriger la ponctuation ; Opus est le plus soigné sur une reformulation ou une traduction." />
+
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Comment s'en servir : dictez sans champ de saisie actif pour obtenir une bulle de note, puis cliquez son bouton IA et dites ce qu'il faut changer (« corrige les fautes », « mets ça au passé », « traduis en anglais »). Le texte de la bulle est remplacé, et un bouton permet d'annuler la retouche." />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ═════════════════════════════════════════════════════ AVANCÉ ══ -->
             <TabItem Header="Avancé">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"

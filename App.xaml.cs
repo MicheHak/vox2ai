@@ -36,6 +36,8 @@ public partial class App : Application
     private TaskbarIcon? _tray;
     private BadgeWindow? _badge;
     private NoteBubbleManager? _bubbles;
+    private CredentialStore? _credentials;
+    private AiRewriteService? _aiRewrite;
     private SettingsWindow? _settingsWindow;
     private MenuItem? _dictateMenuItem;
 
@@ -100,8 +102,14 @@ public partial class App : Application
         _state.StateChanged += (_, args) =>
             Dispatcher.BeginInvoke(new Action(() => UpdateTrayForState(args.To)));
 
+        // Lot 17 (§7.12) : retouche IA. Le magasin de clés et le service d'appel sont
+        // créés même quand la fonctionnalité est désactivée — ils ne coûtent rien tant
+        // qu'on ne les sollicite pas, et les Paramètres en ont besoin pour saisir la clé.
+        _credentials = new CredentialStore(_log);
+        _aiRewrite = new AiRewriteService(_log, _settings, _credentials);
+
         // §7.9 : bulles de notes — remise du texte quand il n'a pas pu être inséré.
-        _bubbles = new NoteBubbleManager(_log, _settings, _injector);
+        _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite);
 
         // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
         // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
@@ -526,7 +534,7 @@ public partial class App : Application
         }
         _settingsWindow = new SettingsWindow(
             _log!, _settings!, _devices!, _capture!, _state!, _session!, _engine!,
-            _hotkeys!, _history!, _badge!, _downloader!,
+            _hotkeys!, _history!, _badge!, _downloader!, _credentials!, _aiRewrite!,
             hotkeyChanged: () =>
             {
                 if (_dictateMenuItem is not null)

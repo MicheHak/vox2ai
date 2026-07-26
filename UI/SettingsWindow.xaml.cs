@@ -36,6 +36,8 @@ public partial class SettingsWindow : Window
     private readonly HistoryService _history;
     private readonly BadgeWindow _badge;
     private readonly ModelDownloader _downloader;
+    private readonly CredentialStore _credentials;
+    private readonly AiRewriteService _ai;
     private readonly Action _hotkeyChanged;
 
     private readonly DispatcherTimer _micMeterTimer;
@@ -61,6 +63,8 @@ public partial class SettingsWindow : Window
         HistoryService history,
         BadgeWindow badge,
         ModelDownloader downloader,
+        CredentialStore credentials,
+        AiRewriteService ai,
         Action hotkeyChanged)
     {
         InitializeComponent();
@@ -75,6 +79,8 @@ public partial class SettingsWindow : Window
         _history = history;
         _badge = badge;
         _downloader = downloader;
+        _credentials = credentials;
+        _ai = ai;
         _hotkeyChanged = hotkeyChanged;
 
         // §5.1.7 : vumètre du test micro — mêmes contraintes que §7.5
@@ -168,6 +174,15 @@ public partial class SettingsWindow : Window
             RefreshVocabularyList();
             RefreshTechTermList();
 
+            // Lot 17 (§9.8) : retouche IA
+            AiEnabledBox.IsChecked = s.Ai.Enabled;
+            AiModelCombo.Items.Clear();
+            foreach (var (id, label) in AiSettings.AvailableModels)
+                AiModelCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
+            AiModelCombo.SelectedIndex = Math.Max(0,
+                Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.Model));
+            RefreshAiKeyUi();
+
             UpdateDeviceControlsForState(_state.State);
             RefreshPreview();
         }
@@ -186,6 +201,152 @@ public partial class SettingsWindow : Window
         SavedText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
         _savedTimer.Stop();
         _savedTimer.Start();
+    }
+
+    // ─── Retouche IA (§9.8, lot 17) ──────────────────────────────────────────
+
+    /// <summary>Vrai quand l'utilisateur est en train de saisir une nouvelle clé.
+    /// Hors de ce mode, le champ montre un masque en lecture seule : on ne réaffiche
+    /// jamais une clé enregistrée en clair (§10.4).</summary>
+    private bool _aiKeyEditing;
+
+    private void RefreshAiKeyUi()
+    {
+        bool hasKey = _credentials.HasKey;
+
+        if (hasKey && !_aiKeyEditing)
+        {
+            var key = _credentials.Load();
+            AiKeyBox.IsReadOnly = true;
+            AiKeyBox.Text = key is null ? "" : CredentialStore.Mask(key);
+            AiKeyActionButton.Content = "Modifier";
+            AiClearKeyButton.IsEnabled = true;
+            if (key is null)
+            {
+                // Fichier présent mais indéchiffrable : profil Windows différent, ou
+                // credentials.dat restauré depuis une autre machine. Le dire, sinon
+                // l'utilisateur voit « clé enregistrée » et des échecs inexpliqués.
+                AiKeyStatus.Text = "La clé enregistrée n'est pas lisible sous cette session Windows — saisissez-la de nouveau.";
+            }
+        }
+        else
+        {
+            AiKeyBox.IsReadOnly = false;
+            if (!_aiKeyEditing) AiKeyBox.Text = "";
+            AiKeyActionButton.Content = "Enregistrer";
+            AiClearKeyButton.IsEnabled = hasKey;
+        }
+
+        AiTestButton.IsEnabled = hasKey || _aiKeyEditing;
+    }
+
+    private void OnAiEnabledChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AiEnabledBox.IsChecked == true;
+        _settings.Current.Ai.Enabled = enabled;
+        Save();
+        _log.Info($"Retouche IA {(enabled ? "activée" : "désactivée")}.");
+
+        if (enabled && !_credentials.HasKey)
+            AiKeyStatus.Text = "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
+    }
+
+    private void OnAiModelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (AiModelCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+
+        _settings.Current.Ai.Model = id;
+        Save();
+        // Le client SDK garde son modèle par appel, mais pas sa clé : invalider ici
+        // évite de raisonner sur ce qui est mis en cache et ce qui ne l'est pas.
+        _ai.InvalidateClient();
+        _log.Info($"Modèle de retouche IA : {id}.");
+    }
+
+    private void OnAiKeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || AiKeyBox.IsReadOnly) return;
+        e.Handled = true;
+        OnAiKeyActionClick(sender, e);
+    }
+
+    private void OnAiKeyActionClick(object sender, RoutedEventArgs e)
+    {
+        // Premier clic sur « Modifier » : on vide le champ et on rend la main.
+        if (_credentials.HasKey && !_aiKeyEditing)
+        {
+            _aiKeyEditing = true;
+            AiKeyBox.Text = "";
+            AiKeyStatus.Text = "";
+            RefreshAiKeyUi();
+            AiKeyBox.Focus();
+            return;
+        }
+
+        var typed = AiKeyBox.Text.Trim();
+        if (typed.Length == 0)
+        {
+            AiKeyStatus.Text = "Collez d'abord votre clé API.";
+            return;
+        }
+
+        if (!_credentials.Save(typed))
+        {
+            AiKeyStatus.Text = "Impossible d'enregistrer la clé (voir le journal).";
+            return;
+        }
+
+        _ai.InvalidateClient();
+        _aiKeyEditing = false;
+        RefreshAiKeyUi();
+        AiKeyStatus.Text = _settings.Current.Ai.Enabled
+            ? "Clé enregistrée et chiffrée. Testez-la pour vérifier qu'elle fonctionne."
+            : "Clé enregistrée. Activez la retouche IA ci-dessus pour vous en servir.";
+    }
+
+    private void OnAiClearKeyClick(object sender, RoutedEventArgs e)
+    {
+        _credentials.Clear();
+        _ai.InvalidateClient();
+        _aiKeyEditing = false;
+        RefreshAiKeyUi();
+        AiKeyStatus.Text = "Clé effacée. La retouche IA est inutilisable tant qu'aucune clé n'est renseignée.";
+    }
+
+    /// <summary>Le seul moyen de distinguer une clé fausse d'un problème réseau AVANT
+    /// le premier usage réel (§9.8). Teste la clé SAISIE si l'utilisateur est en train
+    /// d'en entrer une, sinon celle qui est enregistrée.</summary>
+    private async void OnAiTestClick(object sender, RoutedEventArgs e)
+    {
+        var key = _aiKeyEditing && AiKeyBox.Text.Trim().Length > 0
+            ? AiKeyBox.Text.Trim()
+            : _credentials.Load();
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            AiKeyStatus.Text = "Aucune clé à tester.";
+            return;
+        }
+
+        AiTestButton.IsEnabled = false;
+        AiKeyStatus.Text = "Test en cours…";
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var result = await _ai.TestKeyAsync(key, _settings.Current.Ai.Model, cts.Token);
+            AiKeyStatus.Text = result.IsOk
+                ? $"Clé valide — {_settings.Current.Ai.Model} a répondu."
+                : result.Message ?? "Test échoué.";
+        }
+        finally
+        {
+            // La fenêtre peut avoir été fermée pendant l'appel : ne pas réactiver un
+            // bouton détruit.
+            if (IsLoaded) AiTestButton.IsEnabled = true;
+        }
     }
 
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────

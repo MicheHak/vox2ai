@@ -13,6 +13,7 @@ public sealed class Settings
     public BadgeSettings Badge { get; set; } = new();
     public BubbleSettings Bubble { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
+    public AiSettings Ai { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
     public VocabularySettings Vocabulary { get; set; } = new();
@@ -149,6 +150,32 @@ public sealed class AppearanceSettings
     /// on peut vouloir le matériau sans la couleur. Décocher rétablit exactement
     /// l'apparence 1.1.0.</summary>
     public bool Aura { get; set; } = true;
+}
+
+/// <summary>
+/// Retouche IA d'une bulle de note (§7.12, lot 17). SEULE fonctionnalité de VoxLocal
+/// qui envoie quelque chose sur le réseau au nom de l'utilisateur : la transcription
+/// reste 100 % locale, la retouche est un service en ligne facturé sur SA clé.
+/// D'où <see cref="Enabled"/> à FALSE par défaut et <see cref="ConsentGiven"/> :
+/// tant que l'utilisateur n'a pas explicitement accepté, aucun texte ne sort.
+/// La clé API elle-même n'est PAS ici — settings.json est en clair (§10.1) ;
+/// elle vit chiffrée par DPAPI dans credentials.dat (§10.4, CredentialStore).
+/// </summary>
+public sealed class AiSettings
+{
+    public bool Enabled { get; set; }               // défaut FALSE — non négociable (§7.12.1)
+    public string Model { get; set; } = "claude-sonnet-5";
+    public bool ConsentGiven { get; set; }          // confirmation du tout premier envoi
+    public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
+
+    /// <summary>Modèles proposés (§7.12.3). Le libellé porte le tarif : c'est la clé de
+    /// l'utilisateur, il doit pouvoir arbitrer coût/qualité en connaissance de cause.</summary>
+    public static readonly (string Id, string Label)[] AvailableModels =
+    {
+        ("claude-sonnet-5", "Claude Sonnet 5 — équilibré (recommandé)"),
+        ("claude-opus-5",   "Claude Opus 5 — le plus capable"),
+        ("claude-haiku-4-5", "Claude Haiku 4.5 — le plus rapide et le moins cher"),
+    };
 }
 
 /// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie

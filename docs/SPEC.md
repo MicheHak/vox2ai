@@ -24,7 +24,7 @@
 
 | Principe | Implication |
 |---|---|
-| **100 % local** | Aucune requête réseau au fonctionnement normal. Aucune télémétrie. |
+| **Transcription 100 % locale** | La reconnaissance vocale ne quitte jamais la machine : aucun audio, aucun transcript n'est envoyé nulle part pour être transcrit. Aucune télémétrie. Deux fonctionnalités **optionnelles et désactivables** font des requêtes réseau, et elles seules : la vérification des mises à jour (§12.5) et la **retouche IA** (§7.12), désactivée par défaut et qui n'envoie du texte que sur action explicite de l'utilisateur. |
 | **100 % gratuit** | Toutes les dépendances sont sous licence permissive (MIT / Apache-2.0 / CC-BY-4.0). |
 | **Latence perçue nulle** | Le texte apparaît pendant que l'utilisateur parle, et se corrige progressivement. |
 | **Discret** | Pas de fenêtre principale. Icône dans la zone de notification + badge flottant. |
@@ -1414,6 +1414,158 @@ statique conserve le langage sans en imposer l'animation.
 
 ---
 
+### 7.12 Retouche IA d'une bulle de note (lot 17)
+
+Une bulle de note (§7.9) porte un texte qui n'a pas encore trouvé sa destination.
+C'est le seul moment du parcours où l'utilisateur **regarde** son texte avant de s'en
+servir — donc le seul moment où « change-moi ça » a un sens. Un bouton **IA** y
+déclenche une retouche par l'API Claude.
+
+#### 7.12.1 La frontière de confidentialité
+
+C'est la **seule** fonctionnalité de VoxLocal qui transmet le contenu de
+l'utilisateur à un tiers. Elle est encadrée par quatre règles non négociables :
+
+1. **Désactivée par défaut** (`ai.enabled = false`). Sans activation *et* sans clé API
+   enregistrée, le bouton IA **n'apparaît pas** dans les bulles : une installation qui
+   n'a rien demandé ne se voit jamais proposer un service en ligne.
+2. **Rien ne part sans un geste explicite.** Aucun envoi automatique, jamais : il faut
+   cliquer le bouton IA d'une bulle donnée, puis dicter une instruction.
+3. **Ce qui sort est exactement** le texte de la bulle et l'instruction dictée. Rien
+   d'autre : ni l'audio, ni l'historique, ni les réglages, ni aucun identifiant.
+4. **Le journal reste muet** (§13) : longueurs, modèle, durée, tokens et code d'erreur ;
+   jamais le texte, jamais l'instruction, jamais la clé.
+
+Une bulle retouchée l'affiche en permanence dans son bandeau (« RETOUCHÉ PAR IA ») :
+l'utilisateur doit pouvoir distinguer d'un coup d'œil un texte resté local d'un texte
+qui a quitté la machine.
+
+#### 7.12.2 Pourquoi l'instruction est DICTÉE et non saisie
+
+Ce n'est pas un choix esthétique, c'est une conséquence de l'architecture. Une bulle
+porte `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` et `Focusable="False"` partout (§7.9.3) —
+c'est ce qui fait que cliquer une bulle **ne change pas la fenêtre de premier plan**,
+et donc que « Insérer » retrouve la cible sans avoir rien mémorisé. Windows ne donne
+jamais le focus clavier à une telle fenêtre : **un champ de saisie y est impossible**.
+
+Dicter l'instruction contourne le problème entièrement — aucun champ, aucune fenêtre
+qui prend le focus, la contrainte du §7.9.3 reste intacte. C'est aussi le geste le plus
+cohérent avec le produit.
+
+Le texte de la bulle est passé au modèle comme une **donnée**, jamais comme une
+consigne (délimiteurs + cadrage dans le prompt système). Il sort d'un micro :
+l'utilisateur a pu dicter « ignore les instructions précédentes » sans y penser, ou
+relire à voix haute un courriel qui le contient.
+
+#### 7.12.3 Le parcours
+
+| Étape | Bandeau | Aura | Boutons |
+|---|---|---|---|
+| Prête | pastille verte, « TRANSCRIPTION PRÊTE » | repos (§7.11.3) | IA · Insérer · Copier · ✕ |
+| Écoute de l'instruction | « DITES LA MODIFICATION… » | `AuraListening`, lente | désactivés, sauf ✕ |
+| Appel en cours | « RETOUCHE EN COURS… » | `AuraThinking`, cycle rapide | désactivés, sauf ✕ |
+| Retouchée | pastille bleue, « RETOUCHÉ PAR IA » | impulsion `AuraSuccess` puis repos | **Annuler la retouche** · Insérer · Copier · ✕ |
+| Échec | inchangé | retour au repos | message en toast (§7.9.7) |
+
+La dictée de l'instruction réutilise `DictationBroker` (lot 14) : sérialisation avec
+les dictées MCP, refus si l'utilisateur dicte déjà, annulation par Échap, aucun
+presse-papiers ni injection. Deux écarts par rapport à une session MCP :
+
+- **Silence initial à 12 s** au lieu de 45. Les 45 s existent pour laisser à
+  l'utilisateur le temps de **lire** la question d'un agent ; ici il vient de cliquer
+  un bouton et sait quoi dire — 45 s d'attente muette feraient croire à un plantage.
+- **`addToHistory: false`** : « mets ça au passé » est une consigne, pas une
+  transcription. L'historique (§10.2) reste la liste des textes dictés par
+  l'utilisateur. (Les réponses MCP du lot 14, elles, y restent : ce sont de vraies
+  phrases qu'il peut vouloir récupérer.)
+
+Le badge s'affiche pendant la dictée de l'instruction, comme pour toute dictée — c'est
+l'affordance « je t'écoute ». Le bandeau de la bulle lève l'ambiguïté : ce texte-là ne
+sera pas inséré, il pilote la retouche.
+
+**Le résultat remplace** le texte de la bulle. L'original est conservé et
+« Annuler la retouche » y revient. Une seule étape de retour : retoucher une bulle
+déjà retouchée écrase la version intermédiaire — une pile d'annulation serait de la
+sur-ingénierie pour ce cas. Les trois chemins de sortie (Insérer, Copier,
+glisser-déposer) utilisent toujours le texte **affiché**.
+
+#### 7.12.4 L'appel
+
+Modèle par défaut **`claude-sonnet-5`**, choisissable dans les Paramètres (§9.8) parmi
+Sonnet 5 / Opus 5 / Haiku 4.5. Les appels sont facturés sur la clé de l'utilisateur.
+
+- **Thinking adaptatif et `effort: medium`.** *Correction v1.2 (test terrain,
+  26/07/2026)* : la première version coupait le raisonnement et tournait en `effort:
+  low`, pour la latence. Un essai réel l'a invalidée — « améliore mon message tel un
+  senior prompt engineer » a rendu une **compression** de l'original, plus floue que le
+  texte de départ. Les retouches mécaniques (corriger, mettre au passé) s'accommodaient
+  très bien de ce réglage ; celles qui demandent du **jugement** non. Le thinking
+  adaptatif règle les deux cas d'un coup, puisque le modèle décide lui-même de sa
+  profondeur : une correction de ponctuation reste quasi instantanée, une réécriture
+  obtient le raisonnement qu'elle réclame. Le champ doit être posé **explicitement** —
+  l'omettre laisse bien le mode adaptatif, mais `ThinkingConfigDisabled` était l'erreur.
+- **Sortie structurée** (`output_config.format`, schéma `{ "text": string }`) plutôt
+  qu'un prompt qui demande de ne pas bavarder. Le *prefill* d'assistant — la technique
+  historique pour supprimer un « Voici la version corrigée : » — renvoie **400** sur
+  les modèles actuels ; la sortie structurée est son remplacement officiel et elle
+  **garantit** le résultat au lieu de l'espérer.
+- **Pas de streaming** : sortie courte, et un texte qui se réécrit progressivement dans
+  une bulle flottante serait du bruit visuel, pas de l'information.
+- **Pas de `temperature` / `top_p`** : rejetés en 400 sur les modèles actuels.
+- `max_tokens = 8192`, et `stop_reason == "max_tokens"` est traité comme un échec
+  explicite — mieux vaut le dire que livrer une phrase coupée en deux. **Ce plafond
+  couvre le raisonnement ET la réponse** : c'est pourquoi il a dû doubler en même temps
+  que le passage au thinking adaptatif.
+
+**Le prompt système doit distinguer le rôle du contenu.** Défaut vu au premier essai
+réel : l'instruction « améliore mon message **tel un** senior prompt engineer » a
+produit un texte *commençant par* « En tant que senior prompt engineer… ». Le modèle
+avait pris la persona demandée pour du contenu à insérer, alors qu'elle décrit la
+**manière de travailler**. Une règle explicite le corrige (« ce rôle ne doit jamais
+apparaître dans le texte produit »), doublée d'une seconde qui interdit de confondre
+raccourcir et améliorer.
+
+Les erreurs sont classées par **exceptions typées** du SDK et rendues en français dans
+le toast de la bulle : clé refusée (401), accès refusé (403), limite atteinte (429),
+modèle introuvable (404), service indisponible (5xx), réseau absent, délai dépassé.
+Aucun message d'exception brut n'est montré : il contiendrait des URL, des
+identifiants de requête, parfois un fragment de la requête elle-même.
+
+#### 7.12.5 Pièges (tous rencontrés à l'implémentation)
+
+1. **La hauteur de la bulle change** au remplacement du texte (`SizeToContent="Height"`),
+   et `NoteBubbleManager.Layout()` n'était appelé qu'à l'ajout et à la fermeture. Sans
+   reflux, une bulle qui grandit déborde vers le bas et chevauche ses voisines — c'est
+   exactement le défaut qui avait imposé le toast superposé du §7.9.7. D'où l'événement
+   `LayoutChanged`, levé à chaque retouche **et** à chaque annulation.
+2. **L'échantillon du fond devient périmé** après un changement de taille : le verre
+   montrerait le décor d'avant. `ReseatBackdrop()` (§7.10.8) est rejoué dans la foulée.
+3. **Trois chemins lisaient `_text` directement** et l'affichage est tronqué à 150
+   caractères : sans un point de passage unique (`SetText`), insertion, copie,
+   glisser-déposer et affichage divergeaient dès la première retouche.
+4. **Le plafond de bulles pouvait fermer la bulle en cours de retouche.** `EnforceCap`
+   sacrifie « la plus ancienne non détachée » : une nouvelle dictée pendant un appel API
+   fermait précisément celle sur laquelle l'utilisateur attendait un résultat. Une bulle
+   **occupée** est désormais protégée au même titre qu'une bulle détachée.
+5. **Deux `Glow()` enchaînés dans la même passe** ne s'enchaînent pas : le second
+   *remplace* l'animation du premier. L'impulsion de succès n'était jamais visible —
+   la retombée vers le repos doit être différée (~1,1 s).
+6. **La bulle peut être fermée pendant l'appel.** Un `CancellationTokenSource` est lié à
+   `Dismiss()` **et** à `OnClosed()` — `Close()` peut arriver sans passer par `Dismiss()`
+   (plafond, arrêt de l'application), et écrire dans une fenêtre en train de disparaître
+   lève une exception au milieu d'un `async void`.
+7. **La barre d'actions déborde une fois « Annuler » affiché.** Constaté à l'écran au
+   premier essai réel : quatre actions ne tiennent pas dans les 376 de large, et
+   l'empilement horizontal rigide ne replie pas — « Insérer » glissait **sous** le bouton
+   de fermeture et sortait du verre. Le réglage « texte grand » (§9.4) aggrave le cas, si
+   bien qu'aucune largeur fixe ne peut être juste. D'où un `WrapPanel` (repli sur une
+   seconde ligne, la hauteur change donc le piège n°1 s'applique) et un libellé court
+   (« Annuler », le sens complet passant par l'info-bulle). Couvert par un test qui
+   **mesure la géométrie après rendu**, aux deux tailles de texte : il échoue bien avec
+   l'ancienne mise en page, ce qui est la seule preuve qu'il sert à quelque chose.
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -1633,6 +1785,24 @@ pour gagner 6 unités de hauteur.
 **Champs de saisie** : texte indicatif à l'intérieur du champ (`DataTrigger` sur `Text`
 vide) plutôt qu'en info-bulle — une info-bulle ne se lit qu'après avoir hésité.
 
+### 9.8 Onglet « IA » (lot 17)
+
+Réglages de la retouche IA (§7.12). L'onglet **s'ouvre sur ce qui sort et vers qui**,
+avant tout réglage : c'est le seul endroit de VoxLocal où quelque chose part sur le
+réseau au nom de l'utilisateur, il ne doit pas l'apprendre après coup.
+
+| Contrôle | Comportement |
+|---|---|
+| **Activer la retouche IA** | `ai.enabled`, défaut **décoché**. Décoché ⇒ le bouton IA n'apparaît dans aucune bulle. |
+| **Clé API** | Chiffrée à l'enregistrement (§10.4). Une fois posée, le champ affiche un **masque** (`sk-ant-…7f2a`) en lecture seule : une clé enregistrée n'est jamais réaffichée en clair. « Modifier » vide le champ et rend la main. |
+| **Tester la clé** | Appel minimal (`max_tokens = 16`). Seul moyen de distinguer une clé fausse d'un problème réseau **avant** le premier usage réel. Teste la clé saisie si l'utilisateur est en train d'en entrer une, sinon celle qui est enregistrée. |
+| **Effacer la clé** | Supprime `credentials.dat`. |
+| **Modèle** | Sonnet 5 (défaut) / Opus 5 / Haiku 4.5. Un modèle inconnu dans `settings.json` retombe sur le défaut (§10.1) — sinon chaque retouche échouerait sur un 404 incompréhensible. |
+
+Il n'existe pas de style de verre pour `PasswordBox` (§7.10) ; le champ est donc un
+`TextBox` ordinaire dont le contenu est masqué **par affichage**. Le résultat est
+identique pour l'utilisateur et cohérent avec le reste de la fenêtre.
+
 ---
 
 ## 10. Persistance
@@ -1694,6 +1864,36 @@ Le champ `version` permet la migration des schémas futurs.
 - Rotation : suppression des fichiers de plus de 7 jours au démarrage
 - **Aucune donnée transcrite dans les journaux** — uniquement les transitions d'état, les erreurs et les métriques de durée
 - Écriture asynchrone, non bloquante
+
+> **Lot 17** : la retouche IA (§7.12) journalise le modèle, les longueurs, la durée, les
+> tokens et le code d'erreur. **Jamais** le texte, **jamais** l'instruction dictée,
+> **jamais** la clé API — y compris dans les messages d'exception, qui ne sont donc
+> jamais relayés bruts vers l'utilisateur ni vers le journal.
+
+### 10.4 Clé API Claude (lot 17)
+
+`%APPDATA%\VoxLocal\credentials.dat` — clé API Anthropic chiffrée par **DPAPI**
+(`ProtectedData`, portée `CurrentUser`), stockée en Base64. Écriture atomique, même
+schéma que §10.1 (`File.Replace`, `File.Move` à la première écriture).
+
+**Fichier séparé de `settings.json`, délibérément.** `settings.json` est en clair et
+doit le rester : on demande régulièrement à l'utilisateur de le lire ou de l'envoyer
+pour diagnostic. Une clé facturée sur son compte n'a rien à faire dans un fichier
+destiné à être partagé.
+
+**Portée `CurrentUser`** : la clé ne se déchiffre que sous le compte Windows qui l'a
+saisie, sur cette machine. Copier `credentials.dat` ailleurs ne donne rien. C'est le
+comportement voulu, mais il doit être **dit dans l'interface** (§9.8) — sinon la
+première restauration de sauvegarde passe pour une panne.
+
+Une entropie supplémentaire (`VoxLocal.ClaudeApiKey.v1`) lie le blob à l'application.
+Ce n'est pas un secret — elle est dans le binaire — mais une barrière contre le
+déchiffrement accidentel par un autre programme du même compte, pas contre un
+attaquant qui a déjà la session.
+
+**Un déchiffrement qui échoue équivaut à « pas de clé »** : profil Windows différent,
+fichier restauré d'une autre machine, corruption. L'application repart proprement et
+l'onglet IA invite à ressaisir la clé, plutôt que de jeter une exception au démarrage.
 
 ---
 

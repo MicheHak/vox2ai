@@ -56,6 +56,11 @@ public sealed class TranscriptionSession : IDisposable
     // comportement de la dictée manuelle inchangé.
     private int _initialSilenceMs = DefaultInitialSilenceTimeoutMs;
     private bool _forceAutoStop;   // force l'arrêt sur silence même si AutoStopEnabled=false (sessions MCP)
+    // Lot 17 : une dictée qui sert de CONSIGNE (instruction de retouche IA, §7.12) n'est
+    // pas une transcription de l'utilisateur — « mets ça au passé » n'a rien à faire
+    // dans l'historique des dictées. Les réponses MCP (lot 14) y restent, elles : ce
+    // sont de vraies phrases de l'utilisateur, qu'il peut vouloir récupérer.
+    private bool _addToHistory = true;
     // lot 16 : mode de post-traitement de la session (§3). Résolu au démarrage depuis
     // le paramètre optionnel de TryStart, ou à défaut TranscriptionSettings.DefaultMode.
     private TranscriptionMode _mode = TranscriptionMode.Prompt;
@@ -139,7 +144,8 @@ public sealed class TranscriptionSession : IDisposable
     /// </summary>
     public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
                          int? initialSilenceTimeoutMs = null, bool forceAutoStop = false,
-                         TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null)
+                         TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null,
+                         bool addToHistory = true)
     {
         error = null;
         if (IsActive)
@@ -175,6 +181,7 @@ public sealed class TranscriptionSession : IDisposable
         _targetHasTextInput = targetHasTextInput;
         _initialSilenceMs = initialSilenceTimeoutMs ?? DefaultInitialSilenceTimeoutMs;
         _forceAutoStop = forceAutoStop;
+        _addToHistory = addToHistory;
         _mode = mode ?? _settings.Current.Transcription.DefaultMode;
         lock (_segmentsGate) _segments.Clear();
         _decodeChain = Task.CompletedTask;
@@ -593,7 +600,8 @@ public sealed class TranscriptionSession : IDisposable
 
             if (!_cancelled && text.Length > 0)
             {
-                _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]
+                if (_addToHistory)
+                    _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]
 
                 if (_targetWindow != IntPtr.Zero && TargetAcceptsText())
                 {
