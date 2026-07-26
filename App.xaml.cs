@@ -530,7 +530,16 @@ public partial class App : Application
                 target, settings.SelectionRewrite.MaxCharacters, settings.Behavior.PreserveClipboard, _log!));
             if (!capture.IsOk)
             {
-                if (capture.Message is not null) ShowTrayNotification(capture.Message);
+                // §7.13.5 : « rien n'était sélectionné » se dit SUR LE BADGE, pas dans
+                // une notification système. L'utilisateur vient de presser une touche :
+                // il regarde son texte, pas le coin de son écran. Vécu au test terrain
+                // du 26/07 — trois appuis sans sélection, trois refus corrects, et
+                // l'impression que le raccourci était mort.
+                if (capture.Status == SelectionCaptureStatus.NothingSelected &&
+                    settings.Badge.Enabled)
+                    _badge!.FlashActivity("Aucun texte sélectionné");
+                else if (capture.Message is not null)
+                    ShowTrayNotification(capture.Message);
                 return;
             }
             // Avis non bloquant : presse-papiers non textuel, non restaurable (§8.4).

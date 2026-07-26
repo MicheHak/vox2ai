@@ -1,5 +1,28 @@
 # Lot 19 — Actions dictées via MCP (VoxLocal client)
 
+> ## ⚠️ Révision D1′ (26/07/2026, après test terrain) — lire ceci avant le reste
+>
+> **La décision D1 de ce plan — « VoxLocal parle à l'API Claude qui parle aux serveurs MCP
+> déclarés dans la requête » — est abandonnée.** L'action passe désormais par le **CLI Claude
+> Code** lancé en mode `-p`, qui porte déjà les connecteurs autorisés dans le compte Claude de
+> l'utilisateur.
+>
+> **Motif** : le connector impose que *VoxLocal* détienne un identifiant par service, alors que
+> Linear, Sentry, higgsfield et Gmail sont **déjà autorisés** côté compte — deux surfaces
+> d'autorisation disjointes, un lot OAuth complet à écrire, et une seconde autorisation à
+> demander par service. `claude mcp list` rend ces mêmes serveurs `✔ Connected`.
+>
+> **Conception normative : `docs/SPEC.md` §7.14.1 à §7.14.7.** Ce plan reste la référence pour
+> ce qui ne dépend pas du transport — parcours en deux appels, confirmation par clic, canal
+> d'activité, modes d'échec, recette. **Est caduc** tout ce qui parle de registre de serveurs,
+> d'URL, de jetons, de `McpCredentialStore`, de `mcp_servers`/`mcp_toolset` ou du test de
+> connexion : §1 (partiellement), l'étape 1 du §3, et les lignes correspondantes du tableau des
+> fichiers du §7.
+>
+> **Ordre revu** (arbitrage utilisateur du 26/07) : le bouton **« Agir »** dans la bulle
+> d'abord, le second raccourci global ensuite — inchangé par rapport au §3, mais confirmé
+> explicitement.
+
 > Statut : **audit terminé, plan rédigé, en attente d'accord — aucune ligne de code de
 > production, `docs/SPEC.md` non touchée**, comme l'exige `docs/PROMPT-ACTIONS-MCP.md`.
 > Numéro de lot : le **19**. Le 17 est le dernier livré ; le **18** est pris par la retouche de

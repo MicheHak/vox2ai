@@ -27,6 +27,7 @@ public partial class BadgeWindow : Window
     private readonly DispatcherTimer _dotsTimer;    // « … » animé en Processing
     private readonly DispatcherTimer _saveTimer;    // §7.3 : position persistée après 500 ms
     private readonly DispatcherTimer _hideTimer;    // §7.6 : 800 ms de maintien après injection
+    private readonly DispatcherTimer _flashTimer;   // §7.13.5 : retrait d'un message bref
 
     private int _dotsPhase;
     private bool _positionApplied;
@@ -80,6 +81,9 @@ public partial class BadgeWindow : Window
 
         _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
         _hideTimer.Tick += (_, _) => HideBadge();
+
+        _flashTimer = new DispatcherTimer();
+        _flashTimer.Tick += (_, _) => ClearActivity();
 
         _state.StateChanged += OnStateChanged;
         _session.PartialTextChanged += OnPartialText;
@@ -330,11 +334,32 @@ public partial class BadgeWindow : Window
         RenderActivity();
     }
 
+    /// <summary>
+    /// §7.13.5 : message bref, montré puis retiré tout seul. Sert aux REFUS d'un
+    /// raccourci — « aucun texte sélectionné », « pas dans un terminal ».
+    ///
+    /// Une notification système ne convient pas à ce cas : elle est reléguée dans un
+    /// coin, parfois muette selon les réglages Windows, et l'utilisateur qui vient de
+    /// presser une touche regarde son texte, pas sa zone de notification. Vécu au test
+    /// terrain du 26/07 : trois appuis sans sélection, trois refus corrects, et
+    /// l'impression que le raccourci ne marchait pas.
+    /// </summary>
+    public void FlashActivity(string label, string colorKey = "Glass.State.Error", int milliseconds = 2200)
+    {
+        ShowActivity(label, colorKey);
+        _dotsTimer.Stop();          // un refus ne « travaille » pas : pas de points animés
+        DotsRun.Text = "";
+        _flashTimer.Stop();
+        _flashTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
+        _flashTimer.Start();
+    }
+
     /// <summary>Fin de l'activité : le badge disparaît, sauf si une dictée l'occupe
     /// (elle le fera disparaître elle-même en revenant à Idle).</summary>
     public void ClearActivity()
     {
         _activityLabel = null;
+        _flashTimer.Stop();
         _dotsTimer.Stop();
         DotsRun.Text = "";
         if (IsDictationLive) return;

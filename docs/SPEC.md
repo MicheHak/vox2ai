@@ -1718,8 +1718,17 @@ D'où une **API minimale du badge, parallèle à la machine à états** :
 
 ```csharp
 public void ShowActivity(string label, string colorKey = "Glass.State.Processing");
+public void FlashActivity(string label, string colorKey = "Glass.State.Error", int ms = 2200);
 public void ClearActivity();
 ```
+
+> **Correction v1.2.1 (test terrain, 26/07)** — *un refus n'a pas de durée.* « Aucun texte
+> sélectionné » (§7.13.3) partait en notification de la zone de notification, hors du
+> regard : l'utilisateur a pressé le raccourci trois fois de suite en concluant qu'il ne
+> se déclenchait pas, alors que le journal montrait trois captures propres et trois
+> refus corrects. D'où `FlashActivity` — même canal que l'activité, mais **sans points
+> animés** (un refus ne travaille pas) et retrait automatique après 2,2 s. Le refus
+> s'affiche là où l'utilisateur regarde déjà.
 
 Deux règles :
 
@@ -1781,84 +1790,243 @@ pas une transcription, mais la transformation d'un texte qui existait déjà ail
 
 ---
 
-### 7.14 Actions dictées via MCP (lot 19)
+### 7.14 Actions dictées (lot 19)
 
 Aux §7.12 et §7.13, le modèle **transforme un texte**. Ici il **agit** : « crée un ticket
 pour ça » exécute réellement l'opération dans un service tiers, sous confirmation
 humaine. Plan de référence : `docs/PLAN-19-ACTIONS-MCP.md`.
 
-> **Écrit au fur et à mesure des étapes.** Les §7.14.1 à §7.14.3 arrêtent l'étape 1
-> (registre de serveurs, jetons, test de connexion). Le parcours en deux appels, le
-> canal d'activité et la doctrine d'annulation arrivent avec les étapes 2 à 4.
+> **Décision D1′ (26/07/2026, après test terrain) — l'action passe par le CLI Claude
+> Code, plus par le connector MCP de l'API.** Les §7.14.1 à §7.14.7 remplacent
+> intégralement la conception « connector distant » de l'étape 1, écrite puis
+> abandonnée. Ce qui avait été livré sous cette conception — registre de serveurs,
+> jetons chiffrés, test de connexion — est **retiré** (Annexe D 83).
 
-#### 7.14.1 La frontière — plus large qu'au §7.12, et il faut le dire
+#### 7.14.1 Pourquoi la délégation, et ce qu'elle coûte
 
-Trois différences avec la retouche IA, toutes défavorables à l'utilisateur s'il ne les
-connaît pas :
+Le connector de l'API exige que **VoxLocal** détienne un identifiant pour chaque service.
+Or l'utilisateur a déjà autorisé Linear, Sentry, higgsfield et Gmail **dans son compte
+Claude** ; ces autorisations vivent dans le magasin d'identifiants de Claude Code et ne
+sont ni lisibles ni transmissibles. La voie connector réclamait donc une **seconde
+autorisation par service**, précédée d'un lot OAuth complet — Anthropic ne conduit pas
+le flux OAuth pour les consommateurs de l'API (« API consumers are expected to handle
+the OAuth flow […] and to refresh the token as needed »).
 
-1. **Les données du service tiers transitent aussi.** Au §7.12, seul le texte de la
-   bulle sortait. Ici, ce que le service rend — un ticket, un e-mail, une liste — passe
-   par l'API Claude pour que le modèle en fasse quelque chose.
-2. **Une opération est exécutée au nom de l'utilisateur**, avec son jeton, dans son
-   compte. Ce n'est plus une transformation réversible : un ticket créé existe.
-3. **Le trafic n'est pas couvert par la rétention zéro.** La documentation du connector
-   est explicite : « Data exchanged with MCP servers, including tool definitions and
-   execution results, is retained according to Anthropic's standard data retention
-   policy. »
+La vérification qui tranche : `claude mcp list` rend ces mêmes connecteurs comme
+**`✔ Connected`**. La délégation réutilise une autorisation **déjà accordée**. C'est le
+seul argument qui compte ici, et il est décisif — l'économie de code n'y est pour rien.
 
-D'où : **désactivé par défaut**, invisible sans serveur configuré **et** sans jeton,
-aucune écriture sans confirmation par clic, et l'onglet des réglages dit ces trois
-points avant tout réglage.
+Prix à payer, écrit pour ne pas le redécouvrir :
 
-#### 7.14.2 Le connector distant, pas un client MCP local
+1. **Dépendance à un exécutable tiers** — Claude Code ≥ 2.1, installé *et* connecté.
+   Absent ⇒ la fonctionnalité reste invisible, exactement comme le §7.12 sans clé API.
+2. **Le lancement d'un processus coûte 1 à 3 s** avant le premier octet utile. À couvrir
+   par le canal d'activité (§7.14.6), jamais à masquer.
+3. **La frontière de confiance change de nature** (§7.14.2) : le connector s'exécutait
+   chez Anthropic ; ici un processus tourne **sur la machine**, avec un accès potentiel
+   au disque. C'est le vrai coût, et il commande toute la conception.
+4. **Le compte facturé n'est plus le même** : l'action passe par l'abonnement ou les
+   crédits de Claude Code, pas par la clé API du §7.12. Corollaire agréable — **les
+   actions fonctionnent sans clé API**.
 
-VoxLocal **ne parle jamais directement** à un serveur MCP. Les serveurs sont déclarés
-dans la requête à l'API Claude (`mcp_servers`), et c'est Anthropic qui établit la
-connexion. L'argument qui tranche n'est pas l'économie de code, c'est le **périmètre de
-confiance** : avec un client local, les résultats d'outils — un e-mail, un ticket, du
-texte écrit par un tiers — transiteraient par le processus VoxLocal et deviendraient un
-vecteur d'injection dans notre propre boucle. Avec le connector, ils ne touchent jamais
-la machine.
+Ce qui ne change pas : `ask_user` (lot 14) fait de VoxLocal un **serveur** MCP ; ce lot
+en fait un **client par procuration**. Les deux ne partagent rien — et ce serveur-là est
+banni de toute allowlist (§7.14.7, piège 5).
 
-Conséquences à assumer, écrites ici pour qu'on ne les redécouvre pas :
+#### 7.14.2 La frontière de confiance — quatre points, tous à dire
 
-- **Les serveurs MCP locaux (stdio) sont hors d'atteinte** — « Local STDIO servers
-  cannot be connected directly ». Le serveur MCP du lot 14 fait de VoxLocal un
-  **serveur** ; ce lot en fait un **client** par procuration. Les deux ne partagent rien.
-- **Anthropic ne fait pas l'OAuth** : « API consumers are expected to handle the OAuth
-  flow […] and to refresh the token as needed ». Les serveurs qui exigent un vrai OAuth
-  sont **hors périmètre** ; ceux qui acceptent une clé personnelle en porteur suffisent
-  à livrer.
+1. **Les données du service tiers transitent.** Ce que le service rend — un ticket, un
+   courriel, une liste — passe par le modèle pour qu'il en fasse quelque chose.
+2. **Une opération est exécutée au nom de l'utilisateur**, avec ses autorisations. Ce
+   n'est plus une transformation réversible : un ticket créé existe.
+3. **Le trafic n'est pas couvert par la rétention zéro** — les définitions d'outils et
+   les résultats d'exécution suivent la politique de rétention standard.
+4. **Nouveau, et le plus lourd : un processus capable d'écrire sur le disque est lancé
+   localement.** Claude Code expose `Bash`, `Write` et `Edit` d'emblée. Rien ne garantit
+   qu'un résultat d'outil hostile ne tentera pas de s'en servir — c'est précisément le
+   vecteur d'injection que la voie connector évitait. La parade n'est pas une consigne au
+   modèle, c'est le §7.14.4.
 
-Forme de la requête, **non négociable** : `mcp_servers` et `tools` vont **ensemble** —
-un serveur déclaré sans `mcp_toolset` correspondant est une erreur de validation, et
-chaque serveur doit être référencé par exactement un toolset. En-tête beta
-`mcp-client-2025-11-20`.
+D'où : **désactivé par défaut**, invisible sans Claude Code détecté, aucune écriture sans
+confirmation par clic, et l'onglet des réglages énonce ces quatre points avant tout
+réglage.
 
-#### 7.14.3 Registre de serveurs, jetons, et le test de connexion
+#### 7.14.3 Les connecteurs utilisables sont ceux que voit Claude Code
 
-**`settings.json` ne porte que le nom et l'URL** d'un serveur (§10.1). Le jeton vit
-chiffré à part (§10.5) — même raison qu'au §10.4 : ce fichier est en clair et on demande
-parfois à l'utilisateur de l'envoyer pour diagnostic.
+`claude mcp list` est la **seule** source de vérité — pas la page « Connecteurs » de
+claude.ai. Relevé du 26/07/2026 sur cette machine :
 
-**« Tester la connexion » liste les outils exposés par le serveur.** C'est ce qui
-alimente ensuite les allowlists de lecture et d'écriture — sans cette liste, l'utilisateur
-devrait deviner des noms d'outils. Or **le connector n'expose aucun `tools/list`** : les
-définitions d'outils sont chargées dans le contexte du modèle, pas rendues à l'appelant.
-Le test est donc une requête ordinaire, avec deux garde-fous qui la rendent **sans effet
-de bord par construction** :
+| Serveur | État rendu | Utilisable |
+|---|---|---|
+| `claude.ai Linear`, `claude.ai Sentry`, `claude.ai higgsfield` | `✔ Connected` | oui |
+| `claude.ai Gmail` | `! Needs authentication` | non — à réautoriser dans Claude Code |
+| `google-ads`, `keyword-planner` (stdio locaux) | `⏸ Pending approval` | non |
+| `voxlocal` (notre propre serveur) | `✔ Connected` | **jamais** (§7.14.7) |
+| GitHub | *absent* | non — **pourtant connecté côté claude.ai** |
 
-- **l'allowlist est vide** — `default_config: {enabled: false}` et aucun `configs`.
-  Le modèle voit les définitions et peut les nommer, mais **aucun outil n'est
-  appelable** : ce n'est pas la bonne volonté du modèle qui l'en empêche, c'est le
-  serveur — la même mécanique que celle qui bornera l'écriture (à écrire à l'étape 3) ;
-- **sortie structurée** `{ tools: [{ name, description }] }`, comme au §7.12.4.
+Deux enseignements normatifs. Le décalage claude.ai ↔ Claude Code est **réel** — GitHub
+le prouve — donc l'onglet des réglages affiche le résultat de `claude mcp list` **et rien
+d'autre** ; et un serveur en attente d'approbation ou d'authentification est **rendu tel
+quel**, avec la manœuvre à faire, jamais masqué : sans quoi l'utilisateur cherche dans
+VoxLocal un réglage qui n'y est pas.
 
-Ce que le test prouve, exactement : le serveur a répondu, le jeton a été accepté, et
-voici les outils. Ce qu'il ne prouve pas : qu'un outil donné fonctionnera. Un échec
-d'authentification du serveur tiers **n'est pas une exception** — l'appel à l'API Claude
-réussit (HTTP 200) et l'échec est dans le corps. C'est le **piège central du lot** — le
-tableau complet des modes d'échec s'écrit à l'étape 4.
+Les noms d'outils suivent `mcp__<serveur>__<outil>`, le serveur étant normalisé (espaces
+et points → `_`) : `claude.ai Linear` → `mcp__claude_ai_Linear__list_issues`. C'est
+**cette** chaîne qui entre dans les listes.
+
+**Mais ces noms ne sont pas énumérables directement**, et c'est la découverte qui a coûté
+le plus de conception. Deux sources contredisent `claude mcp list` :
+
+| Source | Ce qu'elle rend |
+|---|---|
+| `claude mcp list` / `mcp get` | l'état de santé du serveur — `✔ Connected` — et **rien d'autre** : ni outils, ni schémas. |
+| l'événement `init` de `--output-format stream-json` | `mcp_servers` avec un statut **`pending`** pour ces mêmes connecteurs, et un tableau `tools` **où aucun de leurs outils ne figure**. Seuls les serveurs stdio locaux y sont. |
+
+Les connecteurs de compte sont **chargés à la demande** : leurs schémas n'entrent dans le
+contexte que lorsque le modèle les réclame par `ToolSearch`. « `Connected` » signifie
+« joignable », pas « chargé ».
+
+Conséquence normative : **la liste des outils d'un connecteur s'obtient par une
+énumération conduite par le modèle** — un appel de découverte à allowlist réduite à
+`ToolSearch`, dont la sortie est un JSON de noms et de descriptions. Elle est **mise en
+cache dans `settings.json`** (des noms d'outils, rien de sensible) et rafraîchie par un
+bouton explicite, jamais à chaque ouverture de la fenêtre. Un cache vide se dit ; il ne
+se devine pas.
+
+#### 7.14.4 La barrière — mesurée, pas supposée
+
+Dans la voie connector, l'allowlist était appliquée **par le serveur d'Anthropic** : un
+outil non listé n'existait pas pour le modèle. Ici, la lecture naïve — « `--allowedTools`
+est ma liste blanche » — est **fausse, et la mesure le prouve** :
+
+```
+claude -p "ok" --output-format stream-json --verbose --allowedTools ToolSearch
+→ init.tools = [ Task, Artifact, Bash, PowerShell, Edit, Write, Read, Glob, Grep,
+                 WebFetch, WebSearch, CronCreate, Workflow, Skill, … ]
+```
+
+`Bash`, `Write` et `PowerShell` sont **toujours exposés**. La même commande avec
+`--disallowedTools Bash Write Edit Read Glob Grep WebFetch WebSearch Task` les fait
+**disparaître** du tableau. D'où la règle, à ne jamais réinverser :
+
+> **`--allowedTools` est une pré-approbation** (ce qui ne demandera pas confirmation) ;
+> **`--disallowedTools` est la seule barrière** (ce qui n'existe pas).
+
+Cinq règles cumulatives, toutes obligatoires :
+
+1. **Liste noire exhaustive sur les outils intégrés.** Tout est refusé sauf `ToolSearch` —
+   et « tout » veut dire *tout* ce que rend `init`, pas seulement le disque : `Artifact`
+   **publie une page sur le web**, `CronCreate` **programme une exécution future**,
+   `Workflow`, `Skill`, `Task` et `SendMessage` **délèguent à d'autres agents**,
+   `RemoteTrigger` et `PushNotification` sortent de la machine. Une liste noire limitée à
+   `Bash`/`Write`/`Edit` laisserait tout cela ouvert.
+2. **`ToolSearch` est autorisé, et il le faut.** C'est le chargeur des schémas différés
+   (§7.14.3) : sans lui, **aucun outil de connecteur n'est atteignable**. Il ne lit que
+   des définitions d'outils, n'a aucun effet de bord, et ne donne le droit d'appeler
+   personne — c'est la pré-approbation qui décide de l'appel.
+3. **Liste blanche réduite à l'intention.** `--allowedTools` = `ToolSearch` + les outils
+   `mcp__…` du tour en cours : lecture à l'appel 1, lecture **plus l'unique outil
+   confirmé** à l'appel 2. Aucun outil intégré n'y entre jamais.
+4. **Reçu de vérification : l'événement `init`.** C'est le seul contrôle qui survit à une
+   mise à jour du CLI. Avant d'envoyer quoi que ce soit, VoxLocal lit `init.tools` et
+   **abandonne l'appel** s'il contient autre chose que `ToolSearch` et les outils
+   `mcp__…` attendus. Un outil ajouté par une version future, un `permissions.allow`
+   présent dans les réglages personnels de l'utilisateur — hors de notre contrôle — sont
+   ainsi détectés **avant** le premier jeton, pas après le dégât.
+5. **Aucun mode permissif, répertoire fixe.** Ni `--dangerously-skip-permissions`, ni
+   `--permission-mode bypassPermissions`, ni `acceptEdits` : le mode par défaut refuse ce
+   qui n'est pas approuvé au lieu de le demander, et il n'existe pas de
+   `--permission-prompt-tool` sur cette version (2.1.218) — **rien ne peut donc nous poser
+   de question**, c'est une propriété du montage et non un manque. Répertoire de travail
+   `%LOCALAPPDATA%\VoxLocalData\agent`, créé au besoin, vide : ni `CLAUDE.md`, ni
+   `.claude/`, ni serveur MCP de projet, ni fichier à lire. `--add-dir` jamais passé.
+
+À ne pas faire : **`--strict-mcp-config`**. Il ne garderait que les serveurs passés par
+`--mcp-config` et **supprimerait donc précisément les connecteurs du compte**, qui sont
+la raison d'être du lot.
+
+Backstop d'exécution : délai maximal (60 s par défaut) puis arrêt de l'arbre de
+processus ; sortie lue en `--output-format stream-json` (le `init` en est la première
+ligne — c'est ce qui rend la règle 4 possible). **Le journal ne contient jamais** le
+prompt, le résultat, les arguments d'outil ni les URL de serveurs — seulement le nombre
+d'outils autorisés, la durée, le code de sortie. Mêmes règles qu'au §7.12.1.
+
+#### 7.14.5 Le parcours « Agir » — deux appels, une confirmation
+
+Le bouton **IA** d'une bulle transforme (§7.12) ; le bouton **Agir** exécute. Même dictée
+d'instruction, pour la même raison qu'au §7.12 : une bulle ne peut pas prendre le focus
+clavier (§7.9.3), un champ de saisie y est impossible.
+
+| Étape | Ce qui se passe |
+|---|---|
+| 1. Instruction | Dictée via `DictationBroker` — silence initial 12 s, `addToHistory: false`, identique au §7.12. |
+| 2. **Appel 1 — proposition** | `--session-id <uuid généré par VoxLocal>`, allowlist = **outils de lecture** cochés. Le modèle explore et rend `{ resume, outil, cible }`. **Il ne peut rien écrire** : l'outil d'écriture n'est pas dans la liste — ce n'est pas sa bonne volonté qui l'en empêche. |
+| 3. Confirmation | La bulle affiche le résumé **et le nom de l'outil**, avec « Exécuter » / « Annuler ». Rien ne se passe sans clic. |
+| 4. **Appel 2 — exécution** | `--resume <même uuid>`, allowlist = lecture **+ le seul outil nommé à l'étape 2**. Pas l'allowlist d'écriture entière : l'outil que l'utilisateur vient de lire, et lui seul. |
+| 5. Compte rendu | Le texte rendu remplace le contenu de la bulle, bandeau « ACTION EXÉCUTÉE ». |
+
+Trois points de conception :
+
+- **Le `--session-id` est imposé par VoxLocal**, jamais relu dans la sortie : la
+  corrélation reste sûre même si l'appel 1 échoue tard. `--resume` évite de refaire le
+  travail de lecture ; si la reprise échoue, l'appel 2 repart seul avec la proposition
+  en texte — dégradation, pas échec.
+- **Si l'outil proposé n'est pas marqué « Écriture » par l'utilisateur, il n'y a pas
+  d'appel 2**, et on le dit. Une proposition n'ouvre aucun droit.
+- **Le texte de la bulle est passé comme donnée délimitée**, jamais comme consigne
+  (§7.12) : il sort d'un micro, et il peut désormais déclencher des actions.
+
+#### 7.14.6 Le badge pendant l'action
+
+Le §7.13.5 a posé `ShowActivity` / `FlashActivity` / `ClearActivity` et laissé deux
+manques à ce lot, qu'une opération de 10 à 40 s rend obligatoires :
+
+- **`UpdateActivity(label)`** — le libellé suit l'étape (« Préparation… », « En attente de
+  confirmation », « Exécution… ») sans repasser par `ShowActivity`.
+- **Restauration après une dictée** — une dictée démarrée pendant l'attente rend le badge
+  à la machine à états ; au retour à `Idle`, l'activité mémorisée **se réaffiche** au lieu
+  de disparaître (limite assumée du §7.13.5).
+
+Interdits inchangés : ni `Error`, ni `Processing`, ni élargissement du tableau du §4.3.
+
+#### 7.14.7 Pièges
+
+1. **`--strict-mcp-config` supprime les connecteurs du compte.** *Symptôme :* un montage
+   « propre » et parfaitement déterministe… qui n'a plus accès à Linear. *Règle :* le
+   déterminisme vient de l'allowlist, pas de la configuration des serveurs.
+2. **Une liste blanche n'est pas une liste noire — mesuré, pas supposé.** *Symptôme :*
+   `--allowedTools ToolSearch` laisse `Bash`, `Write` et `PowerShell` dans `init.tools`.
+   *Règle :* le refus explicite est la barrière, l'autorisation ne l'est pas (§7.14.4).
+3. **Une liste noire « disque » ne suffit pas.** *Symptôme :* `Bash`/`Write`/`Edit`
+   refusés, mais `Artifact` publie une page web, `CronCreate` programme une exécution
+   future et `Workflow`/`Task` délèguent à d'autres agents. *Règle :* tout est refusé
+   sauf `ToolSearch`, et le reçu `init` le vérifie à chaque appel.
+4. **Refuser `ToolSearch` rend le lot inopérant.** *Symptôme :* aucun outil de connecteur
+   n'est appelable, sans le moindre message — leurs schémas sont différés (§7.14.3) et
+   n'entrent dans le contexte que par lui. *Règle :* il est autorisé, et lui seul parmi
+   les intégrés.
+5. **`Connected` ne veut pas dire « chargé ».** *Symptôme :* on cherche les outils de
+   Linear dans `init.tools`, ils n'y sont pas, on conclut à une panne. *Règle :* les
+   connecteurs y sont `pending` par construction ; l'énumération passe par un appel de
+   découverte, mise en cache (§7.14.3).
+6. **`claude` n'est pas un `.exe`.** Installé par npm, c'est `%APPDATA%\npm\claude.cmd` —
+   un `ProcessStartInfo` avec `UseShellExecute = false` sur « claude » échoue. Résoudre
+   par le PATH puis repli sur le dossier npm global, et refuser proprement si introuvable.
+7. **Claude Code n'a pas de sortie structurée garantie.** Contrairement au §7.12
+   (`output_config`), le JSON de la proposition n'est produit que par consigne. Analyse
+   tolérante (blocs de code retirés, premier objet équilibré) et **échec explicite** si
+   rien n'est exploitable — jamais de proposition devinée.
+8. **Ne jamais autoriser `mcp__voxlocal__*`.** VoxLocal s'interrogerait lui-même :
+   `ask_user` ouvre une bulle et attend une réponse pendant que la bulle appelante attend
+   l'action. Interblocage garanti.
+9. **Un serveur `Pending approval` ou `Needs authentication` ne sert à rien** et ne se
+   répare pas depuis VoxLocal — il faut une session interactive de Claude Code
+   (`claude mcp login <nom>`). Le dire, avec la manœuvre.
+10. **Le résultat d'un outil est du texte tiers.** Il ne devient jamais une consigne : ni
+    pour le modèle (délimitation), ni pour nous (aucun contenu de résultat au journal).
+11. **Une bulle occupée par une action ne doit pas être fermée par `EnforceCap`** — même
+    protection qu'au §7.12.5 piège 4, et c'est le défaut réel relevé à l'audit du plan
+    (`?? _bubbles[0]` ferme une bulle occupée quand aucune n'est libre).
 
 ---
 
@@ -2115,24 +2283,27 @@ laisserait l'utilisateur chercher une fonctionnalité annoncée qu'il ne trouve 
 
 ### 9.9 Onglet « Actions » (lot 19)
 
-Réglages des actions MCP (§7.14). **Septième onglet**, distinct de « IA » — et c'est le
+Réglages des actions (§7.14). **Septième onglet**, distinct de « IA » — et c'est le
 seul endroit du lot où la séparation se justifie : la retouche de sélection partageait
 service, clé et facture avec la retouche de bulle (§9.8), alors qu'une action met en jeu
-des **comptes tiers**, des jetons distincts et des effets de bord irréversibles.
+des **comptes tiers**, un autre exécutable, une autre facture et des effets de bord
+irréversibles.
+
+> **Refonte D1′** — l'onglet ne gère plus ni serveurs, ni URL, ni jetons : rien de tout
+> cela n'appartient à VoxLocal depuis la délégation (§7.14.1). Il **rend** ce que voit
+> Claude Code et laisse choisir les droits, rien de plus.
 
 | Contrôle | Comportement |
 |---|---|
-| **Activer les actions** | `actions.enabled`, défaut **décoché**. Grisé si les bulles sont désactivées (§7.9) : la confirmation n'a aucune autre surface possible — une fenêtre `WS_EX_NOACTIVATE` ne prend jamais le focus clavier. |
-| **Serveurs** | **Sélecteur segmenté** (`Glass.Segment`) : un segment par serveur, plus un bouton « Ajouter ». Le nom est l'identifiant repris par `mcp_toolset` ; il doit être unique. |
-| **URL** | **Éditable**, `https://` obligatoire. L'édition n'est pas un confort : tester « serveur injoignable » exige de pointer vers un hôte mort (recette de l'étape 4). |
-| **Jeton** | Masqué, chiffré à l'enregistrement dans `mcp-credentials.dat` (§10.5) — jamais dans `settings.json`. |
-| **Tester la connexion** | Une requête à allowlist **vide** (§7.14.3) : sans effet de bord par construction. Affiche les outils exposés, ou l'erreur exacte. |
-| **Outils** | Un sélecteur segmenté par outil : **Aucun** (défaut) / **Lecture** / **Écriture**. Un outil laissé sur « Aucun » n'entre dans **aucune** allowlist et reste donc inappelable — c'est le serveur qui l'empêche (§7.14.3). |
-| **Supprimer ce serveur** | `Glass.Button.Danger`. Retire aussi son jeton de `mcp-credentials.dat`. |
+| **Activer les actions** | `actions.enabled`, défaut **décoché**. Grisé — avec la raison dans sa propre légende, jamais dans un panneau replié (Annexe D 81) — tant que Claude Code est introuvable, qu'aucun serveur n'est connecté, ou que les bulles sont désactivées (§7.9 : la confirmation n'a aucune autre surface possible, une fenêtre `WS_EX_NOACTIVATE` ne prend jamais le focus clavier). |
+| **Claude Code** | État de la détection : chemin résolu et version, ou l'invitation à l'installer. Aucun réglage — c'est un constat. |
+| **Connecteurs** | Le rendu **fidèle** de `claude mcp list` (§7.14.3) : nom, état, et pour un serveur inutilisable la manœuvre exacte à faire **dans Claude Code**. Bouton « Actualiser ». Aucun ajout, aucune suppression : ce registre n'est pas le nôtre. |
+| **Outils** | Par serveur connecté, un sélecteur segmenté par outil : **Aucun** (défaut) / **Lecture** / **Écriture**. « Aucun » n'entre dans aucune allowlist ; « Lecture » entre dans l'appel 1 ; « Écriture » rend l'outil *proposable*, et il n'est réellement passé qu'à l'appel 2, seul, après le clic (§7.14.5). |
 
 La barre d'état de la fenêtre (§9.7) reste vraie : « tout est traité localement »
-concerne la **transcription**. L'onglet, lui, s'ouvre sur ce qui sort et ce qui peut être
-exécuté (§7.14.1).
+concerne la **transcription**. L'onglet, lui, s'ouvre sur les quatre points du §7.14.2 —
+ce qui sort, ce qui est exécuté au nom de l'utilisateur, la rétention, et le fait qu'un
+processus tiers est lancé sur la machine.
 
 ---
 
@@ -2232,29 +2403,22 @@ attaquant qui a déjà la session.
 fichier restauré d'une autre machine, corruption. L'application repart proprement et
 l'onglet IA invite à ressaisir la clé, plutôt que de jeter une exception au démarrage.
 
-### 10.5 Jetons des serveurs MCP (lot 19)
+### 10.5 Aucun secret tiers côté VoxLocal (lot 19)
 
-`%APPDATA%\VoxLocal\mcp-credentials.dat` — **un second fichier**, jumeau assumé de
-`credentials.dat` : DPAPI `CurrentUser`, Base64, écriture atomique, mêmes règles de
-journalisation, même masque d'affichage. Il en diffère sur deux points seulement :
+**VoxLocal ne détient aucun identifiant de service tiers.** C'est la conséquence la plus
+nette de la décision D1′ (§7.14.1) : les autorisations Linear, Sentry, higgsfield… vivent
+dans le magasin d'identifiants de Claude Code, qui les a obtenues par OAuth et les
+rafraîchit lui-même. Nous ne les lisons pas, ne les copions pas, ne les stockons pas.
 
-- **entropie distincte** (`VoxLocal.McpTokens.v1`) — deux secrets de nature différente
-  ne partagent pas leur liaison ;
-- **contenu = un JSON `{ "<nom de serveur>": "<jeton>" }` chiffré d'un bloc**, là où
-  `credentials.dat` est un blob nu. Le nom de serveur est la clé ; il ne quitte jamais
-  la machine (le journal ne porte que le nom **déclaré**, jamais l'URL, §13).
+L'étape 1 du lot avait livré un `mcp-credentials.dat` (jumeau DPAPI de `credentials.dat`,
+entropie `VoxLocal.McpTokens.v1`, JSON `{ serveur: jeton }`). Il est **supprimé avec son
+code** — il n'a jamais été peuplé sur une machine utilisateur, aucune migration n'est due,
+et un fichier résiduel d'une version de développement est simplement ignoré.
 
-**Pourquoi un jumeau plutôt qu'un `CredentialStore` multi-entrées** : `credentials.dat`
-est un blob base64 **sans enveloppe ni numéro de version**. Le rendre multi-entrées
-imposerait de migrer un fichier chiffré déjà en production, dont l'échec coûte la clé API
-facturée de l'utilisateur. Une trentaine de lignes dupliquées est préférable à cette
-migration. Les deux fichiers restent indépendants : effacer l'un ne touche pas l'autre.
-
-**`TryLoad` déchiffre réellement.** `CredentialStore.HasKey` se contente d'un
-`File.Exists` — bon marché, mais il **ment** quand le fichier est illisible (profil
-Windows différent, sauvegarde restaurée). Pour les actions, savoir « il y a un jeton
-utilisable pour ce serveur » exige de le déchiffrer : d'où un `TryLoad` qui rend le jeton
-ou rien, jamais une exception.
+Reste donc un seul secret local : `credentials.dat`, la clé API du §10.4, qui sert la
+retouche IA (§7.12, §7.13) et **pas** les actions. Corollaire à ne pas perdre de vue :
+retirer la clé API n'éteint pas les actions, et les actions ne consomment pas la facture
+de l'API.
 
 ---
 
@@ -2777,7 +2941,8 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 76 | **Un debounce global rendrait le second raccourci muet** pendant 250 ms après un appui sur le premier — précisément quand on enchaîne dictée et retouche. Debounce **par identifiant** de raccourci, comme `MOD_NOREPEAT` | §6.7 |
 | 77 | **Deux raccourcis ne peuvent pas partager une combinaison** : `RegisterHotKey` échoue, mais avec le message du §6.4 (« déjà utilisée par une autre application »), faux et trompeur. Conflit interne détecté avant l'appel, message nommant le raccourci de VoxLocal en cause | §6.7 |
 
-**Actions dictées via MCP (lot 19, 26/07/2026)**
+**Actions dictées (lot 19, 26/07/2026)** — les corrections 79 et 80 portent sur la voie
+connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus applicables.
 
 | # | Correction | Section |
 |---|---|---|
@@ -2786,6 +2951,15 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 80 | **Deux types de configuration d'allowlist, pas un** : `BetaMcpToolset.DefaultConfig` attend un `BetaMcpToolDefaultConfig`, les entrées par outil un `BetaMcpToolConfig`. Les intervertir ne compile pas — noté ici parce que la doc ne distingue que `default_config` et `configs` | §7.14.3 |
 | 81 | **L'onglet paraissait mort (test terrain, 26/07)** — deux causes cumulées. (a) Dans l'état vide, la seule action était un bouton `Glass.Button.Ghost` : fond transparent, aucun contour, indistinguable d'une étiquette tant qu'on ne le survole pas. (b) L'interrupteur « Activer » était **cliquable puis refusé** faute de serveur, et son message d'explication était écrit dans l'éditeur de serveur — **replié tant qu'aucun serveur n'existe**, donc invisible au moment précis où il servait. Sept bascules en trois minutes, aucun retour à l'écran. Corrigé : bouton au style standard, état vide annoncé, interrupteur **grisé** tant qu'il ne peut rien produire, avec la raison dans sa propre légende | §9.9 |
 | 82 | **Une bascule refusée réécrivait `settings.json` et journalisait « Actions MCP désactivées »** — sept fois pour sept clics, alors que rien n'avait jamais été activé. Un changement d'état qui n'en est pas un ne sauvegarde plus et ne journalise plus | §9.9 |
+| 83 | **Décision D1′ — la voie connector est abandonnée après test terrain.** Le test de connexion rendait « aucun outil visible » sur Linear, et la mesure l'a expliqué : **467 jetons d'entrée**, soit le prompt nu — le serveur n'avait rien attaché faute de jeton valable. Le vrai défaut n'était pas là : le connector impose que **VoxLocal** détienne un identifiant par service, alors que l'utilisateur avait **déjà** autorisé Linear, Sentry, higgsfield et Gmail dans son compte Claude. Deux surfaces d'autorisation disjointes, un lot OAuth complet à écrire, et une seconde autorisation à demander par service. La délégation au CLI Claude Code réutilise l'autorisation existante (`claude mcp list` → `✔ Connected`). **Retirés** : `McpCredentialStore` et ses tests, le registre de serveurs de `settings.json`, l'appel connector, `mcp-credentials.dat` | §7.14.1, §10.5 |
+| 84 | **La liste des connecteurs de claude.ai n'est pas celle de Claude Code** : GitHub est connecté côté compte et **absent** de `claude mcp list` ; Gmail y figure en `Needs authentication`. Un onglet qui promettrait « vos connecteurs Claude » mentirait. Seul le rendu de `claude mcp list` fait foi, états compris | §7.14.3, §9.9 |
+| 85 | **Une liste blanche n'est pas une barrière de sécurité.** Le connector faisait appliquer l'allowlist **par le serveur d'Anthropic** ; un processus local, lui, expose `Bash`, `Write` et `Edit` d'emblée, et un `permissions.allow` dans les réglages personnels de l'utilisateur — hors de notre contrôle — peut élargir ses droits. Ce qui tient, c'est le **refus explicite** : `--disallowedTools` nommant tout ce qui touche le disque, le réseau hors MCP ou délègue à un sous-agent, un refus l'emportant sur toute autorisation quelle qu'en soit la source. Plus un répertoire de travail fixe et vide, et aucun mode permissif | §7.14.4 |
+| 86 | **`--strict-mcp-config` détruirait la fonctionnalité qu'il prétend sécuriser** : il ne garde que les serveurs passés par `--mcp-config`, donc supprime exactement les connecteurs du compte qui sont la raison d'être du lot. Le déterminisme vient de l'allowlist, pas du jeu de serveurs | §7.14.4 |
+| 87 | **`claude` n'est pas un exécutable** : installé par npm, c'est `%APPDATA%\npm\claude.cmd`. Un `ProcessStartInfo` avec `UseShellExecute = false` sur « claude » échoue avec « fichier introuvable » et non « Claude Code n'est pas installé » — deux diagnostics très différents pour l'utilisateur | §7.14.7 |
+| 88 | **Un refus silencieux se lit comme une panne (test terrain, 26/07)** : `Ctrl+Alt+²` sur une sélection vide rendait « Aucun texte sélectionné » **dans une notification de la zone de notification**, hors du regard. Trois appuis de suite, trois captures propres au journal, et la conclusion de l'utilisateur : « le raccourci n'ouvre pas la commande vocale ». D'où `FlashActivity` — le refus s'affiche 2,2 s sur le badge, là où l'utilisateur regarde déjà, sans points animés puisqu'un refus ne travaille pas | §7.13.5 |
+| 89 | **`--allowedTools` n'est pas une liste blanche — mesuré.** `claude -p "ok" --output-format stream-json --allowedTools ToolSearch` rend un `init.tools` contenant toujours `Bash`, `PowerShell`, `Write`, `Edit`, `Read`… La même commande avec `--disallowedTools` les fait disparaître. L'allowlist **pré-approuve** (pas de demande de confirmation), la denylist **retire**. Toute la conception de la barrière reposait sur l'inverse | §7.14.4 |
+| 90 | **Une denylist « disque » laisse la porte ouverte** : `Artifact` publie une page web, `CronCreate` programme une exécution future, `Workflow`/`Task`/`SendMessage` délèguent à d'autres agents, `RemoteTrigger` et `PushNotification` sortent de la machine. La règle devient « tout refusé sauf `ToolSearch` », **vérifiée à chaque appel** par le reçu `init` — seul contrôle qui survive à une version future du CLI ou à un `permissions.allow` personnel | §7.14.4 |
+| 91 | **Les outils d'un connecteur de compte ne sont pas énumérables** : `claude mcp list` rend `✔ Connected` mais aucun outil ; l'événement `init` rend ces mêmes serveurs en `pending`, avec **zéro** de leurs outils dans `tools` — ils sont chargés à la demande via `ToolSearch`. L'onglet ne peut donc pas se remplir tout seul : la liste s'obtient par un **appel de découverte** conduit par le modèle, mise en cache dans `settings.json` et rafraîchie par bouton. « Connected » = joignable, pas chargé | §7.14.3 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
