@@ -25,14 +25,21 @@ namespace VoxLocal.UI.Glass;
 /// <summary>Instantané figé de ce qui se trouve derrière une surface.</summary>
 internal sealed class BackdropCapture
 {
-    internal BackdropCapture(ImageSource image, Rect viewport, double luminance)
+    internal BackdropCapture(ImageSource image, Rect viewport, Size surface, double luminance)
     {
         Image = image;
         Viewport = viewport;
+        Surface = surface;
         Luminance = luminance;
     }
 
     internal ImageSource Image { get; }
+
+    /// <summary>Taille de la surface AU MOMENT de la capture. Le badge grandit à
+    /// chaque mot pendant une dictée : sans cette référence, l'image reste plaquée à
+    /// son ancienne largeur et, au-delà, plus rien n'est peint — une arête verticale
+    /// nette traverse la capsule (constatée à l'écran).</summary>
+    internal Size Surface { get; }
 
     /// <summary>Rectangle couvert par l'image, dans les coordonnées de la surface.
     /// Déborde de la surface (voir Bleed) : la réfraction de bord agrandit l'image
@@ -107,7 +114,8 @@ internal static class BackdropSampler
                 -overscanX, -overscanY,
                 surface.ActualWidth + 2 * overscanX, surface.ActualHeight + 2 * overscanY);
 
-            return new BackdropCapture(image, viewport, luminance);
+            return new BackdropCapture(image, viewport,
+                new Size(surface.ActualWidth, surface.ActualHeight), luminance);
         }
         catch (Exception)
         {

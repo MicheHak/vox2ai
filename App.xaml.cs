@@ -78,6 +78,9 @@ public partial class App : Application
         // après le chargement des paramètres, il réémet les jetons de couleur.
         UI.Glass.GlassEnvironment.SetMode(
             UI.Glass.GlassEnvironment.ParseMode(_settings.Current.Appearance.GlassEffects));
+        UI.Glass.GlassEnvironment.SetAura(_settings.Current.Appearance.Aura);   // §7.11
+        UI.Glass.GlassEnvironment.SetTheme(                                     // §9.7
+            UI.Glass.GlassEnvironment.ParseTheme(_settings.Current.Appearance.Theme));
         _log.Info($"Apparence : {UI.Glass.GlassEnvironment.Describe()}");
 
         _state = new StateMachine(_log);
@@ -177,6 +180,8 @@ public partial class App : Application
         // messages démarrée, pour pouvoir afficher l'écran de téléchargement si besoin.
         // L'état reste Loading (icône bleue, raccourci inopérant) pendant l'opération.
         Dispatcher.BeginInvoke(new Action(EnsureModelThenLoad));
+
+        if (e.Args.Contains("--settings")) Dispatcher.BeginInvoke(new Action(OpenSettingsWindow));
     }
 
     /// <summary>
@@ -413,7 +418,7 @@ public partial class App : Application
             result.Delivery is TextDelivery.NoTarget or TextDelivery.TargetLost &&
             _settings!.Current.Bubble.Enabled)
         {
-            bubbled = _bubbles!.Show(result.Text);
+            bubbled = _bubbles!.Show(result.Text, result.AudioSeconds);
         }
 
         // La bulle remplace la notification : elle dit la même chose, en persistant.

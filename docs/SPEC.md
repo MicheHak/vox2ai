@@ -1,4 +1,4 @@
-# VoxLocal — Spécification technique complète (v1.4)
+# VoxLocal — Spécification technique complète (v1.6)
 
 > **Objectif du document** : cette spécification est conçue pour être donnée telle quelle à un modèle de génération de code afin de produire une application fonctionnelle en une seule passe. Elle est exhaustive et normative : chaque décision technique est arrêtée, aucune n'est laissée à l'interprétation.
 >
@@ -9,6 +9,10 @@
 > **Changements depuis la v1.2** : bulles de notes (§7.9) — une dictée déclenchée sans champ de saisie focalisé rend son texte dans une bulle flottante persistante, glissable-déposable ou insérable d'un clic, plusieurs bulles pouvant coexister. Détection du champ de saisie par UI Automation, avec biais systématique en faveur de l'injection. Le détail figure en Annexe D.
 >
 > **Changements depuis la v1.3** : langage visuel « Liquid Glass » (§7.10) — refonte de l'interface sur les règles Apple transposées à WPF : coins continus, matériau à réfraction de bord avec fond réellement échantillonné et flouté, backdrop DWM Acrylic sur les fenêtres classiques, ressorts, ondulation de silhouette, et un mode dégradé qui reste présentable. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.4** : aura d'énergie (§7.11) — seconde couche visuelle empruntée au langage « Neural Expressive » de Gemini, empilée sur Liquid Glass sans s'y substituer : le verre reste achromatique, un halo coloré derrière lui respire au rythme de la voix et cycle pendant le décodage. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.5** : refonte UI/UX de la fenêtre de paramètres (§9.7) sur maquette de référence — vocabulaire de contrôles unifié (interrupteurs, sélecteurs segmentés, pas-à-pas, jetons), barre d'état permanente avec accusé de sauvegarde, réglage de thème par application, aperçu vivant du badge. Le détail figure en Annexe D.
 
 ---
 
@@ -250,6 +254,8 @@ VoxLocal/
 │   │   ├── GlassSurface.cs      // LE matériau : givre, réfraction, brillance
 │   │   ├── BackdropSampler.cs   // capture/flou/saturation du fond (§7.10.8)
 │   │   ├── WindowBackdrop.cs    // backdrop DWM des fenêtres classiques (§7.10.7)
+│   │   ├── AuraLayer.cs         // aura d'énergie, halo derrière le verre (§7.11)
+│   │   ├── ConicWheel.cs        // dégradé conique en bitmap — WPF n'en a pas (§7.11.4)
 │   │   ├── SquircleBorder.cs    // conteneur à coins continus
 │   │   ├── Squircle.cs          // géométrie superellipse + ondulation (§7.10.9)
 │   │   ├── SpringEase.cs        // oscillateur amorti
@@ -985,7 +991,24 @@ Si `DoDragDrop` retourne `Copy` — le dépôt a réussi — la bulle se ferme (
 - Plafond `bubble.maxVisible` (défaut **5**, borné 1..12), appliqué au **nombre total** de bulles, détachées comprises. Au-delà, la bulle **non détachée la plus ancienne** est fermée automatiquement — à défaut (toutes détachées), la plus ancienne tout court. Son texte reste dans l'historique (§10.2) ; la fermeture est journalisée. Sans plafond, une série de dictées noierait l'écran de fenêtres `Topmost`.
 - Toutes les bulles sont fermées à l'arrêt de l'application. Aucune persistance sur disque : l'historique joue déjà ce rôle.
 
-#### 7.9.7 Réglages
+#### 7.9.7 Chrome de la bulle
+
+Deux ajouts issus de la maquette de référence :
+
+**Bandeau de statut**, au-dessus du texte : pastille verte + « TRANSCRIPTION PRÊTE » en
+majuscules espacées, et à droite la **durée de la dictée d'origine**
+(`SessionResult.AudioSeconds`). Il répond à la question que la bulle posait sans y
+répondre — d'où vient ce texte et de quand date-t-il. Petite taille et couleur
+secondaire : c'est une étiquette, elle ne doit jamais concurrencer le texte transcrit
+(règle 8.4).
+
+**Retour d'action en toast superposé** plutôt qu'en ligne. L'ancien libellé inséré dans
+le flux repoussait les boutons vers le bas : la bulle changeait de hauteur à chaque
+clic et **toute la pile refluait**. Le toast est une pastille sombre posée *sur* le
+verre — pas une surface de verre (règle 1.2) — centrée en bas, hors flux, donc la
+géométrie ne bouge plus.
+
+#### 7.9.8 Réglages
 
 Paramètres → onglet « Apparence » (§9.4, ex-« Badge »), groupe « Bulles de notes » :
 
@@ -1161,6 +1184,190 @@ d'écran chargé derrière) : bulle 17,8:1 · badge 13,9:1 · titres de section 
 légendes secondaires ≥ 5:1. À refaire après toute retouche des jetons ou du givre —
 l'œil se trompe systématiquement sur un fond flouté.
 
+#### 7.10.11 Le matériau est toujours clair
+
+**Entorse assumée à la règle 3.2** (« les grandes surfaces s'adaptent au thème »),
+tranchée sur la maquette de référence : là-bas la capsule est blanche y compris sur un
+bureau noir. Deux raisons de la suivre — le halo coloré ressort infiniment mieux sur un
+verre clair, et le badge garde la même identité d'une machine à l'autre. Les fenêtres
+classiques (réglages, historique, téléchargement), elles, continuent de suivre le thème.
+
+**Conséquence structurelle** : en thème sombre, les jetons de texte globaux sont clairs
+et deviendraient illisibles sur une carte blanche. Tout ce qui est posé sur le matériau
+utilise donc des jetons `Glass.OnMaterial.*` **indépendants du thème**, et les boutons
+de la bulle des styles dédiés (`Glass.Button.Material*`). Valeurs converties des
+`rgba()` de la maquette vers des couleurs **opaques** : un texte translucide sur un fond
+flouté perd du contraste de façon imprévisible. Contraste vérifié contre le matériau le
+plus sombre admissible (L ≈ 0,74) : `#15171C` 15,4:1 · `#4B515C` ≥ 7:1 · `#6B717C` 4,9:1.
+
+**Le givre passe de minoritaire à majoritaire.** Il valait ~0,33 au réglage par défaut,
+au nom du « une vitre n'est pas un calque blanchâtre ». Constaté à l'écran, au-dessus de
+VS Code : on **lit le décor à travers la carte** et le texte de la note devient
+illisible. Le ratio de contraste était pourtant tenu — 4,5:1 se mesure sur une luminance
+moyenne et ne dit rien du détail haute fréquence qui transparaît. Les trois arrêts
+reprennent désormais les alphas de la maquette (0,92 / 0,80 / 0,76 au réglage par
+défaut) et leurs **teintes** : blanc en haut où la lumière entre, `#CED7E7` en bas où
+l'épaisseur l'absorbe. Un seul ton dégradé en alpha ne donne que de la transparence,
+pas de l'épaisseur. Le verre reste du verre : ce sont les anneaux de réfraction, le
+biseau et le halo qui le disent — pas la quantité de décor visible au travers.
+
+Corollaire inattendu : la maquette porte `0 -14px 26px rgba(255,255,255,.22) inset`,
+c'est-à-dire une lueur **blanche** remontant du bas, là où j'avais mis une ombre interne.
+Elle a raison — le dégradé de givre assombrit déjà le pied, y ajouter du noir donnait une
+carte sale.
+
+---
+
+### 7.11 Aura d'énergie — la couche vivante
+
+#### 7.11.1 Pourquoi une seconde couche
+
+Liquid Glass décrit une **matière** : réfraction, biseau, épaisseur, poids optique.
+Il ne dit rien de ce que l'application est *en train de faire*. Le langage visuel de
+Gemini (« Neural Expressive », Google I/O 2026) répond exactement à la question
+complémentaire : il décrit une **énergie** — un dégradé multi-teintes qui respire,
+tourne et pulse pour rendre visible le travail de la machine. La documentation de
+design de Google est explicite sur l'intention : « visualiser le processus de pensée
+active » plutôt que de laisser l'assistant impénétrable.
+
+Les deux ne se disputent donc pas la même couche, ils s'empilent :
+
+```
+AuraLayer      ← énergie : couleur, mouvement, état
+GlassSurface   ← matière : neutre, achromatique
+```
+
+**La règle qui les tient ensemble, non négociable : le verre ne prend pas la couleur,
+c'est la lumière derrière lui qui change.** Teinter le matériau lui-même le
+transformerait en aplat coloré (anti-pattern règle 7.1) et ferait perdre la lecture
+du fond réfracté, qui est toute la signature de Liquid Glass. C'est la seule
+articulation possible entre les deux langages ; toute autre donne un pastiche.
+
+Deux principes sont repris tels quels de Neural Expressive :
+
+- **le dégradé a une direction** — « bord d'attaque net, presque opaque, qui se
+  diffuse en traîne » ; transposé ici par un point chaud qui **orbite** dans la brosse
+  radiale du halo, et par des arrêts asymétriques dans le balayage interne ;
+- **le mouvement raconte l'état** — écoute, parole et décodage ont chacun leur
+  palette, leur vitesse et leur amplitude.
+
+#### 7.11.2 Palettes (`GlassTheme.AuraPalette`)
+
+Ce ne sont **pas** des couleurs d'état : la pastille, le texte et le vumètre disent
+déjà l'état (règle 7.6). L'aura dit l'**énergie** — combien il se passe de choses et à
+quelle vitesse. D'où une famille unique bleu → violet → cyan qui s'enrichit et
+s'accélère du repos vers la réflexion, plutôt que trois teintes sans lien entre elles.
+Seuls le succès et l'erreur en sortent, parce qu'ils interrompent le flux.
+
+| État | Intensité | Vitesse | Teintes |
+|---|---|---|---|
+| Écoute | 0,58 | ×1,0 | `#4C8DFF` `#35C8E8` `#6E7BFF` |
+| Parole | 0,78 | ×1,35 | `#5B7CFF` `#A162FF` `#35D0E8` |
+| Décodage | 0,92 | ×2,2 | `#4C8DFF` `#A162FF` `#FF6FD8` `#35D0E8` |
+| Succès (impulsion) | 0,95 | ×1,6 | `#30D158` `#6EE7A0` |
+| Erreur | 0,62 | ×0,8 | `#FF453A` `#FF9A6B` |
+| Bulle (impulsion) | 0,80 | ×1,0 | `#4C8DFF` `#7C6BFF` `#35C8E8` |
+
+#### 7.11.3 Ce que l'aura raconte
+
+- **Écoute** : halo calme et lent. Le micro est ouvert, rien n'arrive encore.
+- **Parole** : le halo **respire au rythme de la voix réelle**. `AuraLayer.Level` est
+  alimenté par le même RMS que le vumètre (§7.5) — c'est le seul endroit de
+  l'interface où une donnée du pipeline audio pilote directement la lumière, et la
+  transposition littérale du « rippling radial gradient for voice waves » de Gemini.
+  Le lissage est **asymétrique** (attaque 0,42, relâchement 0,09) : sans cela, l'aura
+  clignote au rythme des syllabes et devient insupportable.
+- **Décodage** : cycle complet des teintes, plus vif et plus rapide. C'est là que
+  l'emprunt est le plus utile — l'attente devient lisible sans barre de progression.
+- **Injection** : impulsion verte qui se dissipe pendant les ~900 ms de maintien du
+  badge (§7.6).
+- **Repos** : **rien**. Aucune horloge, aucun rendu (règle 12.4).
+
+**Coût, mesuré par A/B sur le réglage `appearance.aura`** — la comparaison
+repos ↔ écoute ne veut rien dire, le décodage partiel la domine et la variance est
+énorme. À conditions égales : écoute **sans** aura 516 ms de CPU sur 6 s, **avec**
+766 ms. L'aura coûte donc **250 ms sur 6 s, soit ~4 % d'un cœur**, et uniquement
+pendant une dictée. Badge caché : `0 ms` sur 3 s, aucune horloge ne tourne.
+
+L'horloge de l'aura bat à **20 Hz** et non 30 : le halo est flou et tourne lentement,
+la cadence ne se voit pas, alors que le `BlurEffect` se paie. L'ondulation du contour
+garde ses 30 Hz sur l'horloge de `GlassSurface` — elle porte des arêtes, pas un
+dégradé. Les coefficients de lissage du niveau audio sont **par tick** : les remonter
+en même temps que la cadence, sinon les constantes de temps changent.
+
+Les bulles de notes sont **persistantes**, et dans la maquette leur halo respire en
+permanence (`auraBreathe 7s infinite`, `opacity .52`) — c'est ce qui les fait exister à
+l'écran. Le coût (~4 % d'un cœur par couche animée) impose une règle : **seule la bulle
+la plus récente respire**. Les précédentes gardent leur halo, figé à 0,16, et se
+réveillent au survol (0,78). C'est aussi juste visuellement — c'est celle qui vient
+d'arriver qu'on regarde. Quand la plus récente se ferme, la suivante reprend le relais.
+
+#### 7.11.4 Rendu — deux couches, toujours pilotées ensemble
+
+**Halo extérieur** (`UI/Glass/AuraLayer.cs`, derrière le verre).
+
+*La roue conique.* Le halo de Gemini n'est pas un dégradé radial : c'est une **roue de
+couleurs qui fait le tour de l'élément et tourne** — en CSS, `conic-gradient(from 0deg,
+#ff7a3d, #f0447a, #7c5cff, #2ea6ff, #2fd9a0)` plus une rotation. WPF n'a que
+`LinearGradientBrush` et `RadialGradientBrush`, aucun équivalent conique. La roue est
+donc **peinte une fois en pixels** (`UI/Glass/ConicWheel.cs`, 128 × 128, mise en cache
+par palette) puis posée en `ImageBrush` qu'il suffit de faire tourner par
+`RelativeTransform` : le coût par image tombe à une matrice. Deux propriétés du
+dégradé conique rendent l'approche exacte — la teinte ne dépend **que de l'angle**
+(une roue de 128 px étirée sur une capsule de 250 × 90 garde la même distribution), et
+la singularité centrale est toujours couverte par le verre.
+
+*La seconde roue est une sous-couche, pas une partenaire.* Deux roues contra-rotatives
+de même poids présentent en permanence des teintes complémentaires au même endroit,
+qui **se moyennent vers le gris** : essayé, le halo devenait brunâtre. La seconde est
+donc à 0,42 d'opacité et dilatée plus largement, comme l'`opacity:.3` du modèle.
+
+*Le flou est indispensable, et c'est un vrai `BlurEffect`.* La première version
+empilait des anneaux d'alpha croissant pour éviter tout `Effect`. Elle produisait des
+**cernes concentriques nettement visibles** : c'est structurel, des anneaux sont des
+marches, les affiner ne fait que les rapprocher. `AuraLayer` porte donc son propre
+`BlurEffect` — la règle 13.3 en autorise un **par élément**, et celui du verre (son
+ombre) est sur un autre élément. Le rayon est **fixe**, dérivé de `Spread` : la
+respiration passe par l'échelle des silhouettes et l'opacité, jamais par le rayon,
+qui invaliderait le rendu en boucle. Sur un tier de rendu < 2 (RDP, VM sans GPU) le
+flou est retiré : l'aura reste nette, plus franche mais sans halo — mieux qu'un
+saccadement (règle 12.6).
+
+*Dilater largement.* Mesuré : une dilatation courte laissait la bande visible du halo
+tomber dans la **queue** du flou, à ~0,10 d'alpha — un gris à peine teinté. C'est le
+**plateau** de couleur qui doit couvrir la bande ; le flou ne sert qu'à éteindre le
+bord extérieur. D'où 0,55 R et 0,95 R.
+
+*Ne jamais dépasser la marge.* Portée totale = dilatation + rayon, bornée à
+`Inset − 2` : au-delà, le bord de la fenêtre tranche le halo et l'on voit une arête
+droite. Les silhouettes sont obtenues en **mettant à l'échelle une seule géométrie**,
+celle du verre — agrandir la forme ferait entrer une entrée par image dans le cache de
+`Squircle`, partagé par toute l'interface et vidé quand il déborde.
+
+**Balayage intérieur** (`GlassSurface.SetAura`), une bande lumineuse qui **traverse la
+plaque**, dessinée après le givre — donc filtrée par lui, comme une source placée
+derrière le verre — mais avant le biseau et les bordures, qui doivent rester la
+lecture dominante du bord. Alpha plafonné à `0x2E` (18 %) : au-delà, le verre cesse
+d'être achromatique. À cette valeur, un matériau clair passe de L ≈ 0,90 à L ≈ 0,79,
+et le texte principal y garde plus de 13:1 — le plancher du §7.10.10 n'est pas touché.
+
+Les deux sont **toujours** allumées ensemble. L'une sans l'autre donne soit un néon
+collé sur un objet mort, soit une lueur interne sans rayonnement.
+
+L'horloge à 30 Hz du balayage est **la même** que celle de l'ondulation de silhouette
+(§7.10.9) — deux timers sur une même surface seraient du gaspillage.
+
+#### 7.11.5 Accessibilité et réglage
+
+`GlassEnvironment.AllowAura` suit l'éclairage (donc GPU capable, transparence système
+active, contraste élevé inactif) **et** un réglage dédié `appearance.aura`
+(Paramètres → Apparence). Réglage séparé de celui du verre parce que ce sont deux
+goûts distincts : on peut vouloir le matériau sans la couleur qui bouge. Décocher
+rétablit exactement l'apparence 1.1.0.
+
+En « mouvement réduit » (§7.10.6), l'aura reste affichée mais **figée** : un halo
+statique conserve le langage sans en imposer l'animation.
+
 ---
 
 ## 8. Injection du texte
@@ -1245,12 +1452,16 @@ Le texte est injecté dans la fenêtre qui avait le focus **au moment du déclen
 
 Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale (bordure, focusable, dans la barre des tâches). Contrairement au badge, cette fenêtre **peut** prendre le focus.
 
+> **Refonte v1.6 (26/07/2026)** — mise en page reprise d'une maquette fournie par l'utilisateur. Le vocabulaire de contrôles est décrit au §9.7 ; les listes de réglages ci-dessous sont inchangées **sauf mention explicite**. Fenêtre portée à **960 × 756** (elle en tenait 620 : deux colonnes y étaient impossibles et chaque onglet défilait).
+
 ### 9.2 Onglet « Général »
 
-- Raccourci d'activation (`HotkeyRecorder`)
+- Raccourci d'activation (`HotkeyRecorder`), dans une carte, champ de 250 × 52 en corps 16
 - Démarrer avec Windows (clé `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+- Sons de début et de fin de dictée (§7.8)
+- Vérifier les mises à jour au démarrage (§12.5)
 - **Périphérique d'entrée** — liste déroulante avec « Périphérique par défaut de Windows » en tête, rafraîchie automatiquement au branchement/débranchement (§5.1.5), désactivée pendant une dictée (§5.1.6)
-- **Tester le micro** — vumètre 5 secondes (§5.1.7)
+- **Tester le micro** — vumètre 5 secondes (§5.1.7), **en ligne avec son bouton** : la mesure se lit dans le même mouvement que l'action qui la déclenche
 
 ### 9.3 Onglet « Transcription »
 
@@ -1269,18 +1480,37 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
 > **Renommé en v1.4** (ex-« Badge ») : l'onglet couvre désormais le matériau de toute
 > l'interface, pas seulement le badge.
 
+- **Thème** — Système (défaut) / Clair / Sombre. **Ajout v1.6** : Windows ne sait pas
+  régler le thème par application, et le choix système est souvent dicté par autre chose
+  que VoxLocal. N'affecte que les **fenêtres classiques** : le badge et les bulles gardent
+  leur matériau clair quel que soit ce réglage (§7.10.11). La barre de titre suit, elle
+  aussi (`DWMWA_USE_IMMERSIVE_DARK_MODE`, réappliqué à chaud).
 - **Effets de verre** — Automatique (défaut, suit Windows) / Toujours activés / Désactivés
   (§7.10.6). Un libellé sous la liste indique l'état effectif et, le cas échéant, que les
   effets de transparence sont coupés au niveau de Windows.
+- **Aura d'énergie** (défaut activé, §7.11.5) — halo coloré autour du badge et des bulles.
+  Réglage distinct des effets de verre : on peut vouloir le matériau sans la couleur qui
+  bouge. Décocher rétablit exactement l'apparence 1.1.0.
+- **Aperçu vivant** (ajout v1.6) — à droite du réglage d'aura, une reproduction du badge
+  sur fond sombre, avec son halo qui tourne. Elle reflète en direct l'opacité du matériau
+  et la taille du texte. C'est la **seule GlassSurface d'une fenêtre classique** ; sans
+  échantillonnage de fond elle rend son mode dépoli, ce qui est exactement le rendu voulu
+  ici. Elle ne tourne que pendant que l'onglet est affiché.
 - Afficher le badge (défaut activé)
 - Réinitialiser la position
-- **Opacité du matériau** — 40 à 100 %, défaut **72 %** (règle 11.6). S'applique au badge
-  et aux bulles ; à 100 % la surface devient dépolie et opaque.
+- **Opacité du matériau** — **60** à 100 %, défaut **72 %** (règle 11.6). S'applique au
+  badge et aux bulles ; à 100 % la surface devient dépolie et opaque.
 - Taille du texte — Petite / Normale / Grande
 
 > **Migration v1.4** (`settings.version` 1 → 2) : l'ancien défaut d'opacité (92 %) rendait
 > le matériau quasi opaque, donc le verre invisible. Il est ramené à 72 % **uniquement**
 > s'il vaut exactement l'ancien défaut — un réglage choisi par l'utilisateur est conservé.
+
+> **Correction v1.6** : le curseur d'opacité descendait à **40 %** alors que le badge
+> borne son matériau à **60 %** (`BadgeWindow.ApplyAppearanceSettings`). Le premier tiers
+> de la course ne produisait donc aucun effet — un curseur mort. La borne basse de l'UI
+> est alignée sur celle du rendu ; la persistance, elle, accepte toujours 0,40 (§10.1),
+> une valeur plus basse déjà écrite reste lue sans erreur et s'affiche à 60 %.
 
 **Groupe « Bulles de notes » (v1.3, §7.9.7)**
 
@@ -1291,8 +1521,11 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
 ### 9.5 Onglet « Avancé »
 
 - Préserver le presse-papiers (défaut activé)
-- Dossier du modèle (lecture seule + bouton « Ouvrir »)
-- Historique : nombre d'entrées (défaut 100), bouton « Effacer »
+- Dossier du modèle (lecture seule, en chasse fixe + bouton « Ouvrir »)
+- Historique : nombre d'entrées (défaut 100, **pas-à-pas de 25**, 25 à 1000), bouton
+  « Effacer » en style destructif
+- **Modèle de reconnaissance** — nom, **poids sur le disque et date d'installation**
+  (ajout v1.6, calculés sur un thread de travail : la fenêtre n'attend jamais un disque)
 - **Retélécharger le modèle** — déclenche le téléchargeur de secours (§3.4)
 - Ouvrir le dossier des journaux
 
@@ -1306,6 +1539,55 @@ Dictionnaire personnel de remplacements, appliqué au **texte final uniquement**
 - Une seule règle par mot source ; ajout, remplacement et suppression immédiats
 - Déterministe et sans coût mesurable ; le journal ne consigne que le **nombre** de remplacements
 - Limite assumée : c'est du remplacement textuel — une règle « marge → merge » s'applique aussi au sens français de « marge ». L'utilisateur ne crée que les règles sans ambiguïté pour son propre usage.
+
+> **Refonte v1.6** — l'onglet suivait l'ordre d'implantation des lots plutôt que l'usage.
+> Il présente désormais, de haut en bas : le **mode de post-traitement** (carte, sélecteur
+> segmenté + interrupteur des hésitations), les **mots et noms propres** (termes techniques
+> du fuzzy, en jetons cliquables), puis les **remplacements automatiques** (corrections
+> exactes, en tableau « Dicté → Inséré »).
+>
+> Deux corrections d'usage, l'une et l'autre constatées sur les données réelles :
+> - la liste de termes livrée par défaut compte une **soixantaine d'entrées** (seed du lot
+>   16) ; déroulée en entier, elle repoussait le tableau des corrections deux écrans plus
+>   bas. Elle est bornée à ~196 unités de haut et défile. La zone défilante imbriquée
+>   **relaie la molette** à la page dès qu'elle atteint sa butée, sans quoi le défilement
+>   paraît bloqué ;
+> - la suppression se fait **au clic sur le jeton**, qui passe au rouge au survol. Les deux
+>   listes précédentes exigeaient de sélectionner une ligne puis de viser un bouton
+>   « Supprimer l'élément sélectionné » placé en dessous.
+
+### 9.7 Vocabulaire de contrôles de la fenêtre (v1.6)
+
+Repris d'une maquette de référence fournie par l'utilisateur, et appliqué aux cinq onglets
+sans exception — c'est la cohérence qui fait la lisibilité, pas les contrôles pris un à un.
+Tout vit dans `UI/Glass/Theme.xaml` ; aucun style n'est déclaré dans la fenêtre.
+
+| Besoin | Contrôle | Pourquoi celui-là |
+|---|---|---|
+| Réglage booléen | **Interrupteur** (`Glass.Switch`) | L'état se lit à la **position** ET à la couleur, de loin, sans lire le libellé. Toute la ligne est cliquable et se surligne au survol (cible ≫ 32, règle 9.2). |
+| Choix parmi 2-3 valeurs courtes | **Sélecteur segmenté** (`Glass.Segment`) | Les options sont visibles sans clic. Même grammaire que les onglets — rail creux, option active en relief — mais en rectangle arrondi : un onglet navigue, un segment choisit. |
+| Choix parmi 3 phrases | Liste déroulante | Au-delà de trois mots, le segment ne tient plus sur une ligne (effets de verre, périphériques). |
+| Nombre borné à petit pas | **Pas-à-pas** `− n +` | Plus rien à valider ni à re-borner : l'ancien champ de saisie acceptait « 0 » puis le remplaçait sous les doigts de l'utilisateur. |
+| Valeur continue | Curseur, **valeur alignée à droite du libellé**, en chiffres tabulaires | Elle change en continu pendant le glissement ; des chiffres proportionnels feraient danser la ligne. La portion parcourue porte le dégradé violet → bleu de l'aura et du vumètre. |
+| Élément d'une liste ouverte | **Jeton** (`Glass.Chip`) | Le survol le passe au rouge parce que le clic le supprime : le seul endroit où la couleur annonce l'action **avant** le clic. |
+| Groupement | **Carte** (`Glass.Card`, rayon 16) | Couche contenu, jamais de matériau (règle 1.2). |
+| Action destructrice | `Glass.Button.Danger` | Règle 7.6 : le libellé porte le sens, le rouge ne fait que le confirmer. |
+
+**Barre d'état** (bas de fenêtre, 40 unités). Deux informations, et deux seulement : ce que
+fait le moteur — pastille d'état + libellé, alimentés par `StateChanged` (§4.3) — et le
+rappel permanent que **tout est traité localement**, promesse centrale du produit (§1.1)
+qui mérite mieux qu'une ligne dans un « À propos ». À droite, « Modifications
+enregistrées » apparaît 2,4 s puis s'efface : la fenêtre n'a **aucun bouton
+« Enregistrer »** (§9 : application immédiate), donc quelque chose doit dire que c'est
+écrit. Tous les chemins de sauvegarde passent par un point unique, `SettingsWindow.Save()`.
+
+**Ce qui n'a délibérément pas été repris de la maquette** : sa barre de titre dessinée en
+HTML. Celle de Windows porte le backdrop DWM (§7.10.7), les gestes système (Snap Layouts,
+double-clic, menu système) et l'accessibilité ; la redessiner coûterait ces trois choses
+pour gagner 6 unités de hauteur.
+
+**Champs de saisie** : texte indicatif à l'intérieur du champ (`DataTrigger` sur `Text`
+vide) plutôt qu'en info-bulle — une info-bulle ne se lit qu'après avoir hésité.
 
 ---
 
@@ -1344,7 +1626,7 @@ Dictionnaire personnel de remplacements, appliqué au **texte final uniquement**
     "maxVisible": 5,
     "closeAfterUse": true
   },
-  "appearance": { "glassEffects": "Auto" },
+  "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto" },
   "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
   "history": { "maxEntries": 100 },
   "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
@@ -1811,6 +2093,71 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 33 | Réglage `appearance.glassEffects` (Auto / Toujours / Jamais) : sans lui, une machine dont les effets de transparence Windows sont coupés — cas fréquent — n'affiche jamais que le mode dégradé opaque, sans que rien ne l'explique. Le contraste élevé reste prioritaire | §7.10.6, §9.4 |
 | 34 | Migration `settings.version` 1 → 2 : opacité du badge 92 % → 72 % **seulement** si elle vaut exactement l'ancien défaut. À 92 %, le nouveau matériau reste quasi opaque et tout le travail optique est invisible | §9.4, §10.1 |
 | 35 | Onglet « Badge » renommé « Apparence » — il couvre désormais le matériau de toute l'interface | §9.4 |
+
+**Aura d'énergie (26/07/2026, demande utilisateur) — v1.4 → v1.5**
+
+| # | Ajout | Section |
+|---|---|---|
+| 36 | Seconde couche visuelle, empruntée au langage « Neural Expressive » de Gemini : halo coloré qui respire, tourne et pulse autour du badge et des bulles. **Articulation avec Liquid Glass** : le verre reste achromatique, seule la lumière derrière lui change. Toute autre articulation — teinter le matériau — donne un aplat coloré et détruit la lecture du fond réfracté | §7.11 |
+| 37 | **Contrainte de rendu découverte à l'implémentation** : l'aura vit dans la marge transparente autour du verre, et le bord de la fenêtre coupe net tout ce qui dépasse. Un halo par blobs radiaux libres montrait une arête droite. Reconstruit par anneaux concentriques dont l'alpha atteint zéro avant la limite | §7.11.4 |
+| 38 | **Piège de performance** : agrandir la silhouette anneau par anneau insérait une entrée par image dans le cache de `Squircle`, partagé par toute l'interface et vidé quand il déborde. Les anneaux viennent d'une **mise à l'échelle** de l'unique géométrie du verre | §7.11.4 |
+| 39 | **Valeurs mesurées, pas choisies à l'œil** : l'ombre portée du verre est dessinée *par-dessus* l'aura (le verre est au-dessus dans l'arbre visuel) et lui mange sa saturation. Aux alphas initiaux, le halo ne décalait le bleu que de 12/255 sur fond blanc — indiscernable d'une ombre légèrement froide. Doublés : ~59/255 au ras du verre, ~14 en bordure | §7.11.4 |
+| 40 | Lissage **asymétrique** du niveau audio (attaque 0,42, relâchement 0,09). Sans cette asymétrie, l'aura clignote au rythme des syllabes | §7.11.3 |
+| 41 | Réglage `appearance.aura`, distinct de `glassEffects` : on peut vouloir le matériau sans la couleur qui bouge. Décocher rétablit exactement l'apparence 1.1.0. Repos vérifié à `0 ms` de CPU sur 3 s, badge caché | §7.11.5, §9.4 |
+
+**Aura — passe de finition sur maquette de référence (26/07/2026, maquette fournie par l'utilisateur)**
+
+| # | Correction | Section |
+|---|---|---|
+| 42 | **Le halo doit être une roue CONIQUE, pas un dégradé radial à point chaud.** WPF n'en a pas : la roue est peinte une fois en 128 × 128 (`ConicWheel`), mise en cache par palette, et animée par la seule `RelativeTransform` de l'`ImageBrush` | §7.11.4 |
+| 43 | **Les anneaux empilés produisent des CERNES visibles** — c'est structurel, ce sont des marches. Constaté à l'écran par l'utilisateur. Remplacés par deux silhouettes nettes et un vrai `BlurEffect` sur `AuraLayer` (règle 13.3 : un Effect **par élément**, celui du verre est ailleurs) | §7.11.4 |
+| 44 | **Deux roues contra-rotatives de même poids se moyennent vers le gris** (teintes complémentaires superposées en permanence). La seconde descend à 0,42 et sert de sous-couche, comme l'`opacity:.3` du modèle | §7.11.4 |
+| 45 | **Dilater largement, sinon la bande visible tombe dans la queue du flou** (~0,10 d'alpha, un gris à peine teinté). C'est le plateau de couleur qui doit couvrir la bande | §7.11.4 |
+| 46 | **L'ombre portée du verre se compose PAR-DESSUS l'aura.** L'avoir agrandie pour imiter `0 22px 44px -16px` a fait perdre les deux tiers de la saturation du halo — le `-16px` du modèle est un *spread négatif*, que `DropShadowEffect` n'a pas. Ombre resserrée ; c'est l'aura qui porte le décollement | §7.11.4 |
+| 47 | Horloge de l'aura à **20 Hz** (et non 30) avec incrément de phase compensé : le flou se paie, la cadence ne se voit pas sur un dégradé | §7.11.3 |
+| 48 | Palettes reprises du modèle : roue plein spectre violet → bleu → vert → orange → rose. L'état reste porté par la **vitesse** et l'**intensité**, pas par la teinte | §7.11.2 |
+| 49 | Verre : brillance diagonale **animée** (~5 s le passage, uniquement sur surface active), vumètre en dégradé violet → bleu de la famille de l'aura, caret clignotant pendant la dictée | §7.5, §7.10.4 |
+| 50 | Bulles : bandeau « TRANSCRIPTION PRÊTE » + durée de la dictée d'origine, et retour d'action en **toast superposé**. L'ancien libellé en ligne changeait la hauteur de la bulle à chaque clic et faisait refluer toute la pile | §7.9.7 |
+
+**Aura — seconde passe de fidélité (26/07/2026, arbitrages utilisateur)**
+
+| # | Correction | Section |
+|---|---|---|
+| 51 | **La roue tournait 5,5 fois trop lentement** : 50 s le tour au lieu des 9 s de la maquette, alors que la doc annonçait « ~12 s ». Erreur de calcul entre l'incrément de phase, la cadence de l'horloge et le coefficient. Recalé sur 9 s / 14 s, rapport de contra-rotation −9/14 | §7.11.4 |
+| 52 | **Matériau toujours clair** (arbitrage utilisateur) ⇒ jetons `Glass.OnMaterial.*` et styles de boutons dédiés, indépendants du thème, sinon texte clair sur carte blanche en thème sombre | §7.10.11 |
+| 53 | **Givre porté de ~0,33 à 0,76-0,92.** Au-dessus d'une interface dense on lisait le décor à travers la carte. Le seuil 4,5:1 était pourtant tenu : il se mesure sur une luminance moyenne et ne dit rien du détail haute fréquence qui transparaît | §7.10.11 |
+| 54 | Lueur interne **blanche** en pied de plaque et non ombre noire — `0 -14px 26px rgba(255,255,255,.22) inset` dans la maquette. Le dégradé de givre assombrit déjà le pied | §7.10.11 |
+| 55 | Bulles : aura **entretenue** et non impulsion, mais réservée à la **plus récente** — cinq bulles ouvertes feraient sinon tourner cinq flous en continu | §7.11.3 |
+| 56 | Bulles : actions à gauche, fermeture isolée à droite ; durée poussée à l'extrême droite du bandeau. Tout aligner à droite donnait trois boutons de même poids, alors que fermer n'est pas de même nature | §7.9.7 |
+| 57 | Badge : **égaliseur 4 barres** pendant l'écoute (retards 0/160/340/500 ms — en phase c'est un accordéon, décalées c'est une onde). Il ne mesure rien : il dit « le canal est ouvert » là où un vumètre à zéro dirait « ça ne marche pas » | §7.5 |
+| 58 | Badge : légende rognée **par la tête** (`… ` devant, 46 caractères de queue, coupe reportée au premier espace). L'ellipse de fin gardait le début d'une phrase déjà dite et masquait les mots qu'on venait de prononcer | §7.5 |
+| 59 | Badge : largeur minimale **animée** au démarrage de la parole (rapport 1,65 de la maquette), au lieu de sauter à la taille du texte au premier mot | §7.5 |
+| 60 | Boutons de l'application en **rectangle arrondi** (rayon 13, hauteur 36) au lieu de capsules ; seule la fermeture de bulle reste ronde (28 × 28) | §7.10.3 |
+
+**Saccades et arête dans la capsule (26/07/2026, signalé à l'usage) — même cause**
+
+| # | Correction | Section |
+|---|---|---|
+| 61 | **Le badge se redimensionnait à chaque mot.** `SizeToContent="WidthAndHeight"` laissait la fenêtre suivre le texte partiel ; chaque redimensionnement reconstruisait toute la pile optique, refaisait le flou de l'aura et invalidait le rendu. **Mesuré : 562 ms de CPU sur 6 s.** | §7.5 |
+| 61 bis | Première correction **trop brutale** : largeur figée pour toute la session. Elle supprimait bien les saccades, mais donnait une capsule pleine largeur avec trois mots dedans dès la première syllabe — la croissance ne se lisait plus. Version retenue : la cible est la largeur RÉELLE du texte, arrondie au **palier supérieur de 20 unités**, et l'on n'anime qu'au changement de palier. Une dizaine de transitions par dictée au lieu d'une par mot, croissance continue à l'œil | §7.5 |
+| 62 | **L'arête verticale dans la capsule** : passé la largeur qu'avait le badge lors de l'échantillonnage, l'`ImageBrush` du fond (`TileMode.None`) ne peignait plus rien, d'où une marche nette. `BackdropCapture` retient la taille de la surface au moment de la capture, et le cadrage est ramené à l'échelle de la surface courante | §7.10.8 |
+| 62 bis | **Première correction FAUSSE, et instructive.** Elle se contentait de gonfler le facteur de zoom. Or le zoom est appliqué autour du centre COURANT, alors que le cadrage enregistré est centré sur l'ANCIEN centre : agrandir un rectangle centré en 93 autour du point 184 le déporte vers la gauche, il couvre toujours aussi mal la moitié droite. L'arête est restée **exactement au même pixel**. Diagnostic par dérivée horizontale sur trois lignes sans texte : saut net à x = 221, soit 187 unités dans le verre — la largeur exacte à la capture. Correction : mettre le cadrage à l'échelle **axe par axe** (`v × k`), pas le zoom. Marge de 10 unités pour couvrir la quantification du cache de couches | §7.10.8 |
+| 63 | Clé du cache de couches **quantifiée à 8 unités** : elle incluait la largeur au pixel près, si bien qu'un badge s'élargissant mot après mot reconstruisait givre, voile, biseau et les trois `ImageBrush` de réfraction à chaque image | §7.10.4 |
+| 64 | Horloge du matériau à **24 Hz** (et non 30) : chaque rendu bâtit **huit** silhouettes ondulantes point par point, c'est le poste le plus lourd. Incrément de phase compensé. **Total : 562 → 156 ms sur 6 s**, soit 9,4 % → 2,6 % d'un cœur | §7.10.9 |
+
+**Fenêtre de paramètres — refonte UI/UX sur maquette (26/07/2026, maquette fournie par l'utilisateur) — v1.5 → v1.6**
+
+| # | Ajout / correction | Section |
+|---|---|---|
+| 61 | **Vocabulaire de contrôles unifié** : un booléen est un interrupteur, un choix court un sélecteur segmenté, un nombre borné un pas-à-pas, un élément de liste un jeton cliquable. Les cases à cocher, les champs numériques et les couples « liste + bouton Supprimer l'élément sélectionné » disparaissent. Tout est déclaré dans `Theme.xaml`, rien dans la fenêtre | §9.7 |
+| 62 | **Barre d'état permanente** : pastille + état du moteur à gauche, « tout est traité localement » (promesse §1.1), accusé de sauvegarde à droite. La fenêtre n'a aucun bouton « Enregistrer » — sans cet accusé, rien ne disait que l'écriture avait eu lieu. Point de passage unique `SettingsWindow.Save()` | §9.7 |
+| 63 | **Réglage de thème par application** (`appearance.theme` : Auto / Clair / Sombre). Windows ne sait pas le faire par application. N'affecte que les fenêtres classiques — badge et bulles gardent leur matériau clair (§7.10.11) — et repeint la barre de titre à chaud. Vérifié par mesure : luminance moyenne du contenu 178 en clair contre 27 en sombre, sur la même machine et le même fond | §9.4, §9.7 |
+| 64 | **Aperçu vivant du badge** dans l'onglet Apparence : reflète l'opacité et la taille du texte en direct, halo compris. Seule `GlassSurface` d'une fenêtre classique — sans échantillonnage de fond elle rend son mode dépoli, exactement le rendu voulu au-dessus du panneau sombre. L'horloge de l'aura ne tourne que pendant que l'onglet est affiché, et est coupée explicitement à la fermeture | §9.4, §7.11.4 |
+| 65 | **Curseur d'opacité mort sur son premier tiers** : l'UI descendait à 40 % alors que `BadgeWindow` borne le matériau à 60 %. Borne basse alignée sur le rendu | §9.4 |
+| 66 | **La liste de termes techniques livrée par défaut compte ~60 entrées** : déroulée en entier, elle repoussait le tableau des corrections deux écrans plus bas. Bornée et défilante — et la zone défilante **relaie la molette** à la page en butée, sans quoi le défilement paraît bloqué (piège WPF classique : un `ScrollViewer` imbriqué ne fait pas remonter l'événement) | §9.6 |
+| 67 | **Piège WPF évité** : la pastille de l'interrupteur coulisse par `ThicknessAnimation` sur `Margin`, jamais par un `ScaleTransform`/`TranslateTransform` déclaré en template (Freezable figé — voir correction n° 32). Chaque animation est **doublée d'un Setter** portant l'état statique : à l'ouverture, la case est déjà cochée et aucune transition n'a lieu | §9.7, §7.10.5 |
+| 68 | Portion parcourue des curseurs et interrupteurs allumés : dégradé violet → bleu (`Glass.Accent.Gradient`), la famille du vumètre et de l'aura. L'aplat d'accent précédent se distinguait à peine du rail vide sur les deux thèmes | §9.7 |
+| 69 | Barre de titre **native conservée**, contrairement à la maquette qui la redessine : elle porte le backdrop DWM, les gestes système et l'accessibilité — trois choses perdues pour 6 unités de hauteur gagnées | §9.7 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

@@ -136,6 +136,19 @@ public sealed class BadgeSettings
 public sealed class AppearanceSettings
 {
     public string GlassEffects { get; set; } = "Auto";   // Auto | Toujours | Jamais
+
+    /// <summary>Thème des fenêtres classiques (§9.7). « Auto » suit Windows — c'est le
+    /// défaut et le comportement de toutes les versions jusqu'à 1.1.0. Les deux autres
+    /// valeurs forcent le clair ou le sombre pour VoxLocal seul, ce que Windows ne sait
+    /// pas faire par application. N'affecte NI le badge NI les bulles : leur matériau
+    /// est toujours clair (§7.10.11).</summary>
+    public string Theme { get; set; } = "Auto";          // Auto | Clair | Sombre
+
+    /// <summary>Aura d'énergie (§7.11) : halo coloré qui respire autour du badge et
+    /// des bulles, et raconte l'état — écoute, parole, décodage. Indépendant du verre :
+    /// on peut vouloir le matériau sans la couleur. Décocher rétablit exactement
+    /// l'apparence 1.1.0.</summary>
+    public bool Aura { get; set; } = true;
 }
 
 /// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie

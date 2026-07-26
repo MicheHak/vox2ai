@@ -52,10 +52,22 @@ public partial class BadgeWindow : Window
         {
             Interval = TimeSpan.FromMilliseconds(1000.0 / 15.0),
         };
-        _meterTimer.Tick += (_, _) => Meter.Level = Math.Min(1.0, _capture.RmsLevel * 3.0);
+        _meterTimer.Tick += (_, _) =>
+        {
+            double level = Math.Min(1.0, _capture.RmsLevel * 3.0);
+            Meter.Level = level;
+            // §7.11.3 : la même mesure alimente l'aura. Le halo respire donc au rythme
+            // de la voix RÉELLE — c'est le seul endroit de l'interface où une donnée
+            // du pipeline audio pilote directement la lumière.
+            Aura.Level = level;
+        };
 
         _dotsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        _dotsTimer.Tick += (_, _) => DotsRun.Text = " " + new string('.', (_dotsPhase++ % 3) + 1);
+        _dotsTimer.Tick += (_, _) =>
+        {
+            DotsRun.Text = " " + new string('.', (_dotsPhase++ % 3) + 1);
+            UpdateTextWidth(HeadRun.Text + AccumRun.Text + PartialRun.Text + DotsRun.Text);
+        };
 
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) =>
@@ -181,17 +193,25 @@ public partial class BadgeWindow : Window
     {
         // §7.10.9 : l'ondulation entretenue n'existe que pendant l'écoute et la
         // parole ; les branches concernées la réactivent juste après.
-        if (state is not (AppState.Listening or AppState.Speaking)) Root.SetLiquid(false);
+        bool live = state is AppState.Listening or AppState.Speaking;
+        if (!live) Root.SetLiquid(false);
+        SetCaret(live);   // §7.5
 
         switch (state)
         {
             case AppState.Loading:
             case AppState.Idle:
                 StopListeningPulse();
+                // §7.11.3 : au repos, aucune énergie — donc aucune horloge à 30 Hz.
+                // L'aura suit strictement la règle 12.4 : rien ne s'anime hors action.
+                // Exception : l'impulsion de succès lancée en Injecting doit pouvoir
+                // finir de se dissiper pendant les ~900 ms de maintien du badge (§7.6).
+                if (!(state == AppState.Idle && _lastState == AppState.Injecting)) StopAura();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsTimer.Stop();
                 DotsRun.Text = "";
+                EndLiveWidth();   // §7.5 : retour à l'ajustement au contenu
                 if (state == AppState.Idle &&
                     (_lastState == AppState.Injecting || _lastState == AppState.Processing))
                 {
@@ -211,13 +231,17 @@ public partial class BadgeWindow : Window
                 // §7.10.9 : pendant la dictée le badge est VIVANT — son contour ondule
                 // en continu. Coupé partout ailleurs (coût d'un rendu à 30 Hz).
                 Root.SetLiquid(true, 1.3);
+                SetAura(GlassTheme.AuraListening);
                 StartListeningPulse();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsTimer.Stop();
                 DotsRun.Text = "";
+                HeadRun.Text = "";
                 AccumRun.Text = "";
                 PartialRun.Text = "À l'écoute…";
+                BeginLiveWidth();
+                UpdateTextWidth("À l'écoute…");
                 ShowBadge();
                 break;
 
@@ -226,8 +250,11 @@ public partial class BadgeWindow : Window
                 StopListeningPulse();
                 SetDot("Glass.State.Speaking");
                 Root.SetLiquid(true, 1.8);   // la parole agite un peu plus la surface
+                SetAura(GlassTheme.AuraSpeaking);
                 if (PartialRun.Text == "À l'écoute…")
                     PartialRun.Text = "";
+                // §7.5 : plus d'ouverture d'un bloc ici — la capsule suit désormais le
+                // texte par paliers (UpdateTextWidth), donc elle part étroite et grandit.
                 Meter.Visibility = Visibility.Visible;
                 _meterTimer.Start();
                 ShowBadge();
@@ -236,6 +263,12 @@ public partial class BadgeWindow : Window
             case AppState.Processing:
                 StopListeningPulse();
                 SetDot("Glass.State.Processing");
+                // §7.11.3 : le décodage est le seul moment où la machine « pense ».
+                // Cycle complet des teintes, plus vif et plus rapide — c'est là que
+                // l'emprunt à Neural Expressive est le plus littéral, et le plus utile :
+                // l'attente devient lisible sans barre de progression.
+                SetAura(GlassTheme.AuraThinking);
+                Aura.Level = 0;
                 _meterTimer.Stop();                        // §7.5 : arrêt immédiat du vumètre
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsPhase = 0;
@@ -245,6 +278,9 @@ public partial class BadgeWindow : Window
 
             case AppState.Injecting:
                 SetDot("Glass.State.Success");
+                // Le texte part vers l'application cible : une impulsion verte qui se
+                // dissipe pendant le maintien de 900 ms (§7.6).
+                BurstAura(GlassTheme.AuraSuccess, 900);
                 _dotsTimer.Stop();
                 DotsRun.Text = "";
                 break;
@@ -252,10 +288,13 @@ public partial class BadgeWindow : Window
             case AppState.Error:
                 StopListeningPulse();
                 SetDot("Glass.State.Error");
+                SetAura(GlassTheme.AuraError);
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
                 _dotsTimer.Stop();
                 DotsRun.Text = "";
+                EndLiveWidth();   // un message d'erreur a sa propre longueur
+                HeadRun.Text = "";
                 AccumRun.Text = "";
                 PartialRun.Text = reason.Length > 0 ? reason : "Erreur";
                 ShowBadge();
@@ -270,24 +309,71 @@ public partial class BadgeWindow : Window
         => Dispatcher.BeginInvoke(new Action(() =>
         {
             if (!_session.IsActive) return;
-            AccumRun.Text = accumulated.Length > 0 ? accumulated + " " : "";
-            PartialRun.Text = partial;
+            SetLiveText(accumulated.Length > 0 ? accumulated + " " : "", partial);
         }));
 
     private void OnAccumulatedText(string accumulated)
-        => Dispatcher.BeginInvoke(new Action(() =>
+        => Dispatcher.BeginInvoke(new Action(() => SetLiveText(accumulated, "")));
+
+    /// <summary>
+    /// §7.5 : légende de dictée, rognée PAR LA TÊTE.
+    ///
+    /// L'ellipse était jusqu'ici en fin de ligne (`TextTrimming`), ce qui est
+    /// exactement l'inverse de ce qu'il faut en direct : on gardait le début d'une
+    /// phrase déjà dite et on masquait les mots qui viennent d'être prononcés. La
+    /// maquette garde la QUEUE, avec « … » devant — on lit ce qu'on vient de dire.
+    ///
+    /// La coupe est reportée au premier espace pour ne jamais commencer au milieu
+    /// d'un mot, et la césure traverse les deux Runs (texte acquis en foncé, texte
+    /// provisoire en gris) : il faut donc rogner d'abord dans l'acquis.
+    /// </summary>
+    private void SetLiveText(string accumulated, string partial)
+    {
+        // Budget accordé à la LARGEUR FIXE de la zone de texte (LiveWidth) : 38
+        // caractères à 14 px tiennent dans 280 unités avec de la marge. Le tenir un
+        // cran en dessous est essentiel — si la légende dépassait, `TextTrimming`
+        // couperait la FIN, c'est-à-dire exactement les mots qu'on vient de dire et
+        // que le rognage par la tête sert à préserver.
+        const int MaxChars = 38;
+
+        int excess = accumulated.Length + partial.Length - MaxChars;
+        if (excess <= 0)
         {
+            HeadRun.Text = "";
             AccumRun.Text = accumulated;
-            PartialRun.Text = "";
-        }));
+            PartialRun.Text = partial;
+            UpdateTextWidth(accumulated + partial + DotsRun.Text);
+            return;
+        }
+
+        string accum, part;
+        if (excess >= accumulated.Length)
+        {
+            accum = "";
+            part = partial[Math.Min(partial.Length, excess - accumulated.Length)..];
+            int space = part.IndexOf(' ');
+            if (space >= 0 && space < 12) part = part[(space + 1)..];
+        }
+        else
+        {
+            accum = accumulated[excess..];
+            int space = accum.IndexOf(' ');
+            if (space >= 0 && space < 12) accum = accum[(space + 1)..];
+            part = partial;
+        }
+
+        HeadRun.Text = "… ";
+        AccumRun.Text = accum;
+        PartialRun.Text = part;
+        UpdateTextWidth("… " + accum + part + DotsRun.Text);
+    }
 
     private void OnSessionEnded(SessionResult result)
         => Dispatcher.BeginInvoke(new Action(() =>
         {
             if (result.Cancelled || result.Text.Length == 0) return;
-            // §7.5 : transition provisoire → final (gris → blanc) sur 150 ms
-            AccumRun.Text = result.Text;
-            PartialRun.Text = "";
+            // §7.5 : transition provisoire → final (gris → foncé) sur 150 ms
+            SetLiveText(result.Text, "");
             DotsRun.Text = "";
             var pop = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(180))
             {
@@ -351,6 +437,7 @@ public partial class BadgeWindow : Window
     private void HideBadge()
     {
         _hideTimer.Stop();
+        StopAura();   // §7.11 : rien ne tourne à 30 Hz derrière un badge invisible
         var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
         fade.Completed += (_, _) =>
         {
@@ -358,6 +445,81 @@ public partial class BadgeWindow : Window
         };
         BeginAnimation(OpacityProperty, fade);
         AnimateScale(null, 220, 0.97);
+    }
+
+    // §7.5 — largeur de la zone de texte pendant une session.
+    private const double RestWidth = 96;        // « À l'écoute… »
+    private const double MaxTextWidth = 268;    // borne haute, alignée sur le rognage
+    private const double WidthStep = 20;        // granularité de la croissance
+
+    private bool _liveWidth;
+    private double _widthTarget = -1;
+
+    /// <summary>
+    /// La capsule suit le texte, mais PAR PALIERS.
+    ///
+    /// Deux écueils opposés, tous deux constatés à l'écran :
+    /// • laisser `SizeToContent` suivre le texte redimensionne la fenêtre à CHAQUE
+    ///   mot — chaque redimensionnement reconstruit la pile optique, refait le flou de
+    ///   l'aura et déborde de l'image de fond échantillonnée (saccades + arête
+    ///   verticale dans la capsule). Mesuré : 562 ms de CPU sur 6 s ;
+    /// • figer la largeur pour toute la session donne une capsule pleine largeur avec
+    ///   trois mots dedans dès la première syllabe : la croissance ne se lit plus.
+    ///
+    /// D'où le compromis : la cible est la largeur RÉELLE du texte, arrondie au palier
+    /// supérieur de 20 unités, et l'on n'anime que lorsqu'on change de palier. Une
+    /// dictée typique déclenche ainsi une dizaine de transitions au lieu d'une par mot,
+    /// et la croissance reste continue à l'œil puisque chaque palier est animé.
+    /// </summary>
+    private void UpdateTextWidth(string text)
+    {
+        if (!_liveWidth) return;
+
+        // FormattedText plutôt que Measure() : mesurer un élément de l'arbre hors
+        // passe de layout laisse un état de mesure incohérent derrière soi.
+        var typeface = new Typeface(BadgeText.FontFamily, BadgeText.FontStyle,
+            BadgeText.FontWeight, BadgeText.FontStretch);
+        var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight, typeface, BadgeText.FontSize, Brushes.Black,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+        double needed = formatted.Width + 8;   // caret + respiration
+        double target = Math.Clamp(Math.Ceiling(needed / WidthStep) * WidthStep,
+            RestWidth, MaxTextWidth);
+        if (Math.Abs(target - _widthTarget) < 0.5) return;
+        _widthTarget = target;
+
+        if (!GlassEnvironment.AllowMotion)
+        {
+            TextArea.BeginAnimation(WidthProperty, null);
+            TextArea.Width = target;
+            return;
+        }
+
+        // Détente et non ressort : un ressort sur une taille de fenêtre dépasse la
+        // cible et provoque une série de redimensionnements pour rien.
+        double from = double.IsNaN(TextArea.Width) ? TextArea.ActualWidth : TextArea.Width;
+        TextArea.BeginAnimation(WidthProperty,
+            new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
+    }
+
+    private void BeginLiveWidth()
+    {
+        _liveWidth = true;
+        _widthTarget = -1;
+    }
+
+    /// <summary>Hors session, la capsule reprend l'ajustement au contenu : un message
+    /// d'erreur ou le texte final ont leur propre longueur.</summary>
+    private void EndLiveWidth()
+    {
+        _liveWidth = false;
+        _widthTarget = -1;
+        TextArea.BeginAnimation(WidthProperty, null);
+        TextArea.Width = double.NaN;
     }
 
     /// <summary>Ressort d'échelle du plan flottant (règle 10.2).</summary>
@@ -377,6 +539,35 @@ public partial class BadgeWindow : Window
         RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
     }
 
+    // ─── Aura (§7.11) ────────────────────────────────────────────────────────
+    // Les deux couches sont TOUJOURS pilotées ensemble : le halo autour (AuraLayer)
+    // et le balayage à travers (GlassSurface). Allumer l'une sans l'autre donne soit
+    // un néon collé sur un objet mort, soit une lueur interne sans rayonnement.
+
+    private void SetAura(GlassTheme.AuraPalette palette)
+    {
+        Aura.SetPalette(palette.Colors);
+        Aura.Speed = palette.Speed;
+        Aura.Glow(palette.Energy);
+        Root.SetAura(palette.Primary, palette.Secondary, palette.Energy, palette.Speed);
+    }
+
+    private void BurstAura(GlassTheme.AuraPalette palette, double milliseconds = 1400)
+    {
+        Aura.SetPalette(palette.Colors);
+        Aura.Speed = palette.Speed;
+        Aura.Level = 0;
+        Aura.Burst(palette.Energy, milliseconds);
+        Root.BurstAura(palette.Primary, palette.Secondary, palette.Energy, milliseconds, palette.Speed);
+    }
+
+    private void StopAura()
+    {
+        Aura.Level = 0;
+        Aura.Glow(0);
+        Root.FadeAura();
+    }
+
     private void StartListeningPulse()
     {
         var pulse = new DoubleAnimation(1.0, 0.35, TimeSpan.FromMilliseconds(500))
@@ -385,12 +576,70 @@ public partial class BadgeWindow : Window
             RepeatBehavior = RepeatBehavior.Forever,
         };
         Dot.BeginAnimation(OpacityProperty, pulse);
+        SetEqualizer(true);
     }
 
     private void StopListeningPulse()
     {
         Dot.BeginAnimation(OpacityProperty, null);
         Dot.Opacity = 1.0;
+        SetEqualizer(false);
+    }
+
+    /// <summary>§7.5 : égaliseur d'écoute — quatre barres décalées de 160 ms, comme
+    /// le `barPulse` de la maquette. Les retards sont ce qui compte : en phase, on
+    /// obtient un accordéon ; décalées, une onde.</summary>
+    private void SetEqualizer(bool active)
+    {
+        var bars = new[] { Bar0, Bar1, Bar2, Bar3 };
+        double[] delays = { 0, 160, 340, 500 };
+
+        if (!active || !GlassEnvironment.AllowMotion)
+        {
+            foreach (var bar in bars) bar.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            Equalizer.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            if (active) foreach (var bar in bars) bar.ScaleY = 0.7;
+            return;
+        }
+
+        Equalizer.Visibility = Visibility.Visible;
+        for (int i = 0; i < bars.Length; i++)
+        {
+            var animation = new DoubleAnimation(0.35, 1.0, TimeSpan.FromMilliseconds(525))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                BeginTime = TimeSpan.FromMilliseconds(delays[i]),
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            };
+            bars[i].BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+        }
+    }
+
+    /// <summary>§7.5 : caret de dictée. Clignotement franc (créneau, pas fondu) —
+    /// c'est ce qui le fait lire comme un curseur de saisie et non comme une
+    /// décoration qui pulse.</summary>
+    private void SetCaret(bool visible)
+    {
+        if (!visible)
+        {
+            Caret.BeginAnimation(OpacityProperty, null);
+            Caret.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Caret.Visibility = Visibility.Visible;
+        if (!GlassEnvironment.AllowMotion)
+        {
+            Caret.Opacity = 1.0;
+            return;
+        }
+
+        var blink = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        blink.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        blink.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(530))));
+        blink.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1060))));
+        Caret.BeginAnimation(OpacityProperty, blink);
     }
 
     /// <summary>Règle 10.4 : morphing plutôt que remplacement — la pastille

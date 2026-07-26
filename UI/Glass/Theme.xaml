@@ -70,8 +70,12 @@
         <Setter Property="FontSize" Value="{StaticResource Glass.Size.Callout}" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
-        <Setter Property="Padding" Value="16,7" />
-        <Setter Property="MinHeight" Value="32" />
+        <!-- Rectangle arrondi et non capsule (rayon 13, hauteur 36) : valeurs de la
+             maquette de référence. La règle 6.1 réserve la capsule aux éléments dont
+             le rayon atteint la moitié du petit côté ; ici on reste franchement en
+             deçà, donc c'est bien une superellipse que dessine SquircleBorder. -->
+        <Setter Property="Padding" Value="19,8" />
+        <Setter Property="MinHeight" Value="36" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="glass:PressEffect.Enabled" Value="True" />
@@ -79,7 +83,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <glass:SquircleBorder x:Name="Surface"
-                                          CornerRadius="999"
+                                          CornerRadius="13"
                                           Padding="{TemplateBinding Padding}"
                                           Background="{DynamicResource Glass.Fill.Standard}"
                                           BorderBrush="{DynamicResource Glass.Stroke.Soft}"
@@ -88,12 +92,14 @@
                                           RecognizesAccessKey="True" />
                     </glass:SquircleBorder>
                     <ControlTemplate.Triggers>
+                        <!-- Surface EN RELIEF : son survol la remplace, il ne s'y ajoute
+                             pas — d'où Glass.Surface.* et non Glass.Fill.* (§7.10.12). -->
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Surface.Hover}" />
                             <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Strong}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Press}" />
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Surface.Press}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Accent}" />
@@ -115,7 +121,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <glass:SquircleBorder x:Name="Surface"
-                                          CornerRadius="999"
+                                          CornerRadius="13"
                                           Padding="{TemplateBinding Padding}"
                                           Background="{DynamicResource Glass.Accent.Fill}"
                                           BorderBrush="{DynamicResource Glass.Accent}"
@@ -164,6 +170,93 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Disabled}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══ Boutons posés SUR le matériau (§7.10.11) ══════════════════════════ -->
+    <!-- Le verre est toujours clair, y compris en thème sombre : les styles
+         ci-dessus, qui suivent le thème, y deviendraient illisibles. Ces trois-là
+         n'utilisent que des jetons `Glass.OnMaterial.*`, indépendants du thème.
+         Couleurs reprises telles quelles de la maquette de référence. -->
+
+    <Style x:Key="Glass.Button.Material" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Primary}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface"
+                                          CornerRadius="13"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="{DynamicResource Glass.OnMaterial.Fill}"
+                                          BorderBrush="{DynamicResource Glass.OnMaterial.Stroke}"
+                                          BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.OnMaterial.Fill.Hover}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.OnMaterial.Fill.Press}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Glass.Button.Material.Accent" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Accent.Text}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface"
+                                          CornerRadius="13"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="{DynamicResource Glass.OnMaterial.Accent.Fill}"
+                                          BorderBrush="{DynamicResource Glass.OnMaterial.Accent.Stroke}"
+                                          BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.OnMaterial.Accent.Hover}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Fermer : 28 × 28, rond — le seul bouton resté en capsule (règle 6.1 : son
+         rayon atteint la moitié du petit côté, c'est donc bien un cercle). -->
+    <Style x:Key="Glass.Button.Material.Close" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Tertiary}" />
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface"
+                                          CornerRadius="999"
+                                          Background="{DynamicResource Glass.OnMaterial.Fill}"
+                                          BorderBrush="{DynamicResource Glass.OnMaterial.Stroke}"
+                                          BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.OnMaterial.Fill.Hover}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Primary}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -232,8 +325,11 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
+                    <!-- Portion PARCOURUE du rail : dégradé violet → bleu, même famille
+                         que l'interrupteur allumé et le vumètre. L'aplat d'accent
+                         précédent se distinguait à peine du rail vide. -->
                     <glass:SquircleBorder Height="6" CornerRadius="999" VerticalAlignment="Center"
-                                          Background="{DynamicResource Glass.Accent.Fill}" />
+                                          Background="{DynamicResource Glass.Accent.Gradient}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -358,7 +454,7 @@
                                           BorderThickness="1" />
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Surface.Hover}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Accent}" />
@@ -669,8 +765,10 @@
                             <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
                             <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
                         </Trigger>
+                        <!-- Onglet actif : surface EN RELIEF posée dans le rail creux —
+                             blanche en thème clair, comme la maquette (§7.10.12). -->
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Strong}" />
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Standard}" />
                             <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Soft}" />
                             <Setter TargetName="Surface" Property="BorderThickness" Value="1" />
                             <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
@@ -689,9 +787,11 @@
                 <ControlTemplate TargetType="TabControl">
                     <Grid>
                         <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+                        <!-- Rail CREUX (§7.10.12) : c'est lui qui fait ressortir l'onglet
+                             actif, posé dessus en relief. -->
                         <glass:SquircleBorder CornerRadius="999" Padding="4" Margin="0,12,0,0"
                                               VerticalAlignment="Top" HorizontalAlignment="Center"
-                                              Background="{DynamicResource Glass.Fill.Subtle}"
+                                              Background="{DynamicResource Glass.Well}"
                                               BorderBrush="{DynamicResource Glass.Stroke.Soft}"
                                               BorderThickness="1">
                             <TabPanel IsItemsHost="True" />
@@ -700,6 +800,298 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         Vocabulaire de la fenêtre de paramètres (§9.7)
+         Repris de la maquette de référence fournie par l'utilisateur. Trois idées :
+           • un RÉGLAGE BOOLÉEN est un interrupteur, pas une case à cocher — l'état
+             se lit à la position ET à la couleur, de loin, sans lire le libellé ;
+           • un choix parmi 2-3 valeurs courtes est un SÉLECTEUR SEGMENTÉ, pas une
+             liste déroulante : les options sont visibles sans clic ;
+           • une valeur numérique bornée à petit pas est un PAS-À-PAS (− n +), pas un
+             champ libre — plus rien à valider, plus rien à re-borner.
+         ═══════════════════════════════════════════════════════════════════════ -->
+
+    <!-- Carte : le seul groupement visuel de la fenêtre. Rayon 16, fill translucide
+         (couche contenu, règle 1.2 — jamais de matériau ici). -->
+    <Style x:Key="Glass.Card" TargetType="glass:SquircleBorder">
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="18" />
+        <Setter Property="Background" Value="{DynamicResource Glass.Fill.Subtle}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Soft}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <!-- ─── Interrupteur ──────────────────────────────────────────────────────
+         Toute la ligne est cliquable et se surligne au survol (cible ≫ 32, règle 9.2).
+         La pastille COULISSE : c'est le seul mouvement qui dit « ce réglage vient de
+         changer » sans texte. Animation de Margin et non d'un ScaleTransform de
+         template — les Freezable d'un ControlTemplate sont figés (§7.10.5). Le Setter
+         qui double chaque animation porte l'état STATIQUE : à l'ouverture de la
+         fenêtre, la case est déjà cochée et aucune transition n'a lieu. -->
+    <Style x:Key="Glass.Switch" TargetType="CheckBox">
+        <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Body}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <glass:SquircleBorder x:Name="Row" CornerRadius="12" Padding="12,9"
+                                          Background="Transparent">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <glass:SquircleBorder x:Name="Track" Width="42" Height="24" CornerRadius="999"
+                                                  VerticalAlignment="Center"
+                                                  Background="{DynamicResource Glass.Fill.Strong}"
+                                                  BorderBrush="{DynamicResource Glass.Stroke.Soft}"
+                                                  BorderThickness="1">
+                                <glass:SquircleBorder x:Name="Knob" Width="18" Height="18" CornerRadius="999"
+                                                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                      Margin="1,0,0,0"
+                                                      Background="{DynamicResource Glass.Knob}" />
+                            </glass:SquircleBorder>
+                            <ContentPresenter Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Grid>
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Glass.Accent.Gradient}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Glass.Accent.Gradient.Stroke}" />
+                            <Setter TargetName="Knob" Property="Margin" Value="21,0,0,0" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ThicknessAnimation Storyboard.TargetName="Knob"
+                                                            Storyboard.TargetProperty="Margin"
+                                                            To="21,0,0,0" Duration="0:0:0.18">
+                                            <ThicknessAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </ThicknessAnimation.EasingFunction>
+                                        </ThicknessAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ThicknessAnimation Storyboard.TargetName="Knob"
+                                                            Storyboard.TargetProperty="Margin"
+                                                            To="1,0,0,0" Duration="0:0:0.18">
+                                            <ThicknessAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </ThicknessAnimation.EasingFunction>
+                                        </ThicknessAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Glass.Accent}" />
+                            <Setter TargetName="Row" Property="BorderThickness" Value="1" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Disabled}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Glass.Fill.Subtle}" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ─── Sélecteur segmenté ────────────────────────────────────────────────
+         Même grammaire que les onglets (rail creux, option active en relief), mais
+         en rectangle arrondi : les onglets naviguent, un segment choisit une valeur. -->
+    <Style x:Key="Glass.SegmentTrack" TargetType="glass:SquircleBorder">
+        <Setter Property="CornerRadius" Value="13" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="Background" Value="{DynamicResource Glass.Well}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Soft}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <Style x:Key="Glass.Segment" TargetType="RadioButton">
+        <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Callout}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Secondary}" />
+        <Setter Property="Padding" Value="16,6" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="glass:PressEffect.Enabled" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="10" Margin="1,0"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
+                        </Trigger>
+                        <!-- Segment actif : relief blanc dans le rail creux (§7.10.12). -->
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Standard}" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Soft}" />
+                            <Setter TargetName="Surface" Property="BorderThickness" Value="1" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Disabled}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ─── Pas-à-pas (− n +) ─────────────────────────────────────────────────
+         Remplace les champs numériques : plus de saisie à valider ni à re-borner. -->
+    <Style x:Key="Glass.Stepper" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Secondary}" />
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Heading}" />
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="9" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Hover}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Press}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Disabled}" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ─── Jeton de vocabulaire ──────────────────────────────────────────────
+         Un mot = une capsule ; le survol la passe au ROUGE parce que le clic la
+         supprime. C'est le seul endroit où la couleur annonce l'action AVANT le clic. -->
+    <Style x:Key="Glass.Chip" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Callout}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Padding" Value="13,6" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="ToolTip" Value="Cliquer pour retirer ce terme" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="999"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="{DynamicResource Glass.Fill.Standard}"
+                                          BorderBrush="{DynamicResource Glass.Stroke.Soft}"
+                                          BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <ContentPresenter VerticalAlignment="Center" />
+                            <TextBlock x:Name="Cross" Text="✕" Margin="9,0,0,0" VerticalAlignment="Center"
+                                       FontSize="{StaticResource Glass.Size.Micro}"
+                                       Foreground="{DynamicResource Glass.Text.Disabled}" />
+                        </StackPanel>
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Danger.Fill}" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Danger.Stroke}" />
+                            <Setter TargetName="Cross" Property="Foreground" Value="{DynamicResource Glass.Danger}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Danger}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Action destructrice. Règle 7.6 : le libellé porte déjà le sens, le rouge
+         ne fait que le confirmer — jamais l'inverse. -->
+    <Style x:Key="Glass.Button.Danger" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Danger}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="13"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="{DynamicResource Glass.Danger.Fill}"
+                                          BorderBrush="{DynamicResource Glass.Danger.Stroke}"
+                                          BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Danger.Fill.Hover}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Disabled}" />
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.Fill.Subtle}" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Glass.Stroke.Soft}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ─── Textes de la fenêtre de paramètres ────────────────────────────────
+         La valeur d'un curseur est alignée à DROITE de son libellé et en chiffres
+         tabulaires : elle change en continu pendant le glissement, et des chiffres
+         proportionnels feraient danser toute la ligne. -->
+    <Style x:Key="Glass.Value" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Callout}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Secondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <!-- En-tête de tableau : petites capitales espacées, jamais en gras coloré. -->
+    <Style x:Key="Glass.TableHead" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Micro}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Secondary}" />
+        <Setter Property="Margin" Value="14,9" />
+    </Style>
+
+    <Style x:Key="Glass.Mono" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Caption}" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Secondary}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <!-- ═══ Info-bulle ════════════════════════════════════════════════════════ -->

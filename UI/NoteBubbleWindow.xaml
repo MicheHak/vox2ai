@@ -12,7 +12,7 @@
         Focusable="False"
         ResizeMode="NoResize"
         SizeToContent="Height"
-        Width="352"
+        Width="376"
         FontFamily="{StaticResource Glass.Font}"
         Opacity="0">
     <!-- §7.9.3 : mêmes mesures que le badge (§7.2) — Focusable="False" partout,
@@ -24,76 +24,123 @@
          matériau plus épais, ombre plus profonde, réfraction plus marquée
          (règle 3.1). La marge de 16 porte l'ombre et la mise à l'échelle : le
          gestionnaire d'empilement la retire de ses calculs (ShadowInset). -->
-    <glass:GlassSurface x:Name="Root"
-                        Density="Thick"
-                        CornerRadius="22"
-                        Margin="16"
-                        Padding="16"
-                        InteractiveLight="True"
-                        Focusable="False"
-                        RenderTransformOrigin="0.5,0.9">
-        <glass:GlassSurface.RenderTransform>
-            <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
-        </glass:GlassSurface.RenderTransform>
-        <Grid Focusable="False">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+    <Grid Focusable="False">
+        <!-- §7.11 : aura d'ARRIVÉE. Contrairement au badge, une bulle est persistante :
+             une aura entretenue tournerait à 30 Hz pendant des minutes pour rien
+             (règle 12.4). Ici elle jaillit à l'apparition, se dissipe, et ne revient
+             qu'au survol. Inset = Margin de Root. -->
+        <glass:AuraLayer x:Name="Aura" Inset="28" CornerRadius="26" Spread="22" />
 
-            <!-- §7.9.4 : poignée = déplacer la bulle (DragMove). Arbitrage SPATIAL
-                 avec le glisser-déposer du texte, jamais modal. -->
-            <Grid x:Name="GripArea" Grid.Row="0" Height="18" Background="Transparent"
-                  Cursor="SizeAll" Focusable="False"
-                  ToolTip="Glisser pour déplacer la bulle"
-                  MouseLeftButtonDown="OnGripMouseDown">
-                <glass:SquircleBorder Width="38" Height="4" CornerRadius="999"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+        <glass:GlassSurface x:Name="Root"
+                            Density="Thick"
+                            CornerRadius="26"
+                            Margin="28"
+                            Padding="16"
+                            InteractiveLight="True"
+                            Focusable="False"
+                            RenderTransformOrigin="0.5,0.9"
+                            MouseEnter="OnSurfaceEnter"
+                            MouseLeave="OnSurfaceLeave">
+            <glass:GlassSurface.RenderTransform>
+                <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
+            </glass:GlassSurface.RenderTransform>
+            <Grid Focusable="False">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- §7.9.4 : poignée = déplacer la bulle (DragMove). Arbitrage SPATIAL
+                     avec le glisser-déposer du texte, jamais modal. -->
+                <Grid x:Name="GripArea" Grid.Row="0" Height="18" Background="Transparent"
+                      Cursor="SizeAll" Focusable="False"
+                      ToolTip="Glisser pour déplacer la bulle"
+                      MouseLeftButtonDown="OnGripMouseDown">
+                    <glass:SquircleBorder Width="38" Height="4" CornerRadius="999"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          IsHitTestVisible="False"
+                                          Background="{DynamicResource Glass.OnMaterial.Grip}" />
+                </Grid>
+
+                <!-- §7.9.7 : bandeau de statut. Il répond à la question que la bulle
+                     posait sans y répondre — d'où vient ce texte et de quand date-t-il.
+                     Majuscules espacées + petite taille : c'est une étiquette, elle ne
+                     doit jamais concurrencer le texte transcrit (règle 8.4). -->
+                <Grid Grid.Row="1" Margin="0,2,0,0" Focusable="False">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
+                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                                 Fill="{DynamicResource Glass.State.Success}" />
+                        <TextBlock Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
+                                   FontSize="10.5" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Glass.OnMaterial.Secondary}" />
+                    </StackPanel>
+                    <!-- Poussée à l'extrême droite (le `flex:1` de la maquette) : elle
+                         se lit comme une métadonnée du bandeau, pas comme la suite du
+                         libellé. Collée à l'étiquette, on croit lire « PRÊTE 3,4 s ». -->
+                    <TextBlock x:Name="DurationText" HorizontalAlignment="Right"
+                               FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Glass.OnMaterial.Tertiary}" />
+                </Grid>
+
+                <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
+                <TextBlock x:Name="NoteText" Grid.Row="2"
+                           FontSize="14"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource Glass.OnMaterial.Primary}"
+                           Background="Transparent"
+                           TextWrapping="Wrap"
+                           LineHeight="20"
+                           Margin="0,6,0,0"
+                           Focusable="False"
+                           Cursor="Hand"
+                           MouseLeftButtonDown="OnTextMouseDown"
+                           MouseMove="OnTextMouseMove"
+                           MouseLeftButtonUp="OnTextMouseUp" />
+
+                <!-- Règle 7.5 : action primaire = verre teinté, secondaires = neutre.
+                     Un seul élément teinté par bulle (règle 7.3). -->
+                <!-- Actions à GAUCHE, fermeture isolée à droite (le `flex:1` de la
+                     maquette). Tout aligner à droite mettait « Fermer » dans le
+                     prolongement immédiat de « Copier » : trois boutons de même poids,
+                     alors que fermer n'est pas une action de même nature. -->
+                <Grid Grid.Row="3" Margin="0,14,0,0" Focusable="False">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
+                        <Button Content="Insérer" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
+                                ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
+                        <Button Content="Copier" Style="{StaticResource Glass.Button.Material}" Margin="9,0,0,0"
+                                Focusable="False"
+                                ToolTip="Copier dans le presse-papiers" Click="OnCopyClick" />
+                    </StackPanel>
+                    <Button Content="&#x2715;" Style="{StaticResource Glass.Button.Material.Close}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Focusable="False" FontSize="12"
+                            ToolTip="Fermer — le texte reste dans l'historique" Click="OnCloseClick" />
+                </Grid>
+
+                <!-- §7.9.7 : retour d'action en TOAST plutôt qu'en ligne. L'ancien
+                     libellé inséré dans le flux repoussait les boutons vers le bas —
+                     la bulle changeait de hauteur à chaque clic et la pile entière
+                     refluait. Ici il se superpose : la géométrie ne bouge plus.
+                     Fond sombre dans les deux thèmes : c'est une pastille posée SUR
+                     le verre, pas une surface de verre (règle 1.2). -->
+                <glass:SquircleBorder x:Name="Toast" Grid.Row="3"
+                                      CornerRadius="999"
+                                      Padding="14,6"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Bottom"
                                       IsHitTestVisible="False"
-                                      Background="{DynamicResource Glass.Stroke.Strong}" />
+                                      Focusable="False"
+                                      Opacity="0"
+                                      Visibility="Collapsed"
+                                      Background="#D2121419">
+                    <TextBlock x:Name="ToastText" FontSize="12.5" FontWeight="Medium"
+                               Foreground="#FFF7F9FC" />
+                </glass:SquircleBorder>
             </Grid>
-
-            <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
-            <TextBlock x:Name="NoteText" Grid.Row="1"
-                       FontSize="14"
-                       FontWeight="Medium"
-                       Foreground="{DynamicResource Glass.Text.Primary}"
-                       Background="Transparent"
-                       TextWrapping="Wrap"
-                       LineHeight="20"
-                       Margin="0,6,0,0"
-                       Focusable="False"
-                       Cursor="Hand"
-                       MouseLeftButtonDown="OnTextMouseDown"
-                       MouseMove="OnTextMouseMove"
-                       MouseLeftButtonUp="OnTextMouseUp" />
-
-            <TextBlock x:Name="StatusText" Grid.Row="2"
-                       FontSize="12"
-                       FontWeight="Medium"
-                       Foreground="{DynamicResource Glass.State.Warning}"
-                       TextWrapping="Wrap"
-                       Margin="0,8,0,0"
-                       Focusable="False"
-                       Visibility="Collapsed" />
-
-            <!-- Règle 7.5 : action primaire = verre teinté, secondaires = neutre.
-                 Un seul élément teinté par bulle (règle 7.3). -->
-            <StackPanel Grid.Row="3"
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        Margin="0,14,0,0"
-                        Focusable="False">
-                <Button Content="Insérer" Style="{StaticResource Glass.Button.Accent}" Focusable="False"
-                        ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
-                <Button Content="Copier" Margin="8,0,0,0" Focusable="False"
-                        ToolTip="Copier dans le presse-papiers" Click="OnCopyClick" />
-                <Button Content="&#x2715;" Style="{StaticResource Glass.Button.Ghost}" Margin="8,0,0,0"
-                        Focusable="False" FontSize="12"
-                        ToolTip="Fermer — le texte reste dans l'historique" Click="OnCloseClick" />
-            </StackPanel>
-        </Grid>
-    </glass:GlassSurface>
+        </glass:GlassSurface>
+    </Grid>
 </Window>

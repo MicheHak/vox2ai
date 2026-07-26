@@ -77,11 +77,19 @@ public sealed class GlassSurface : SquircleBorder
         nameof(Wobble), typeof(double), typeof(GlassSurface),
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Intensité du balayage d'énergie vu À TRAVERS le verre (§7.11.4).</summary>
+    public static readonly DependencyProperty AuraEnergyProperty = DependencyProperty.Register(
+        nameof(AuraEnergy), typeof(double), typeof(GlassSurface),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private long _lastLightTick;
     private BackdropCapture? _backdrop;
     private System.Windows.Threading.DispatcherTimer? _pulse;
     private double _phase;
     private double _sustained;
+    private Color _auraPrimary = Colors.Transparent;
+    private Color _auraSecondary = Colors.Transparent;
+    private double _auraSpeed = 1.0;
 
     // Couches mises en cache : reconstruites seulement quand la « clé » change.
     private (bool Dark, bool Material, bool Backdrop, GlassDensity Density,
@@ -96,6 +104,8 @@ public sealed class GlassSurface : SquircleBorder
     private Pen _rimPen = new(Brushes.Transparent, 0.75);
     private Pen _highlightPen = new(Brushes.Transparent, 1.0);
     private readonly Pen[] _bandPens = new Pen[3];
+    private Brush? _auraBrush;
+    private Brush? _sweepBrush;
     private Brush? _backdropBrush;
     private Pen? _outerLensPen;
     private Pen? _innerLensPen;
@@ -181,6 +191,75 @@ public sealed class GlassSurface : SquircleBorder
         set => SetValue(WobbleProperty, value);
     }
 
+    /// <summary>Intensité du balayage d'énergie, 0..1 (§7.11.4).</summary>
+    public double AuraEnergy
+    {
+        get => (double)GetValue(AuraEnergyProperty);
+        set => SetValue(AuraEnergyProperty, value);
+    }
+
+    /// <summary>
+    /// Énergie vue À TRAVERS le verre (§7.11.4) — la moitié intérieure du mix.
+    /// L'AuraLayer fait rayonner la couleur AUTOUR de la surface ; ici une bande
+    /// lumineuse la traverse, comme si la source était derrière la plaque.
+    /// Sans elle, le halo extérieur a l'air collé sur un objet mort.
+    ///
+    /// Ce n'est PAS une teinte du matériau : c'est un dégradé mobile, plafonné très
+    /// bas en alpha, posé au-dessus du givre. Le verre reste achromatique (règle 7.1)
+    /// et le plancher de contraste du §7.10.10 n'est pas touché.
+    /// </summary>
+    public void SetAura(Color primary, Color secondary, double energy, double speed = 1.0,
+        double milliseconds = 520)
+    {
+        _auraPrimary = primary;
+        _auraSecondary = secondary;
+        _auraSpeed = speed;
+
+        energy = GlassEnvironment.AllowAura ? Math.Clamp(energy, 0, 1) : 0;
+        if (energy > 0.01) StartPulse();
+
+        if (!GlassEnvironment.AllowMotion)
+        {
+            BeginAnimation(AuraEnergyProperty, null);
+            AuraEnergy = energy;
+            return;
+        }
+
+        BeginAnimation(AuraEnergyProperty,
+            new DoubleAnimation(energy, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                EasingFunction = SpringEase.Morph(milliseconds / 1000.0),
+            });
+    }
+
+    /// <summary>Extinction du balayage EN CONSERVANT ses teintes — les remettre à
+    /// Transparent ferait disparaître la couleur avant la fin du fondu.</summary>
+    public void FadeAura(double milliseconds = 520)
+        => SetAura(_auraPrimary, _auraSecondary, 0, _auraSpeed, milliseconds);
+
+    /// <summary>Balayage d'énergie en impulsion : front franc, traîne longue.</summary>
+    public void BurstAura(Color primary, Color secondary, double peak = 0.9,
+        double milliseconds = 1500, double speed = 1.6)
+    {
+        _auraPrimary = primary;
+        _auraSecondary = secondary;
+        _auraSpeed = speed;
+
+        if (!GlassEnvironment.AllowAura || !GlassEnvironment.AllowMotion)
+        {
+            BeginAnimation(AuraEnergyProperty, null);
+            AuraEnergy = 0;
+            return;
+        }
+
+        StartPulse();
+        BeginAnimation(AuraEnergyProperty,
+            new DoubleAnimation(Math.Clamp(peak, 0, 1), 0.0, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
+    }
+
     /// <summary>Onde amortie : la surface se déforme puis se repose. Employée à
     /// l'apparition et à chaque contact — c'est le « liquide » de Liquid Glass.</summary>
     public void Ripple(double amplitude = 2.2, double milliseconds = 1500)
@@ -224,11 +303,16 @@ public sealed class GlassSurface : SquircleBorder
     {
         if (_pulse is null)
         {
-            // 30 Hz : cadence d'invalidation plafonnée par la règle 12.4.
+            // 24 Hz. La règle 12.4 plafonne à 30, mais chaque rendu reconstruit HUIT
+            // silhouettes ondulantes (le contour, deux anneaux de réfraction, trois
+            // bandes de biseau, deux bordures) : ce sont autant de StreamGeometry
+            // bâties point par point, et c'est le poste le plus lourd du matériau.
+            // À 24 Hz l'ondulation reste continue à l'œil pour un cinquième de rendus
+            // en moins.
             _pulse = new System.Windows.Threading.DispatcherTimer(
                 System.Windows.Threading.DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(33),
+                Interval = TimeSpan.FromMilliseconds(42),
             };
             _pulse.Tick += OnPulse;
         }
@@ -237,7 +321,9 @@ public sealed class GlassSurface : SquircleBorder
 
     private void OnPulse(object? sender, EventArgs e)
     {
-        if (Wobble < 0.03)
+        // La même horloge sert à l'ondulation du contour ET au balayage d'énergie :
+        // deux timers à 30 Hz sur la même surface seraient du gaspillage (règle 12.4).
+        if (Wobble < 0.03 && AuraEnergy < 0.01)
         {
             _pulse!.Stop();
             _phase = 0;
@@ -245,7 +331,9 @@ public sealed class GlassSurface : SquircleBorder
             return;
         }
         // Une dérive lente : ~0,5 tour/s sur la composante à trois lobes.
-        _phase += 0.10;
+        // Incrément compensé pour 24 Hz (0,125 à 24 Hz = 0,10 à 30 Hz) : ondulation,
+        // balayage d'énergie et brillance gardent exactement les mêmes vitesses.
+        _phase += 0.125;
         InvalidateVisual();
     }
 
@@ -335,6 +423,11 @@ public sealed class GlassSurface : SquircleBorder
         }
 
         EnsureLayers(w, h);
+        // Hors cache : cette brosse tourne à chaque image (§7.11.4). Une brosse à
+        // quatre arrêts par image est négligeable ; la reconstruire via EnsureLayers
+        // invaliderait au contraire les trois ImageBrush de réfraction.
+        _auraBrush = BuildAuraBrush();
+        _sweepBrush = BuildSweepBrush();
 
         // 1. Ce qu'il y a derrière, flouté et saturé — le centre reste NET (règle 2.1).
         if (_backdropBrush is not null) dc.DrawGeometry(_backdropBrush, null, geometry);
@@ -361,9 +454,20 @@ public sealed class GlassSurface : SquircleBorder
         //     C'est elle qui distingue une vitre d'un aplat translucide (règle 2.4) ;
         //     elle ne dépend pas du curseur, contrairement au spéculaire du §6.
         dc.DrawGeometry(_sheenBrush, null, geometry);
+        //     Et, tant que la surface est ACTIVE, un éclat étroit qui la traverse en
+        //     diagonale toutes les ~5 s. Une plaque de verre immobile sous une source
+        //     immobile ne scintille pas ; celle-ci, si — c'est le seul endroit où la
+        //     maquette s'écarte du réalisme optique, et elle a raison : le reflet qui
+        //     passe est ce qui fait lire « verre » en un coup d'œil.
+        if (_sweepBrush is not null) dc.DrawGeometry(_sweepBrush, null, geometry);
         // 3c. Épaisseur : ombre interne en pied de surface.
         dc.DrawGeometry(_depthBrush, null, geometry);
         if (_tintBrush is not null) dc.DrawGeometry(_tintBrush, null, geometry);
+
+        // 3d. ÉNERGIE traversant la plaque (§7.11.4). Après le givre — donc filtrée
+        //     par lui, comme une source placée derrière le verre — mais AVANT le
+        //     biseau et les bordures, qui doivent rester la lecture dominante du bord.
+        if (_auraBrush is not null) dc.DrawGeometry(_auraBrush, null, geometry);
 
         // 4. Biseau lumineux par-dessus la réfraction : trois anneaux d'alpha
         //    décroissant vers l'intérieur. Conservé même en mode dégradé (règle 11.7).
@@ -385,6 +489,69 @@ public sealed class GlassSurface : SquircleBorder
         var origin = GlowOrigin;
         if (glow > 0.01 && !double.IsNaN(origin.X))
             DrawLight(dc, geometry, origin, Math.Max(w, h) * (0.35 + 0.65 * glow), (byte)(0x3A * glow));
+    }
+
+    /// <summary>
+    /// Bande d'énergie qui TRAVERSE la plaque (§7.11.4).
+    ///
+    /// Reprise littérale du dégradé directionnel de Neural Expressive : « bord
+    /// d'attaque net, presque opaque, qui se diffuse en traîne ». D'où des arrêts
+    /// asymétriques — montée brève sur 20 % de la course, décroissance sur les 50 %
+    /// suivants — et un axe qui tourne lentement autour du centre.
+    ///
+    /// Alpha plafonné à 0x2E (18 %) : au-delà, le verre cesse d'être achromatique et
+    /// devient une pastille colorée (anti-pattern règle 7.1). À cette valeur, un
+    /// matériau clair passe de L ≈ 0,90 à L ≈ 0,79 — le texte principal y garde
+    /// plus de 13:1, très au-dessus du plancher du §7.10.10.
+    /// </summary>
+    private Brush? BuildAuraBrush()
+    {
+        double energy = Math.Clamp(AuraEnergy, 0, 1);
+        if (energy < 0.01 || !GlassEnvironment.AllowAura) return null;
+
+        double angle = _phase * 0.14 * _auraSpeed;
+        double dx = Math.Cos(angle) * 0.72, dy = Math.Sin(angle) * 0.72;
+
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0.5 - dx, 0.5 - dy),
+            EndPoint = new Point(0.5 + dx, 0.5 + dy),
+        };
+        var a = _auraPrimary;
+        var b = _auraSecondary;
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, a.R, a.G, a.B), 0.00));
+        brush.GradientStops.Add(new GradientStop(Alpha(a, 0x20 * energy), 0.20));
+        brush.GradientStops.Add(new GradientStop(Alpha(b, 0x2E * energy), 0.38));
+        brush.GradientStops.Add(new GradientStop(Alpha(b, 0x12 * energy), 0.70));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, b.R, b.G, b.B), 1.00));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Color Alpha(Color color, double alpha)
+        => Color.FromArgb((byte)Math.Clamp(alpha, 0, 255), color.R, color.G, color.B);
+
+    /// <summary>
+    /// Éclat étroit qui traverse la plaque en diagonale, ~5 s le passage. N'existe
+    /// que pendant que l'horloge tourne, c'est-à-dire quand la surface est active :
+    /// une brillance qui balaie un badge au repos serait du bruit (règle 12.4).
+    /// Les arrêts sortent volontairement de [0,1] pendant l'entrée et la sortie —
+    /// WPF les borne au rendu, ce qui donne l'apparition et la disparition gratuites.
+    /// </summary>
+    private Brush? BuildSweepBrush()
+    {
+        if (_pulse is null || !_pulse.IsEnabled || !GlassEnvironment.AllowLighting) return null;
+
+        // Période ≈ 5,2 s à 30 Hz, plus une longue pause hors champ entre deux passages.
+        double t = (_phase * 0.10) % 3.2 / 3.2;
+        double head = -0.35 + t * 1.75;
+
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 255, 255, 255), head - 0.22));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x2E, 255, 255, 255), head));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 255, 255, 255), head + 0.22));
+        brush.Freeze();
+        return brush;
     }
 
     /// <summary>Silhouette à un retrait donné du bord, ondulation comprise.</summary>
@@ -418,15 +585,22 @@ public sealed class GlassSurface : SquircleBorder
 
     private void EnsureLayers(double width, double height)
     {
-        bool dark = GlassEnvironment.IsDark;
+        // §7.10.11 : le matériau est TOUJOURS clair, quel que soit le thème système.
+        // Ce booléen reste pour que la structure des couches soit lisible et qu'un
+        // retour en arrière soit trivial, mais il ne varie plus.
+        const bool dark = false;
         bool material = GlassEnvironment.AllowMaterial;
         var backdrop = material ? _backdrop : null;
         var tint = Tint;
 
-        var key = (dark, material, backdrop is not null, Density,
+        var key = (Dark: dark, material, backdrop is not null, Density,
             (int)Math.Round(Math.Clamp(MaterialOpacity, 0.30, 1.0) * 100),
             (int)Math.Round(Math.Clamp(Refraction, 0, 1) * 20),
-            (int)Math.Round(width), (int)Math.Round(height),
+            // Taille quantifiée à 8 unités : la clé incluait la largeur au pixel près,
+            // si bien qu'un badge qui s'élargit mot après mot reconstruisait TOUTE la
+            // pile — givre, voile, biseau, et les trois ImageBrush de réfraction — à
+            // chaque image. Aucune de ces couches n'a besoin de cette précision.
+            (int)Math.Round(width / 8), (int)Math.Round(height / 8),
             (uint)((tint.A << 24) | (tint.R << 16) | (tint.G << 8) | tint.B));
 
         if (_hasLayers && _key == key) return;
@@ -442,11 +616,23 @@ public sealed class GlassSurface : SquircleBorder
 
         // Sans image de fond, la surface DOIT être opaque : une couleur unie à 40 %
         // sur un fond quelconque est illisible et ne ressemble à rien (règle 11.3).
-        // Avec image, le givre reste MINORITAIRE — c'est ce qui sépare une vitre d'un
-        // calque blanchâtre. Le dégradé haut → bas donne l'épaisseur (règle 3.1).
+        //
+        // Avec image, le givre était jusqu'ici MINORITAIRE (~0,33 au réglage par
+        // défaut), au nom du « une vitre n'est pas un calque blanchâtre ». Constaté à
+        // l'écran : au-dessus d'une interface dense — VS Code, une page web — on LIT
+        // le décor à travers la carte et le texte de la note devient illisible. Le
+        // ratio de contraste était pourtant tenu : 4,5:1 se mesure sur une luminance
+        // moyenne et ne dit rien du détail haute fréquence qui transparaît.
+        //
+        // La maquette de référence tranche : sa carte est à 0,76-0,92 d'alpha. Les
+        // trois arrêts ci-dessous en reprennent les couleurs exactes, rapportées au
+        // réglage utilisateur (0,72 par défaut ⇒ 0,92 / 0,80 / 0,76). Le verre reste
+        // du verre : ce sont les anneaux de réfraction, le biseau et le halo qui le
+        // disent — pas la quantité de décor qu'on voit au travers.
         double setting = Math.Clamp(MaterialOpacity, 0.30, 1.0);
-        double frostTop = backdrop is null ? 1.0 : setting * (thick ? 0.52 : 0.46);
-        double frostBottom = backdrop is null ? 1.0 : setting * (thick ? 0.70 : 0.62);
+        double frostTop = backdrop is null ? 1.0 : Math.Clamp(setting * (thick ? 1.28 : 1.25), 0, 1);
+        double frostMid = backdrop is null ? 1.0 : Math.Clamp(setting * (thick ? 1.11 : 1.08), 0, 1);
+        double frostBottom = backdrop is null ? 1.0 : Math.Clamp(setting * (thick ? 1.06 : 1.03), 0, 1);
 
         // Règle 11.1, non négociable : 4,5:1 mesuré APRÈS flou, sur le fond RÉEL.
         // Apple fait basculer le matériau clair ↔ sombre selon ce qui défile dessous ;
@@ -459,16 +645,21 @@ public sealed class GlassSurface : SquircleBorder
         {
             double floorFrost = RequiredFrost(backdrop.Luminance, dark);
             frostTop = Math.Max(frostTop, floorFrost);
-            frostBottom = Math.Max(frostBottom, Math.Min(1.0, floorFrost + 0.12));
+            frostMid = Math.Max(frostMid, floorFrost);
+            frostBottom = Math.Max(frostBottom, floorFrost);
         }
 
-        var baseColor = GlassTheme.MaterialBase;
-        _baseBrush = Frozen(VerticalGradient(baseColor, (byte)(frostTop * 255), (byte)(frostBottom * 255)));
+        // Trois arrêts, et les TEINTES changent avec l'alpha : blanc en haut, où la
+        // lumière entre, gris-bleu en bas, où l'épaisseur du verre l'absorbe. Un seul
+        // ton dégradé en alpha ne donne que de la transparence, pas de l'épaisseur.
+        var frost = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+        frost.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(frostTop * 255), 0xFF, 0xFF, 0xFF), 0.00));
+        frost.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(frostMid * 255), 0xF0, 0xF4, 0xFA), 0.46));
+        frost.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(frostBottom * 255), 0xCE, 0xD7, 0xE7), 1.00));
+        _baseBrush = Frozen(frost);
 
-        // Voile blanc : rgba(255,255,255, 0.10-0.18) en clair, 0.06 en sombre (règle 7).
-        byte veilTop = dark ? (byte)0x14 : (byte)0x2E;
-        byte veilBottom = dark ? (byte)0x06 : (byte)0x12;
-        _veilBrush = Frozen(VerticalGradient(Colors.White, veilTop, veilBottom));
+        // Voile blanc, désormais discret : le dégradé de givre porte déjà la lumière.
+        _veilBrush = Frozen(VerticalGradient(Colors.White, 0x12, 0x06));
 
         // Brillance : bande diagonale qui traverse le coin supérieur gauche et
         // s'éteint au milieu, plus un rappel discret en bas à droite (la lumière
@@ -480,11 +671,14 @@ public sealed class GlassSurface : SquircleBorder
         sheen.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(0x10 * refraction), 255, 255, 255), 1.00));
         _sheenBrush = Frozen(sheen);
 
-        // Épaisseur : la lumière manque en pied de plaque (règle 2.5, appliquée à
-        // l'intérieur de la surface plutôt qu'à son ombre portée).
-        var depth = new LinearGradientBrush { StartPoint = new Point(0.5, 0.55), EndPoint = new Point(0.5, 1) };
-        depth.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0.0));
-        depth.GradientStops.Add(new GradientStop(Color.FromArgb(dark ? (byte)0x24 : (byte)0x16, 0, 0, 0), 1.0));
+        // Épaisseur. J'avais mis une ombre interne en pied de plaque ; la maquette
+        // fait l'INVERSE — `0 -14px 26px rgba(255,255,255,.22) inset`, un décalage
+        // vertical négatif, donc une lueur BLANCHE qui remonte du bas. Et elle a
+        // raison : le dégradé de givre assombrit déjà le pied (#CED7E7), y ajouter du
+        // noir donnait une carte sale. La lumière rebondit dans l'épaisseur.
+        var depth = new LinearGradientBrush { StartPoint = new Point(0.5, 1), EndPoint = new Point(0.5, 0.55) };
+        depth.GradientStops.Add(new GradientStop(Color.FromArgb(0x38, 255, 255, 255), 0.0));
+        depth.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 255, 255, 255), 1.0));
         _depthBrush = Frozen(depth);
 
         _tintBrush = tint.A == 0
@@ -569,12 +763,34 @@ public sealed class GlassSurface : SquircleBorder
     private static Brush LensBrush(BackdropCapture backdrop, Size size, double zoom, double inset)
     {
         var v = backdrop.Viewport;
+
+        // La surface a pu changer de taille depuis la capture — le badge s'élargit au
+        // fil de la dictée. Le cadrage est donc RAMENÉ À L'ÉCHELLE de la surface
+        // actuelle, chaque axe indépendamment. Sans cela, la zone gagnée n'est peinte
+        // par aucune image (TileMode.None) et une arête verticale nette traverse la
+        // capsule, exactement à la largeur qu'elle avait à la capture.
+        //
+        // Piège : une première version se contentait de gonfler le facteur de zoom.
+        // Faux — le zoom est appliqué autour du centre COURANT, alors que le cadrage
+        // enregistré est centré sur l'ANCIEN centre. Agrandir un rectangle centré en
+        // 93 autour du point 184 le déporte vers la gauche : il couvrait toujours
+        // aussi mal la moitié droite, et l'arête restait, au pixel près, au même
+        // endroit. Mesuré à x = 187 pour une capture faite à 187 unités de large.
+        //
+        // Les dix unités de marge couvrent la quantification du cache de couches
+        // (§7.10.4) : les brosses ne sont reconstruites que tous les 8 unités, il faut
+        // donc de la matière d'avance. L'étirement est invisible — l'image est un flou
+        // fortement réduit, recouvert à plus de 75 % par le givre.
+        double kx = backdrop.Surface.Width > 1 ? (size.Width + 10) / backdrop.Surface.Width : 1;
+        double ky = backdrop.Surface.Height > 1 ? (size.Height + 10) / backdrop.Surface.Height : 1;
+        var scaled = new Rect(v.X * kx, v.Y * ky, v.Width * kx, v.Height * ky);
+
         double cx = size.Width / 2, cy = size.Height / 2;
         var viewport = new Rect(
-            cx + (v.X - cx) * zoom - inset,
-            cy + (v.Y - cy) * zoom - inset,
-            v.Width * zoom,
-            v.Height * zoom);
+            cx + (scaled.X - cx) * zoom - inset,
+            cy + (scaled.Y - cy) * zoom - inset,
+            scaled.Width * zoom,
+            scaled.Height * zoom);
 
         var brush = new ImageBrush(backdrop.Image)
         {
@@ -621,15 +837,24 @@ public sealed class GlassSurface : SquircleBorder
 
         bool thick = Density == GlassDensity.Thick;
         double luminance = _backdrop?.Luminance ?? 0.5;
-        double opacity = (thick ? 0.40 : 0.30) * (0.65 + 0.75 * luminance);
+        double opacity = (thick ? 0.34 : 0.27) * (0.65 + 0.75 * luminance);
 
+        // L'ombre doit rester SERRÉE, et c'est contre-intuitif : le modèle CSS utilise
+        // `0 22px 44px -16px`, dont le -16px est un SPREAD NÉGATIF qui reprend seize
+        // pixels à l'ombre — elle est donc très floue mais très contenue.
+        // DropShadowEffect n'a pas de spread : monter le flou à 32 étale un nuage
+        // sombre bien plus large, et comme le verre est AU-DESSUS de l'aura dans
+        // l'arbre visuel, ce nuage se compose PAR-DESSUS le halo et le ternit. Essayé,
+        // mesuré, annulé : le halo perdait les deux tiers de sa saturation.
+        // C'est désormais l'aura qui porte le décollement ; l'ombre ne fait plus que
+        // poser le contact, et le liseré sombre du §2.3 détache le bord.
         Effect = new DropShadowEffect
         {
             Color = Colors.Black,
             Direction = 270,
             ShadowDepth = thick ? 6 : 4,
-            BlurRadius = thick ? 34 : 24,
-            Opacity = Math.Clamp(opacity, 0.12, 0.55),
+            BlurRadius = thick ? 22 : 16,
+            Opacity = Math.Clamp(opacity, 0.10, 0.46),
             RenderingBias = RenderingBias.Performance,
         };
     }

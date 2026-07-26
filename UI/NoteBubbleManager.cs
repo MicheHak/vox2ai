@@ -37,7 +37,7 @@ public sealed class NoteBubbleManager
     /// Affiche une bulle portant le texte final. Retourne false si rien n'a pu
     /// être affiché — l'appelant retombe alors sur la notification (§7.9.1).
     /// </summary>
-    public bool Show(string text)
+    public bool Show(string text, double audioSeconds = 0)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
 
@@ -45,17 +45,28 @@ public sealed class NoteBubbleManager
         {
             EnforceCap();
 
-            var bubble = new NoteBubbleWindow(_log, _settings, _injector, text);
+            var bubble = new NoteBubbleWindow(_log, _settings, _injector, text, audioSeconds);
             bubble.Closed += (_, _) =>
             {
                 _bubbles.Remove(bubble);
                 Layout();   // reflux des bulles restantes (§7.9.6)
+                // La plus récente survivante reprend l'aura entretenue.
+                if (_bubbles.Count > 0) MakeNewest(_bubbles[^1]);
             };
 
             // Affichée à opacité 0 puis mesurée : SizeToContent="Height" ne donne
             // une ActualHeight utilisable qu'après une passe de layout.
             bubble.Show();
             bubble.UpdateLayout();
+
+            // §7.11.3 : une seule aura entretenue à l'écran — celle de la nouvelle
+            // venue. Les précédentes retombent à une lueur figée. Sans cette règle,
+            // cinq bulles ouvertes feraient tourner cinq flous en continu.
+            foreach (var older in _bubbles)
+            {
+                older.IsNewest = false;
+                older.SetLiving(false);
+            }
             _bubbles.Add(bubble);
 
             Layout();
@@ -69,6 +80,12 @@ public sealed class NoteBubbleManager
             _log.Error("Affichage d'une bulle de note impossible", ex);
             return false;
         }
+    }
+
+    private static void MakeNewest(NoteBubbleWindow bubble)
+    {
+        bubble.IsNewest = true;
+        bubble.SetLiving(true);
     }
 
     public void CloseAll()

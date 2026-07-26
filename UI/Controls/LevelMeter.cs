@@ -41,13 +41,30 @@ public sealed class LevelMeter : FrameworkElement
         if (level <= 0) return;
 
         // Règle 7.6 : la couleur ne porte pas l'information seule — la LONGUEUR de la
-        // barre est le signal ; la teinte ne fait qu'alerter sur la saturation.
-        string token = level < 0.60 ? "Glass.State.Success"
-            : level < 0.85 ? "Glass.State.Listening"
-            : "Glass.State.Speaking";
+        // barre est le signal ; la teinte ne fait qu'alerter sur la SATURATION, qui
+        // reste le seul cas où l'utilisateur doit agir. En deçà, la barre porte le
+        // dégradé violet → bleu de l'aura : le vumètre appartient visiblement à la
+        // même famille que le halo, qu'il alimente (§7.11.3).
+        Brush fill = level >= 0.85
+            ? GlassTheme.Brush("Glass.State.Speaking")
+            : MeterFill;
 
         // Jamais plus court qu'un rond : une capsule tronquée est illisible.
         double filled = Math.Max(h, w * level);
-        dc.DrawRoundedRectangle(GlassTheme.Brush(token), null, new Rect(0, 0, filled, h), radius, radius);
+        dc.DrawRoundedRectangle(fill, null, new Rect(0, 0, filled, h), radius, radius);
+    }
+
+    /// <summary>Dégradé figé — aucune allocation au rendu (§7.5). Relatif à la boîte
+    /// englobante, donc il s'étire avec le remplissage, exactement comme le
+    /// `linear-gradient(90deg, …)` de la maquette.</summary>
+    private static readonly Brush MeterFill = CreateFill();
+
+    private static Brush CreateFill()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(0x7C, 0x5C, 0xFF), Color.FromRgb(0x2E, 0xA6, 0xFF),
+            new Point(0, 0.5), new Point(1, 0.5));
+        brush.Freeze();
+        return brush;
     }
 }

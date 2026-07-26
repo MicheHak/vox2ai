@@ -13,8 +13,8 @@
         Focusable="False"
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
-        MinWidth="176"
-        MaxWidth="560"
+        MinWidth="204"
+        MaxWidth="588"
         FontFamily="{StaticResource Glass.Font}"
         Opacity="0">
     <!-- §7.2 : Focusable="False" sur la fenêtre ET tous ses enfants.
@@ -23,38 +23,95 @@
 
          §7.10.4 : surface de MATÉRIAU (couche navigation, règle 1.1). Densité
          « Thin » — petit élément, donc plus transparent et plus dynamique
-         (règle 3.1). La marge de 14 unités laisse la place à l'ombre portée et à
-         la mise à l'échelle d'apparition ; elle n'est pas décorative. -->
-    <glass:GlassSurface x:Name="Root"
-                        Density="Thin"
-                        CornerRadius="999"
-                        Margin="14"
-                        Padding="18,11"
-                        InteractiveLight="True"
-                        Focusable="False"
-                        RenderTransformOrigin="0.5,0.5"
-                        MouseLeftButtonDown="OnDragStart">
-        <glass:GlassSurface.RenderTransform>
-            <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
-        </glass:GlassSurface.RenderTransform>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Focusable="False">
-            <!-- Règle 7.6 : la couleur ne porte jamais l'information seule — la
-                 pastille est doublée du texte d'état et du vumètre. -->
-            <Ellipse x:Name="Dot" Width="10" Height="10" Margin="0,0,12,0"
-                     VerticalAlignment="Center" Focusable="False">
-                <Ellipse.Fill>
-                    <SolidColorBrush x:Name="DotBrush" Color="#9CA3AF" />
-                </Ellipse.Fill>
-            </Ellipse>
-            <controls:LevelMeter x:Name="Meter" Width="48" Height="8" Margin="0,0,12,0"
-                                 VerticalAlignment="Center" Visibility="Collapsed" />
-            <TextBlock x:Name="BadgeText"
-                       FontSize="14"
-                       FontWeight="Medium"
-                       VerticalAlignment="Center"
-                       MaxWidth="420"
-                       TextTrimming="CharacterEllipsis"
-                       Focusable="False"><Run x:Name="AccumRun" Foreground="{DynamicResource Glass.Text.Primary}" /><Run x:Name="PartialRun" Foreground="{DynamicResource Glass.Text.Secondary}" /><Run x:Name="DotsRun" Foreground="{DynamicResource Glass.Text.Secondary}" /></TextBlock>
-        </StackPanel>
-    </glass:GlassSurface>
+         (règle 3.1). La marge de 28 unités porte l'ombre portée, la mise à
+         l'échelle d'apparition ET le halo de l'aura ; elle n'est pas décorative. -->
+    <Grid Focusable="False">
+        <!-- §7.11 : l'AURA, couche d'ÉNERGIE, DERRIÈRE le verre. Elle ne fait jamais
+             partie du matériau (règle 1.2) : le verre reste achromatique, seule la
+             lumière change. Inset doit valoir EXACTEMENT le Margin de Root pour que
+             le halo épouse la capsule ; Spread reste sous Inset, faute de quoi le
+             bord de la fenêtre coupe le dégradé et l'on voit une arête droite. -->
+        <glass:AuraLayer x:Name="Aura" Inset="28" CornerRadius="999" Spread="22" />
+
+        <glass:GlassSurface x:Name="Root"
+                            Density="Thin"
+                            CornerRadius="999"
+                            Margin="28"
+                            Padding="18,11"
+                            InteractiveLight="True"
+                            Focusable="False"
+                            RenderTransformOrigin="0.5,0.5"
+                            MouseLeftButtonDown="OnDragStart">
+            <glass:GlassSurface.RenderTransform>
+                <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
+            </glass:GlassSurface.RenderTransform>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Focusable="False">
+                <!-- Règle 7.6 : la couleur ne porte jamais l'information seule — la
+                     pastille est doublée du texte d'état et du vumètre. -->
+                <Ellipse x:Name="Dot" Width="10" Height="10" Margin="0,0,12,0"
+                         VerticalAlignment="Center" Focusable="False">
+                    <Ellipse.Fill>
+                        <SolidColorBrush x:Name="DotBrush" Color="#9CA3AF" />
+                    </Ellipse.Fill>
+                </Ellipse>
+                <!-- §7.5 : égaliseur d'écoute. Quatre barres qui pulsent en décalé,
+                     reprises de la maquette (barPulse 1,05 s, retards 0/.16/.34/.5).
+                     Elles ne mesurent RIEN — le micro est ouvert mais silencieux, il
+                     n'y a rien à mesurer. Elles disent « le canal est ouvert », là où
+                     un vumètre à zéro dirait « ça ne marche pas ». Dès que la parole
+                     est détectée, elles cèdent la place au vrai vumètre. -->
+                <StackPanel x:Name="Equalizer" Orientation="Horizontal" Margin="0,0,12,0"
+                            VerticalAlignment="Center" Visibility="Collapsed" Focusable="False">
+                    <Rectangle Width="3" Height="16" Margin="0,0,3,0" RadiusX="2" RadiusY="2"
+                               Fill="{DynamicResource Glass.OnMaterial.Secondary}"
+                               RenderTransformOrigin="0.5,0.5">
+                        <Rectangle.RenderTransform><ScaleTransform x:Name="Bar0" ScaleY="0.35" /></Rectangle.RenderTransform>
+                    </Rectangle>
+                    <Rectangle Width="3" Height="16" Margin="0,0,3,0" RadiusX="2" RadiusY="2"
+                               Fill="{DynamicResource Glass.OnMaterial.Secondary}"
+                               RenderTransformOrigin="0.5,0.5">
+                        <Rectangle.RenderTransform><ScaleTransform x:Name="Bar1" ScaleY="0.35" /></Rectangle.RenderTransform>
+                    </Rectangle>
+                    <Rectangle Width="3" Height="16" Margin="0,0,3,0" RadiusX="2" RadiusY="2"
+                               Fill="{DynamicResource Glass.OnMaterial.Secondary}"
+                               RenderTransformOrigin="0.5,0.5">
+                        <Rectangle.RenderTransform><ScaleTransform x:Name="Bar2" ScaleY="0.35" /></Rectangle.RenderTransform>
+                    </Rectangle>
+                    <Rectangle Width="3" Height="16" RadiusX="2" RadiusY="2"
+                               Fill="{DynamicResource Glass.OnMaterial.Secondary}"
+                               RenderTransformOrigin="0.5,0.5">
+                        <Rectangle.RenderTransform><ScaleTransform x:Name="Bar3" ScaleY="0.35" /></Rectangle.RenderTransform>
+                    </Rectangle>
+                </StackPanel>
+
+                <controls:LevelMeter x:Name="Meter" Width="48" Height="8" Margin="0,0,12,0"
+                                     VerticalAlignment="Center" Visibility="Collapsed" />
+                <!-- §7.5 : la LARGEUR FIXE est portée par ce conteneur, pas par le
+                     TextBlock. C'est ce qui empêche la fenêtre de se redimensionner à
+                     chaque mot (le poste de coût nº 1, et la cause de l'arête dans la
+                     capsule). Le texte, lui, garde sa largeur naturelle à l'intérieur,
+                     ce qui permet au caret de rester collé au dernier mot au lieu de
+                     flotter à l'extrémité droite. -->
+                <Grid x:Name="TextArea" ClipToBounds="True" VerticalAlignment="Center" Focusable="False">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
+                        <TextBlock x:Name="BadgeText"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="268"
+                                   TextTrimming="CharacterEllipsis"
+                                   Focusable="False"><Run x:Name="HeadRun" Foreground="{DynamicResource Glass.OnMaterial.Tertiary}" /><Run x:Name="AccumRun" Foreground="{DynamicResource Glass.OnMaterial.Primary}" /><Run x:Name="PartialRun" Foreground="{DynamicResource Glass.OnMaterial.Secondary}" /><Run x:Name="DotsRun" Foreground="{DynamicResource Glass.OnMaterial.Secondary}" /></TextBlock>
+                        <!-- Caret clignotant : il dit « ça continue » là où le texte
+                             partiel peut rester figé plusieurs secondes sur un silence
+                             — seule preuve visible que la session vit encore. -->
+                        <Rectangle x:Name="Caret" Width="2" Height="15" Margin="3,0,0,0"
+                                   RadiusX="1" RadiusY="1"
+                                   VerticalAlignment="Center" Visibility="Collapsed"
+                                   Focusable="False"
+                                   Fill="{DynamicResource Glass.OnMaterial.Primary}" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </glass:GlassSurface>
+    </Grid>
 </Window>

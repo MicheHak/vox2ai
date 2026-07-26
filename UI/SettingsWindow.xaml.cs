@@ -1,8 +1,15 @@
 // UI/SettingsWindow.xaml.cs — fenêtre de paramètres (§9).
 // Application immédiate des réglages, persistance atomique via SettingsService.
+// §9.7 : la fenêtre n'a AUCUN bouton « Enregistrer » — chaque modification est écrite
+// aussitôt, et la barre d'état en accuse réception. Tous les chemins de sauvegarde
+// passent donc par Save() ci-dessous, jamais par _settings.Save() directement.
+using System.IO;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
@@ -33,6 +40,7 @@ public partial class SettingsWindow : Window
 
     private readonly DispatcherTimer _micMeterTimer;
     private readonly DispatcherTimer _micStopTimer;
+    private readonly DispatcherTimer _savedTimer;
     private CancellationTokenSource? _downloadCts;
     // true DÈS la construction (initialiseur de champ exécuté avant InitializeComponent) :
     // pendant le parse XAML, poser Minimum sur un Slider coerce sa Value (0 → Minimum) et
@@ -79,6 +87,15 @@ public partial class SettingsWindow : Window
         _micStopTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _micStopTimer.Tick += (_, _) => StopMicTest();
 
+        // §9.7 : l'accusé de réception s'efface tout seul — il informe, il n'encombre pas.
+        _savedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.4) };
+        _savedTimer.Tick += (_, _) =>
+        {
+            _savedTimer.Stop();
+            SavedText.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(400)));
+        };
+
         Recorder.HotkeyCaptured += OnHotkeyCaptured;
         _devices.DevicesChanged += OnDevicesChanged;
         _state.StateChanged += OnStateChanged;
@@ -108,43 +125,67 @@ public partial class SettingsWindow : Window
             ShowPartialBox.IsChecked = s.Transcription.ShowPartialText;
             LowMemoryBox.IsChecked = s.Transcription.LowMemoryMode;
 
+            switch (GlassEnvironment.ParseTheme(s.Appearance.Theme))   // §9.7
+            {
+                case ThemeMode.Light: ThemeLightButton.IsChecked = true; break;
+                case ThemeMode.Dark: ThemeDarkButton.IsChecked = true; break;
+                default: ThemeAutoButton.IsChecked = true; break;
+            }
+
             GlassEffectsCombo.SelectedIndex = GlassEnvironment.ParseMode(s.Appearance.GlassEffects) switch
             {
                 GlassMode.Always => 1,
                 GlassMode.Never => 2,
                 _ => 0,
             };
+            AuraBox.IsChecked = s.Appearance.Aura;
             UpdateGlassStatus();
 
             BadgeEnabledBox.IsChecked = s.Badge.Enabled;
-            OpacitySlider.Value = Math.Round(s.Badge.Opacity * 100);
-            TextSizeCombo.SelectedIndex = s.Badge.TextSize switch
+            OpacitySlider.Value = Math.Round(Math.Clamp(s.Badge.Opacity, 0.60, 1.00) * 100);
+            switch (s.Badge.TextSize)
             {
-                "Petite" => 0,
-                "Grande" => 2,
-                _ => 1,
-            };
+                case "Petite": TextSmallButton.IsChecked = true; break;
+                case "Grande": TextLargeButton.IsChecked = true; break;
+                default: TextNormalButton.IsChecked = true; break;
+            }
 
             // §7.9.7 : bulles de notes
             BubbleEnabledBox.IsChecked = s.Bubble.Enabled;
             BubbleCloseAfterUseBox.IsChecked = s.Bubble.CloseAfterUse;
-            BubbleMaxBox.Text = s.Bubble.MaxVisible.ToString();
+            BubbleMaxText.Text = s.Bubble.MaxVisible.ToString();
 
             PreserveClipboardBox.IsChecked = s.Behavior.PreserveClipboard;
-            HistoryMaxBox.Text = s.History.MaxEntries.ToString();
-            ModelDirBox.Text = SpeechEngine.Validate().ModelDir ?? SpeechEngine.ModelsRoot;
+            HistoryMaxText.Text = s.History.MaxEntries.ToString();
+            RefreshModelInfo();
 
-            DefaultModeCombo.SelectedIndex = (int)s.Transcription.DefaultMode;   // Prompt=0, Literal=1
+            // Lot 16 (§3) : mode de post-traitement
+            if (s.Transcription.DefaultMode == TranscriptionMode.Literal)
+                ModeLiteralButton.IsChecked = true;
+            else
+                ModePromptButton.IsChecked = true;
             RemoveHesitationsBox.IsChecked = s.Transcription.RemoveHesitations;
             RefreshVocabularyList();
             RefreshTechTermList();
 
             UpdateDeviceControlsForState(_state.State);
+            RefreshPreview();
         }
         finally
         {
             _initializing = false;
         }
+    }
+
+    /// <summary>Écrit les réglages ET le fait savoir (§9.7). Point de passage unique :
+    /// une sauvegarde silencieuse laisserait l'utilisateur chercher un bouton qui
+    /// n'existe pas.</summary>
+    private void Save()
+    {
+        _settings.Save();
+        SavedText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
+        _savedTimer.Stop();
+        _savedTimer.Start();
     }
 
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────
@@ -159,9 +200,9 @@ public partial class SettingsWindow : Window
             hotkey.Modifiers = modifiers;
             hotkey.VirtualKey = virtualKey;
             hotkey.Display = display;
-            _settings.Save();
+            Save();
             _hotkeyChanged();
-            HotkeyStatus.Text = $"Raccourci enregistré : {display}";
+            HotkeyStatus.Text = $"Raccourci actif dans toutes les applications : {display}";
         }
         else
         {
@@ -174,7 +215,7 @@ public partial class SettingsWindow : Window
     {
         if (_initializing) return;
         _settings.Current.Behavior.SoundFeedback = SoundFeedbackBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
     // §12.5 : vérification automatique des mises à jour (désactivable pour préserver
@@ -183,7 +224,7 @@ public partial class SettingsWindow : Window
     {
         if (_initializing) return;
         _settings.Current.Behavior.CheckForUpdates = CheckUpdatesBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
     // ─── Démarrage avec Windows (§9.2) ───────────────────────────────────────
@@ -206,7 +247,7 @@ public partial class SettingsWindow : Window
             else
                 key.DeleteValue(RunValueName, throwOnMissingValue: false);
             _settings.Current.Behavior.StartWithWindows = enable;
-            _settings.Save();
+            Save();
         }
         catch (Exception ex)
         {
@@ -223,6 +264,7 @@ public partial class SettingsWindow : Window
         => Dispatcher.BeginInvoke(new Action(() =>
         {
             UpdateDeviceControlsForState(e.To);
+            UpdateStatusBar(e.To);
             if (e.To is AppState.Listening or AppState.Speaking)
                 StopMicTest(stopCapture: false);   // la session a repris la capture
         }));
@@ -234,6 +276,27 @@ public partial class SettingsWindow : Window
         DeviceCombo.ToolTip = idle ? null : "Terminez la dictée en cours pour changer de micro";
         MicTestButton.IsEnabled = idle;
         RedownloadButton.IsEnabled = idle && _downloadCts is null;
+    }
+
+    /// <summary>§9.7 : la barre d'état dit ce que fait le moteur ET rappelle que rien
+    /// ne quitte la machine — c'est la promesse centrale du produit (§1.1), elle mérite
+    /// d'être visible en permanence plutôt qu'écrite une fois dans un « À propos ».</summary>
+    private void UpdateStatusBar(AppState state)
+    {
+        (string token, string text) = state switch
+        {
+            AppState.Loading => ("Glass.State.Processing", "Chargement du modèle…"),
+            AppState.Listening => ("Glass.State.Listening", "À l'écoute — micro ouvert"),
+            AppState.Speaking => ("Glass.State.Speaking", "Dictée en cours"),
+            AppState.Processing => ("Glass.State.Processing", "Décodage en cours…"),
+            AppState.Injecting => ("Glass.State.Success", "Insertion du texte…"),
+            AppState.Error => ("Glass.State.Error", _engine.LoadFailureMessage ?? "Erreur — voir le journal"),
+            _ => _engine.IsLoaded
+                ? ("Glass.State.Success", "Modèle chargé — tout est traité localement")
+                : ("Glass.State.Idle", "Modèle non chargé"),
+        };
+        StatusDot.Fill = TryFindResource(token) as Brush;
+        StatusText.Text = text;
     }
 
     private void RefreshDevices()
@@ -273,7 +336,7 @@ public partial class SettingsWindow : Window
         var audio = _settings.Current.Audio;
         audio.DeviceId = info?.Id;
         audio.DeviceName = info?.FriendlyName;
-        _settings.Save();
+        Save();
         _log.Info(info is null
             ? "Périphérique sélectionné : défaut Windows"
             : $"Périphérique sélectionné : {info.FriendlyName}");
@@ -350,10 +413,26 @@ public partial class SettingsWindow : Window
         s.Transcription.FinalThreads = (int)ThreadsSlider.Value;
         s.Transcription.ShowPartialText = ShowPartialBox.IsChecked == true;
         s.Transcription.LowMemoryMode = LowMemoryBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
-    // ─── Badge (§9.4) ────────────────────────────────────────────────────────
+    // ─── Apparence (§9.4, §9.7) ──────────────────────────────────────────────
+
+    /// <summary>§9.7 : thème des fenêtres classiques. Windows ne sait pas le régler par
+    /// application ; le badge et les bulles gardent leur matériau clair (§7.10.11).</summary>
+    private void OnThemeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        string value = ThemeLightButton.IsChecked == true ? "Clair"
+            : ThemeDarkButton.IsChecked == true ? "Sombre"
+            : "Auto";
+        _settings.Current.Appearance.Theme = value;
+        Save();
+
+        GlassEnvironment.SetTheme(GlassEnvironment.ParseTheme(value));
+        _log.Info($"Apparence : {GlassEnvironment.Describe()}");
+    }
 
     /// <summary>§7.10.6 : effets de verre — automatique, forcés ou désactivés.</summary>
     private void OnGlassEffectsChanged(object sender, SelectionChangedEventArgs e)
@@ -367,10 +446,26 @@ public partial class SettingsWindow : Window
             _ => "Auto",
         };
         _settings.Current.Appearance.GlassEffects = value;
-        _settings.Save();
+        Save();
 
         GlassEnvironment.SetMode(GlassEnvironment.ParseMode(value));
         UpdateGlassStatus();
+        RefreshPreview();
+        _log.Info($"Apparence : {GlassEnvironment.Describe()}");
+    }
+
+    /// <summary>§7.11 : aura d'énergie — indépendante du verre.</summary>
+    private void OnAuraChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AuraBox.IsChecked == true;
+        _settings.Current.Appearance.Aura = enabled;
+        Save();
+
+        GlassEnvironment.SetAura(enabled);
+        UpdateGlassStatus();
+        RefreshPreview();
         _log.Info($"Apparence : {GlassEnvironment.Describe()}");
     }
 
@@ -395,17 +490,52 @@ public partial class SettingsWindow : Window
         var badge = _settings.Current.Badge;
         badge.Enabled = BadgeEnabledBox.IsChecked == true;
         badge.Opacity = OpacitySlider.Value / 100.0;
-        badge.TextSize = TextSizeCombo.SelectedIndex switch
-        {
-            0 => "Petite",
-            2 => "Grande",
-            _ => "Normal",
-        };
-        _settings.Save();
+        badge.TextSize = TextSmallButton.IsChecked == true ? "Petite"
+            : TextLargeButton.IsChecked == true ? "Grande"
+            : "Normal";
+        Save();
         _badge.RefreshAppearance();
+        RefreshPreview();
     }
 
     private void OnResetPositionClick(object sender, RoutedEventArgs e) => _badge.ResetPosition();
+
+    // ─── Aperçu du badge (§9.7) ──────────────────────────────────────────────
+    // Le seul matériau de la fenêtre, et il ne coûte rien au repos : l'horloge de
+    // l'AuraLayer s'arrête d'elle-même dès que l'énergie retombe (§7.11.4). On la
+    // coupe donc simplement en quittant l'onglet.
+
+    private void RefreshPreview()
+    {
+        var badge = _settings.Current.Badge;
+        PreviewGlass.MaterialOpacity = Math.Clamp(badge.Opacity, 0.60, 1.00);
+        PreviewText.FontSize = badge.TextSize switch
+        {
+            "Petite" => 12.0,
+            "Grande" => 16.0,
+            _ => 14.0,
+        };
+
+        var palette = GlassTheme.AuraListening;
+        PreviewAura.SetPalette(palette.Colors);
+        PreviewAura.Speed = palette.Speed;
+        PreviewGlass.SetAura(palette.Primary, palette.Secondary,
+            IsPreviewVisible ? palette.Energy : 0, palette.Speed);
+        PreviewAura.Glow(IsPreviewVisible ? palette.Energy : 0);
+    }
+
+    /// <summary>L'aperçu ne vit que pendant que l'onglet Apparence est affiché.</summary>
+    private bool IsPreviewVisible =>
+        AuraBox.IsChecked == true && Tabs.SelectedIndex == 3 && IsVisible;
+
+    private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Le TabControl relaie les SelectionChanged de ses descendants (les ComboBox
+        // de la page) : ne réagir qu'aux siens.
+        if (!ReferenceEquals(e.OriginalSource, Tabs)) return;
+        if (_initializing) return;
+        RefreshPreview();
+    }
 
     // ─── Bulles de notes (§7.9.7) ────────────────────────────────────────────
 
@@ -415,18 +545,22 @@ public partial class SettingsWindow : Window
         var bubble = _settings.Current.Bubble;
         bubble.Enabled = BubbleEnabledBox.IsChecked == true;
         bubble.CloseAfterUse = BubbleCloseAfterUseBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
-    private void OnBubbleMaxChanged(object sender, RoutedEventArgs e)
+    /// <summary>Pas-à-pas (§9.7) : borné à la source, donc plus rien à valider ni à
+    /// corriger après coup — l'ancien champ de saisie acceptait « 0 » puis le
+    /// remplaçait sous les doigts de l'utilisateur.</summary>
+    private void OnBubbleMaxStep(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
         var bubble = _settings.Current.Bubble;
-        if (int.TryParse(BubbleMaxBox.Text, out int max))
-            bubble.MaxVisible = Math.Clamp(max, 1, 12);   // §7.9.6
-        BubbleMaxBox.Text = bubble.MaxVisible.ToString();
-        _settings.Save();
+        bubble.MaxVisible = Math.Clamp(bubble.MaxVisible + StepOf(sender), 1, 12);   // §7.9.6
+        BubbleMaxText.Text = bubble.MaxVisible.ToString();
+        Save();
     }
+
+    private static int StepOf(object sender)
+        => sender is FrameworkElement { Tag: string tag } && int.TryParse(tag, out int step) ? step : 0;
 
     // ─── Post-traitement : mode + hésitations (lot 16, §3/§A3) ───────────────
 
@@ -434,34 +568,47 @@ public partial class SettingsWindow : Window
     {
         if (_initializing) return;
         var t = _settings.Current.Transcription;
-        // DefaultModeCombo : index 0 = Prompt, 1 = Littéral (aligné sur l'enum).
-        t.DefaultMode = DefaultModeCombo.SelectedIndex == 1
+        t.DefaultMode = ModeLiteralButton.IsChecked == true
             ? TranscriptionMode.Literal
             : TranscriptionMode.Prompt;
         t.RemoveHesitations = RemoveHesitationsBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
     // ─── Vocabulaire (§9.6) ──────────────────────────────────────────────────
 
     private void RefreshVocabularyList()
     {
-        VocabList.Items.Clear();
-        foreach (var rule in _settings.Current.Vocabulary.Rules)
-            VocabList.Items.Add(new ListBoxItem { Content = $"{rule.From}  →  {rule.To}", Tag = rule });
+        var rules = _settings.Current.Vocabulary.Rules;
+        // VocabularyRule n'est pas observable : on réaffecte la source, la liste est
+        // courte et l'opération n'a lieu qu'à l'ajout ou au retrait.
+        VocabItems.ItemsSource = null;
+        VocabItems.ItemsSource = new List<VocabularyRule>(rules);
+        VocabEmpty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnVocabKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnVocabAddClick(sender, e);
     }
 
     private void OnVocabAddClick(object sender, RoutedEventArgs e)
     {
         var from = VocabFromBox.Text.Trim();
         var to = VocabToBox.Text.Trim();
-        if (from.Length == 0 || to.Length == 0) return;
+        if (from.Length == 0 || to.Length == 0)
+        {
+            (from.Length == 0 ? VocabFromBox : VocabToBox).Focus();
+            return;
+        }
 
         var rules = _settings.Current.Vocabulary.Rules;
         // une seule règle par mot source : la nouvelle remplace l'ancienne
         rules.RemoveAll(r => string.Equals(r.From, from, StringComparison.OrdinalIgnoreCase));
         rules.Add(new VocabularyRule { From = from, To = to });
-        _settings.Save();
+        Save();
         RefreshVocabularyList();
         VocabFromBox.Clear();
         VocabToBox.Clear();
@@ -470,9 +617,9 @@ public partial class SettingsWindow : Window
 
     private void OnVocabRemoveClick(object sender, RoutedEventArgs e)
     {
-        if ((VocabList.SelectedItem as ListBoxItem)?.Tag is not VocabularyRule rule) return;
+        if ((sender as FrameworkElement)?.Tag is not VocabularyRule rule) return;
         _settings.Current.Vocabulary.Rules.Remove(rule);
-        _settings.Save();
+        Save();
         RefreshVocabularyList();
     }
 
@@ -480,21 +627,52 @@ public partial class SettingsWindow : Window
 
     private void RefreshTechTermList()
     {
-        TechTermList.Items.Clear();
-        foreach (var term in _settings.Current.Vocabulary.TechnicalTerms)
-            TechTermList.Items.Add(new ListBoxItem { Content = term, Tag = term });
+        var terms = _settings.Current.Vocabulary.TechnicalTerms;
+        TechTermItems.ItemsSource = null;
+        TechTermItems.ItemsSource = new List<string>(terms);
+        TechTermEmpty.Visibility = terms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Une zone défilante imbriquée AVALE la molette : arrivée en butée, WPF
+    /// ne repasse pas l'événement au parent et la page semble bloquée. Correctif
+    /// classique — on relaie soi-même une fois la butée atteinte.</summary>
+    private void OnInnerScroll(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer inner) return;
+        bool atTop = e.Delta > 0 && inner.VerticalOffset <= 0;
+        bool atBottom = e.Delta < 0 && inner.VerticalOffset >= inner.ScrollableHeight;
+        if (!atTop && !atBottom) return;
+
+        e.Handled = true;
+        if (VisualTreeHelper.GetParent(inner) is UIElement parent)
+            parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            {
+                RoutedEvent = MouseWheelEvent,
+                Source = inner,
+            });
+    }
+
+    private void OnTechTermKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnTechTermAddClick(sender, e);
     }
 
     private void OnTechTermAddClick(object sender, RoutedEventArgs e)
     {
         var term = TechTermBox.Text.Trim();
-        if (term.Length == 0) return;
+        if (term.Length == 0)
+        {
+            TechTermBox.Focus();
+            return;
+        }
 
         var terms = _settings.Current.Vocabulary.TechnicalTerms;
         // un seul exemplaire par terme (insensible à la casse) : le nouveau remplace l'ancien
         terms.RemoveAll(t => string.Equals(t, term, StringComparison.OrdinalIgnoreCase));
         terms.Add(term);
-        _settings.Save();
+        Save();
         RefreshTechTermList();
         TechTermBox.Clear();
         TechTermBox.Focus();
@@ -502,10 +680,10 @@ public partial class SettingsWindow : Window
 
     private void OnTechTermRemoveClick(object sender, RoutedEventArgs e)
     {
-        if ((TechTermList.SelectedItem as ListBoxItem)?.Tag is not string term) return;
+        if ((sender as FrameworkElement)?.Tag is not string term) return;
         _settings.Current.Vocabulary.TechnicalTerms.RemoveAll(
             t => string.Equals(t, term, StringComparison.OrdinalIgnoreCase));
-        _settings.Save();
+        Save();
         RefreshTechTermList();
     }
 
@@ -515,18 +693,15 @@ public partial class SettingsWindow : Window
     {
         if (_initializing) return;
         _settings.Current.Behavior.PreserveClipboard = PreserveClipboardBox.IsChecked == true;
-        _settings.Save();
+        Save();
     }
 
-    private void OnHistoryMaxChanged(object sender, RoutedEventArgs e)
+    private void OnHistoryMaxStep(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
-        if (int.TryParse(HistoryMaxBox.Text, out int value))
-        {
-            _settings.Current.History.MaxEntries = Math.Clamp(value, 1, 10_000);
-            _settings.Save();
-        }
-        HistoryMaxBox.Text = _settings.Current.History.MaxEntries.ToString();
+        var history = _settings.Current.History;
+        history.MaxEntries = Math.Clamp(history.MaxEntries + StepOf(sender), 25, 1000);
+        HistoryMaxText.Text = history.MaxEntries.ToString();
+        Save();
     }
 
     private void OnClearHistoryClick(object sender, RoutedEventArgs e)
@@ -537,10 +712,41 @@ public partial class SettingsWindow : Window
     }
 
     private void OnOpenModelDirClick(object sender, RoutedEventArgs e)
-        => TryOpenFolder(ModelDirBox.Text);
+        => TryOpenFolder(ModelDirText.Text);
 
     private void OnOpenLogsClick(object sender, RoutedEventArgs e)
         => TryOpenFolder(_log.LogDirectory);
+
+    /// <summary>Chemin du modèle + poids et date d'installation (§9.5). Le calcul de
+    /// taille parcourt le dossier : il part sur un thread de travail, la fenêtre ne
+    /// doit jamais attendre un disque.</summary>
+    private void RefreshModelInfo()
+    {
+        string dir = SpeechEngine.Validate().ModelDir ?? SpeechEngine.ModelsRoot;
+        ModelDirText.Text = dir;
+        ModelDirText.ToolTip = dir;
+        ModelInfoText.Text = "Parakeet TDT 0.6B v3 int8 · sherpa-onnx";
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var info = new DirectoryInfo(dir);
+                if (!info.Exists)
+                    return "Modèle absent — utilisez « Retélécharger le modèle… ».";
+                long bytes = info.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+                return $"Parakeet TDT 0.6B v3 int8 · sherpa-onnx · {bytes / 1024 / 1024} Mo · " +
+                       $"installé le {info.CreationTime:d MMMM yyyy}";
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Lecture du dossier du modèle impossible : {ex.Message}");
+                return "Parakeet TDT 0.6B v3 int8 · sherpa-onnx";
+            }
+        }).ContinueWith(t => ModelInfoText.Text = t.Result,
+            CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.FromCurrentSynchronizationContext());
+    }
 
     private void TryOpenFolder(string path)
     {
@@ -616,7 +822,7 @@ public partial class SettingsWindow : Window
         RedownloadCancelButton.IsEnabled = false;
         DownloadProgress.Visibility = Visibility.Collapsed;
         UpdateDeviceControlsForState(_state.State);
-        ModelDirBox.Text = SpeechEngine.Validate().ModelDir ?? SpeechEngine.ModelsRoot;
+        RefreshModelInfo();
     }
 
     private void OnRedownloadCancelClick(object sender, RoutedEventArgs e)
@@ -635,26 +841,38 @@ public partial class SettingsWindow : Window
         base.OnSourceInitialized(e);
         ApplyBackdrop();
         GlassEnvironment.Changed += OnAppearanceChanged;
+        UpdateStatusBar(_state.State);
+        RefreshPreview();
     }
 
     private void ApplyBackdrop()
     {
         if (WindowBackdrop.TryApply(this, WindowBackdrop.Kind.Transient))
         {
-            Root.Background = TryFindResource("Glass.Window.Scrim") as System.Windows.Media.Brush;
+            Root.Background = TryFindResource("Glass.Window.Scrim") as Brush;
             return;
         }
         // Repli — ou retour au repli si la transparence vient d'être coupée alors que
         // le backdrop était actif : sans ça, la fenêtre resterait un trou transparent.
-        Background = TryFindResource("Glass.Window.Solid") as System.Windows.Media.Brush;
+        Background = TryFindResource("Glass.Window.Solid") as Brush;
         Root.Background = null;
     }
 
-    private void OnAppearanceChanged(object? sender, EventArgs e) => ApplyBackdrop();
+    private void OnAppearanceChanged(object? sender, EventArgs e)
+    {
+        ApplyBackdrop();
+        UpdateGlassStatus();
+        RefreshPreview();
+    }
 
     protected override void OnClosed(EventArgs e)
     {
         StopMicTest();
+        _savedTimer.Stop();
+        // L'aperçu tourne à 20 Hz tant qu'il a de l'énergie : le couper explicitement,
+        // la fenêtre n'est plus là pour le faire (§7.11.4).
+        PreviewAura.Glow(0, 0);
+        PreviewGlass.FadeAura(0);
         _downloadCts?.Cancel();
         Recorder.HotkeyCaptured -= OnHotkeyCaptured;
         _devices.DevicesChanged -= OnDevicesChanged;

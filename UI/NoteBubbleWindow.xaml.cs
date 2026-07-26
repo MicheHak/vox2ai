@@ -25,7 +25,7 @@ public partial class NoteBubbleWindow : Window
     /// marge de mise à l'échelle, §7.10.4). Le gestionnaire d'empilement doit la
     /// retirer de ses calculs, sinon les bulles paraissent séparées de 40 unités
     /// au lieu de 16 (§7.9.6). Doit rester égale au Margin de Root dans le XAML.</summary>
-    internal const double ShadowInset = 16;
+    internal const double ShadowInset = 28;
 
     private readonly Logger _log;
     private readonly SettingsService _settings;
@@ -37,7 +37,8 @@ public partial class NoteBubbleWindow : Window
     private bool _dragArmed;
     private bool _closing;
 
-    public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector, string text)
+    public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
+        string text, double audioSeconds = 0)
     {
         InitializeComponent();
         _log = log;
@@ -48,11 +49,16 @@ public partial class NoteBubbleWindow : Window
         NoteText.Text = text.Length > DisplayMaxChars ? text[..DisplayMaxChars] + "…" : text;
         NoteText.ToolTip = text.Length > DisplayMaxChars ? text : null;
 
-        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+        // §7.9.7 : durée de la dictée d'origine. Chiffres tabulaires impossibles sur
+        // un TextBlock WPF sans police à variantes — le format à une décimale suffit
+        // à garder une largeur stable.
+        DurationText.Text = audioSeconds > 0 ? $"{audioSeconds:0.0} s" : "";
+
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
         _statusTimer.Tick += (_, _) =>
         {
             _statusTimer.Stop();
-            StatusText.Visibility = Visibility.Collapsed;
+            HideToast();
         };
     }
 
@@ -85,14 +91,59 @@ public partial class NoteBubbleWindow : Window
         // §7.10.9 : la bulle arrive comme une goutte — le contour ondule puis se
         // stabilise. Ensuite, elle ne s'anime plus qu'au survol (coût maîtrisé).
         Root.Ripple(2.6, 1700);
+        // §7.11 : et elle arrive avec son énergie — front franc, puis elle se pose sur
+        // son intensité de croisière. Dans la maquette la carte respire en permanence
+        // (`auraBreathe 7s infinite`) ; c'est ce qui la fait exister à l'écran.
+        SetAura(GlassTheme.AuraNote.Energy, 260);
+        Aura.Level = 0;
         AnimateScale(0.92, 1.0, 420);
     }
+
+    // ─── Aura (§7.11) ────────────────────────────────────────────────────────
+
+    /// <summary>§7.11.3 : intensité de croisière d'une bulle au repos. Volontairement
+    /// sous l'énergie d'arrivée — la carte respire, elle ne réclame pas l'attention.</summary>
+    private const double RestingAura = 0.44;
+
+    /// <summary>
+    /// §7.11.3 : contrairement au badge, une bulle est PERSISTANTE — son aura tourne
+    /// donc indéfiniment. Le coût (~4 % d'un cœur par couche animée) impose une règle :
+    /// seule la bulle la PLUS RÉCENTE respire. Les précédentes gardent le matériau et
+    /// le halo, mais figés à faible intensité, et se réveillent au survol.
+    /// C'est aussi juste visuellement : c'est celle qui vient d'arriver qu'on regarde.
+    /// </summary>
+    public void SetLiving(bool living)
+    {
+        if (_closing) return;
+        SetAura(living ? RestingAura : 0.16, 520);
+    }
+
+    private void SetAura(double energy, double milliseconds)
+    {
+        var p = GlassTheme.AuraNote;
+        Aura.SetPalette(p.Colors);
+        Aura.Speed = p.Speed;
+        Aura.Glow(energy, milliseconds);
+        Root.SetAura(p.Primary, p.Secondary, energy, p.Speed, milliseconds);
+    }
+
+    /// <summary>Le survol réveille l'énergie : la bulle indique qu'elle répond,
+    /// même quand elle n'est plus la plus récente.</summary>
+    private void OnSurfaceEnter(object sender, MouseEventArgs e) => SetAura(0.78, 320);
+
+    private void OnSurfaceLeave(object sender, MouseEventArgs e)
+        => SetAura(IsNewest ? RestingAura : 0.16, 620);
+
+    /// <summary>Positionné par le gestionnaire : la dernière bulle créée respire.</summary>
+    public bool IsNewest { get; set; } = true;
 
     /// <summary>Fermeture. Idempotente : plusieurs gestes peuvent la déclencher.</summary>
     public void Dismiss()
     {
         if (_closing) return;
         _closing = true;
+        Aura.Glow(0, 190);
+        Root.FadeAura(190);
         var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(190));
         fade.Completed += (_, _) => Close();
         BeginAnimation(OpacityProperty, fade);
@@ -246,12 +297,27 @@ public partial class NoteBubbleWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Dismiss();
 
+    /// <summary>§7.9.7 : retour d'action en pastille superposée. Elle ne prend pas de
+    /// place dans le flux, donc la bulle ne change pas de hauteur et la pile ne
+    /// reflue pas à chaque clic.</summary>
     private void ShowStatus(string message)
     {
-        StatusText.Text = message;
-        StatusText.Visibility = Visibility.Visible;
+        ToastText.Text = message;
+        Toast.Visibility = Visibility.Visible;
+        Toast.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)));
         _statusTimer.Stop();
         _statusTimer.Start();
+    }
+
+    private void HideToast()
+    {
+        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
+        fade.Completed += (_, _) =>
+        {
+            if (Toast.Opacity < 0.05) Toast.Visibility = Visibility.Collapsed;
+        };
+        Toast.BeginAnimation(OpacityProperty, fade);
     }
 
     protected override void OnClosed(EventArgs e)
