@@ -38,8 +38,7 @@ public partial class SettingsWindow : Window
     private readonly ModelDownloader _downloader;
     private readonly CredentialStore _credentials;
     private readonly AiRewriteService _ai;
-    private readonly McpCredentialStore _mcpTokens;   // §10.5, lot 19
-    private readonly McpActionService _actions;       // §7.14, lot 19
+    private readonly ActionService _actions;          // §7.14, lot 19
     private readonly Action _hotkeyChanged;
 
     private readonly DispatcherTimer _micMeterTimer;
@@ -67,8 +66,7 @@ public partial class SettingsWindow : Window
         ModelDownloader downloader,
         CredentialStore credentials,
         AiRewriteService ai,
-        McpCredentialStore mcpTokens,
-        McpActionService actions,
+        ActionService actions,
         Action hotkeyChanged)
     {
         InitializeComponent();
@@ -85,7 +83,6 @@ public partial class SettingsWindow : Window
         _downloader = downloader;
         _credentials = credentials;
         _ai = ai;
-        _mcpTokens = mcpTokens;
         _actions = actions;
         _hotkeyChanged = hotkeyChanged;
 
@@ -196,10 +193,15 @@ public partial class SettingsWindow : Window
             SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0");
             RefreshSelectionRewriteUi();
 
-            // Lot 19 (§7.14, §9.9) : actions MCP
+            // Lot 19 (§7.14, §9.9) : actions déléguées à Claude Code. La liste des
+            // connecteurs vient d'un PROCESSUS EXTERNE : elle ne peut pas être connue à
+            // la construction. L'onglet s'ouvre donc sur l'état « détection en cours »
+            // et se remplit dès que `claude mcp list` a répondu — plutôt que de bloquer
+            // l'ouverture de la fenêtre une seconde ou deux.
             ActionsEnabledBox.IsChecked = s.Actions.Enabled;
-            _selectedServer = s.Actions.Servers.Count > 0 ? 0 : -1;
             RefreshActionsUi();
+            Dispatcher.BeginInvoke(new Action(async () => await RefreshServersAsync(announce: false)),
+                DispatcherPriority.Background);
 
             UpdateDeviceControlsForState(_state.State);
             RefreshPreview();
@@ -456,40 +458,63 @@ public partial class SettingsWindow : Window
         Save();
     }
 
-    // ─── Actions MCP (§7.14, §9.9, lot 19) ───────────────────────────────────
+    // ─── Actions (§7.14, §9.9, lot 19) ───────────────────────────────────────
 
-    /// <summary>Index du serveur en cours d'édition, ou -1. Les serveurs sont peu
-    /// nombreux : un simple index vaut mieux qu'un modèle de vue.</summary>
-    private int _selectedServer = -1;
+    /// <summary>Serveurs vus par Claude Code au dernier rafraîchissement (§7.14.3).
+    /// Ce registre n'est PAS le nôtre : il n'est ni persisté, ni modifiable ici.</summary>
+    private IReadOnlyList<McpServerStatus> _agentServers = Array.Empty<McpServerStatus>();
 
-    private McpServerConfig? SelectedServer =>
-        _selectedServer >= 0 && _selectedServer < _settings.Current.Actions.Servers.Count
-            ? _settings.Current.Actions.Servers[_selectedServer]
-            : null;
+    /// <summary>Nom du connecteur en cours d'édition, ou null. Un nom plutôt qu'un index :
+    /// la liste vient d'un processus externe et peut changer d'ordre entre deux
+    /// rafraîchissements.</summary>
+    private string? _selectedServer;
+
+    private bool _busyWithAgent;
+
+    private McpServerStatus? SelectedStatus =>
+        _selectedServer is null ? null
+            : _agentServers.FirstOrDefault(s => s.Name == _selectedServer);
+
+    /// <summary>Les droits enregistrés pour le connecteur sélectionné, créés à la
+    /// demande — un connecteur qu'on n'a jamais touché n'encombre pas settings.json.</summary>
+    private McpServerPermissions? SelectedPermissions(bool create = false)
+    {
+        if (_selectedServer is null) return null;
+        var existing = _settings.Current.Actions.Find(_selectedServer);
+        if (existing is not null || !create) return existing;
+        var added = new McpServerPermissions { Name = _selectedServer };
+        _settings.Current.Actions.Servers.Add(added);
+        return added;
+    }
 
     private void RefreshActionsUi()
     {
         var actions = _settings.Current.Actions;
         bool bubbles = _settings.Current.Bubble.Enabled;
+        bool installed = _actions.Agent.IsInstalled;
+        bool anyTool = actions.Servers.Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0);
+
+        AgentStatusText.Text = installed
+            ? "Claude Code est détecté sur ce poste. VoxLocal l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA."
+            : "Claude Code est introuvable sur ce poste. Les actions en dépendent : installez-le, puis cliquez sur « Actualiser ».";
 
         // §0 du plan, défaut appliqué : la confirmation d'une action n'a AUCUNE autre
         // surface possible qu'une bulle — une fenêtre WS_EX_NOACTIVATE ne prend jamais
         // le focus clavier (§7.9.3). Sans bulles, pas d'actions.
         //
         // L'interrupteur est GRISÉ tant qu'il ne peut rien produire, plutôt que
-        // cliquable-puis-refusé : la première version rebondissait en silence (le
-        // message d'explication vivait dans l'éditeur de serveur, replié tant qu'aucun
-        // serveur n'existe — donc invisible au moment précis où il servait).
-        bool usable = bubbles && actions.Servers.Count > 0;
+        // cliquable-puis-refusé (Annexe D 81) : la raison vit dans SA légende, toujours
+        // visible, et non dans un panneau qui pourrait être replié.
+        bool usable = bubbles && installed && anyTool;
         ActionsEnabledBox.IsEnabled = usable;
         ActionsEnabledHint.Text = !bubbles
             ? "Les actions nécessitent les bulles de notes : c'est là que se confirme une opération. Réactivez-les dans Apparence."
-            : actions.Servers.Count == 0
-                ? "Ajoutez d'abord un serveur ci-dessous : sans lui, il n'y a rien à activer."
-                : !actions.Enabled
-                    ? "Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible."
-                    : !_credentials.HasKey
-                        ? "Renseignez une clé API dans Paramètres → IA : les actions passent par le même compte Anthropic."
+            : !installed
+                ? "Claude Code doit être installé sur ce poste : c'est lui qui porte vos connecteurs."
+                : !anyTool
+                    ? "Autorisez d'abord au moins un outil ci-dessous : sans lui, il n'y a rien à activer."
+                    : !actions.Enabled
+                        ? "Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible."
                         : "Dictez une demande depuis une bulle, confirmez, VoxLocal exécute.";
 
         RefreshServerSelector();
@@ -498,25 +523,30 @@ public partial class SettingsWindow : Window
 
     private void RefreshServerSelector()
     {
-        var servers = _settings.Current.Actions.Servers;
         ServerSelector.Children.Clear();
-        ServerTrack.Visibility = servers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoServerHint.Visibility = servers.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool any = _agentServers.Count > 0;
+        ServerTrack.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        NoServerHint.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        NoServerHint.Text = _actions.Agent.IsInstalled
+            ? "Aucun connecteur détecté — cliquez sur « Actualiser », ou ajoutez-en un dans Claude Code."
+            : "Claude Code n'étant pas détecté, aucun connecteur n'est listé.";
 
-        for (int i = 0; i < servers.Count; i++)
+        foreach (var server in _agentServers)
         {
-            int index = i;
+            string name = server.Name;
             var segment = new RadioButton
             {
                 Style = (Style)FindResource("Glass.Segment"),
-                Content = servers[i].Name,
+                // §7.14.3 : l'état est rendu TEL QUEL, jamais masqué — un connecteur
+                // inutilisable doit se voir, avec la manœuvre à faire.
+                Content = server.IsUsable ? name : $"{name} · {server.State.ToLowerInvariant()}",
                 GroupName = "McpServers",
-                IsChecked = i == _selectedServer,
+                IsChecked = name == _selectedServer,
             };
             segment.Checked += (_, _) =>
             {
-                if (_selectedServer == index) return;
-                _selectedServer = index;
+                if (_selectedServer == name) return;
+                _selectedServer = name;
                 RefreshServerEditor();
             };
             ServerSelector.Children.Add(segment);
@@ -525,67 +555,72 @@ public partial class SettingsWindow : Window
 
     private void RefreshServerEditor()
     {
-        var server = SelectedServer;
-        ServerEditor.Visibility = server is null ? Visibility.Collapsed : Visibility.Visible;
-        if (server is null) return;
+        var status = SelectedStatus;
+        if (status is null)
+        {
+            ServerEditor.Visibility = Visibility.Collapsed;
+            return;
+        }
 
-        ServerNameBox.Text = server.Name;
-        ServerUrlBox.Text = server.Url;
+        ServerEditor.Visibility = Visibility.Visible;
+        ServerTitle.Text = status.Name;
+        ServerStateText.Text = status.Hint is null
+            ? $"État : {status.State}."
+            : $"État : {status.State}. {status.Hint}";
 
-        // §10.5 : TryLoad DÉCHIFFRE — « le fichier existe » ne suffit pas à dire qu'un
-        // jeton est utilisable sous cette session Windows.
-        var token = _mcpTokens.TryLoad(server.Name);
-        ServerTokenBox.Text = token is null ? "" : McpCredentialStore.Mask(token);
-        ServerTokenBox.IsReadOnly = token is not null;
-        ServerTokenButton.Content = token is null ? "Enregistrer" : "Modifier";
-        TestServerButton.IsEnabled = token is not null;
+        var permissions = SelectedPermissions();
+        int known = permissions?.KnownTools.Count ?? 0;
+        DiscoverToolsButton.IsEnabled = status.IsUsable && !_busyWithAgent;
+        DiscoverToolsButton.Content = known > 0 ? "Redécouvrir les outils" : "Découvrir les outils";
+        ClearToolsButton.IsEnabled = known > 0 && !_busyWithAgent;
+        ClearToolsButton.Visibility = known > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         RefreshToolList();
     }
 
-    /// <summary>§9.9 : un outil = un sélecteur segmenté Aucun / Lecture / Écriture.
-    /// « Aucun » est le défaut et signifie inappelable — dans les deux appels.</summary>
     private void RefreshToolList()
     {
         ToolList.Children.Clear();
-        var server = SelectedServer;
-        if (server is null) return;
+        var permissions = SelectedPermissions();
+        var status = SelectedStatus;
 
-        var names = new List<string>();
-        names.AddRange(server.ReadTools);
-        names.AddRange(server.WriteTools.Where(t => !names.Contains(t)));
-        foreach (var discovered in _discoveredTools.Where(t => !names.Contains(t.Name)))
-            names.Add(discovered.Name);
-
-        if (names.Count == 0)
+        if (permissions is null || permissions.KnownTools.Count == 0)
         {
             ToolList.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("Glass.Caption"),
-                Text = "Aucun outil connu — utilisez « Tester la connexion ».",
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 620,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Text = status?.IsUsable == true
+                    ? "Aucun outil connu pour ce connecteur. « Découvrir les outils » interroge Claude Code une fois pour établir la liste."
+                    : "Ce connecteur n'est pas utilisable en l'état : ses outils ne peuvent pas être découverts.",
             });
             return;
         }
 
-        foreach (var name in names)
-            ToolList.Children.Add(BuildToolRow(server, name));
+        foreach (var tool in permissions.KnownTools)
+            ToolList.Children.Add(BuildToolRow(permissions, tool));
     }
 
-    private UIElement BuildToolRow(McpServerConfig server, string toolName)
+    private UIElement BuildToolRow(McpServerPermissions server, McpKnownTool tool)
     {
         var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-        labels.Children.Add(new TextBlock { Text = toolName, TextTrimming = TextTrimming.CharacterEllipsis });
-        var description = _discoveredTools.FirstOrDefault(t => t.Name == toolName)?.Description;
-        if (!string.IsNullOrWhiteSpace(description))
+        labels.Children.Add(new TextBlock
+        {
+            Text = ActionService.ShortName(tool.Name),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        if (tool.Description.Length > 0)
         {
             labels.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("Glass.Caption"),
-                Text = description,
+                Text = tool.Description,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 2, 0, 0),
             });
@@ -595,14 +630,14 @@ public partial class SettingsWindow : Window
 
         var track = new Glass.SquircleBorder { Style = (Style)FindResource("Glass.SegmentTrack") };
         var segments = new StackPanel { Orientation = Orientation.Horizontal };
-        string group = "McpTool_" + toolName;
+        string group = "McpTool_" + tool.Name;
         foreach (var (label, mode) in new[] { ("Aucun", 0), ("Lecture", 1), ("Écriture", 2) })
         {
             bool selected = mode switch
             {
-                1 => server.ReadTools.Contains(toolName),
-                2 => server.WriteTools.Contains(toolName),
-                _ => !server.ReadTools.Contains(toolName) && !server.WriteTools.Contains(toolName),
+                1 => server.ReadTools.Contains(tool.Name),
+                2 => server.WriteTools.Contains(tool.Name),
+                _ => !server.ReadTools.Contains(tool.Name) && !server.WriteTools.Contains(tool.Name),
             };
             var segment = new RadioButton
             {
@@ -614,9 +649,10 @@ public partial class SettingsWindow : Window
             // §9.7, correction n° 72 : un contrôle sans nom UIA est invisible pour
             // l'accessibilité — ici le libellé seul (« Lecture ») ne dirait pas de
             // quel outil il s'agit.
-            System.Windows.Automation.AutomationProperties.SetName(segment, $"{toolName} : {label}");
+            System.Windows.Automation.AutomationProperties.SetName(
+                segment, $"{ActionService.ShortName(tool.Name)} : {label}");
             int captured = mode;
-            segment.Checked += (_, _) => SetToolMode(server, toolName, captured);
+            segment.Checked += (_, _) => SetToolMode(server, tool.Name, captured);
             segments.Children.Add(segment);
         }
         track.Child = segments;
@@ -625,188 +661,160 @@ public partial class SettingsWindow : Window
         return row;
     }
 
-    private void SetToolMode(McpServerConfig server, string toolName, int mode)
+    private void SetToolMode(McpServerPermissions server, string toolName, int mode)
     {
         if (_initializing) return;
+
+        bool wasRead = server.ReadTools.Contains(toolName);
+        bool wasWrite = server.WriteTools.Contains(toolName);
+        int current = wasWrite ? 2 : wasRead ? 1 : 0;
+        // Annexe D 82 : un changement d'état qui n'en est pas un ne sauvegarde pas.
+        if (current == mode) return;
+
         server.ReadTools.Remove(toolName);
         server.WriteTools.Remove(toolName);
         if (mode == 1) server.ReadTools.Add(toolName);
         else if (mode == 2) server.WriteTools.Add(toolName);
-        Save();
-    }
 
-    /// <summary>Outils rendus par le dernier test de connexion (§7.14.3). Non persistés :
-    /// ce qui compte dans settings.json, ce sont les autorisations, pas le catalogue.</summary>
-    private IReadOnlyList<McpToolInfo> _discoveredTools = Array.Empty<McpToolInfo>();
+        // Autoriser un outil peut rendre la fonctionnalité activable (ou la retirer) :
+        // la légende de l'interrupteur doit suivre.
+        Save();
+        RefreshActionsUi();
+    }
 
     private void OnActionsEnabledChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
         bool enabled = ActionsEnabledBox.IsChecked == true;
+        if (_settings.Current.Actions.Enabled == enabled) return;
 
-        // Filet de sécurité : l'interrupteur est grisé dans ce cas (RefreshActionsUi),
-        // mais un settings.json bricolé à la main pourrait l'ouvrir.
-        if (enabled && _settings.Current.Actions.Servers.Count == 0)
-        {
-            ActionsEnabledBox.IsChecked = false;   // relance ce handler avec enabled = false
-            return;
-        }
+        _settings.Current.Actions.Enabled = enabled;
+        _log.Info(enabled ? "Actions activées." : "Actions désactivées.");
+        Save();
+        RefreshActionsUi();
+    }
 
-        // Rien n'a changé : ne pas réécrire settings.json ni journaliser une
-        // « désactivation » qui n'a jamais eu lieu (sept lignes pour sept clics refusés,
-        // vu au test terrain du 26/07).
-        if (_settings.Current.Actions.Enabled == enabled)
+    /// <summary>§7.14.3 — restitue `claude mcp list`. Aucun modèle n'est appelé : c'est
+    /// une sous-commande locale, et elle est donc gratuite.</summary>
+    private async void OnRefreshServersClick(object sender, RoutedEventArgs e)
+        => await RefreshServersAsync(announce: true);
+
+    private async Task RefreshServersAsync(bool announce)
+    {
+        if (_busyWithAgent) return;
+        _actions.Agent.Rescan();
+
+        if (!_actions.Agent.IsInstalled)
         {
+            _agentServers = Array.Empty<McpServerStatus>();
+            _selectedServer = null;
+            if (announce) ActionsStatus.Text = "Claude Code est introuvable sur ce poste.";
             RefreshActionsUi();
             return;
         }
 
-        _settings.Current.Actions.Enabled = enabled;
-        Save();
-        RefreshActionsUi();
-        _log.Info($"Actions MCP {(enabled ? "activées" : "désactivées")} (§7.14).");
-    }
-
-    private void OnAddServerClick(object sender, RoutedEventArgs e)
-    {
-        var servers = _settings.Current.Actions.Servers;
-        string name = "serveur";
-        for (int i = 2; servers.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)); i++)
-            name = $"serveur{i}";
-
-        servers.Add(new McpServerConfig { Name = name, Url = "https://" });
-        _selectedServer = servers.Count - 1;
-        _discoveredTools = Array.Empty<McpToolInfo>();
-        Save();
-        RefreshActionsUi();
-        ServerNameBox.Focus();
-        ServerNameBox.SelectAll();
-    }
-
-    private void OnServerFieldChanged(object sender, RoutedEventArgs e)
-    {
-        if (_initializing) return;
-        var server = SelectedServer;
-        if (server is null) return;
-
-        string name = ServerNameBox.Text.Trim();
-        string url = ServerUrlBox.Text.Trim();
-
-        // Le nom identifie le serveur dans la requête ET dans le magasin de jetons :
-        // deux serveurs homonymes rendraient la requête invalide (§7.14.2).
-        if (name.Length == 0 ||
-            _settings.Current.Actions.Servers.Any(s => s != server &&
-                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
-        {
-            ServerNameBox.Text = server.Name;
-            ActionsStatus.Text = "Ce nom est vide ou déjà utilisé par un autre serveur.";
-            return;
-        }
-
-        if (!string.Equals(name, server.Name, StringComparison.Ordinal))
-        {
-            // Le jeton est indexé par le nom : le déplacer, sinon renommer un serveur
-            // le rendrait silencieusement inutilisable.
-            var token = _mcpTokens.TryLoad(server.Name);
-            if (token is not null)
-            {
-                _mcpTokens.Save(name, token);
-                _mcpTokens.Remove(server.Name);
-            }
-            server.Name = name;
-        }
-
-        server.Url = url;
-        Save();
-        RefreshActionsUi();
-
-        if (url.Length > 0 && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            ActionsStatus.Text = "L'adresse doit commencer par https:// — les serveurs locaux ne sont pas joignables.";
-    }
-
-    private void OnServerTokenClick(object sender, RoutedEventArgs e)
-    {
-        var server = SelectedServer;
-        if (server is null) return;
-
-        // Premier clic sur « Modifier » : vider le champ et rendre la main, comme au §9.8.
-        if (ServerTokenBox.IsReadOnly)
-        {
-            ServerTokenBox.IsReadOnly = false;
-            ServerTokenBox.Text = "";
-            ServerTokenButton.Content = "Enregistrer";
-            ServerTokenBox.Focus();
-            return;
-        }
-
-        var typed = ServerTokenBox.Text.Trim();
-        if (typed.Length == 0)
-        {
-            ActionsStatus.Text = "Collez d'abord le jeton d'accès du service.";
-            return;
-        }
-
-        if (!_mcpTokens.Save(server.Name, typed))
-        {
-            ActionsStatus.Text = "Impossible d'enregistrer le jeton (voir le journal).";
-            return;
-        }
-
-        _actions.InvalidateClient();
+        _busyWithAgent = true;
         RefreshServerEditor();
-        ActionsStatus.Text = "Jeton enregistré et chiffré. Testez la connexion pour vérifier.";
-    }
-
-    private void OnRemoveServerClick(object sender, RoutedEventArgs e)
-    {
-        var server = SelectedServer;
-        if (server is null) return;
-
-        _mcpTokens.Remove(server.Name);
-        _settings.Current.Actions.Servers.RemoveAt(_selectedServer);
-        _selectedServer = _settings.Current.Actions.Servers.Count > 0 ? 0 : -1;
-        _discoveredTools = Array.Empty<McpToolInfo>();
-
-        if (_settings.Current.Actions.Servers.Count == 0 && _settings.Current.Actions.Enabled)
-        {
-            _settings.Current.Actions.Enabled = false;
-            ActionsEnabledBox.IsChecked = false;
-        }
-
-        Save();
-        RefreshActionsUi();
-        ActionsStatus.Text = "Serveur supprimé.";
-    }
-
-    /// <summary>§7.14.3 : le test est SANS EFFET DE BORD par construction — il part avec
-    /// une allowlist vide, donc aucun outil n'est appelable.</summary>
-    private async void OnTestServerClick(object sender, RoutedEventArgs e)
-    {
-        var server = SelectedServer;
-        if (server is null) return;
-
-        TestServerButton.IsEnabled = false;
-        ActionsStatus.Text = "Test en cours…";
+        RefreshServersButton.IsEnabled = false;
         try
         {
-            using var cts = new CancellationTokenSource(
-                TimeSpan.FromSeconds(_settings.Current.Actions.TimeoutSeconds));
-            var result = await _actions.TestConnectionAsync(server, cts.Token);
-
-            if (!IsLoaded) return;
-            ActionsStatus.Text = result.Message ?? (result.IsOk ? "Connexion établie." : "Test échoué.");
-            if (result.IsOk)
-            {
-                _discoveredTools = result.Tools;
-                RefreshToolList();
-            }
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            _agentServers = await _actions.Agent.ListServersAsync(cts.Token);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Actions : échec de la liste des connecteurs", ex);
+            _agentServers = Array.Empty<McpServerStatus>();
         }
         finally
         {
-            // La fenêtre peut avoir été fermée pendant l'appel : ne pas réactiver un
-            // bouton détruit (§9.8).
-            if (IsLoaded) TestServerButton.IsEnabled = true;
+            _busyWithAgent = false;
+            RefreshServersButton.IsEnabled = true;
         }
+
+        // Un connecteur retiré dans Claude Code ne doit pas rester sélectionné.
+        if (_selectedServer is not null && _agentServers.All(s => s.Name != _selectedServer))
+            _selectedServer = null;
+        _selectedServer ??= _agentServers.FirstOrDefault(s => s.IsUsable)?.Name
+                            ?? _agentServers.FirstOrDefault()?.Name;
+
+        if (announce)
+        {
+            int usable = _agentServers.Count(s => s.IsUsable);
+            ActionsStatus.Text = _agentServers.Count == 0
+                ? "Aucun connecteur n'est configuré dans Claude Code."
+                : $"{_agentServers.Count} connecteur(s) vu(s), {usable} utilisable(s).";
+        }
+        RefreshActionsUi();
+    }
+
+    /// <summary>
+    /// §7.14.3 — les outils d'un connecteur ne sont énumérables ni par `claude mcp list`
+    /// ni par l'événement `init` : ils sont chargés à la demande. Cet appel les fait
+    /// énumérer par le modèle, avec pour seul outil autorisé le chargeur de schémas —
+    /// donc sans effet de bord possible.
+    /// </summary>
+    private async void OnDiscoverToolsClick(object sender, RoutedEventArgs e)
+    {
+        var status = SelectedStatus;
+        if (status is null || _busyWithAgent) return;
+
+        _busyWithAgent = true;
+        DiscoverToolsButton.IsEnabled = false;
+        ClearToolsButton.IsEnabled = false;
+        ActionsStatus.Text = $"Découverte des outils de « {status.Name} »…";
+        try
+        {
+            using var cts = new CancellationTokenSource(
+                TimeSpan.FromSeconds(_settings.Current.Actions.TimeoutSeconds + 20));
+            var (result, tools, message) = await _actions.DiscoverToolsAsync(status.Name, cts.Token);
+
+            if (result != AgentStatus.Ok)
+            {
+                ActionsStatus.Text = message ?? "Découverte impossible.";
+                return;
+            }
+
+            var permissions = SelectedPermissions(create: true)!;
+            // Les droits déjà accordés survivent à une redécouverte ; ceux qui portent
+            // sur un outil disparu sont retirés, sinon ils autoriseraient un nom que le
+            // service n'expose plus.
+            var names = tools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            permissions.KnownTools = tools;
+            permissions.ReadTools.RemoveAll(t => !names.Contains(t));
+            permissions.WriteTools.RemoveAll(t => !names.Contains(t));
+
+            ActionsStatus.Text = tools.Count == 0
+                ? $"Aucun outil visible pour « {status.Name} »."
+                : $"{tools.Count} outil(s) trouvé(s). Choisissez ceux que vous autorisez.";
+            Save();
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Actions : échec de la découverte des outils", ex);
+            ActionsStatus.Text = "Découverte impossible — voir le journal.";
+        }
+        finally
+        {
+            _busyWithAgent = false;
+            RefreshActionsUi();
+        }
+    }
+
+    private void OnClearToolsClick(object sender, RoutedEventArgs e)
+    {
+        var permissions = SelectedPermissions();
+        if (permissions is null) return;
+
+        _settings.Current.Actions.Servers.Remove(permissions);
+        // Retirer le dernier outil autorisé peut rendre la fonctionnalité inopérante :
+        // Sanitize ne le fait pas à notre place tant que la fenêtre est ouverte.
+        if (!_settings.Current.Actions.Servers.Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0))
+            _settings.Current.Actions.Enabled = false;
+        ActionsStatus.Text = $"Outils et droits retirés pour « {permissions.Name} ».";
+        Save();
+        ActionsEnabledBox.IsChecked = _settings.Current.Actions.Enabled;
+        RefreshActionsUi();
     }
 
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────

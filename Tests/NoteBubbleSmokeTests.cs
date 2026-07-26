@@ -59,7 +59,7 @@ public class NoteBubbleSmokeTests
         var log = new Logger();
         var settings = new SettingsService(log);
         settings.Load();
-        return new NoteBubbleWindow(log, settings, new TextInjector(log), broker, ai, text);
+        return new NoteBubbleWindow(log, settings, new TextInjector(log), broker, ai, null, text);
     }
 
     [Fact]
@@ -135,19 +135,20 @@ public class NoteBubbleSmokeTests
             settings.Load();
             settings.Current.Badge.TextSize = textSize;   // en mémoire, jamais sauvegardé
 
-            var bubble = new NoteBubbleWindow(log, settings, new TextInjector(log), null, null,
+            var bubble = new NoteBubbleWindow(log, settings, new TextInjector(log), null, null, null,
                                               "Un texte retouché par l'IA, assez long pour occuper la bulle.");
             bubble.Show();
 
-            // État exact d'une bulle retouchée : les deux boutons optionnels sont là.
-            var ai = (System.Windows.Controls.Button)bubble.FindName("AiButton");
-            var undo = (System.Windows.Controls.Button)bubble.FindName("UndoButton");
-            ai.Visibility = Visibility.Visible;
-            undo.Visibility = Visibility.Visible;
+            // PIRE cas de la barre d'actions : bulle retouchée (§7.12) sur une
+            // installation où les actions sont configurées (§7.14) — cinq boutons plus
+            // la fermeture. C'est exactement le débordement du piège n°6 du §7.12.5,
+            // aggravé d'un bouton par le lot 19.
+            foreach (var optional in new[] { "AiButton", "ActButton", "UndoButton" })
+                ((System.Windows.Controls.Button)bubble.FindName(optional)).Visibility = Visibility.Visible;
             bubble.UpdateLayout();
 
             var root = (FrameworkElement)bubble.FindName("Root");
-            foreach (var name in new[] { "AiButton", "UndoButton", "InsertButton", "CopyButton" })
+            foreach (var name in new[] { "AiButton", "ActButton", "UndoButton", "InsertButton", "CopyButton" })
             {
                 var button = (System.Windows.Controls.Button)bubble.FindName(name);
                 var origin = button.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0));

@@ -679,9 +679,12 @@
 
             <!-- ════════════════════════════════════════════════════ ACTIONS ══ -->
             <!-- §9.9 : onglet SÉPARÉ de « IA », contrairement à la retouche de
-                 sélection (§9.8) qui partageait service, clé et facture. Une action
-                 met en jeu des comptes tiers, des jetons distincts et des effets de
-                 bord irréversibles. -->
+                 sélection (§9.8) qui partageait service, clé et facture. Une action met
+                 en jeu des comptes tiers, un autre exécutable, une autre facture et des
+                 effets de bord irréversibles.
+                 Décision D1′ (§7.14.1) : plus de serveurs, plus d'URL, plus de jetons —
+                 rien de tout cela n'appartient à VoxLocal. L'onglet RESTITUE ce que voit
+                 Claude Code et laisse choisir les droits. -->
             <TabItem Header="Actions">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
@@ -689,16 +692,21 @@
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock Text="Agir dans vos services (MCP)"
+                                <TextBlock Text="Agir dans vos services"
                                            Style="{StaticResource Glass.SectionTitle}" />
+                                <!-- §7.14.2 : les QUATRE points, dont le quatrième est
+                                     propre à la délégation et le plus lourd. -->
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
-                                           Text="Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service, avec votre jeton et dans votre compte. Trois choses à savoir avant d'activer : les données que le service renvoie transitent elles aussi par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; et ce trafic n'est pas couvert par la rétention zéro. Rien ne s'exécute sans votre confirmation explicite, à chaque fois." />
+                                           Text="Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service. VoxLocal s'appuie sur Claude Code, déjà installé sur ce poste, et donc sur les connecteurs que vous y avez autorisés — il ne vous demande aucun jeton et n'en conserve aucun. Quatre choses à savoir avant d'activer : ce que le service renvoie transite par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; ce trafic n'est pas couvert par la rétention zéro ; et un processus Claude Code est lancé sur cette machine, bridé aux seuls outils que vous autorisez ci-dessous. Rien ne s'exécute sans votre confirmation, à chaque fois." />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="ActionsEnabledBox" Style="{StaticResource Glass.Switch}"
                                               AutomationProperties.Name="Activer les actions"
                                               Checked="OnActionsEnabledChanged" Unchecked="OnActionsEnabledChanged">
                                         <StackPanel>
                                             <TextBlock Text="Activer les actions" />
+                                            <!-- Annexe D 81 : la raison d'un refus vit dans
+                                                 SA PROPRE légende, toujours visible — jamais
+                                                 dans un panneau qui pourrait être replié. -->
                                             <TextBlock x:Name="ActionsEnabledHint" Style="{StaticResource Glass.Caption}"
                                                        Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
                                                        Text="Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible." />
@@ -708,56 +716,44 @@
                             </StackPanel>
                         </glass:SquircleBorder>
 
-                        <TextBlock Text="Serveurs" Style="{StaticResource Glass.SectionTitle}" Margin="0,26,0,6" />
+                        <TextBlock Text="Claude Code" Style="{StaticResource Glass.SectionTitle}" Margin="0,26,0,6" />
+                        <TextBlock x:Name="AgentStatusText" Style="{StaticResource Glass.Caption}"
+                                   MaxWidth="620" HorizontalAlignment="Left" TextWrapping="Wrap"
+                                   Text="Détection en cours…" />
+
+                        <!-- §7.14.3 : le rendu FIDÈLE de « claude mcp list », seule source
+                             de vérité — la page « Connecteurs » de claude.ai en diffère
+                             réellement. Aucun ajout, aucune suppression : ce registre
+                             n'est pas le nôtre. -->
+                        <DockPanel Margin="0,26,0,6">
+                            <Button x:Name="RefreshServersButton" DockPanel.Dock="Right" Content="Actualiser"
+                                    Click="OnRefreshServersClick" VerticalAlignment="Bottom" />
+                            <TextBlock Text="Connecteurs" Style="{StaticResource Glass.SectionTitle}" />
+                        </DockPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="VoxLocal n'intègre aucun service en particulier : vous déclarez l'adresse d'un serveur MCP distant et son jeton. Les serveurs locaux ne sont pas joignables — c'est Anthropic qui établit la connexion, pas cette machine." />
+                                   Text="Ce sont les serveurs que voit Claude Code sur ce poste. Ils s'ajoutent et s'authentifient dans Claude Code, pas ici — un connecteur visible sur claude.ai n'est pas forcément visible ici." />
 
-                        <!-- L'état VIDE est l'état par défaut de cet onglet : le bouton
-                             d'ajout ne peut donc pas être « fantôme » (fond transparent,
-                             sans contour — indistinguable d'une étiquette tant qu'on ne
-                             le survole pas). Style standard, et l'absence de serveur est
-                             dite explicitement plutôt que laissée à deviner. -->
                         <TextBlock x:Name="NoServerHint" Style="{StaticResource Glass.Caption}"
-                                   Margin="0,0,0,10" Text="Aucun serveur déclaré pour l'instant." />
-                        <StackPanel Orientation="Horizontal">
-                            <glass:SquircleBorder x:Name="ServerTrack" Style="{StaticResource Glass.SegmentTrack}"
-                                                  Margin="0,0,10,0">
-                                <StackPanel x:Name="ServerSelector" Orientation="Horizontal" />
-                            </glass:SquircleBorder>
-                            <Button x:Name="AddServerButton" Content="Ajouter un serveur"
-                                    Click="OnAddServerClick" />
-                        </StackPanel>
+                                   Margin="0,0,0,10" Text="Aucun connecteur détecté pour l'instant." />
+                        <glass:SquircleBorder x:Name="ServerTrack" Style="{StaticResource Glass.SegmentTrack}"
+                                              HorizontalAlignment="Left">
+                            <StackPanel x:Name="ServerSelector" Orientation="Horizontal" />
+                        </glass:SquircleBorder>
 
                         <glass:SquircleBorder x:Name="ServerEditor" Style="{StaticResource Glass.Card}"
                                               Margin="0,14,0,0" Visibility="Collapsed">
                             <StackPanel>
-                                <TextBlock Text="Nom" Style="{StaticResource Glass.SectionTitle}" />
-                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,4,0,6"
-                                           Text="Sert d'identifiant dans les requêtes ; doit être unique." />
-                                <TextBox x:Name="ServerNameBox" AutomationProperties.Name="Nom du serveur"
-                                         Width="300" HorizontalAlignment="Left" LostFocus="OnServerFieldChanged" />
-
-                                <TextBlock Text="Adresse" Style="{StaticResource Glass.SectionTitle}" Margin="0,16,0,6" />
-                                <TextBox x:Name="ServerUrlBox" AutomationProperties.Name="Adresse du serveur"
-                                         LostFocus="OnServerFieldChanged" />
-
-                                <TextBlock Text="Jeton d'accès" Style="{StaticResource Glass.SectionTitle}" Margin="0,16,0,6" />
-                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,6" MaxWidth="620"
-                                           HorizontalAlignment="Left"
-                                           Text="Chiffré sur ce poste, pour votre compte Windows uniquement, dans un fichier séparé de vos réglages." />
-                                <DockPanel>
-                                    <Button x:Name="ServerTokenButton" DockPanel.Dock="Right" Content="Enregistrer"
-                                            Margin="10,0,0,0" MinWidth="104"
-                                            Style="{StaticResource Glass.Button.Accent}" Click="OnServerTokenClick" />
-                                    <TextBox x:Name="ServerTokenBox" AutomationProperties.Name="Jeton d'accès du serveur" />
-                                </DockPanel>
+                                <TextBlock x:Name="ServerTitle" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock x:Name="ServerStateText" Style="{StaticResource Glass.Caption}"
+                                           Margin="0,4,0,0" MaxWidth="620" HorizontalAlignment="Left"
+                                           TextWrapping="Wrap" />
 
                                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                    <Button x:Name="TestServerButton" Content="Tester la connexion"
-                                            Style="{StaticResource Glass.Button.Ghost}" Click="OnTestServerClick" />
-                                    <Button x:Name="RemoveServerButton" Content="Supprimer ce serveur" Margin="10,0,0,0"
-                                            Style="{StaticResource Glass.Button.Danger}" Click="OnRemoveServerClick" />
+                                    <Button x:Name="DiscoverToolsButton" Content="Découvrir les outils"
+                                            Click="OnDiscoverToolsClick" />
+                                    <Button x:Name="ClearToolsButton" Content="Tout retirer" Margin="10,0,0,0"
+                                            Style="{StaticResource Glass.Button.Danger}" Click="OnClearToolsClick" />
                                 </StackPanel>
                                 <TextBlock x:Name="ActionsStatus" Style="{StaticResource Glass.Caption}"
                                            MaxWidth="620" HorizontalAlignment="Left" Margin="0,10,0,0"
@@ -768,7 +764,7 @@
                                 <TextBlock Text="Outils autorisés" Style="{StaticResource Glass.SectionTitle}" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,4,0,0" MaxWidth="620"
                                            HorizontalAlignment="Left"
-                                           Text="« Tester la connexion » remplit cette liste. Un outil laissé sur « Aucun » n'est appelable dans aucun cas. Les outils de lecture servent à comprendre votre demande ; ceux d'écriture ne sont proposés qu'après votre confirmation, un à la fois." />
+                                           Text="Les outils d'un connecteur ne sont pas listés par Claude Code : « Découvrir les outils » les demande une fois, puis la liste est conservée. Un outil laissé sur « Aucun » n'est appelable dans aucun cas. Les outils de lecture servent à comprendre votre demande ; ceux d'écriture ne deviennent proposables qu'ensuite — et un seul, celui que vous confirmez, est réellement autorisé au moment d'agir." />
                                 <StackPanel x:Name="ToolList" Margin="0,12,0,0" />
                             </StackPanel>
                         </glass:SquircleBorder>

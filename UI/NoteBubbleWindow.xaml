@@ -133,6 +133,25 @@
                                 Margin="0,0,9,9" Visibility="Collapsed"
                                 ToolTip="Dicter une modification à appliquer à ce texte"
                                 Click="OnAiClick" />
+                        <!-- §7.14.5 : « Agir » exécute au lieu de transformer. Même style
+                             neutre que « IA » — la règle 7.3 n'autorise qu'un seul élément
+                             teinté, et pendant une confirmation ce sera « Exécuter ».
+                             Masqué tant que les actions ne sont pas configurées. -->
+                        <Button x:Name="ActButton" Content="⚡ Agir"
+                                Style="{StaticResource Glass.Button.Material}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Dicter une action à exécuter dans vos services"
+                                Click="OnActClick" />
+                        <!-- §7.14.5 : la confirmation. Rien ne s'exécute sans ce clic, et
+                             le bandeau dit AVANT quel outil sera employé. -->
+                        <Button x:Name="ConfirmButton" Content="Exécuter"
+                                Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Exécuter l'action proposée" Click="OnConfirmActionClick" />
+                        <Button x:Name="CancelActionButton" Content="Renoncer"
+                                Style="{StaticResource Glass.Button.Material}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Renoncer — rien ne sera exécuté" Click="OnCancelActionClick" />
                         <!-- Libellé court : « Annuler la retouche » à lui seul mangeait un
                              tiers de la largeur. L'info-bulle porte le sens complet. -->
                         <Button x:Name="UndoButton" Content="Annuler"

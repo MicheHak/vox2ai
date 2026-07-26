@@ -160,45 +160,49 @@ public sealed class SettingsService
     }
 
     /// <summary>
-    /// Lot 19 (§7.14, §9.9) : registre des serveurs MCP. Trois invariants dont la
-    /// violation ne se verrait qu'à l'appel, sous forme d'erreur incompréhensible :
-    /// une URL non HTTPS (le connector n'accepte que ça), un nom vide ou dupliqué (le
-    /// `mcp_toolset` référence le serveur PAR SON NOM — deux serveurs homonymes rendent
-    /// la requête invalide), et un outil listé deux fois.
+    /// Lot 19 (§7.14, §9.9) : droits accordés aux outils. Depuis la décision D1′ il n'y a
+    /// plus ni URL ni jeton à valider — le registre des serveurs appartient à Claude Code
+    /// (§7.14.1). Restent quatre invariants dont la violation ne se verrait qu'à l'appel :
+    /// un nom de serveur vide ou dupliqué, un outil listé deux fois, un outil autorisé
+    /// qui n'est pas un nom d'outil MCP, et — le seul qui protège vraiment —
+    /// <c>mcp__voxlocal__*</c>, dont l'autorisation garantirait un interblocage
+    /// (§7.14.7, piège 8).
     /// </summary>
     private static void SanitizeActions(Settings s)
     {
-        s.Actions.TimeoutSeconds = Math.Clamp(s.Actions.TimeoutSeconds, 10, 300);
-        if (!AiSettings.AvailableModels.Any(m => m.Id == s.Actions.Model))
-            s.Actions.Model = "claude-sonnet-5";
+        s.Actions.TimeoutSeconds = Math.Clamp(s.Actions.TimeoutSeconds, 20, 600);
 
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var kept = new List<McpServerConfig>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var kept = new List<McpServerPermissions>();
         foreach (var server in s.Actions.Servers)
         {
             if (server is null) continue;
             server.Name = (server.Name ?? "").Trim();
-            server.Url = (server.Url ?? "").Trim();
-
             if (server.Name.Length == 0 || !names.Add(server.Name)) continue;
-            if (!server.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
 
+            server.KnownTools = DistinctTools(server.KnownTools);
             server.ReadTools = Distinct(server.ReadTools);
             server.WriteTools = Distinct(server.WriteTools);
             kept.Add(server);
         }
         s.Actions.Servers = kept;
 
-        // Sans serveur exploitable, la fonctionnalité ne peut rien faire : la laisser
-        // « activée » afficherait un bouton « Agir » qui échoue à chaque clic.
-        if (s.Actions.Servers.Count == 0) s.Actions.Enabled = false;
-
         static List<string> Distinct(List<string>? tools)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             return (tools ?? new List<string>())
                 .Select(t => t?.Trim() ?? "")
-                .Where(t => t.Length > 0 && seen.Add(t))
+                .Where(t => ClaudeCodeAgent.IsAllowableMcpTool(t) && seen.Add(t))
+                .ToList();
+        }
+
+        static List<McpKnownTool> DistinctTools(List<McpKnownTool>? tools)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            return (tools ?? new List<McpKnownTool>())
+                .Where(t => t is not null)
+                .Select(t => { t.Name = (t.Name ?? "").Trim(); t.Description = (t.Description ?? "").Trim(); return t; })
+                .Where(t => ClaudeCodeAgent.IsAllowableMcpTool(t.Name) && seen.Add(t.Name))
                 .ToList();
         }
     }

@@ -24,18 +24,21 @@ public sealed class NoteBubbleManager
     private readonly TextInjector _injector;
     private readonly DictationBroker? _broker;      // lot 17 : dictée de l'instruction
     private readonly AiRewriteService? _ai;         // lot 17 : appel Claude
+    private readonly ActionService? _actions;       // lot 19 : actions déléguées (§7.14)
 
     /// <summary>Ordre de création : l'index 0 est la plus ancienne.</summary>
     private readonly List<NoteBubbleWindow> _bubbles = new();
 
     public NoteBubbleManager(Logger log, SettingsService settings, TextInjector injector,
-                             DictationBroker? broker = null, AiRewriteService? ai = null)
+                             DictationBroker? broker = null, AiRewriteService? ai = null,
+                             ActionService? actions = null)
     {
         _log = log;
         _settings = settings;
         _injector = injector;
         _broker = broker;
         _ai = ai;
+        _actions = actions;
     }
 
     /// <summary>
@@ -51,7 +54,7 @@ public sealed class NoteBubbleManager
             EnforceCap();
 
             var bubble = new NoteBubbleWindow(_log, _settings, _injector, _broker, _ai,
-                                              text, audioSeconds);
+                                              _actions, text, audioSeconds);
             // §7.12.5, piège n°1 : une retouche change la hauteur de la bulle. Sans ce
             // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
             // défaut qui avait imposé le toast superposé au §7.9.7.
@@ -121,8 +124,18 @@ public sealed class NoteBubbleManager
         while (_bubbles.Count >= max)
         {
             var victim = _bubbles.FirstOrDefault(b => !b.IsDetached && !b.IsBusy)
-                         ?? _bubbles.FirstOrDefault(b => !b.IsBusy)
-                         ?? _bubbles[0];
+                         ?? _bubbles.FirstOrDefault(b => !b.IsBusy);
+
+            // §7.14.7, piège 11 : le repli `?? _bubbles[0]` fermait une bulle OCCUPÉE
+            // dès que toutes l'étaient — défaut relevé à l'audit du lot 19. Le plafond
+            // est cosmétique ; perdre une action en cours d'exécution ne l'est pas.
+            if (victim is null)
+            {
+                _log.Info($"Plafond de {max} bulles atteint, mais toutes sont occupées — " +
+                          "dépassement toléré le temps qu'elles se terminent.");
+                return;
+            }
+
             _log.Info($"Plafond de {max} bulles atteint — fermeture de la plus ancienne " +
                       "(texte conservé dans l'historique).");
             _bubbles.Remove(victim);   // retrait avant Close() : le handler Closed relayerait

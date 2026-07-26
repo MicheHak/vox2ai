@@ -32,6 +32,7 @@ public partial class NoteBubbleWindow : Window
     private readonly TextInjector _injector;
     private readonly DictationBroker? _broker;
     private readonly AiRewriteService? _ai;
+    private readonly ActionService? _actions;      // lot 19 : actions déléguées (§7.14)
     private readonly DispatcherTimer _statusTimer;
 
     /// <summary>Texte COURANT de la bulle — c'est lui qu'insèrent, copient et déposent
@@ -64,7 +65,7 @@ public partial class NoteBubbleWindow : Window
     public event Action<NoteBubbleWindow>? LayoutChanged;
 
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
-        DictationBroker? broker, AiRewriteService? ai,
+        DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
         string text, double audioSeconds = 0)
     {
         InitializeComponent();
@@ -73,6 +74,7 @@ public partial class NoteBubbleWindow : Window
         _injector = injector;
         _broker = broker;
         _ai = ai;
+        _actions = actions;
         _text = text;
         _originalText = text;
 
@@ -212,13 +214,18 @@ public partial class NoteBubbleWindow : Window
         NoteText.ToolTip = text.Length > DisplayMaxChars ? text : null;
     }
 
-    /// <summary>§7.12.1 : le bouton n'existe que si la retouche est activée ET qu'une clé
-    /// est enregistrée. Une fonctionnalité en ligne ne doit pas s'annoncer sur une
-    /// installation qui n'a rien demandé.</summary>
+    /// <summary>§7.12.1, §7.14.1 : les boutons n'existent que si la fonctionnalité
+    /// correspondante est activée ET utilisable. Une fonctionnalité en ligne ne doit pas
+    /// s'annoncer sur une installation qui n'a rien demandé.</summary>
     private void RefreshAiButton()
-        => AiButton.Visibility = _ai?.IsAvailable == true && _broker is not null
+    {
+        AiButton.Visibility = _ai?.IsAvailable == true && _broker is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
+        ActButton.Visibility = _actions?.IsAvailable == true && _broker is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
 
     private void SetAura(GlassTheme.AuraPalette p, double energy, double milliseconds)
     {
@@ -243,6 +250,9 @@ public partial class NoteBubbleWindow : Window
     {
         IsBusy = busy;
         AiButton.IsEnabled = !busy;
+        ActButton.IsEnabled = !busy;
+        ConfirmButton.IsEnabled = !busy;
+        CancelActionButton.IsEnabled = !busy;
         UndoButton.IsEnabled = !busy;
         InsertButton.IsEnabled = !busy;
         CopyButton.IsEnabled = !busy;
@@ -373,10 +383,247 @@ public partial class NoteBubbleWindow : Window
         NotifyLayoutChanged();
     }
 
+    // ─── Actions (§7.14.5, lot 19) ───────────────────────────────────────────
+
+    /// <summary>Proposition en attente de confirmation, et session de l'appel 1 dont
+    /// l'appel 2 reprendra le fil. Non nuls ensemble ou nuls ensemble.</summary>
+    private ActionProposal? _pendingProposal;
+    private string? _actionSessionId;
+
+    /// <summary>Texte affiché avant qu'une proposition ne le remplace — « Renoncer » le
+    /// rétablit. Distinct de <c>_originalText</c> : une bulle peut avoir été retouchée
+    /// (§7.12) avant qu'on agisse dessus.</summary>
+    private string? _textBeforeProposal;
+
+    /// <summary>
+    /// §7.14.5 — appel 1 : le modèle explore et PROPOSE. Il ne peut rien écrire, l'outil
+    /// d'écriture n'étant pas dans son allowlist. Même dictée d'instruction qu'au §7.12,
+    /// et pour la même raison : une bulle ne prend jamais le focus clavier (§7.9.3).
+    /// </summary>
+    private async void OnActClick(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || _closing || _broker is null || _actions is null) return;
+        if (_pendingProposal is not null) return;   // une confirmation est déjà à l'écran
+
+        var cts = new CancellationTokenSource();
+        _aiCts = cts;
+        SetBusy(true);
+
+        try
+        {
+            SetStatus("DITES L'ACTION…", "Glass.State.Listening");
+            SetAura(GlassTheme.AuraListening, 0.85, 260);
+
+            var dictation = await _broker.DictateAsync(
+                reason: "instruction d'action",
+                timeout: TimeSpan.FromSeconds(90),
+                ct: cts.Token,
+                initialSilenceMs: DictationBroker.InstructionInitialSilenceMs,
+                addToHistory: false);   // une consigne n'est pas une transcription
+
+            if (_closing || cts.IsCancellationRequested) return;
+
+            switch (dictation.Kind)
+            {
+                case DictationOutcomeKind.Ok:
+                    break;
+                case DictationOutcomeKind.Busy:
+                    RestoreAfterAi("Une autre dictée est en cours.");
+                    return;
+                case DictationOutcomeKind.Cancelled:
+                    RestoreAfterAi(null);
+                    return;
+                case DictationOutcomeKind.TimedOut:
+                    RestoreAfterAi("Aucune instruction entendue.");
+                    return;
+                default:
+                    RestoreAfterAi(dictation.Error ?? "Dictée impossible.");
+                    return;
+            }
+
+            var instruction = dictation.Text ?? "";
+            if (string.IsNullOrWhiteSpace(instruction))
+            {
+                RestoreAfterAi("Aucune instruction entendue.");
+                return;
+            }
+
+            SetStatus("PRÉPARATION…", "Glass.State.Processing");
+            SetAura(GlassTheme.AuraThinking, 0.9, 220);
+
+            // Session imposée par nous (§7.14.5) : la corrélation avec l'appel 2 reste
+            // sûre même si l'appel 1 échoue tard.
+            var sessionId = Guid.NewGuid().ToString();
+            var proposal = await _actions.ProposeAsync(instruction, _text, sessionId, cts.Token);
+            if (_closing || cts.IsCancellationRequested) return;
+
+            if (!proposal.IsOk)
+            {
+                RestoreAfterAi(proposal.Message ?? "Action impossible.");
+                return;
+            }
+
+            if (proposal.Proposal!.NeedsConfirmation)
+                ShowProposal(proposal.Proposal, sessionId);
+            else
+                ApplyActionResult(proposal.Proposal.Summary, "RÉPONSE", proposal.Message);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Action : échec inattendu de la préparation", ex);
+            if (!_closing) RestoreAfterAi("Action impossible.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiCts, cts)) _aiCts = null;
+            cts.Dispose();
+            if (!_closing) SetBusy(false);
+        }
+    }
+
+    /// <summary>§7.14.5, étape 3 — la confirmation. Le bandeau nomme l'OUTIL, pas
+    /// seulement l'intention : c'est ce qui distingue « je vais créer un ticket » de
+    /// « je vais appeler save_issue ».</summary>
+    private void ShowProposal(ActionProposal proposal, string sessionId)
+    {
+        _pendingProposal = proposal;
+        _actionSessionId = sessionId;
+        _textBeforeProposal = _text;
+
+        SetText(proposal.Target is null
+            ? proposal.Summary
+            : $"{proposal.Summary}\n→ {proposal.Target}");
+
+        SetStatus($"CONFIRMER · {ActionService.ShortName(proposal.Tool!)}", "Glass.State.Listening");
+        SetAura(GlassTheme.AuraListening, 0.9, 240);
+
+        // Pendant la confirmation, « Insérer » et « Copier » disparaissent : ils
+        // porteraient sur un texte de proposition, ce qui n'a aucun sens — et la règle
+        // 7.3 n'autorise qu'un seul élément teinté, désormais « Exécuter ».
+        ConfirmButton.Visibility = Visibility.Visible;
+        CancelActionButton.Visibility = Visibility.Visible;
+        InsertButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Collapsed;
+        AiButton.IsEnabled = false;
+        ActButton.IsEnabled = false;
+
+        _log.Info("Action : proposition en attente de confirmation.");   // §13 : jamais le contenu
+        NotifyLayoutChanged();
+    }
+
+    /// <summary>§7.14.5, étape 4 — après le clic, et seulement après. L'allowlist de cet
+    /// appel est celle de la lecture PLUS l'unique outil que l'utilisateur vient de lire.</summary>
+    private async void OnConfirmActionClick(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || _closing || _actions is null) return;
+        if (_pendingProposal is null || _actionSessionId is null) return;
+
+        var proposal = _pendingProposal;
+        var sessionId = _actionSessionId;
+        var cts = new CancellationTokenSource();
+        _aiCts = cts;
+        SetBusy(true);
+
+        try
+        {
+            SetStatus("EXÉCUTION…", "Glass.State.Processing");
+            SetAura(GlassTheme.AuraThinking, 0.95, 220);
+
+            var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);
+            if (_closing || cts.IsCancellationRequested) return;
+
+            if (!result.IsOk)
+            {
+                // L'échec ramène à la proposition, pas au texte d'origine : l'utilisateur
+                // peut réessayer sans redicter.
+                RestoreAfterAi(result.Message ?? "Exécution impossible.");
+                return;
+            }
+
+            EndProposal();
+            ApplyActionResult(result.Text, "ACTION EXÉCUTÉE", null);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Action : échec inattendu de l'exécution", ex);
+            if (!_closing) RestoreAfterAi("Exécution impossible.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiCts, cts)) _aiCts = null;
+            cts.Dispose();
+            if (!_closing) SetBusy(false);
+        }
+    }
+
+    private void OnCancelActionClick(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || _closing || _pendingProposal is null) return;
+
+        var previous = _textBeforeProposal;
+        EndProposal();
+        if (previous is not null) SetText(previous);
+        SetStatus(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
+                  _rewritten ? "Glass.State.Processing" : "Glass.State.Success");
+        SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
+        ShowStatus("Action abandonnée — rien n'a été exécuté.");
+        _log.Info("Action : proposition refusée par l'utilisateur.");
+        NotifyLayoutChanged();
+    }
+
+    /// <summary>Sortie de l'état « confirmation » — les deux boutons repartent, les
+    /// actions ordinaires reviennent. Appelé sur les DEUX issues.</summary>
+    private void EndProposal()
+    {
+        _pendingProposal = null;
+        _actionSessionId = null;
+        _textBeforeProposal = null;
+        ConfirmButton.Visibility = Visibility.Collapsed;
+        CancelActionButton.Visibility = Visibility.Collapsed;
+        InsertButton.Visibility = Visibility.Visible;
+        CopyButton.Visibility = Visibility.Visible;
+        AiButton.IsEnabled = true;
+        ActButton.IsEnabled = true;
+    }
+
+    /// <summary>Compte rendu ou réponse : le texte de la bulle est remplacé, le bandeau
+    /// dit ce qui s'est passé. Comme au §7.12, la hauteur change → il FAUT refluer.</summary>
+    private void ApplyActionResult(string text, string label, string? notice)
+    {
+        if (text.Length > 0) SetText(text);
+        SetStatus(label, "Glass.State.Processing");
+        SetAura(GlassTheme.AuraSuccess, 0.95, 240);
+
+        // Retombée DIFFÉRÉE : deux Glow() enchaînés dans la même passe se remplacent
+        // au lieu de se suivre (§7.12.5, piège n°5).
+        var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            if (!_closing) SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 900);
+        };
+        settle.Start();
+
+        if (notice is not null) ShowStatus(notice);
+        _log.Info($"Action : terminée ({text.Length} caractères rendus).");
+        NotifyLayoutChanged();
+    }
+
     /// <summary>Retour à l'état stable après un échec ou une annulation : le texte n'a
     /// pas bougé, donc la géométrie non plus — inutile de refluer la pile.</summary>
     private void RestoreAfterAi(string? message)
     {
+        // Une proposition en attente garde son bandeau : l'échec porte sur l'exécution,
+        // pas sur la proposition, et « Exécuter » doit rester offert.
+        if (_pendingProposal is not null)
+        {
+            SetStatus($"CONFIRMER · {ActionService.ShortName(_pendingProposal.Tool!)}",
+                      "Glass.State.Listening");
+            SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
+            if (message is not null) ShowStatus(message);
+            return;
+        }
+
         SetStatus(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
                   _rewritten ? "Glass.State.Processing" : "Glass.State.Success");
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);

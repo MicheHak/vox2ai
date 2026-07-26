@@ -217,42 +217,61 @@ public sealed class SelectionRewriteSettings
 }
 
 /// <summary>
-/// Actions dictées via MCP (§7.14, lot 19). Aux §7.12 et §7.13 le modèle TRANSFORME un
-/// texte ; ici il AGIT — une opération est exécutée dans un service tiers, au nom de
-/// l'utilisateur et avec son jeton. D'où <see cref="Enabled"/> à FALSE par défaut et
-/// une confirmation humaine obligatoire avant toute écriture.
+/// Actions dictées (§7.14, lot 19). Aux §7.12 et §7.13 le modèle TRANSFORME un texte ;
+/// ici il AGIT — une opération est exécutée dans un service tiers, au nom de
+/// l'utilisateur. D'où <see cref="Enabled"/> à FALSE par défaut et une confirmation
+/// humaine obligatoire avant toute écriture.
 ///
-/// Les JETONS ne sont PAS ici : settings.json est en clair (§10.1) et on demande parfois
-/// à l'utilisateur de l'envoyer pour diagnostic. Ils vivent chiffrés dans
-/// mcp-credentials.dat (§10.5, McpCredentialStore). Cette section ne porte que des noms,
-/// des URL et des listes de noms d'outils.
+/// AUCUN SECRET ICI, et aucun ailleurs (§10.5) : depuis la décision D1′ (§7.14.1),
+/// l'action passe par le CLI Claude Code, qui porte déjà les autorisations du compte de
+/// l'utilisateur. VoxLocal ne détient ni URL de serveur, ni jeton — seulement des noms de
+/// serveurs, des noms d'outils, et les droits que l'utilisateur leur accorde.
 /// </summary>
 public sealed class ActionsSettings
 {
     public bool Enabled { get; set; }                       // défaut FALSE (§7.14.1)
-    public string Model { get; set; } = "claude-sonnet-5";
-    public List<McpServerConfig> Servers { get; set; } = new();
 
-    /// <summary>Délai d'un appel d'action. Plus long qu'au §7.12 : la boucle du
-    /// connector peut enchaîner plusieurs outils côté serveur. Borné 10..300 (Sanitize).</summary>
+    /// <summary>Délai d'un appel d'action. Plus long qu'au §7.12 : l'agent peut
+    /// enchaîner plusieurs outils, et le lancement du processus coûte déjà 1 à 3 s
+    /// (§7.14.1). Borné 20..600 (Sanitize).</summary>
     public int TimeoutSeconds { get; set; } = 120;
+
+    /// <summary>Serveurs connus, indexés par le nom que rend <c>claude mcp list</c>.
+    /// Décision D1′ (§7.14.1) : ni URL ni jeton — ils n'appartiennent pas à VoxLocal.</summary>
+    public List<McpServerPermissions> Servers { get; set; } = new();
+
+    public McpServerPermissions? Find(string server)
+        => Servers.FirstOrDefault(s => string.Equals(s.Name, server, StringComparison.Ordinal));
 }
 
 /// <summary>
-/// Un serveur MCP distant déclaré par l'utilisateur (§7.14.2). VoxLocal n'intègre AUCUN
-/// service : ni Linear, ni GitHub, ni Notion — un nom, une URL, deux listes d'outils.
+/// Droits accordés aux outils d'un serveur (§7.14.3). VoxLocal n'intègre AUCUN service :
+/// ni Linear, ni Sentry, ni Gmail — un nom rendu par <c>claude mcp list</c> et deux
+/// listes de noms d'outils.
 ///
-/// <see cref="Name"/> est l'identifiant repris par le `mcp_toolset` de la requête : il
-/// doit être unique. <see cref="ReadTools"/> et <see cref="WriteTools"/> alimentent les
-/// deux allowlists de l'appel (§7.14.3) — un outil absent des deux n'est appelable dans
-/// aucun des deux appels, et c'est le SERVEUR qui l'empêche, pas la bonne volonté du modèle.
+/// <see cref="KnownTools"/> est le CACHE de l'appel de découverte : les outils d'un
+/// connecteur de compte ne sont pas énumérables autrement (§7.14.3, Annexe D 91). Ce sont
+/// des noms techniques publics — rien de sensible ne va dans <c>settings.json</c>.
+///
+/// <see cref="ReadTools"/> alimente l'allowlist de l'appel 1 ; <see cref="WriteTools"/>
+/// rend un outil PROPOSABLE, sans le rendre appelable : à l'appel 2, seul l'outil que
+/// l'utilisateur vient de confirmer est passé (§7.14.5).
 /// </summary>
-public sealed class McpServerConfig
+public sealed class McpServerPermissions
 {
     public string Name { get; set; } = "";
-    public string Url { get; set; } = "";
+    public List<McpKnownTool> KnownTools { get; set; } = new();
     public List<string> ReadTools { get; set; } = new();
     public List<string> WriteTools { get; set; } = new();
+}
+
+/// <summary>Une entrée du cache de découverte : nom technique complet
+/// (<c>mcp__serveur__outil</c>) et description d'une ligne, telle que le modèle l'a
+/// rendue.</summary>
+public sealed class McpKnownTool
+{
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
 }
 
 /// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie

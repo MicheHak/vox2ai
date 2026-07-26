@@ -86,16 +86,15 @@ public class SettingsWindowSmokeTests
         var credentials = new CredentialStore(log);
         var ai = new AiRewriteService(log, settings, credentials);
 
-        // Lot 19 : magasin de jetons dans un dossier TEMPORAIRE — écrire dans
-        // %APPDATA%\VoxLocal écraserait les vrais jetons de qui lance la suite.
-        var mcpDir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(mcpDir);
-        var mcpTokens = new McpCredentialStore(log, mcpDir);
-        var actions = new McpActionService(log, settings, credentials, mcpTokens);
+        // Lot 19 (décision D1′) : plus aucun secret à isoler — VoxLocal ne détient ni
+        // jeton ni URL de service (§10.5). Le service est créé tel quel ; il ne lance
+        // rien tant qu'on ne le lui demande pas, et la suite n'atteint ni réseau ni
+        // processus externe.
+        var actions = new ActionService(log, settings, new ClaudeCodeAgent(log));
 
         return new SettingsWindow(log, settings, devices, capture, state, session, engine,
             hotkeys, history, badge, new ModelDownloader(log), credentials, ai,
-            mcpTokens, actions,
+            actions,
             hotkeyChanged: () => { });
     }
 
@@ -140,10 +139,12 @@ public class SettingsWindowSmokeTests
         });
     }
 
-    /// <summary>§7.14.1, §9.9 (lot 19) : l'onglet Actions se charge, et rien n'y est
-    /// armé tant que l'utilisateur n'a pas déclaré de serveur.</summary>
+    /// <summary>§7.14.1, §9.9 (lot 19) : l'onglet Actions se charge, et rien n'y est armé
+    /// tant qu'aucun connecteur n'est sélectionné. La liste des connecteurs vient d'un
+    /// processus externe que la suite ne lance pas (elle n'atteint ni réseau ni micro) :
+    /// l'onglet doit donc rester cohérent dans son état « rien de détecté ».</summary>
     [Fact]
-    public void LOngletActionsSeChargeEtResteInerteSansServeur()
+    public void LOngletActionsSeChargeEtResteInerteSansConnecteur()
     {
         RunOnStaThread(() =>
         {
@@ -154,17 +155,16 @@ public class SettingsWindowSmokeTests
             var box = (CheckBox)window.FindName("ActionsEnabledBox");
             var editor = (FrameworkElement)window.FindName("ServerEditor");
             var selector = (Panel)window.FindName("ServerSelector");
+            var hint = (TextBlock)window.FindName("ActionsEnabledHint");
 
             Assert.Equal(settings.Current.Actions.Enabled, box.IsChecked == true);
-            Assert.Equal(settings.Current.Actions.Servers.Count, selector.Children.Count);
+            Assert.Empty(selector.Children);
+            Assert.Equal(Visibility.Collapsed, editor.Visibility);
 
-            // Sans serveur sélectionné, l'éditeur (jeton, test de connexion, outils)
-            // n'existe pas à l'écran — on ne peut pas tester une connexion inexistante.
-            if (settings.Current.Actions.Servers.Count == 0)
-            {
-                Assert.Equal(Visibility.Collapsed, editor.Visibility);
-                Assert.False(settings.Current.Actions.Enabled);   // Sanitize l'impose
-            }
+            // Annexe D 81 : l'interrupteur est GRISÉ tant qu'il ne peut rien produire, et
+            // la raison est lisible sans rien déplier.
+            Assert.False(box.IsEnabled);
+            Assert.False(string.IsNullOrWhiteSpace(hint.Text));
 
             window.Close();
         });
