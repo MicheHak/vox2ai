@@ -620,6 +620,59 @@
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
                                    Text="Comment s'en servir : dictez sans champ de saisie actif pour obtenir une bulle de note, puis cliquez son bouton IA et dites ce qu'il faut changer (« corrige les fautes », « mets ça au passé », « traduis en anglais »). Le texte de la bulle est remplacé, et un bouton permet d'annuler la retouche." />
+
+                        <!-- §7.13, §9.8 : même service, même clé, même facture — donc le
+                             MÊME onglet. Un onglet de plus laisserait croire à une
+                             seconde intégration, avec sa propre configuration. -->
+                        <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
+
+                        <TextBlock Text="Retoucher la sélection au raccourci"
+                                   Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Sélectionnez du texte dans n'importe quelle application, pressez ce raccourci, puis dites ce qu'il faut en faire (« traduis en anglais », « mets ça au passé ») : la sélection est remplacée par sa version retouchée. Le texte sélectionné et votre instruction partent chez Anthropic, exactement comme pour la retouche d'une bulle." />
+                        <StackPanel Margin="-12,10,-12,-6">
+                            <CheckBox x:Name="SelectionRewriteBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Retoucher la sélection au raccourci"
+                                      Checked="OnSelectionRewriteChanged" Unchecked="OnSelectionRewriteChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Activer la retouche de la sélection" />
+                                    <TextBlock x:Name="SelectionRewriteHint" Style="{StaticResource Glass.Caption}"
+                                               Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
+                                               Text="Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                            <controls:HotkeyRecorder x:Name="SelectionRecorder" Width="250" Height="52"
+                                                     AutomationProperties.Name="Raccourci de retouche de la sélection"
+                                                     FontSize="{StaticResource Glass.Size.Heading}" />
+                            <TextBlock x:Name="SelectionHotkeyStatus" Style="{StaticResource Glass.Caption}"
+                                       Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="330"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                            <TextBlock Text="Longueur maximale de la sélection" VerticalAlignment="Center"
+                                       Margin="0,0,16,0" />
+                            <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-5000"
+                                            AutomationProperties.Name="Diminuer la longueur maximale de la sélection"
+                                            Click="OnSelectionMaxStep" />
+                                    <TextBlock x:Name="SelectionMaxText" Style="{StaticResource Glass.Value}"
+                                               MinWidth="76" TextAlignment="Center"
+                                               Foreground="{DynamicResource Glass.Text.Primary}" />
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="5000"
+                                            AutomationProperties.Name="Augmenter la longueur maximale de la sélection"
+                                            Click="OnSelectionMaxStep" />
+                                </StackPanel>
+                            </glass:SquircleBorder>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection." />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

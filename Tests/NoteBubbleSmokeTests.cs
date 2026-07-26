@@ -14,6 +14,10 @@ using Xunit;
 
 namespace VoxLocal.Tests;
 
+/// <summary>Collection partagée avec SettingsWindowSmokeTests : une seule instance de
+/// <see cref="Application"/> peut exister par AppDomain, et xUnit paralléliserait les
+/// deux classes.</summary>
+[Collection("WPF")]
 public class NoteBubbleSmokeTests
 {
     /// <summary>WPF exige un appartement STA et une Application porteuse des ressources

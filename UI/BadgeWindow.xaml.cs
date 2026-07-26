@@ -303,6 +303,65 @@ public partial class BadgeWindow : Window
         _lastState = state;
     }
 
+    // ─── Activité hors dictée (§7.13.5) ──────────────────────────────────────
+    // Canal PARALLÈLE à la machine à états. Pendant un appel réseau (retouche de la
+    // sélection, §7.13), l'état est Idle : le badge serait invisible et rien ne dirait
+    // que l'application travaille. Les trois échappatoires tentantes sont interdites —
+    // passer par Processing (transition refusée depuis Idle, §4.3), passer par Error
+    // (retour auto à Idle après 3 s + sons de fin : un appel réseau sonnerait comme
+    // une fin de dictée), ou élargir le tableau des transitions.
+
+    private string? _activityLabel;
+    private string _activityColorKey = "Glass.State.Processing";
+
+    /// <summary>La dictée gagne toujours le badge (§7.13.5) : tant qu'une session est
+    /// en cours, l'activité est mémorisée mais n'affiche rien.</summary>
+    private bool IsDictationLive =>
+        _state.State is AppState.Listening or AppState.Speaking
+                     or AppState.Processing or AppState.Injecting;
+
+    /// <summary>§7.13.5 : affiche un libellé d'activité (« Retouche… ») sans toucher à
+    /// la machine à états. Idempotent — rappeler avec un autre libellé le remplace.</summary>
+    public void ShowActivity(string label, string colorKey = "Glass.State.Processing")
+    {
+        _activityLabel = label;
+        _activityColorKey = colorKey;
+        if (IsDictationLive) return;
+        RenderActivity();
+    }
+
+    /// <summary>Fin de l'activité : le badge disparaît, sauf si une dictée l'occupe
+    /// (elle le fera disparaître elle-même en revenant à Idle).</summary>
+    public void ClearActivity()
+    {
+        _activityLabel = null;
+        _dotsTimer.Stop();
+        DotsRun.Text = "";
+        if (IsDictationLive) return;
+        HideBadge();
+    }
+
+    private void RenderActivity()
+    {
+        if (_activityLabel is null) return;
+        _hideTimer.Stop();
+        StopListeningPulse();
+        _meterTimer.Stop();
+        Meter.Visibility = Visibility.Collapsed;
+        EndLiveWidth();                       // §7.5 : le libellé a sa propre longueur
+        HeadRun.Text = "";
+        AccumRun.Text = "";
+        PartialRun.Text = _activityLabel;
+        SetDot(_activityColorKey);
+        // §7.11.3 : même vocabulaire que le décodage — c'est la même chose du point de
+        // vue de l'utilisateur, une attente pendant que la machine travaille.
+        SetAura(GlassTheme.AuraThinking);
+        Aura.Level = 0;
+        _dotsPhase = 0;
+        _dotsTimer.Start();
+        ShowBadge();
+    }
+
     // ─── Textes (§5.5, §5.6) ─────────────────────────────────────────────────
 
     private void OnPartialText(string accumulated, string partial)

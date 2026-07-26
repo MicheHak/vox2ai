@@ -135,12 +135,28 @@ public partial class App : Application
 
         // §6.2 : raccourci global sur fenêtre message-only, créée sur le thread UI
         _hotkeys = new HotkeyManager(_log);
-        _hotkeys.HotkeyPressed += (_, _) => ToggleDictation();
-        if (!_hotkeys.TryRegister(_settings.Current.Hotkey.Modifiers, _settings.Current.Hotkey.VirtualKey, out var hotkeyError))
+        _hotkeys.HotkeyPressed += id =>
+        {
+            if (id == HotkeyManager.DictationId) ToggleDictation();
+            else if (id == HotkeyManager.SelectionRewriteId) StartSelectionRewrite();
+        };
+        if (!_hotkeys.TryRegister(HotkeyManager.DictationId,
+                _settings.Current.Hotkey.Modifiers, _settings.Current.Hotkey.VirtualKey, out var hotkeyError))
         {
             // §6.4 : au démarrage, notification + ouverture des paramètres
             ShowTrayNotification(hotkeyError!);
             OpenSettingsWindow();
+        }
+
+        // §7.13 : second raccourci — retouche de la sélection. Désactivée par défaut,
+        // et alors le raccourci n'est PAS enregistré du tout (§6.7) : la combinaison
+        // reste disponible pour les autres applications.
+        if (_settings.Current.SelectionRewrite.Enabled)
+        {
+            var selection = _settings.Current.SelectionRewrite.Hotkey;
+            if (!_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId,
+                    selection.Modifiers, selection.VirtualKey, out var selectionError))
+                ShowTrayNotification($"Retouche de la sélection : {selectionError}");
         }
 
         _downloader = new ModelDownloader(_log);
@@ -440,6 +456,184 @@ public partial class App : Application
         // vécue au test terrain du 25/07/2026, l'utilisateur a conclu à une panne.
         if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null)
             ShowTrayNotification("Aucun texte n'a été transcrit.");
+    }
+
+    // ─── Retouche de la sélection (§7.13, lot 18) ────────────────────────────
+
+    /// <summary>Une seule retouche de sélection à la fois : la seconde trouverait la
+    /// dictée d'instruction occupée (le broker est sérialisé) après avoir copié la
+    /// sélection pour rien.</summary>
+    private bool _selectionRewriteBusy;
+
+    /// <summary>
+    /// §7.13 : le texte SÉLECTIONNÉ dans l'application active est remplacé par sa
+    /// version retouchée. Aucune brique d'appel n'est réécrite — capture (§7.13.3),
+    /// puis DictationBroker, AiRewriteService et TextInjector tels quels.
+    /// </summary>
+    private async void StartSelectionRewrite()
+    {
+        var settings = _settings!.Current;
+        if (!settings.SelectionRewrite.Enabled) return;   // le raccourci ne devrait même pas exister
+
+        if (!_aiRewrite!.IsAvailable)
+        {
+            ShowTrayNotification("Activez la retouche IA et enregistrez une clé API (Paramètres → IA).");
+            return;
+        }
+        if (_selectionRewriteBusy)
+        {
+            ShowTrayNotification("Une retouche de sélection est déjà en cours.");
+            return;
+        }
+        // Copier la sélection puis se faire refuser la dictée serait le pire des deux
+        // mondes : on aurait touché au presse-papiers de l'utilisateur pour rien. La
+        // dictée d'instruction exige Idle (§4.3) — on le vérifie AVANT de capturer.
+        if (_state!.State != AppState.Idle)
+        {
+            ShowTrayNotification(_state.State == AppState.Loading
+                ? "Le modèle se charge encore — réessayez dans quelques secondes."
+                : "Une dictée est en cours — terminez-la d'abord.");
+            return;
+        }
+
+        // §8.6 : la cible est la fenêtre au premier plan au moment du déclenchement.
+        var target = Win32.GetForegroundWindow();
+        if (Win32.IsShellWindow(target))
+        {
+            ShowTrayNotification("Aucune application active — sélectionnez du texte avant d'utiliser ce raccourci.");
+            return;
+        }
+
+        // Le verrou est posé AVANT la capture : celle-ci dure jusqu'à ~1 s, largement
+        // de quoi laisser passer un second appui (le debounce ne couvre que 250 ms).
+        _selectionRewriteBusy = true;
+        var cts = new CancellationTokenSource();
+        try
+        {
+            // §7.13.2 : FocusProbe ne garde PAS l'entrée (une sélection en lecture seule
+            // est un cas d'usage, pas une erreur) — il choisit la remise. Sonde lancée
+            // maintenant, verdict consommé plusieurs secondes plus tard.
+            var hasInputProbe = FocusProbe.HasTextInputAsync(target, _log!);
+
+            // Task.Run : la capture attend le relâchement des modificateurs puis sonde
+            // la sentinelle. Sur le thread UI, l'interface serait figée pendant ce
+            // temps, badge et bulles compris.
+            var capture = await Task.Run(() => SelectionCapture.Capture(
+                target, settings.SelectionRewrite.MaxCharacters, settings.Behavior.PreserveClipboard, _log!));
+            if (!capture.IsOk)
+            {
+                if (capture.Message is not null) ShowTrayNotification(capture.Message);
+                return;
+            }
+            // Avis non bloquant : presse-papiers non textuel, non restaurable (§8.4).
+            if (capture.Message is not null) ShowTrayNotification(capture.Message);
+
+            // 1) Instruction dictée — mêmes paramètres qu'au §7.12.3 : 12 s de silence
+            //    initial (l'utilisateur vient de presser le raccourci, il sait quoi
+            //    dire) et hors historique (une consigne n'est pas une transcription).
+            var dictation = await _broker!.DictateAsync(
+                reason: "instruction de retouche de sélection",
+                timeout: TimeSpan.FromSeconds(90),
+                ct: cts.Token,
+                initialSilenceMs: DictationBroker.InstructionInitialSilenceMs,
+                addToHistory: false);
+
+            switch (dictation.Kind)
+            {
+                case DictationOutcomeKind.Ok:
+                    break;
+                case DictationOutcomeKind.Busy:
+                    ShowTrayNotification("Une autre dictée est en cours.");
+                    return;
+                case DictationOutcomeKind.Cancelled:
+                    return;   // Échap : rien n'est remplacé, silence assumé (§6.6)
+                case DictationOutcomeKind.TimedOut:
+                    ShowTrayNotification("Aucune instruction entendue — retouche abandonnée.");
+                    return;
+                default:
+                    ShowTrayNotification(dictation.Error ?? "Dictée impossible.");
+                    return;
+            }
+
+            var instruction = dictation.Text ?? "";
+            if (string.IsNullOrWhiteSpace(instruction))
+            {
+                ShowTrayNotification("Aucune instruction entendue — retouche abandonnée.");
+                return;
+            }
+
+            // 2) Appel API. §7.13.5 : la machine à états est à Idle, donc le badge
+            //    serait invisible — canal d'activité parallèle, surtout pas un détour
+            //    par Error ou Processing.
+            _badge!.ShowActivity("Retouche…");
+            var result = await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
+            _badge.ClearActivity();
+
+            if (!result.IsOk)
+            {
+                ShowTrayNotification(result.Message ?? "Retouche impossible.");
+                return;
+            }
+
+            // 3) Remise
+            bool hasInput = await hasInputProbe;
+            DeliverSelectionRewrite(result.Text!, target, hasInput);
+        }
+        catch (Exception ex)
+        {
+            _log!.Error("Retouche de la sélection : échec inattendu", ex);
+            ShowTrayNotification("Retouche impossible.");
+        }
+        finally
+        {
+            _badge?.ClearActivity();
+            cts.Dispose();
+            _selectionRewriteBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// §7.13.4 : remise du texte retouché, en cascade — injection, sinon bulle, sinon
+    /// presse-papiers. Deux raisons de ne PAS coller, toutes deux définitives :
+    /// la cible est en lecture seule (une page web), ou elle n'est plus au premier
+    /// plan — auquel cas `TextInjector` la réactiverait et le collage écraserait ce
+    /// qui est MAINTENANT sélectionné, ailleurs (§7.13.6).
+    /// </summary>
+    private void DeliverSelectionRewrite(string text, IntPtr target, bool hasInput)
+    {
+        if (!hasInput)
+        {
+            _log!.Info("§7.13.4 : cible en lecture seule — le résultat part en bulle.");
+            HandOffSelectionRewrite(text);
+            return;
+        }
+
+        if (Win32.GetForegroundWindow() != target)
+        {
+            _log!.Info("§7.13.6 : la cible n'est plus au premier plan — aucun collage, remise en bulle.");
+            HandOffSelectionRewrite(text);
+            return;
+        }
+
+        var report = _injector!.Inject(text, target, _settings!.Current.Behavior.PreserveClipboard);
+        if (report.Outcome != InjectionOutcome.Injected)
+        {
+            HandOffSelectionRewrite(text);
+            return;
+        }
+        if (report.UserNotice is not null)
+            ShowTrayNotification(report.UserNotice);
+    }
+
+    /// <summary>Filet du §7.13.6 : le texte retouché n'est jamais perdu.</summary>
+    private void HandOffSelectionRewrite(string text)
+    {
+        if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0))
+            return;
+        if (_injector!.CopyToClipboard(text))
+            ShowTrayNotification("Texte retouché copié dans le presse-papiers.");
+        else
+            ShowTrayNotification("Texte retouché : impossible de le remettre (presse-papiers occupé).");
     }
 
     /// <summary>

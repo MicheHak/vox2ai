@@ -103,6 +103,7 @@ public partial class SettingsWindow : Window
         };
 
         Recorder.HotkeyCaptured += OnHotkeyCaptured;
+        SelectionRecorder.HotkeyCaptured += OnSelectionHotkeyCaptured;   // §7.13
         _devices.DevicesChanged += OnDevicesChanged;
         _state.StateChanged += OnStateChanged;
 
@@ -183,6 +184,12 @@ public partial class SettingsWindow : Window
                 Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.Model));
             RefreshAiKeyUi();
 
+            // Lot 18 (§7.13, §9.8) : retouche de la sélection au raccourci
+            SelectionRewriteBox.IsChecked = s.SelectionRewrite.Enabled;
+            SelectionRecorder.Text = s.SelectionRewrite.Hotkey.Display;
+            SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0");
+            RefreshSelectionRewriteUi();
+
             UpdateDeviceControlsForState(_state.State);
             RefreshPreview();
         }
@@ -251,6 +258,8 @@ public partial class SettingsWindow : Window
 
         if (enabled && !_credentials.HasKey)
             AiKeyStatus.Text = "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
+
+        RefreshSelectionRewriteUi();   // §7.13 : la légende dépend de l'IA et de la clé
     }
 
     private void OnAiModelChanged(object sender, SelectionChangedEventArgs e)
@@ -302,6 +311,7 @@ public partial class SettingsWindow : Window
         _ai.InvalidateClient();
         _aiKeyEditing = false;
         RefreshAiKeyUi();
+        RefreshSelectionRewriteUi();
         AiKeyStatus.Text = _settings.Current.Ai.Enabled
             ? "Clé enregistrée et chiffrée. Testez-la pour vérifier qu'elle fonctionne."
             : "Clé enregistrée. Activez la retouche IA ci-dessus pour vous en servir.";
@@ -313,6 +323,7 @@ public partial class SettingsWindow : Window
         _ai.InvalidateClient();
         _aiKeyEditing = false;
         RefreshAiKeyUi();
+        RefreshSelectionRewriteUi();
         AiKeyStatus.Text = "Clé effacée. La retouche IA est inutilisable tant qu'aucune clé n'est renseignée.";
     }
 
@@ -349,13 +360,98 @@ public partial class SettingsWindow : Window
         }
     }
 
+    // ─── Retouche de la sélection (§7.13, §9.8, lot 18) ──────────────────────
+
+    /// <summary>La fonctionnalité passe par le même service et la même clé que la
+    /// retouche d'une bulle : la légende doit le dire, sinon un utilisateur qui coche
+    /// l'interrupteur sans avoir activé l'IA presse un raccourci qui ne fait rien
+    /// (§9.8).</summary>
+    private void RefreshSelectionRewriteUi()
+    {
+        bool enabled = _settings.Current.SelectionRewrite.Enabled;
+        bool aiReady = _settings.Current.Ai.Enabled && _credentials.HasKey;
+
+        SelectionRewriteHint.Text = !enabled
+            ? "Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications."
+            : aiReady
+                ? "Sélectionnez du texte, pressez le raccourci, dictez la modification."
+                : "Activez la retouche IA ci-dessus et enregistrez une clé API : sans elles, ce raccourci ne peut rien faire.";
+
+        SelectionRecorder.IsEnabled = enabled;
+        SelectionHotkeyStatus.Text = enabled
+            ? $"Actif dans toutes les applications : {_settings.Current.SelectionRewrite.Hotkey.Display}"
+            : "Raccourci inactif.";
+    }
+
+    private void OnSelectionRewriteChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = SelectionRewriteBox.IsChecked == true;
+        var hotkey = _settings.Current.SelectionRewrite.Hotkey;
+
+        if (enabled)
+        {
+            // §6.7 : l'enregistrement est tenté MAINTENANT — découvrir le conflit au
+            // premier appui, sans message, serait le pire des retours.
+            if (!_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId,
+                    hotkey.Modifiers, hotkey.VirtualKey, out var error))
+            {
+                SelectionRewriteBox.IsChecked = false;   // relance ce handler avec enabled = false
+                SelectionHotkeyStatus.Text = error;
+                return;
+            }
+        }
+        else
+        {
+            _hotkeys.Unregister(HotkeyManager.SelectionRewriteId);
+        }
+
+        _settings.Current.SelectionRewrite.Enabled = enabled;
+        Save();
+        RefreshSelectionRewriteUi();
+        _log.Info($"Retouche de la sélection {(enabled ? "activée" : "désactivée")} (§7.13).");
+    }
+
+    private void OnSelectionHotkeyCaptured(uint modifiers, uint virtualKey, string display)
+    {
+        var hotkey = _settings.Current.SelectionRewrite.Hotkey;
+
+        // Le raccourci n'est enregistré que si la fonctionnalité est active ; sinon on
+        // se contente de retenir la combinaison (§6.7). Le conflit sera vu à l'activation.
+        if (_settings.Current.SelectionRewrite.Enabled &&
+            !_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId, modifiers, virtualKey, out var error))
+        {
+            SelectionRecorder.Text = hotkey.Display;
+            SelectionHotkeyStatus.Text = error;
+            return;
+        }
+
+        hotkey.Modifiers = modifiers;
+        hotkey.VirtualKey = virtualKey;
+        hotkey.Display = display;
+        Save();
+        RefreshSelectionRewriteUi();
+    }
+
+    private void OnSelectionMaxStep(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !int.TryParse(tag, out int step)) return;
+
+        var s = _settings.Current.SelectionRewrite;
+        // Pas de 5 000 dans l'interface ; le fichier accepte 200..100 000 (§9.8).
+        s.MaxCharacters = Math.Clamp(s.MaxCharacters + step, 5_000, 100_000);
+        SelectionMaxText.Text = s.MaxCharacters.ToString("N0");
+        Save();
+    }
+
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────
 
     private void OnHotkeyCaptured(uint modifiers, uint virtualKey, string display)
     {
         // Tester l'enregistrement AVANT de sauvegarder (§6.5). En cas de conflit,
         // TryRegister restaure l'ancien raccourci (§6.4).
-        if (_hotkeys.TryRegister(modifiers, virtualKey, out var error))
+        if (_hotkeys.TryRegister(HotkeyManager.DictationId, modifiers, virtualKey, out var error))
         {
             var hotkey = _settings.Current.Hotkey;
             hotkey.Modifiers = modifiers;
@@ -1036,6 +1132,7 @@ public partial class SettingsWindow : Window
         PreviewGlass.FadeAura(0);
         _downloadCts?.Cancel();
         Recorder.HotkeyCaptured -= OnHotkeyCaptured;
+        SelectionRecorder.HotkeyCaptured -= OnSelectionHotkeyCaptured;
         _devices.DevicesChanged -= OnDevicesChanged;
         _state.StateChanged -= OnStateChanged;
         GlassEnvironment.Changed -= OnAppearanceChanged;

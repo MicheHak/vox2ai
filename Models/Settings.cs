@@ -14,6 +14,7 @@ public sealed class Settings
     public BubbleSettings Bubble { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
     public AiSettings Ai { get; set; } = new();
+    public SelectionRewriteSettings SelectionRewrite { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
     public VocabularySettings Vocabulary { get; set; } = new();
@@ -75,6 +76,21 @@ public sealed class HotkeySettings
         return isFrench
             ? new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xDE, Display = "Ctrl + ²" }
             : new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xC0, Display = "Ctrl + `" };
+    }
+
+    /// <summary>§7.13, §6.7 : raccourci de la retouche de sélection. Même touche que la
+    /// dictée, avec Alt en plus — un seul geste à retenir, et Ctrl+Alt écarte les
+    /// raccourcis d'application courants qu'un `RegisterHotKey` confisquerait
+    /// système-wide (§7.13.7, piège n°4).</summary>
+    public static HotkeySettings CreateSelectionDefault()
+    {
+        var dictation = CreateDefault();
+        return new HotkeySettings
+        {
+            Modifiers = dictation.Modifiers | 0x0001,   // + MOD_ALT
+            VirtualKey = dictation.VirtualKey,
+            Display = "Ctrl + Alt + " + (dictation.VirtualKey == 0xDE ? "²" : "`"),
+        };
     }
 }
 
@@ -176,6 +192,27 @@ public sealed class AiSettings
         ("claude-opus-5",   "Claude Opus 5 — le plus capable"),
         ("claude-haiku-4-5", "Claude Haiku 4.5 — le plus rapide et le moins cher"),
     };
+}
+
+/// <summary>
+/// Retouche de la sélection au raccourci (§7.13, lot 18). Étend le geste du §7.12 à
+/// n'importe quel texte déjà à l'écran : on sélectionne, on presse le raccourci, on
+/// dicte l'instruction, la sélection est remplacée.
+///
+/// Deux interrupteurs sont nécessaires (§7.13.1) : celui-ci ET <c>Ai.Enabled</c>, car
+/// c'est le même service, la même clé et la même facture. Défaut FALSE : tant qu'il
+/// est décoché, le raccourci n'est PAS enregistré — la combinaison reste libre pour
+/// les autres applications, et le comportement est exactement celui de la 1.2.0.
+/// </summary>
+public sealed class SelectionRewriteSettings
+{
+    public bool Enabled { get; set; }                       // défaut FALSE (§7.13.1)
+    public HotkeySettings Hotkey { get; set; } = HotkeySettings.CreateSelectionDefault();
+
+    /// <summary>§7.13.3 : au-delà, la retouche est REFUSÉE avec un message — jamais
+    /// tronquée. Remplacer un courriel par sa moitié retouchée serait pire que ne
+    /// rien faire. Borné 200..100 000 dans Sanitize.</summary>
+    public int MaxCharacters { get; set; } = 20_000;
 }
 
 /// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie

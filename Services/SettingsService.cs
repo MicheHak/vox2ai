@@ -137,6 +137,15 @@ public sealed class SettingsService
         // catalogue) ferait échouer chaque retouche par un 404 incompréhensible.
         if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.Model))
             s.Ai.Model = "claude-sonnet-5";
+
+        // Lot 18 (§7.13.3) : borne de la sélection. Sous 200 caractères la
+        // fonctionnalité n'aurait plus d'objet, au-delà de 100 000 l'appel serait
+        // refusé par l'API après avoir fait patienter l'utilisateur pour rien.
+        s.SelectionRewrite.MaxCharacters = Math.Clamp(s.SelectionRewrite.MaxCharacters, 200, 100_000);
+        // Un raccourci sans modificateur (settings.json bricolé à la main) confisquerait
+        // une touche nue dans TOUTES les applications (§6.5) : retour au défaut.
+        if ((s.SelectionRewrite.Hotkey.Modifiers & 0x000B) == 0 || s.SelectionRewrite.Hotkey.VirtualKey == 0)
+            s.SelectionRewrite.Hotkey = HotkeySettings.CreateSelectionDefault();
         s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
 
         // Lot 16 (§A4) : termes techniques — retirer les entrées vides, dédupliquer

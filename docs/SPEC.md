@@ -232,6 +232,7 @@ VoxLocal/
 │   ├── EscapeHook.cs            // WH_KEYBOARD_LL temporaire
 │   ├── PowerMonitor.cs          // reprise après veille
 │   ├── FocusProbe.cs            // UIA : y a-t-il un champ de saisie ? (§7.9.2)
+│   ├── SelectionCapture.cs      // Ctrl+C simulé + sentinelle de séquence (§7.13.3)
 │   └── AppState.cs              // enum d'états + événements
 ├── Models/
 │   ├── Settings.cs
@@ -732,6 +733,23 @@ Contraintes du hook :
 - Toujours appeler `CallNextHookEx` — ne jamais consommer l'événement
 - Le callback doit retourner en moins de 300 ms, sinon Windows désinstalle le hook silencieusement. Ne faire qu'un `PostMessage` vers la fenêtre message-only, jamais de traitement direct.
 - Conserver une référence forte au délégué (`GCHandle` ou champ statique), sinon le GC le collecte et le hook plante
+
+### 6.7 Plusieurs raccourcis globaux (lot 18)
+
+Jusqu'à la 1.2.0, VoxLocal n'avait qu'un raccourci et `HotkeyManager` ne savait en tenir qu'un seul (`HOTKEY_ID` constant, `_modifiers`/`_virtualKey` uniques). Le §7.13 en ajoute un second ; le §7.14 en prévoira un troisième. Le composant tient désormais **N raccourcis identifiés**, sans rien perdre des règles ci-dessus.
+
+| Identifiant | Constante | Raccourci | Défaut |
+|---|---|---|---|
+| `0xA001` | `HOTKEY_ID` | Dictée (§6.1) | `Ctrl + ²` |
+| `0xA002` | `HOTKEY_ID_SELECTION` | Retouche de la sélection (§7.13) | `Ctrl + Alt + ²` (`Ctrl + Alt + \`` en QWERTY, même règle qu'au §6.1), **non enregistré** tant que la fonctionnalité est désactivée |
+
+Règles, toutes conservées **par raccourci** :
+
+- **`MOD_NOREPEAT` sur chacun** — le drapeau est propre à un enregistrement, pas au processus.
+- **Debounce 250 ms par identifiant** (§6.3), et surtout **pas** un compteur global : un debounce partagé rendrait le second raccourci muet pendant 250 ms après un appui sur le premier, c'est-à-dire précisément quand l'utilisateur enchaîne les deux.
+- **Restauration sur conflit** (§6.4) : `TryRegister` d'un identifiant ne touche jamais les autres. `UnregisterHotKey` prend l'identifiant en argument — le réutiliser pour deux raccourcis en désenregistrerait deux d'un coup.
+- **Un raccourci désactivé n'est pas enregistré du tout.** Il n'est pas « enregistré puis ignoré » : la combinaison doit rester disponible pour les autres applications (§7.13.1, retour exact au comportement 1.2.0).
+- **La même combinaison ne peut pas servir deux fois.** `RegisterHotKey` échouerait de lui-même, mais avec le message du §6.4 — « déjà utilisée par une autre application » — qui serait faux et enverrait l'utilisateur chercher un coupable inexistant. Le conflit interne est détecté **avant** l'appel et son message nomme le raccourci de VoxLocal en cause.
 
 ---
 
@@ -1566,6 +1584,203 @@ identifiants de requête, parfois un fragment de la requête elle-même.
 
 ---
 
+### 7.13 Retouche de la sélection au raccourci (lot 18)
+
+Le §7.12 retouche un texte que VoxLocal vient de dicter. Le lot 18 étend le geste à
+**n'importe quel texte déjà à l'écran** : on sélectionne un paragraphe dans Outlook, on
+presse un **second raccourci global**, on dit « traduis en anglais », et la sélection est
+**remplacée** par sa version transformée.
+
+```
+raccourci (§6.7)  →  garde console  →  capture de la sélection (Ctrl+C simulé, sentinelle)
+                  →  DictationBroker : instruction dictée (§7.12.3, mêmes paramètres)
+                  →  AiRewriteService.RewriteAsync(sélection, instruction)
+                  →  TextInjector.Inject(résultat, cible)   ← un collage sur une sélection la remplace
+```
+
+Aucune brique d'appel n'est réécrite : `AiRewriteService`, `DictationBroker`,
+`TextInjector` et `FocusProbe` sont réutilisés **inchangés**. La seule pièce neuve est
+la capture de la sélection (§7.13.3).
+
+#### 7.13.1 Frontière de confidentialité
+
+Les quatre règles du §7.12.1 s'appliquent telles quelles, avec un durcissement et une
+franchise supplémentaires :
+
+1. **Deux interrupteurs, pas un.** La fonctionnalité exige `ai.enabled` (elle passe par
+   le même service et la même clé) **et** `selectionRewrite.enabled`, à **false** par
+   défaut. Tant que le second est décoché, **le raccourci n'est pas enregistré du
+   tout** (§6.7) : retour exact au comportement 1.2.0, y compris pour les autres
+   applications qui voudraient cette combinaison.
+2. **Ce qui sort n'a pas été dicté.** Au §7.12, le texte envoyé venait du micro de
+   l'utilisateur. Ici il vient de son écran : un courriel reçu, un extrait de document,
+   du texte écrit par un tiers. Le geste explicite (sélectionner **puis** presser le
+   raccourci **puis** dicter une instruction) est ce qui tient lieu de consentement, et
+   il est plus exigeant qu'un clic.
+3. **Le journal ne porte que des longueurs** (§13) : longueur de la sélection, longueur
+   de l'instruction, durée, modèle, tokens. Jamais la sélection, jamais l'instruction.
+
+#### 7.13.2 Une seule garde d'entrée : la console
+
+**Refuser la capture quand la fenêtre au premier plan est une console** —
+`ConsoleWindowClass` (conhost, `cmd`, PowerShell classique) et
+`CASCADIA_HOSTING_WINDOW_CLASS` (Windows Terminal). La règle est **structurelle, pas
+optionnelle** : on synthétise une frappe réelle, et `Ctrl+C` dans un terminal
+**interrompt le processus en cours** (§7.13.7, piège n° 2). Le raccourci se contente
+alors d'une notification et ne touche à rien.
+
+> **Correction (analyse d'implémentation, 26/07/2026)** — le plan `docs/PLAN-18-RETOUCHE-SELECTION.md`
+> posait **deux** gardes d'entrée : la console *et* « `FocusProbe` ne voit pas de champ
+> éditable ». Les deux ne peuvent pas coexister : son étape 9 veut précisément qu'une
+> sélection **en lecture seule** (une page web) parte en bulle de note. Une garde
+> d'entrée sur `FocusProbe` rendrait ce chemin inatteignable, c'est-à-dire supprimerait
+> le cas d'usage le plus courant après l'éditeur de texte.
+>
+> **Règle retenue :** `FocusProbe` (§7.9.2) ne garde pas l'entrée, il choisit la
+> **remise** — champ éditable ⇒ on remplace par injection ; lecture seule ⇒ bulle de
+> note. Le cas « rien n'était sélectionné » n'a besoin d'aucune garde : la sentinelle du
+> §7.13.3 le détecte de façon *positive*, ce qu'une sonde d'accessibilité ne saurait
+> pas faire. Annexe D n° 74.
+
+#### 7.13.3 La capture de la sélection — la sentinelle
+
+Tout le lot tient sur un fait : **`Ctrl+C` sur une sélection vide est un no-op
+silencieux**. Le presse-papiers garde alors son contenu précédent, et rien dans l'API
+ne distingue « la sélection a été copiée » de « il n'y avait rien à copier ». Sans
+sentinelle, VoxLocal traduirait le texte copié une heure plus tôt et l'écraserait
+par-dessus la sélection supposée.
+
+Séquence, sur un **thread STA** (exigence du presse-papiers, comme `TextInjector`) et
+**hors du thread UI** : entre l'attente des modificateurs et le sondage de la sentinelle,
+la capture peut durer près d'une seconde — appelée depuis le thread UI, elle figerait
+l'interface, badge et bulles compris.
+
+1. Noter `GetClipboardSequenceNumber()`.
+2. Sauvegarder le contenu textuel du presse-papiers (le contenu non textuel n'est pas
+   restaurable — même doctrine qu'au §8.4 : on prévient, on ne bloque pas).
+3. **Attendre le relâchement des modificateurs** (§8.5) avant d'envoyer `Ctrl+C`. Au
+   moment du déclenchement, les touches du raccourci sont **encore physiquement
+   enfoncées** : avec le défaut `Ctrl + Alt + ²`, une frappe envoyée immédiatement
+   arriverait en `Ctrl+Alt+C` dans l'application cible (§7.13.7, piège n° 3).
+4. Envoyer `Ctrl+C` par `SendInput`.
+5. Sonder `GetClipboardSequenceNumber()` toutes les **50 ms**, plafond **600 ms**.
+   - **Séquence inchangée** ⇒ rien n'était sélectionné : on s'arrête, notification, le
+     presse-papiers **n'a pas bougé**, aucune requête réseau.
+   - **Séquence changée** ⇒ lire le texte, puis **restaurer immédiatement** le
+     presse-papiers (si `behavior.preserveClipboard`). Un contenu copié qui n'est pas du
+     texte (un fichier, une image) est traité comme « rien n'était sélectionné ».
+6. **Borner la sélection** à `selectionRewrite.maxCharacters` (défaut **20 000**) :
+   au-delà on **prévient** et on s'arrête — jamais de troncature silencieuse, qui
+   remplacerait un courriel par sa moitié retouchée.
+
+#### 7.13.4 Le parcours
+
+| Étape | État | Ce que voit l'utilisateur |
+|---|---|---|
+| 1. Appui | — | La fenêtre de premier plan est mémorisée (`GetForegroundWindow`, même sémantique qu'au §8.6) et sondée par `FocusProbe`. |
+| — | — | *Vérifié avant tout : la retouche IA est disponible (activée + clé), aucune retouche n'est déjà en cours, et l'état est **`Idle`**. Copier la sélection pour ensuite se voir refuser la dictée toucherait au presse-papiers de l'utilisateur pour rien.* |
+| 2. Capture | — | Rien, ou la notification « aucun texte sélectionné » / « terminal ». |
+| 3. Instruction | `Listening`/`Speaking` | Le badge normal : c'est une dictée ordinaire, au silence initial près (12 s, §7.12.3) et sans historique (`addToHistory: false`). |
+| 4. Appel | `Idle` | Le badge affiche **« Retouche… »** via `ShowActivity` (§7.13.5) — sans quoi 3 à 8 s s'écouleraient sans le moindre signe. |
+| 5. Remise | `Idle` — **la machine à états n'est pas sollicitée** | La sélection est remplacée ; ou le résultat arrive en **bulle de note** (§7.9). |
+
+L'étape 5 appelle `TextInjector` directement, sans passer par `Injecting` : `Idle →
+Injecting` n'est pas une transition autorisée (§4.3) et la demander produirait une ligne
+« Transition refusée » au journal. C'est cohérent avec le §7.13.5 — une opération qui
+n'est pas une dictée n'a pas d'état dans cette machine.
+
+**Choix de la remise**, dans cet ordre :
+
+1. `FocusProbe` a répondu « lecture seule » ⇒ **bulle**, la page n'est pas modifiée.
+2. La fenêtre au premier plan n'est plus la cible mémorisée ⇒ **bulle** (§7.13.6).
+3. Sinon ⇒ `TextInjector.Inject(résultat, cible)`, qui réactive la cible si besoin et
+   restaure le presse-papiers (§8).
+
+**Un échec ne remplace jamais rien.** Réseau coupé, clé refusée, modèle en refus, Échap
+pendant la dictée d'instruction : le texte d'origine est intact et la sélection n'est
+pas touchée. Les messages français existent déjà (§7.12.4) et sont repris tels quels.
+
+#### 7.13.5 Le badge pendant l'appel réseau — `ShowActivity` / `ClearActivity`
+
+Pendant `RewriteAsync`, la machine à états est à **`Idle`** : le badge est masqué et
+rien ne dit que l'application travaille. Les trois échappatoires tentantes sont
+mauvaises et sont **interdites** :
+
+- passer par `Processing` — le tableau du §4.3 ne l'autorise pas depuis `Idle`, et la
+  transition serait refusée (ligne « Transition refusée » au journal) ;
+- passer par `Error` pour afficher un message — le retour automatique à `Idle` après 3 s,
+  les sons de fin (§7.8) et la désinstallation du hook feraient sonner l'attente comme
+  une fin de dictée ;
+- élargir le tableau des transitions — une opération réseau n'est pas un état de la
+  dictée, et tout le monde s'abonne à cette machine (badge, icône, sons, hook).
+
+D'où une **API minimale du badge, parallèle à la machine à états** :
+
+```csharp
+public void ShowActivity(string label, string colorKey = "Glass.State.Processing");
+public void ClearActivity();
+```
+
+Deux règles :
+
+- **La dictée gagne toujours le badge.** Tant qu'une session est en cours
+  (`Listening`, `Speaking`, `Processing`, `Injecting`), l'activité est mémorisée mais
+  n'affiche rien : le badge appartient à la dictée.
+- **Limite assumée de ce lot** : si une dictée démarre *pendant* une retouche, le badge
+  redevient muet à la fin de cette dictée au lieu de réafficher « Retouche… ». La
+  restauration de l'activité au retour à `Idle` — et `UpdateActivity` — appartiennent au
+  lot 19, qui en a besoin pour des opérations de 10 à 40 s. Ici l'appel dure 3 à 8 s.
+
+#### 7.13.6 La cible peut changer pendant l'appel
+
+`TextInjector` **réactive** la fenêtre cible si elle a perdu le premier plan (§8.6) —
+comportement voulu pour une dictée, dangereux ici : l'utilisateur qui a cliqué ailleurs
+pendant les 3 à 8 s verrait son collage écraser ce qui est **maintenant** sélectionné,
+dans une autre application.
+
+**Règle : au retour de l'appel, si `GetForegroundWindow()` n'est plus la cible
+mémorisée, on ne colle pas** — le résultat part en bulle de note, qui sait l'insérer
+ailleurs ou le copier.
+
+Risque résiduel **accepté et documenté** : une resélection dans la **même** fenêtre
+pendant l'appel n'est pas détectable, et le collage remplacerait la nouvelle sélection.
+L'appel est court et l'utilisateur vient de donner l'ordre.
+
+**Le texte retouché n'est jamais perdu** — même doctrine qu'`HistoryService`, qui écrit
+avant d'injecter (§7.9.1). Ici la remise dégrade en cascade : injection, sinon bulle de
+note, sinon presse-papiers + notification. Il n'entre pas dans l'historique : ce n'est
+pas une transcription, mais la transformation d'un texte qui existait déjà ailleurs.
+
+#### 7.13.7 Pièges
+
+1. **`Ctrl+C` sans sélection ne vide pas le presse-papiers.** *Symptôme :* on retouche le
+   texte copié une heure plus tôt et on l'écrase par-dessus la sélection supposée.
+   *Règle :* `GetClipboardSequenceNumber()` comme sentinelle — pas de changement de
+   séquence, pas de retouche. C'est le piège central du lot.
+2. **Dans un terminal, `Ctrl+C` interrompt le processus en cours.** *Symptôme :* le
+   raccourci tue un build ou un serveur. *Règle :* garde de classe de fenêtre (§7.13.2),
+   structurelle.
+3. **Les modificateurs du raccourci sont encore enfoncés.** *Symptôme :* l'application
+   cible reçoit `Ctrl+Alt+C` — au mieux rien n'est copié, au pire c'est une autre
+   commande. *Cause :* le raccourci se déclenche sur l'appui, pas sur le relâchement.
+   *Règle :* attendre le relâchement de Maj, Alt et Win (§8.5) avant `SendInput`.
+4. **Un raccourci d'application courant est confisqué système-wide** par `RegisterHotKey`
+   — `Ctrl+1` cesserait de fonctionner partout. *Règle :* défaut `Ctrl + Alt + ²`, et les
+   refus du §6.5 (au moins un modificateur parmi Ctrl, Alt, Win).
+5. **Un debounce global rendrait le second raccourci muet.** *Règle :* debounce par
+   identifiant (§6.7).
+6. **Le presse-papiers peut être tenu par une autre application.** *Règle :* la boucle de
+   reprise du §8.3 (5 tentatives, 20 ms), la même — pas une seconde doctrine.
+7. **Un courriel entier fait quelques milliers de caractères.** *Règle :* borne à 20 000,
+   avec un message ; jamais de troncature silencieuse.
+8. **La sélection part sur le réseau.** *Règle :* §7.13.1, et rien n'est visible ni
+   enregistré tant que la fonctionnalité est décochée.
+9. **La cible peut changer pendant l'appel.** *Règle :* §7.13.6.
+10. **Un presse-papiers non textuel n'est pas restaurable** (§8.4). *Règle :* on le dit,
+    on ne bloque pas la retouche pour autant.
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -1803,6 +2018,20 @@ Il n'existe pas de style de verre pour `PasswordBox` (§7.10) ; le champ est don
 `TextBox` ordinaire dont le contenu est masqué **par affichage**. Le résultat est
 identique pour l'utilisateur et cohérent avec le reste de la fenêtre.
 
+**Retouche de la sélection (lot 18, §7.13)** — dans le **même onglet**, sous les
+réglages ci-dessus : c'est le même service, la même clé et la même facture ; un onglet
+de plus laisserait croire à une seconde intégration.
+
+| Contrôle | Comportement |
+|---|---|
+| **Retoucher la sélection au raccourci** | `selectionRewrite.enabled`, défaut **décoché**. Décoché ⇒ le raccourci n'est **pas enregistré** (§6.7) et la combinaison reste libre pour les autres applications. |
+| **Raccourci** | `HotkeyRecorder` (§6.5), défaut `Ctrl + Alt + ²`. Testé par `RegisterHotKey` **avant** d'être enregistré ; en cas de conflit, l'ancien est restauré et le message le dit (§6.4). |
+| **Longueur maximale** | `selectionRewrite.maxCharacters`, défaut **20 000**, borné 200..100 000. Au-delà, la retouche est refusée avec un message — jamais tronquée (§7.13.3). |
+
+L'interrupteur reste actionnable quand la retouche IA est désactivée, mais la légende
+dit alors qu'il faut activer la retouche IA et enregistrer une clé : masquer le réglage
+laisserait l'utilisateur chercher une fonctionnalité annoncée qu'il ne trouve pas.
+
 ---
 
 ## 10. Persistance
@@ -1841,6 +2070,12 @@ identique pour l'utilisateur et cohérent avec le reste de la fenêtre.
     "closeAfterUse": true
   },
   "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto" },
+  "ai": { "enabled": false, "model": "claude-sonnet-5", "consentGiven": false, "timeoutSeconds": 30 },
+  "selectionRewrite": {
+    "enabled": false,
+    "hotkey": { "modifiers": 3, "virtualKey": 222, "display": "Ctrl + Alt + ²" },
+    "maxCharacters": 20000
+  },
   "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
   "history": { "maxEntries": 100 },
   "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
@@ -2406,6 +2641,15 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 71 | **Scrim porté de 72-85 % à 97-99 %** : au-dessus d'un bureau sombre, 72 % de blanc sur du noir donne un gris à 220, pas du blanc. Le backdrop DWM ne fait plus que teinter la fenêtre — la lisibilité d'une fenêtre de réglages prime sur la démonstration d'optique. Vérifié au pixel : fond 236 (maquette 242), carte 249 (250), champ 254 (253), rail 229 (231) | §7.10.12, §7.10.7 |
 | 72 | **Accessibilité** : un interrupteur dont le libellé tient sur deux lignes a un `Content` qui est un `StackPanel`, plus une chaîne — UI Automation n'expose alors **aucun nom**. Relevé par un inventaire automatisé des contrôles, corrigé par `AutomationProperties.Name` sur les cinq interrupteurs concernés, les cinq curseurs, les deux listes déroulantes, les champs de saisie et les pas-à-pas | §9.7 |
 | 73 | Recette rejouable : 46 vérifications par UI Automation (bascule de chaque contrôle → relecture de `settings.json`), dont le garde-fou §4.4 et la restauration à l'identique de tous les réglages touchés | §9.7 |
+
+**Retouche de la sélection au raccourci (lot 18, 26/07/2026)**
+
+| # | Correction | Section |
+|---|---|---|
+| 74 | **Le plan posait deux gardes d'entrée qui s'excluent** : refuser la capture quand `FocusProbe` ne voit pas de champ éditable, *et* livrer en bulle le résultat d'une sélection en lecture seule (une page web). La première rend la seconde inatteignable. `FocusProbe` ne garde donc pas l'entrée — il choisit la **remise** (champ ⇒ injection, lecture seule ⇒ bulle) ; seule la console reste une garde d'entrée. Le cas « rien n'était sélectionné » n'a besoin d'aucune sonde : la sentinelle du presse-papiers le détecte positivement | §7.13.2 |
+| 75 | **Les modificateurs du raccourci sont encore enfoncés au moment de la capture.** Le raccourci se déclenche sur l'appui ; avec le défaut `Ctrl + Alt + ²`, un `Ctrl+C` synthétisé aussitôt arrive en **`Ctrl+Alt+C`** dans l'application cible. Attente du relâchement de Maj/Alt/Win (§8.5) avant `SendInput` — la même que celle qui précède le `Ctrl+V` de l'injection, pour la même raison | §7.13.3 |
+| 76 | **Un debounce global rendrait le second raccourci muet** pendant 250 ms après un appui sur le premier — précisément quand on enchaîne dictée et retouche. Debounce **par identifiant** de raccourci, comme `MOD_NOREPEAT` | §6.7 |
+| 77 | **Deux raccourcis ne peuvent pas partager une combinaison** : `RegisterHotKey` échoue, mais avec le message du §6.4 (« déjà utilisée par une autre application »), faux et trompeur. Conflit interne détecté avant l'appel, message nommant le raccourci de VoxLocal en cause | §6.7 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

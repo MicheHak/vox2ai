@@ -29,6 +29,11 @@ internal static class Win32
     internal const int WM_HOTKEY = 0x0312;
     internal const int HOTKEY_ID = 0xA001;
 
+    /// <summary>§6.7, §7.13 : second raccourci global (retouche de la sélection).
+    /// Un identifiant DISTINCT est indispensable — UnregisterHotKey prend
+    /// l'identifiant en argument, le partager en désenregistrerait deux d'un coup.</summary>
+    internal const int HOTKEY_ID_SELECTION = 0xA002;
+
     /// <summary>Parent des fenêtres message-only.</summary>
     internal static readonly IntPtr HWND_MESSAGE = new(-3);
 
@@ -134,6 +139,35 @@ internal static class Win32
             or "XamlExplorerHostIslandWindow" or "Progman" or "WorkerW";
     }
 
+    /// <summary>
+    /// §7.13.2 : la garde d'entrée de la retouche de sélection. Dans une console,
+    /// `Ctrl+C` n'est pas « copier » mais l'interruption du processus en cours —
+    /// synthétiser la frappe tuerait un build ou un serveur. La garde est
+    /// STRUCTURELLE : aucune capture n'est tentée sur ces classes de fenêtre.
+    ///
+    /// `ConsoleWindowClass` couvre conhost (cmd, PowerShell classique) ;
+    /// `CASCADIA_HOSTING_WINDOW_CLASS` couvre Windows Terminal (donc aussi le
+    /// PowerShell et le WSL qui y tournent) ; `PseudoConsoleWindow` est la fenêtre
+    /// cachée des pseudo-consoles, qu'on ne devrait jamais voir au premier plan.
+    /// </summary>
+    internal static bool IsConsoleWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        var sb = new System.Text.StringBuilder(128);
+        if (GetClassName(hwnd, sb, sb.Capacity) == 0) return false;
+        return sb.ToString() is "ConsoleWindowClass"
+            or "CASCADIA_HOSTING_WINDOW_CLASS" or "PseudoConsoleWindow";
+    }
+
+    // ─── Presse-papiers : sentinelle de la capture de sélection (§7.13.3) ────
+
+    /// <summary>Incrémenté par Windows à CHAQUE modification du presse-papiers, quel
+    /// que soit le processus. C'est la seule façon de distinguer « la sélection a été
+    /// copiée » de « il n'y avait rien à copier » : un Ctrl+C sur une sélection vide
+    /// est un no-op silencieux qui laisse le contenu précédent en place.</summary>
+    [DllImport("user32.dll")]
+    internal static extern uint GetClipboardSequenceNumber();
+
     // ─── État des modificateurs (§8.5) ───────────────────────────────────────
 
     [DllImport("user32.dll")]
@@ -145,6 +179,7 @@ internal static class Win32
     internal const int VK_RWIN = 0x5C;
     internal const int VK_CONTROL = 0x11;
     internal const int VK_V = 0x56;
+    internal const int VK_C = 0x43;   // §7.13.3 : copie de la sélection
 
     internal static bool IsKeyDown(int vKey) => (GetAsyncKeyState(vKey) & 0x8000) != 0;
 

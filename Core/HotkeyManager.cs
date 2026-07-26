@@ -1,5 +1,6 @@
 // Core/HotkeyManager.cs — RegisterHotKey sur fenêtre message-only (§6.2),
-// debounce 250 ms (§6.3), gestion des conflits avec restauration (§6.4).
+// debounce 250 ms (§6.3), gestion des conflits avec restauration (§6.4),
+// N raccourcis identifiés (§6.7, lot 18).
 using System.Windows.Interop;
 using VoxLocal.Native;
 using VoxLocal.Services;
@@ -7,19 +8,36 @@ using VoxLocal.Services;
 namespace VoxLocal.Core;
 
 /// <summary>
-/// Raccourci global en mode bascule. Le WM_HOTKEY est capté par un HwndSourceHook
-/// attaché à une fenêtre message-only créée au démarrage — jamais à BadgeWindow,
-/// qui peut être masquée (§6.2). À créer sur le thread UI (le hook est servi par
-/// la boucle de messages WPF) ; HotkeyPressed est donc levé sur le thread UI.
+/// Raccourcis globaux en mode bascule. Les WM_HOTKEY sont captés par un
+/// HwndSourceHook attaché à une fenêtre message-only créée au démarrage — jamais à
+/// BadgeWindow, qui peut être masquée (§6.2). À créer sur le thread UI (le hook est
+/// servi par la boucle de messages WPF) ; HotkeyPressed est donc levé sur le thread UI.
+///
+/// §6.7 : depuis le lot 18 le composant tient PLUSIEURS raccourcis, chacun avec son
+/// identifiant. Toutes les règles du §6 valent par raccourci — MOD_NOREPEAT, debounce
+/// et restauration sur conflit sont propres à un identifiant, jamais partagés.
 /// </summary>
 public sealed class HotkeyManager : IDisposable
 {
+    /// <summary>Dictée (§6.1).</summary>
+    public const int DictationId = Win32.HOTKEY_ID;
+
+    /// <summary>Retouche de la sélection (§7.13).</summary>
+    public const int SelectionRewriteId = Win32.HOTKEY_ID_SELECTION;
+
+    /// <summary>Un raccourci vivant. Le compteur de debounce est PAR raccourci
+    /// (§6.7) : un compteur global rendrait le second muet pendant 250 ms après un
+    /// appui sur le premier, c'est-à-dire quand on enchaîne les deux.</summary>
+    private sealed class Registration
+    {
+        public uint Modifiers;
+        public uint VirtualKey;
+        public long LastTicks;
+    }
+
     private readonly Logger _log;
     private readonly HwndSource _source;
-    private long _lastHotkeyTicks;
-    private bool _registered;
-    private uint _modifiers;
-    private uint _virtualKey;
+    private readonly Dictionary<int, Registration> _hotkeys = new();
 
     public HotkeyManager(Logger log)
     {
@@ -41,8 +59,9 @@ public sealed class HotkeyManager : IDisposable
     /// PostMessage §6.6) et PowerMonitor (lot 12, RegisterSuspendResumeNotification §5.1.8).</summary>
     public IntPtr Handle => _source.Handle;
 
-    /// <summary>Appui accepté (après debounce), sur le thread UI.</summary>
-    public event EventHandler? HotkeyPressed;
+    /// <summary>Appui accepté (après debounce), sur le thread UI. Le paramètre est
+    /// l'identifiant du raccourci (<see cref="DictationId"/>, <see cref="SelectionRewriteId"/>).</summary>
+    public event Action<int>? HotkeyPressed;
 
     /// <summary>Échap capté par EscapeHook pendant une dictée (§6.6), sur le thread UI.</summary>
     public event EventHandler? EscapePressed;
@@ -50,57 +69,81 @@ public sealed class HotkeyManager : IDisposable
     /// <summary>Reprise du système après veille (§5.1.8), sur le thread UI.</summary>
     public event EventHandler? SystemResumed;
 
-    public bool IsRegistered => _registered;
+    public bool IsRegistered(int id) => _hotkeys.ContainsKey(id);
 
     /// <summary>
-    /// Enregistre la combinaison (MOD_NOREPEAT ajouté d'office, §6.2). En cas de
-    /// conflit, l'ancien raccourci est restauré immédiatement (§6.4) et error
-    /// contient le message à afficher — jamais d'échec silencieux.
+    /// Enregistre la combinaison pour un identifiant donné (MOD_NOREPEAT ajouté
+    /// d'office, §6.2). En cas de conflit, l'ancien raccourci DE CET IDENTIFIANT est
+    /// restauré immédiatement (§6.4) et error contient le message à afficher —
+    /// jamais d'échec silencieux. Les autres raccourcis ne sont jamais touchés.
     /// </summary>
-    public bool TryRegister(uint modifiers, uint virtualKey, out string? error)
+    public bool TryRegister(int id, uint modifiers, uint virtualKey, out string? error)
     {
         error = null;
-        uint previousModifiers = _modifiers;
-        uint previousVk = _virtualKey;
-        bool hadPrevious = _registered;
 
-        if (_registered)
+        // §6.7 : conflit INTERNE détecté AVANT l'appel. RegisterHotKey échouerait de
+        // lui-même, mais avec le message du §6.4 — « déjà utilisée par une autre
+        // application » — qui enverrait l'utilisateur chercher un coupable inexistant.
+        foreach (var (otherId, other) in _hotkeys)
         {
-            Win32.UnregisterHotKey(Handle, Win32.HOTKEY_ID);
-            _registered = false;
+            if (otherId == id) continue;
+            if (other.Modifiers == modifiers && other.VirtualKey == virtualKey)
+            {
+                error = $"Cette combinaison est déjà utilisée par VoxLocal pour {NameOf(otherId)}.";
+                _log.Warn($"Raccourci refusé ({NameOf(id)}) : combinaison déjà prise par {NameOf(otherId)}.");
+                return false;
+            }
         }
 
-        if (Win32.RegisterHotKey(Handle, Win32.HOTKEY_ID, modifiers | Win32.MOD_NOREPEAT, virtualKey))
+        _hotkeys.TryGetValue(id, out var previous);
+        if (previous is not null)
         {
-            _modifiers = modifiers;
-            _virtualKey = virtualKey;
-            _registered = true;
-            _log.Info($"Raccourci enregistré : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
+            Win32.UnregisterHotKey(Handle, id);
+            _hotkeys.Remove(id);
+        }
+
+        if (Win32.RegisterHotKey(Handle, id, modifiers | Win32.MOD_NOREPEAT, virtualKey))
+        {
+            _hotkeys[id] = new Registration { Modifiers = modifiers, VirtualKey = virtualKey };
+            _log.Info($"Raccourci enregistré ({NameOf(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
             return true;
         }
 
         error = "Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre.";
-        _log.Warn($"RegisterHotKey refusé : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
+        _log.Warn($"RegisterHotKey refusé ({NameOf(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
 
         // §6.4 : restaurer immédiatement le raccourci précédent
-        if (hadPrevious &&
-            Win32.RegisterHotKey(Handle, Win32.HOTKEY_ID, previousModifiers | Win32.MOD_NOREPEAT, previousVk))
+        if (previous is not null &&
+            Win32.RegisterHotKey(Handle, id, previous.Modifiers | Win32.MOD_NOREPEAT, previous.VirtualKey))
         {
-            _modifiers = previousModifiers;
-            _virtualKey = previousVk;
-            _registered = true;
-            _log.Info("Raccourci précédent restauré.");
+            previous.LastTicks = 0;
+            _hotkeys[id] = previous;
+            _log.Info($"Raccourci précédent restauré ({NameOf(id)}).");
         }
         return false;
     }
 
+    /// <summary>§6.7 : une fonctionnalité désactivée ne garde pas son raccourci
+    /// « enregistré mais ignoré » — la combinaison doit redevenir disponible pour les
+    /// autres applications (§7.13.1, retour exact au comportement d'avant le lot).</summary>
+    public void Unregister(int id)
+    {
+        if (!_hotkeys.Remove(id)) return;
+        Win32.UnregisterHotKey(Handle, id);
+        _log.Info($"Raccourci retiré ({NameOf(id)}).");
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Win32.WM_HOTKEY && wParam.ToInt32() == Win32.HOTKEY_ID)
+        if (msg == Win32.WM_HOTKEY)
         {
-            handled = true;
-            if (AcceptHotkey())
-                HotkeyPressed?.Invoke(this, EventArgs.Empty);
+            int id = wParam.ToInt32();
+            if (_hotkeys.TryGetValue(id, out var registration))
+            {
+                handled = true;
+                if (AcceptHotkey(registration))
+                    HotkeyPressed?.Invoke(id);
+            }
         }
         else if (msg == Win32.WM_APP_ESCAPE)
         {
@@ -118,21 +161,28 @@ public sealed class HotkeyManager : IDisposable
 
     /// <summary>Debounce 250 ms (§6.3) : MOD_NOREPEAT bloque la répétition sur
     /// maintien, mais pas le double-appui rapide qui produirait une dictée vide.</summary>
-    private bool AcceptHotkey()
+    private static bool AcceptHotkey(Registration registration)
     {
         long now = Environment.TickCount64;
-        if (now - _lastHotkeyTicks < 250) return false;
-        _lastHotkeyTicks = now;
+        if (now - registration.LastTicks < 250) return false;
+        registration.LastTicks = now;
         return true;
     }
 
+    /// <summary>Nom lisible d'un raccourci, pour le journal et les messages de conflit
+    /// interne (§6.7). Jamais montré autrement que dans une phrase française.</summary>
+    private static string NameOf(int id) => id switch
+    {
+        DictationId => "la dictée",
+        SelectionRewriteId => "la retouche de la sélection",
+        _ => $"le raccourci 0x{id:X}",
+    };
+
     public void Dispose()
     {
-        if (_registered)
-        {
-            Win32.UnregisterHotKey(Handle, Win32.HOTKEY_ID);
-            _registered = false;
-        }
+        foreach (var id in _hotkeys.Keys.ToList())
+            Win32.UnregisterHotKey(Handle, id);
+        _hotkeys.Clear();
         _source.RemoveHook(WndProc);
         _source.Dispose();
     }
