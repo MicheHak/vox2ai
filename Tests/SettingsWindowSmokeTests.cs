@@ -4,6 +4,7 @@
 // XAML ne se voit NI à la compilation NI au démarrage de l'application — seulement
 // quand quelqu'un ouvre les Paramètres. Le lot 18 ajoute des contrôles à l'onglet IA,
 // donc un chargement réel de la fenêtre est la seule vérification honnête.
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -85,8 +86,16 @@ public class SettingsWindowSmokeTests
         var credentials = new CredentialStore(log);
         var ai = new AiRewriteService(log, settings, credentials);
 
+        // Lot 19 : magasin de jetons dans un dossier TEMPORAIRE — écrire dans
+        // %APPDATA%\VoxLocal écraserait les vrais jetons de qui lance la suite.
+        var mcpDir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(mcpDir);
+        var mcpTokens = new McpCredentialStore(log, mcpDir);
+        var actions = new McpActionService(log, settings, credentials, mcpTokens);
+
         return new SettingsWindow(log, settings, devices, capture, state, session, engine,
             hotkeys, history, badge, new ModelDownloader(log), credentials, ai,
+            mcpTokens, actions,
             hotkeyChanged: () => { });
     }
 
@@ -126,6 +135,36 @@ public class SettingsWindowSmokeTests
             // enregistrerait une combinaison qui ne sert à rien.
             if (!settings.Current.SelectionRewrite.Enabled)
                 Assert.False(recorder.IsEnabled);
+
+            window.Close();
+        });
+    }
+
+    /// <summary>§7.14.1, §9.9 (lot 19) : l'onglet Actions se charge, et rien n'y est
+    /// armé tant que l'utilisateur n'a pas déclaré de serveur.</summary>
+    [Fact]
+    public void LOngletActionsSeChargeEtResteInerteSansServeur()
+    {
+        RunOnStaThread(() =>
+        {
+            var window = NewWindow(out var settings);
+            window.Show();
+            window.UpdateLayout();
+
+            var box = (CheckBox)window.FindName("ActionsEnabledBox");
+            var editor = (FrameworkElement)window.FindName("ServerEditor");
+            var selector = (Panel)window.FindName("ServerSelector");
+
+            Assert.Equal(settings.Current.Actions.Enabled, box.IsChecked == true);
+            Assert.Equal(settings.Current.Actions.Servers.Count, selector.Children.Count);
+
+            // Sans serveur sélectionné, l'éditeur (jeton, test de connexion, outils)
+            // n'existe pas à l'écran — on ne peut pas tester une connexion inexistante.
+            if (settings.Current.Actions.Servers.Count == 0)
+            {
+                Assert.Equal(Visibility.Collapsed, editor.Visibility);
+                Assert.False(settings.Current.Actions.Enabled);   // Sanitize l'impose
+            }
 
             window.Close();
         });

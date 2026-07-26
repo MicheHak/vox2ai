@@ -15,6 +15,7 @@ public sealed class Settings
     public AppearanceSettings Appearance { get; set; } = new();
     public AiSettings Ai { get; set; } = new();
     public SelectionRewriteSettings SelectionRewrite { get; set; } = new();
+    public ActionsSettings Actions { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
     public VocabularySettings Vocabulary { get; set; } = new();
@@ -213,6 +214,45 @@ public sealed class SelectionRewriteSettings
     /// tronquée. Remplacer un courriel par sa moitié retouchée serait pire que ne
     /// rien faire. Borné 200..100 000 dans Sanitize.</summary>
     public int MaxCharacters { get; set; } = 20_000;
+}
+
+/// <summary>
+/// Actions dictées via MCP (§7.14, lot 19). Aux §7.12 et §7.13 le modèle TRANSFORME un
+/// texte ; ici il AGIT — une opération est exécutée dans un service tiers, au nom de
+/// l'utilisateur et avec son jeton. D'où <see cref="Enabled"/> à FALSE par défaut et
+/// une confirmation humaine obligatoire avant toute écriture.
+///
+/// Les JETONS ne sont PAS ici : settings.json est en clair (§10.1) et on demande parfois
+/// à l'utilisateur de l'envoyer pour diagnostic. Ils vivent chiffrés dans
+/// mcp-credentials.dat (§10.5, McpCredentialStore). Cette section ne porte que des noms,
+/// des URL et des listes de noms d'outils.
+/// </summary>
+public sealed class ActionsSettings
+{
+    public bool Enabled { get; set; }                       // défaut FALSE (§7.14.1)
+    public string Model { get; set; } = "claude-sonnet-5";
+    public List<McpServerConfig> Servers { get; set; } = new();
+
+    /// <summary>Délai d'un appel d'action. Plus long qu'au §7.12 : la boucle du
+    /// connector peut enchaîner plusieurs outils côté serveur. Borné 10..300 (Sanitize).</summary>
+    public int TimeoutSeconds { get; set; } = 120;
+}
+
+/// <summary>
+/// Un serveur MCP distant déclaré par l'utilisateur (§7.14.2). VoxLocal n'intègre AUCUN
+/// service : ni Linear, ni GitHub, ni Notion — un nom, une URL, deux listes d'outils.
+///
+/// <see cref="Name"/> est l'identifiant repris par le `mcp_toolset` de la requête : il
+/// doit être unique. <see cref="ReadTools"/> et <see cref="WriteTools"/> alimentent les
+/// deux allowlists de l'appel (§7.14.3) — un outil absent des deux n'est appelable dans
+/// aucun des deux appels, et c'est le SERVEUR qui l'empêche, pas la bonne volonté du modèle.
+/// </summary>
+public sealed class McpServerConfig
+{
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public List<string> ReadTools { get; set; } = new();
+    public List<string> WriteTools { get; set; } = new();
 }
 
 /// <summary>Bulles de notes (§7.9) : remise du texte quand aucun champ de saisie

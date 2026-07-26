@@ -146,6 +146,8 @@ public sealed class SettingsService
         // une touche nue dans TOUTES les applications (§6.5) : retour au défaut.
         if ((s.SelectionRewrite.Hotkey.Modifiers & 0x000B) == 0 || s.SelectionRewrite.Hotkey.VirtualKey == 0)
             s.SelectionRewrite.Hotkey = HotkeySettings.CreateSelectionDefault();
+
+        SanitizeActions(s);
         s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
 
         // Lot 16 (§A4) : termes techniques — retirer les entrées vides, dédupliquer
@@ -155,5 +157,49 @@ public sealed class SettingsService
             .Select(t => t?.Trim() ?? "")
             .Where(t => t.Length > 0 && seen.Add(t))
             .ToList();
+    }
+
+    /// <summary>
+    /// Lot 19 (§7.14, §9.9) : registre des serveurs MCP. Trois invariants dont la
+    /// violation ne se verrait qu'à l'appel, sous forme d'erreur incompréhensible :
+    /// une URL non HTTPS (le connector n'accepte que ça), un nom vide ou dupliqué (le
+    /// `mcp_toolset` référence le serveur PAR SON NOM — deux serveurs homonymes rendent
+    /// la requête invalide), et un outil listé deux fois.
+    /// </summary>
+    private static void SanitizeActions(Settings s)
+    {
+        s.Actions.TimeoutSeconds = Math.Clamp(s.Actions.TimeoutSeconds, 10, 300);
+        if (!AiSettings.AvailableModels.Any(m => m.Id == s.Actions.Model))
+            s.Actions.Model = "claude-sonnet-5";
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept = new List<McpServerConfig>();
+        foreach (var server in s.Actions.Servers)
+        {
+            if (server is null) continue;
+            server.Name = (server.Name ?? "").Trim();
+            server.Url = (server.Url ?? "").Trim();
+
+            if (server.Name.Length == 0 || !names.Add(server.Name)) continue;
+            if (!server.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+
+            server.ReadTools = Distinct(server.ReadTools);
+            server.WriteTools = Distinct(server.WriteTools);
+            kept.Add(server);
+        }
+        s.Actions.Servers = kept;
+
+        // Sans serveur exploitable, la fonctionnalité ne peut rien faire : la laisser
+        // « activée » afficherait un bouton « Agir » qui échoue à chaque clic.
+        if (s.Actions.Servers.Count == 0) s.Actions.Enabled = false;
+
+        static List<string> Distinct(List<string>? tools)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            return (tools ?? new List<string>())
+                .Select(t => t?.Trim() ?? "")
+                .Where(t => t.Length > 0 && seen.Add(t))
+                .ToList();
+        }
     }
 }

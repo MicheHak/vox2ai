@@ -38,6 +38,8 @@ public partial class SettingsWindow : Window
     private readonly ModelDownloader _downloader;
     private readonly CredentialStore _credentials;
     private readonly AiRewriteService _ai;
+    private readonly McpCredentialStore _mcpTokens;   // §10.5, lot 19
+    private readonly McpActionService _actions;       // §7.14, lot 19
     private readonly Action _hotkeyChanged;
 
     private readonly DispatcherTimer _micMeterTimer;
@@ -65,6 +67,8 @@ public partial class SettingsWindow : Window
         ModelDownloader downloader,
         CredentialStore credentials,
         AiRewriteService ai,
+        McpCredentialStore mcpTokens,
+        McpActionService actions,
         Action hotkeyChanged)
     {
         InitializeComponent();
@@ -81,6 +85,8 @@ public partial class SettingsWindow : Window
         _downloader = downloader;
         _credentials = credentials;
         _ai = ai;
+        _mcpTokens = mcpTokens;
+        _actions = actions;
         _hotkeyChanged = hotkeyChanged;
 
         // §5.1.7 : vumètre du test micro — mêmes contraintes que §7.5
@@ -189,6 +195,11 @@ public partial class SettingsWindow : Window
             SelectionRecorder.Text = s.SelectionRewrite.Hotkey.Display;
             SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0");
             RefreshSelectionRewriteUi();
+
+            // Lot 19 (§7.14, §9.9) : actions MCP
+            ActionsEnabledBox.IsChecked = s.Actions.Enabled;
+            _selectedServer = s.Actions.Servers.Count > 0 ? 0 : -1;
+            RefreshActionsUi();
 
             UpdateDeviceControlsForState(_state.State);
             RefreshPreview();
@@ -443,6 +454,359 @@ public partial class SettingsWindow : Window
         s.MaxCharacters = Math.Clamp(s.MaxCharacters + step, 5_000, 100_000);
         SelectionMaxText.Text = s.MaxCharacters.ToString("N0");
         Save();
+    }
+
+    // ─── Actions MCP (§7.14, §9.9, lot 19) ───────────────────────────────────
+
+    /// <summary>Index du serveur en cours d'édition, ou -1. Les serveurs sont peu
+    /// nombreux : un simple index vaut mieux qu'un modèle de vue.</summary>
+    private int _selectedServer = -1;
+
+    private McpServerConfig? SelectedServer =>
+        _selectedServer >= 0 && _selectedServer < _settings.Current.Actions.Servers.Count
+            ? _settings.Current.Actions.Servers[_selectedServer]
+            : null;
+
+    private void RefreshActionsUi()
+    {
+        var actions = _settings.Current.Actions;
+        bool bubbles = _settings.Current.Bubble.Enabled;
+
+        // §0 du plan, défaut appliqué : la confirmation d'une action n'a AUCUNE autre
+        // surface possible qu'une bulle — une fenêtre WS_EX_NOACTIVATE ne prend jamais
+        // le focus clavier (§7.9.3). Sans bulles, pas d'actions.
+        //
+        // L'interrupteur est GRISÉ tant qu'il ne peut rien produire, plutôt que
+        // cliquable-puis-refusé : la première version rebondissait en silence (le
+        // message d'explication vivait dans l'éditeur de serveur, replié tant qu'aucun
+        // serveur n'existe — donc invisible au moment précis où il servait).
+        bool usable = bubbles && actions.Servers.Count > 0;
+        ActionsEnabledBox.IsEnabled = usable;
+        ActionsEnabledHint.Text = !bubbles
+            ? "Les actions nécessitent les bulles de notes : c'est là que se confirme une opération. Réactivez-les dans Apparence."
+            : actions.Servers.Count == 0
+                ? "Ajoutez d'abord un serveur ci-dessous : sans lui, il n'y a rien à activer."
+                : !actions.Enabled
+                    ? "Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible."
+                    : !_credentials.HasKey
+                        ? "Renseignez une clé API dans Paramètres → IA : les actions passent par le même compte Anthropic."
+                        : "Dictez une demande depuis une bulle, confirmez, VoxLocal exécute.";
+
+        RefreshServerSelector();
+        RefreshServerEditor();
+    }
+
+    private void RefreshServerSelector()
+    {
+        var servers = _settings.Current.Actions.Servers;
+        ServerSelector.Children.Clear();
+        ServerTrack.Visibility = servers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoServerHint.Visibility = servers.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        for (int i = 0; i < servers.Count; i++)
+        {
+            int index = i;
+            var segment = new RadioButton
+            {
+                Style = (Style)FindResource("Glass.Segment"),
+                Content = servers[i].Name,
+                GroupName = "McpServers",
+                IsChecked = i == _selectedServer,
+            };
+            segment.Checked += (_, _) =>
+            {
+                if (_selectedServer == index) return;
+                _selectedServer = index;
+                RefreshServerEditor();
+            };
+            ServerSelector.Children.Add(segment);
+        }
+    }
+
+    private void RefreshServerEditor()
+    {
+        var server = SelectedServer;
+        ServerEditor.Visibility = server is null ? Visibility.Collapsed : Visibility.Visible;
+        if (server is null) return;
+
+        ServerNameBox.Text = server.Name;
+        ServerUrlBox.Text = server.Url;
+
+        // §10.5 : TryLoad DÉCHIFFRE — « le fichier existe » ne suffit pas à dire qu'un
+        // jeton est utilisable sous cette session Windows.
+        var token = _mcpTokens.TryLoad(server.Name);
+        ServerTokenBox.Text = token is null ? "" : McpCredentialStore.Mask(token);
+        ServerTokenBox.IsReadOnly = token is not null;
+        ServerTokenButton.Content = token is null ? "Enregistrer" : "Modifier";
+        TestServerButton.IsEnabled = token is not null;
+
+        RefreshToolList();
+    }
+
+    /// <summary>§9.9 : un outil = un sélecteur segmenté Aucun / Lecture / Écriture.
+    /// « Aucun » est le défaut et signifie inappelable — dans les deux appels.</summary>
+    private void RefreshToolList()
+    {
+        ToolList.Children.Clear();
+        var server = SelectedServer;
+        if (server is null) return;
+
+        var names = new List<string>();
+        names.AddRange(server.ReadTools);
+        names.AddRange(server.WriteTools.Where(t => !names.Contains(t)));
+        foreach (var discovered in _discoveredTools.Where(t => !names.Contains(t.Name)))
+            names.Add(discovered.Name);
+
+        if (names.Count == 0)
+        {
+            ToolList.Children.Add(new TextBlock
+            {
+                Style = (Style)FindResource("Glass.Caption"),
+                Text = "Aucun outil connu — utilisez « Tester la connexion ».",
+            });
+            return;
+        }
+
+        foreach (var name in names)
+            ToolList.Children.Add(BuildToolRow(server, name));
+    }
+
+    private UIElement BuildToolRow(McpServerConfig server, string toolName)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        labels.Children.Add(new TextBlock { Text = toolName, TextTrimming = TextTrimming.CharacterEllipsis });
+        var description = _discoveredTools.FirstOrDefault(t => t.Name == toolName)?.Description;
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            labels.Children.Add(new TextBlock
+            {
+                Style = (Style)FindResource("Glass.Caption"),
+                Text = description,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
+        }
+        Grid.SetColumn(labels, 0);
+        row.Children.Add(labels);
+
+        var track = new Glass.SquircleBorder { Style = (Style)FindResource("Glass.SegmentTrack") };
+        var segments = new StackPanel { Orientation = Orientation.Horizontal };
+        string group = "McpTool_" + toolName;
+        foreach (var (label, mode) in new[] { ("Aucun", 0), ("Lecture", 1), ("Écriture", 2) })
+        {
+            bool selected = mode switch
+            {
+                1 => server.ReadTools.Contains(toolName),
+                2 => server.WriteTools.Contains(toolName),
+                _ => !server.ReadTools.Contains(toolName) && !server.WriteTools.Contains(toolName),
+            };
+            var segment = new RadioButton
+            {
+                Style = (Style)FindResource("Glass.Segment"),
+                Content = label,
+                GroupName = group,
+                IsChecked = selected,
+            };
+            // §9.7, correction n° 72 : un contrôle sans nom UIA est invisible pour
+            // l'accessibilité — ici le libellé seul (« Lecture ») ne dirait pas de
+            // quel outil il s'agit.
+            System.Windows.Automation.AutomationProperties.SetName(segment, $"{toolName} : {label}");
+            int captured = mode;
+            segment.Checked += (_, _) => SetToolMode(server, toolName, captured);
+            segments.Children.Add(segment);
+        }
+        track.Child = segments;
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        return row;
+    }
+
+    private void SetToolMode(McpServerConfig server, string toolName, int mode)
+    {
+        if (_initializing) return;
+        server.ReadTools.Remove(toolName);
+        server.WriteTools.Remove(toolName);
+        if (mode == 1) server.ReadTools.Add(toolName);
+        else if (mode == 2) server.WriteTools.Add(toolName);
+        Save();
+    }
+
+    /// <summary>Outils rendus par le dernier test de connexion (§7.14.3). Non persistés :
+    /// ce qui compte dans settings.json, ce sont les autorisations, pas le catalogue.</summary>
+    private IReadOnlyList<McpToolInfo> _discoveredTools = Array.Empty<McpToolInfo>();
+
+    private void OnActionsEnabledChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        bool enabled = ActionsEnabledBox.IsChecked == true;
+
+        // Filet de sécurité : l'interrupteur est grisé dans ce cas (RefreshActionsUi),
+        // mais un settings.json bricolé à la main pourrait l'ouvrir.
+        if (enabled && _settings.Current.Actions.Servers.Count == 0)
+        {
+            ActionsEnabledBox.IsChecked = false;   // relance ce handler avec enabled = false
+            return;
+        }
+
+        // Rien n'a changé : ne pas réécrire settings.json ni journaliser une
+        // « désactivation » qui n'a jamais eu lieu (sept lignes pour sept clics refusés,
+        // vu au test terrain du 26/07).
+        if (_settings.Current.Actions.Enabled == enabled)
+        {
+            RefreshActionsUi();
+            return;
+        }
+
+        _settings.Current.Actions.Enabled = enabled;
+        Save();
+        RefreshActionsUi();
+        _log.Info($"Actions MCP {(enabled ? "activées" : "désactivées")} (§7.14).");
+    }
+
+    private void OnAddServerClick(object sender, RoutedEventArgs e)
+    {
+        var servers = _settings.Current.Actions.Servers;
+        string name = "serveur";
+        for (int i = 2; servers.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)); i++)
+            name = $"serveur{i}";
+
+        servers.Add(new McpServerConfig { Name = name, Url = "https://" });
+        _selectedServer = servers.Count - 1;
+        _discoveredTools = Array.Empty<McpToolInfo>();
+        Save();
+        RefreshActionsUi();
+        ServerNameBox.Focus();
+        ServerNameBox.SelectAll();
+    }
+
+    private void OnServerFieldChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var server = SelectedServer;
+        if (server is null) return;
+
+        string name = ServerNameBox.Text.Trim();
+        string url = ServerUrlBox.Text.Trim();
+
+        // Le nom identifie le serveur dans la requête ET dans le magasin de jetons :
+        // deux serveurs homonymes rendraient la requête invalide (§7.14.2).
+        if (name.Length == 0 ||
+            _settings.Current.Actions.Servers.Any(s => s != server &&
+                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ServerNameBox.Text = server.Name;
+            ActionsStatus.Text = "Ce nom est vide ou déjà utilisé par un autre serveur.";
+            return;
+        }
+
+        if (!string.Equals(name, server.Name, StringComparison.Ordinal))
+        {
+            // Le jeton est indexé par le nom : le déplacer, sinon renommer un serveur
+            // le rendrait silencieusement inutilisable.
+            var token = _mcpTokens.TryLoad(server.Name);
+            if (token is not null)
+            {
+                _mcpTokens.Save(name, token);
+                _mcpTokens.Remove(server.Name);
+            }
+            server.Name = name;
+        }
+
+        server.Url = url;
+        Save();
+        RefreshActionsUi();
+
+        if (url.Length > 0 && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            ActionsStatus.Text = "L'adresse doit commencer par https:// — les serveurs locaux ne sont pas joignables.";
+    }
+
+    private void OnServerTokenClick(object sender, RoutedEventArgs e)
+    {
+        var server = SelectedServer;
+        if (server is null) return;
+
+        // Premier clic sur « Modifier » : vider le champ et rendre la main, comme au §9.8.
+        if (ServerTokenBox.IsReadOnly)
+        {
+            ServerTokenBox.IsReadOnly = false;
+            ServerTokenBox.Text = "";
+            ServerTokenButton.Content = "Enregistrer";
+            ServerTokenBox.Focus();
+            return;
+        }
+
+        var typed = ServerTokenBox.Text.Trim();
+        if (typed.Length == 0)
+        {
+            ActionsStatus.Text = "Collez d'abord le jeton d'accès du service.";
+            return;
+        }
+
+        if (!_mcpTokens.Save(server.Name, typed))
+        {
+            ActionsStatus.Text = "Impossible d'enregistrer le jeton (voir le journal).";
+            return;
+        }
+
+        _actions.InvalidateClient();
+        RefreshServerEditor();
+        ActionsStatus.Text = "Jeton enregistré et chiffré. Testez la connexion pour vérifier.";
+    }
+
+    private void OnRemoveServerClick(object sender, RoutedEventArgs e)
+    {
+        var server = SelectedServer;
+        if (server is null) return;
+
+        _mcpTokens.Remove(server.Name);
+        _settings.Current.Actions.Servers.RemoveAt(_selectedServer);
+        _selectedServer = _settings.Current.Actions.Servers.Count > 0 ? 0 : -1;
+        _discoveredTools = Array.Empty<McpToolInfo>();
+
+        if (_settings.Current.Actions.Servers.Count == 0 && _settings.Current.Actions.Enabled)
+        {
+            _settings.Current.Actions.Enabled = false;
+            ActionsEnabledBox.IsChecked = false;
+        }
+
+        Save();
+        RefreshActionsUi();
+        ActionsStatus.Text = "Serveur supprimé.";
+    }
+
+    /// <summary>§7.14.3 : le test est SANS EFFET DE BORD par construction — il part avec
+    /// une allowlist vide, donc aucun outil n'est appelable.</summary>
+    private async void OnTestServerClick(object sender, RoutedEventArgs e)
+    {
+        var server = SelectedServer;
+        if (server is null) return;
+
+        TestServerButton.IsEnabled = false;
+        ActionsStatus.Text = "Test en cours…";
+        try
+        {
+            using var cts = new CancellationTokenSource(
+                TimeSpan.FromSeconds(_settings.Current.Actions.TimeoutSeconds));
+            var result = await _actions.TestConnectionAsync(server, cts.Token);
+
+            if (!IsLoaded) return;
+            ActionsStatus.Text = result.Message ?? (result.IsOk ? "Connexion établie." : "Test échoué.");
+            if (result.IsOk)
+            {
+                _discoveredTools = result.Tools;
+                RefreshToolList();
+            }
+        }
+        finally
+        {
+            // La fenêtre peut avoir été fermée pendant l'appel : ne pas réactiver un
+            // bouton détruit (§9.8).
+            if (IsLoaded) TestServerButton.IsEnabled = true;
+        }
     }
 
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────

@@ -677,6 +677,106 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ════════════════════════════════════════════════════ ACTIONS ══ -->
+            <!-- §9.9 : onglet SÉPARÉ de « IA », contrairement à la retouche de
+                 sélection (§9.8) qui partageait service, clé et facture. Une action
+                 met en jeu des comptes tiers, des jetons distincts et des effets de
+                 bord irréversibles. -->
+            <TabItem Header="Actions">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
+                    <StackPanel Margin="30,84,30,28">
+
+                        <glass:SquircleBorder Style="{StaticResource Glass.Card}">
+                            <StackPanel>
+                                <TextBlock Text="Agir dans vos services (MCP)"
+                                           Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
+                                           Text="Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service, avec votre jeton et dans votre compte. Trois choses à savoir avant d'activer : les données que le service renvoie transitent elles aussi par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; et ce trafic n'est pas couvert par la rétention zéro. Rien ne s'exécute sans votre confirmation explicite, à chaque fois." />
+                                <StackPanel Margin="-12,10,-12,-6">
+                                    <CheckBox x:Name="ActionsEnabledBox" Style="{StaticResource Glass.Switch}"
+                                              AutomationProperties.Name="Activer les actions"
+                                              Checked="OnActionsEnabledChanged" Unchecked="OnActionsEnabledChanged">
+                                        <StackPanel>
+                                            <TextBlock Text="Activer les actions" />
+                                            <TextBlock x:Name="ActionsEnabledHint" Style="{StaticResource Glass.Caption}"
+                                                       Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
+                                                       Text="Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible." />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </StackPanel>
+                            </StackPanel>
+                        </glass:SquircleBorder>
+
+                        <TextBlock Text="Serveurs" Style="{StaticResource Glass.SectionTitle}" Margin="0,26,0,6" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="VoxLocal n'intègre aucun service en particulier : vous déclarez l'adresse d'un serveur MCP distant et son jeton. Les serveurs locaux ne sont pas joignables — c'est Anthropic qui établit la connexion, pas cette machine." />
+
+                        <!-- L'état VIDE est l'état par défaut de cet onglet : le bouton
+                             d'ajout ne peut donc pas être « fantôme » (fond transparent,
+                             sans contour — indistinguable d'une étiquette tant qu'on ne
+                             le survole pas). Style standard, et l'absence de serveur est
+                             dite explicitement plutôt que laissée à deviner. -->
+                        <TextBlock x:Name="NoServerHint" Style="{StaticResource Glass.Caption}"
+                                   Margin="0,0,0,10" Text="Aucun serveur déclaré pour l'instant." />
+                        <StackPanel Orientation="Horizontal">
+                            <glass:SquircleBorder x:Name="ServerTrack" Style="{StaticResource Glass.SegmentTrack}"
+                                                  Margin="0,0,10,0">
+                                <StackPanel x:Name="ServerSelector" Orientation="Horizontal" />
+                            </glass:SquircleBorder>
+                            <Button x:Name="AddServerButton" Content="Ajouter un serveur"
+                                    Click="OnAddServerClick" />
+                        </StackPanel>
+
+                        <glass:SquircleBorder x:Name="ServerEditor" Style="{StaticResource Glass.Card}"
+                                              Margin="0,14,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="Nom" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,4,0,6"
+                                           Text="Sert d'identifiant dans les requêtes ; doit être unique." />
+                                <TextBox x:Name="ServerNameBox" AutomationProperties.Name="Nom du serveur"
+                                         Width="300" HorizontalAlignment="Left" LostFocus="OnServerFieldChanged" />
+
+                                <TextBlock Text="Adresse" Style="{StaticResource Glass.SectionTitle}" Margin="0,16,0,6" />
+                                <TextBox x:Name="ServerUrlBox" AutomationProperties.Name="Adresse du serveur"
+                                         LostFocus="OnServerFieldChanged" />
+
+                                <TextBlock Text="Jeton d'accès" Style="{StaticResource Glass.SectionTitle}" Margin="0,16,0,6" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,6" MaxWidth="620"
+                                           HorizontalAlignment="Left"
+                                           Text="Chiffré sur ce poste, pour votre compte Windows uniquement, dans un fichier séparé de vos réglages." />
+                                <DockPanel>
+                                    <Button x:Name="ServerTokenButton" DockPanel.Dock="Right" Content="Enregistrer"
+                                            Margin="10,0,0,0" MinWidth="104"
+                                            Style="{StaticResource Glass.Button.Accent}" Click="OnServerTokenClick" />
+                                    <TextBox x:Name="ServerTokenBox" AutomationProperties.Name="Jeton d'accès du serveur" />
+                                </DockPanel>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button x:Name="TestServerButton" Content="Tester la connexion"
+                                            Style="{StaticResource Glass.Button.Ghost}" Click="OnTestServerClick" />
+                                    <Button x:Name="RemoveServerButton" Content="Supprimer ce serveur" Margin="10,0,0,0"
+                                            Style="{StaticResource Glass.Button.Danger}" Click="OnRemoveServerClick" />
+                                </StackPanel>
+                                <TextBlock x:Name="ActionsStatus" Style="{StaticResource Glass.Caption}"
+                                           MaxWidth="620" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                           TextWrapping="Wrap" />
+
+                                <Rectangle Height="1" Margin="0,20" Fill="{DynamicResource Glass.Divider}" />
+
+                                <TextBlock Text="Outils autorisés" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,4,0,0" MaxWidth="620"
+                                           HorizontalAlignment="Left"
+                                           Text="« Tester la connexion » remplit cette liste. Un outil laissé sur « Aucun » n'est appelable dans aucun cas. Les outils de lecture servent à comprendre votre demande ; ceux d'écriture ne sont proposés qu'après votre confirmation, un à la fois." />
+                                <StackPanel x:Name="ToolList" Margin="0,12,0,0" />
+                            </StackPanel>
+                        </glass:SquircleBorder>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ═════════════════════════════════════════════════════ AVANCÉ ══ -->
             <TabItem Header="Avancé">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"

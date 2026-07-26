@@ -38,6 +38,8 @@ public partial class App : Application
     private NoteBubbleManager? _bubbles;
     private CredentialStore? _credentials;
     private AiRewriteService? _aiRewrite;
+    private McpCredentialStore? _mcpTokens;
+    private McpActionService? _mcpActions;
     private SettingsWindow? _settingsWindow;
     private MenuItem? _dictateMenuItem;
 
@@ -107,6 +109,12 @@ public partial class App : Application
         // qu'on ne les sollicite pas, et les Paramètres en ont besoin pour saisir la clé.
         _credentials = new CredentialStore(_log);
         _aiRewrite = new AiRewriteService(_log, _settings, _credentials);
+
+        // Lot 19 (§7.14) : actions MCP. Magasin de jetons SÉPARÉ de credentials.dat
+        // (§10.5) et service créé même désactivé — les Paramètres en ont besoin pour
+        // enregistrer un serveur et tester sa connexion.
+        _mcpTokens = new McpCredentialStore(_log);
+        _mcpActions = new McpActionService(_log, _settings, _credentials, _mcpTokens);
 
         // §7.9 : bulles de notes — remise du texte quand il n'a pas pu être inséré.
         _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite);
@@ -729,6 +737,7 @@ public partial class App : Application
         _settingsWindow = new SettingsWindow(
             _log!, _settings!, _devices!, _capture!, _state!, _session!, _engine!,
             _hotkeys!, _history!, _badge!, _downloader!, _credentials!, _aiRewrite!,
+            _mcpTokens!, _mcpActions!,
             hotkeyChanged: () =>
             {
                 if (_dictateMenuItem is not null)

@@ -1781,6 +1781,87 @@ pas une transcription, mais la transformation d'un texte qui existait déjà ail
 
 ---
 
+### 7.14 Actions dictées via MCP (lot 19)
+
+Aux §7.12 et §7.13, le modèle **transforme un texte**. Ici il **agit** : « crée un ticket
+pour ça » exécute réellement l'opération dans un service tiers, sous confirmation
+humaine. Plan de référence : `docs/PLAN-19-ACTIONS-MCP.md`.
+
+> **Écrit au fur et à mesure des étapes.** Les §7.14.1 à §7.14.3 arrêtent l'étape 1
+> (registre de serveurs, jetons, test de connexion). Le parcours en deux appels, le
+> canal d'activité et la doctrine d'annulation arrivent avec les étapes 2 à 4.
+
+#### 7.14.1 La frontière — plus large qu'au §7.12, et il faut le dire
+
+Trois différences avec la retouche IA, toutes défavorables à l'utilisateur s'il ne les
+connaît pas :
+
+1. **Les données du service tiers transitent aussi.** Au §7.12, seul le texte de la
+   bulle sortait. Ici, ce que le service rend — un ticket, un e-mail, une liste — passe
+   par l'API Claude pour que le modèle en fasse quelque chose.
+2. **Une opération est exécutée au nom de l'utilisateur**, avec son jeton, dans son
+   compte. Ce n'est plus une transformation réversible : un ticket créé existe.
+3. **Le trafic n'est pas couvert par la rétention zéro.** La documentation du connector
+   est explicite : « Data exchanged with MCP servers, including tool definitions and
+   execution results, is retained according to Anthropic's standard data retention
+   policy. »
+
+D'où : **désactivé par défaut**, invisible sans serveur configuré **et** sans jeton,
+aucune écriture sans confirmation par clic, et l'onglet des réglages dit ces trois
+points avant tout réglage.
+
+#### 7.14.2 Le connector distant, pas un client MCP local
+
+VoxLocal **ne parle jamais directement** à un serveur MCP. Les serveurs sont déclarés
+dans la requête à l'API Claude (`mcp_servers`), et c'est Anthropic qui établit la
+connexion. L'argument qui tranche n'est pas l'économie de code, c'est le **périmètre de
+confiance** : avec un client local, les résultats d'outils — un e-mail, un ticket, du
+texte écrit par un tiers — transiteraient par le processus VoxLocal et deviendraient un
+vecteur d'injection dans notre propre boucle. Avec le connector, ils ne touchent jamais
+la machine.
+
+Conséquences à assumer, écrites ici pour qu'on ne les redécouvre pas :
+
+- **Les serveurs MCP locaux (stdio) sont hors d'atteinte** — « Local STDIO servers
+  cannot be connected directly ». Le serveur MCP du lot 14 fait de VoxLocal un
+  **serveur** ; ce lot en fait un **client** par procuration. Les deux ne partagent rien.
+- **Anthropic ne fait pas l'OAuth** : « API consumers are expected to handle the OAuth
+  flow […] and to refresh the token as needed ». Les serveurs qui exigent un vrai OAuth
+  sont **hors périmètre** ; ceux qui acceptent une clé personnelle en porteur suffisent
+  à livrer.
+
+Forme de la requête, **non négociable** : `mcp_servers` et `tools` vont **ensemble** —
+un serveur déclaré sans `mcp_toolset` correspondant est une erreur de validation, et
+chaque serveur doit être référencé par exactement un toolset. En-tête beta
+`mcp-client-2025-11-20`.
+
+#### 7.14.3 Registre de serveurs, jetons, et le test de connexion
+
+**`settings.json` ne porte que le nom et l'URL** d'un serveur (§10.1). Le jeton vit
+chiffré à part (§10.5) — même raison qu'au §10.4 : ce fichier est en clair et on demande
+parfois à l'utilisateur de l'envoyer pour diagnostic.
+
+**« Tester la connexion » liste les outils exposés par le serveur.** C'est ce qui
+alimente ensuite les allowlists de lecture et d'écriture — sans cette liste, l'utilisateur
+devrait deviner des noms d'outils. Or **le connector n'expose aucun `tools/list`** : les
+définitions d'outils sont chargées dans le contexte du modèle, pas rendues à l'appelant.
+Le test est donc une requête ordinaire, avec deux garde-fous qui la rendent **sans effet
+de bord par construction** :
+
+- **l'allowlist est vide** — `default_config: {enabled: false}` et aucun `configs`.
+  Le modèle voit les définitions et peut les nommer, mais **aucun outil n'est
+  appelable** : ce n'est pas la bonne volonté du modèle qui l'en empêche, c'est le
+  serveur — la même mécanique que celle qui bornera l'écriture (à écrire à l'étape 3) ;
+- **sortie structurée** `{ tools: [{ name, description }] }`, comme au §7.12.4.
+
+Ce que le test prouve, exactement : le serveur a répondu, le jeton a été accepté, et
+voici les outils. Ce qu'il ne prouve pas : qu'un outil donné fonctionnera. Un échec
+d'authentification du serveur tiers **n'est pas une exception** — l'appel à l'API Claude
+réussit (HTTP 200) et l'échec est dans le corps. C'est le **piège central du lot** — le
+tableau complet des modes d'échec s'écrit à l'étape 4.
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -2032,6 +2113,27 @@ L'interrupteur reste actionnable quand la retouche IA est désactivée, mais la 
 dit alors qu'il faut activer la retouche IA et enregistrer une clé : masquer le réglage
 laisserait l'utilisateur chercher une fonctionnalité annoncée qu'il ne trouve pas.
 
+### 9.9 Onglet « Actions » (lot 19)
+
+Réglages des actions MCP (§7.14). **Septième onglet**, distinct de « IA » — et c'est le
+seul endroit du lot où la séparation se justifie : la retouche de sélection partageait
+service, clé et facture avec la retouche de bulle (§9.8), alors qu'une action met en jeu
+des **comptes tiers**, des jetons distincts et des effets de bord irréversibles.
+
+| Contrôle | Comportement |
+|---|---|
+| **Activer les actions** | `actions.enabled`, défaut **décoché**. Grisé si les bulles sont désactivées (§7.9) : la confirmation n'a aucune autre surface possible — une fenêtre `WS_EX_NOACTIVATE` ne prend jamais le focus clavier. |
+| **Serveurs** | **Sélecteur segmenté** (`Glass.Segment`) : un segment par serveur, plus un bouton « Ajouter ». Le nom est l'identifiant repris par `mcp_toolset` ; il doit être unique. |
+| **URL** | **Éditable**, `https://` obligatoire. L'édition n'est pas un confort : tester « serveur injoignable » exige de pointer vers un hôte mort (recette de l'étape 4). |
+| **Jeton** | Masqué, chiffré à l'enregistrement dans `mcp-credentials.dat` (§10.5) — jamais dans `settings.json`. |
+| **Tester la connexion** | Une requête à allowlist **vide** (§7.14.3) : sans effet de bord par construction. Affiche les outils exposés, ou l'erreur exacte. |
+| **Outils** | Un sélecteur segmenté par outil : **Aucun** (défaut) / **Lecture** / **Écriture**. Un outil laissé sur « Aucun » n'entre dans **aucune** allowlist et reste donc inappelable — c'est le serveur qui l'empêche (§7.14.3). |
+| **Supprimer ce serveur** | `Glass.Button.Danger`. Retire aussi son jeton de `mcp-credentials.dat`. |
+
+La barre d'état de la fenêtre (§9.7) reste vraie : « tout est traité localement »
+concerne la **transcription**. L'onglet, lui, s'ouvre sur ce qui sort et ce qui peut être
+exécuté (§7.14.1).
+
 ---
 
 ## 10. Persistance
@@ -2129,6 +2231,30 @@ attaquant qui a déjà la session.
 **Un déchiffrement qui échoue équivaut à « pas de clé »** : profil Windows différent,
 fichier restauré d'une autre machine, corruption. L'application repart proprement et
 l'onglet IA invite à ressaisir la clé, plutôt que de jeter une exception au démarrage.
+
+### 10.5 Jetons des serveurs MCP (lot 19)
+
+`%APPDATA%\VoxLocal\mcp-credentials.dat` — **un second fichier**, jumeau assumé de
+`credentials.dat` : DPAPI `CurrentUser`, Base64, écriture atomique, mêmes règles de
+journalisation, même masque d'affichage. Il en diffère sur deux points seulement :
+
+- **entropie distincte** (`VoxLocal.McpTokens.v1`) — deux secrets de nature différente
+  ne partagent pas leur liaison ;
+- **contenu = un JSON `{ "<nom de serveur>": "<jeton>" }` chiffré d'un bloc**, là où
+  `credentials.dat` est un blob nu. Le nom de serveur est la clé ; il ne quitte jamais
+  la machine (le journal ne porte que le nom **déclaré**, jamais l'URL, §13).
+
+**Pourquoi un jumeau plutôt qu'un `CredentialStore` multi-entrées** : `credentials.dat`
+est un blob base64 **sans enveloppe ni numéro de version**. Le rendre multi-entrées
+imposerait de migrer un fichier chiffré déjà en production, dont l'échec coûte la clé API
+facturée de l'utilisateur. Une trentaine de lignes dupliquées est préférable à cette
+migration. Les deux fichiers restent indépendants : effacer l'un ne touche pas l'autre.
+
+**`TryLoad` déchiffre réellement.** `CredentialStore.HasKey` se contente d'un
+`File.Exists` — bon marché, mais il **ment** quand le fichier est illisible (profil
+Windows différent, sauvegarde restaurée). Pour les actions, savoir « il y a un jeton
+utilisable pour ce serveur » exige de le déchiffrer : d'où un `TryLoad` qui rend le jeton
+ou rien, jamais une exception.
 
 ---
 
@@ -2650,6 +2776,16 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 75 | **Les modificateurs du raccourci sont encore enfoncés au moment de la capture.** Le raccourci se déclenche sur l'appui ; avec le défaut `Ctrl + Alt + ²`, un `Ctrl+C` synthétisé aussitôt arrive en **`Ctrl+Alt+C`** dans l'application cible. Attente du relâchement de Maj/Alt/Win (§8.5) avant `SendInput` — la même que celle qui précède le `Ctrl+V` de l'injection, pour la même raison | §7.13.3 |
 | 76 | **Un debounce global rendrait le second raccourci muet** pendant 250 ms après un appui sur le premier — précisément quand on enchaîne dictée et retouche. Debounce **par identifiant** de raccourci, comme `MOD_NOREPEAT` | §6.7 |
 | 77 | **Deux raccourcis ne peuvent pas partager une combinaison** : `RegisterHotKey` échoue, mais avec le message du §6.4 (« déjà utilisée par une autre application »), faux et trompeur. Conflit interne détecté avant l'appel, message nommant le raccourci de VoxLocal en cause | §6.7 |
+
+**Actions dictées via MCP (lot 19, 26/07/2026)**
+
+| # | Correction | Section |
+|---|---|---|
+| 78 | **`Glass.Chip` n'est pas un jeton de sélection, c'est un bouton de suppression** : son gabarit porte une croix, l'info-bulle « Cliquer pour retirer ce terme », et il vire au rouge au survol. Le plan prévoyait d'y lister les serveurs MCP — un clic pour *sélectionner* aurait donc annoncé une *destruction*. Les serveurs passent au **sélecteur segmenté** (§9.7 : choix court = segment), la suppression à un bouton `Glass.Button.Danger` explicite | §9.9 |
+| 79 | **Le connector n'expose aucun `tools/list`** : les définitions d'outils sont chargées dans le contexte du modèle, jamais rendues à l'appelant. « Tester la connexion » est donc une requête ordinaire dont l'**allowlist est vide** (`default_config.enabled = false`) — le modèle voit les outils et peut les nommer, mais aucun n'est appelable, donc le test est sans effet de bord **par construction** et non par consigne | §7.14.3 |
+| 80 | **Deux types de configuration d'allowlist, pas un** : `BetaMcpToolset.DefaultConfig` attend un `BetaMcpToolDefaultConfig`, les entrées par outil un `BetaMcpToolConfig`. Les intervertir ne compile pas — noté ici parce que la doc ne distingue que `default_config` et `configs` | §7.14.3 |
+| 81 | **L'onglet paraissait mort (test terrain, 26/07)** — deux causes cumulées. (a) Dans l'état vide, la seule action était un bouton `Glass.Button.Ghost` : fond transparent, aucun contour, indistinguable d'une étiquette tant qu'on ne le survole pas. (b) L'interrupteur « Activer » était **cliquable puis refusé** faute de serveur, et son message d'explication était écrit dans l'éditeur de serveur — **replié tant qu'aucun serveur n'existe**, donc invisible au moment précis où il servait. Sept bascules en trois minutes, aucun retour à l'écran. Corrigé : bouton au style standard, état vide annoncé, interrupteur **grisé** tant qu'il ne peut rien produire, avec la raison dans sa propre légende | §9.9 |
+| 82 | **Une bascule refusée réécrivait `settings.json` et journalisait « Actions MCP désactivées »** — sept fois pour sept clics, alors que rien n'avait jamais été activé. Un changement d'état qui n'en est pas un ne sauvegarde plus et ne journalise plus | §9.9 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
