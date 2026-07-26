@@ -47,9 +47,12 @@
          12-14 se délave ; c'est le premier levier de lisibilité, avant la couleur.
          Le crénage doit lui aussi s'ouvrir légèrement — WPF n'expose pas de
          letter-spacing sur TextBlock, ce point reste donc non appliqué. -->
+    <!-- Corps 14 / SemiBold : les 14,5 px en 600 de la maquette. À 13/Bold, un titre
+         de section ne se détachait pas assez de son texte d'aide à 12 — la hiérarchie
+         reposait sur la seule graisse, et la page paraissait plate (§9.7). -->
     <Style x:Key="Glass.SectionTitle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Callout}" />
-        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="FontSize" Value="{StaticResource Glass.Size.Body}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource Glass.Text.Primary}" />
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
@@ -754,7 +757,11 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <glass:SquircleBorder x:Name="Surface" CornerRadius="999" Margin="1,0"
+                    <!-- Rectangle arrondi (11) et non capsule : valeur de la maquette,
+                         cohérente avec les boutons passés en rayon 13 (Annexe D n° 60).
+                         Rayon concentrique avec le rail qui les contient — 14 − 3 de
+                         padding = 11 (règle 6.1). -->
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="11" Margin="1,0"
                                           Padding="{TemplateBinding Padding}"
                                           Background="Transparent">
                         <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"
@@ -789,7 +796,7 @@
                         <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
                         <!-- Rail CREUX (§7.10.12) : c'est lui qui fait ressortir l'onglet
                              actif, posé dessus en relief. -->
-                        <glass:SquircleBorder CornerRadius="999" Padding="4" Margin="0,12,0,0"
+                        <glass:SquircleBorder CornerRadius="14" Padding="3" Margin="0,12,0,0"
                                               VerticalAlignment="Top" HorizontalAlignment="Center"
                                               Background="{DynamicResource Glass.Well}"
                                               BorderBrush="{DynamicResource Glass.Stroke.Soft}"

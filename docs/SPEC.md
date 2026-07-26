@@ -1216,6 +1216,50 @@ c'est-à-dire une lueur **blanche** remontant du bas, là où j'avais mis une om
 Elle a raison — le dégradé de givre assombrit déjà le pied, y ajouter du noir donnait une
 carte sale.
 
+#### 7.10.12 Relief et creux — deux familles de fills, pas une (v1.6)
+
+> **Correction v1.6 (jugement utilisateur, « c'est très gris »)** — la fenêtre de
+> paramètres refondue au §9.7 est apparue uniformément grise en thème clair, sans
+> hiérarchie visible entre le fond, les cartes et les champs.
+
+La cause est un jeton, pas une couleur : les cinq fills (`Glass.Fill.Subtle` →
+`Glass.Fill.Press`) étaient construits sur une seule variable — `int v = dark ? 0xFF : 0x00`.
+En thème clair, **tout** était donc un voile NOIR à faible alpha. Une carte assombrissait
+son fond, un bouton assombrissait la carte, l'onglet actif assombrissait son rail : à
+chaque niveau d'empilement l'interface descendait d'un cran vers le même gris moyen, et
+la hiérarchie disparaissait au lieu de se construire.
+
+La maquette de référence fait une distinction que ce modèle ne pouvait pas exprimer :
+
+| Rôle | Exemples | Maquette (thème clair) | Jeton |
+|---|---|---|---|
+| **Relief** — ça avance vers l'utilisateur, donc ça prend la lumière | carte, champ, bouton, jeton, onglet et segment **actifs** | `rgba(255,255,255,.62)` à `.9` — du **blanc** | `Glass.Fill.Subtle`, `Glass.Fill.Standard` |
+| **Creux** — ça s'enfonce dans la surface | rail de curseur, piste d'interrupteur, conteneur de segments, barre d'onglets, survol sur fond nu | `rgba(20,26,40,.05)` à `.12` — du **bleu-nuit** | `Glass.Well`, `Glass.Fill.Strong`, `Glass.Fill.Hover/Press` |
+
+En thème **sombre**, les deux familles restent du blanc à faible alpha : le fond est noir,
+la lumière ne peut venir que de là. C'est pourquoi le défaut ne se voyait pas en sombre.
+
+Deux conséquences à ne pas rater :
+
+1. **Le survol d'une surface en relief la REMPLACE, il ne s'y superpose pas.** Peindre
+   `Glass.Fill.Hover` (sombre) sur un bouton blanc le fait virer au gris foncé au passage
+   de la souris. D'où `Glass.Surface.Hover` / `Glass.Surface.Press`, équivalents du
+   `filter:brightness(.97)` de la maquette.
+2. **Le creux est teinté bleu-nuit** (`rgba(20,26,40)`), pas noir pur : un gris neutre sur
+   un fond légèrement bleuté paraît sale.
+
+**Opacité du scrim** (§7.10.7) : elle était à 72-85 %, pour laisser vivre le matériau DWM.
+Au-dessus d'un bureau sombre — le cas normal quand on développe — 72 % de blanc sur du noir
+donne un gris à 220, pas du blanc : c'est la seconde moitié de l'effet « très gris ». Portée
+à 97-99 %, sur les couleurs de la maquette (`#F7F8FA → #EEF0F4` en clair, `#1B1E24 →
+#15171C` en sombre). Le matériau DWM ne fait plus que **teinter** la fenêtre — arbitrage
+assumé : une fenêtre de réglages n'est pas un badge flottant, sa lisibilité prime sur la
+démonstration d'optique.
+
+Vérification **au pixel**, capture d'écran au-dessus d'un bureau sombre, valeurs de la
+maquette entre parenthèses : fond de fenêtre **236** (242), carte **249** (250), champ et
+bouton **254** (253), rail creux **229** (231), onglet actif **252** (255).
+
 ---
 
 ### 7.11 Aura d'énergie — la couche vivante
@@ -2158,6 +2202,10 @@ Corrections issues de la revue d'implémentation du 22/07/2026, avec vérificati
 | 67 | **Piège WPF évité** : la pastille de l'interrupteur coulisse par `ThicknessAnimation` sur `Margin`, jamais par un `ScaleTransform`/`TranslateTransform` déclaré en template (Freezable figé — voir correction n° 32). Chaque animation est **doublée d'un Setter** portant l'état statique : à l'ouverture, la case est déjà cochée et aucune transition n'a lieu | §9.7, §7.10.5 |
 | 68 | Portion parcourue des curseurs et interrupteurs allumés : dégradé violet → bleu (`Glass.Accent.Gradient`), la famille du vumètre et de l'aura. L'aplat d'accent précédent se distinguait à peine du rail vide sur les deux thèmes | §9.7 |
 | 69 | Barre de titre **native conservée**, contrairement à la maquette qui la redessine : elle porte le backdrop DWM, les gestes système et l'accessibilité — trois choses perdues pour 6 unités de hauteur gagnées | §9.7 |
+| 70 | **« C'est très gris » (jugement utilisateur sur la première version)** — les cinq fills étaient bâtis sur une seule variable (`v = dark ? 0xFF : 0x00`), donc **tout** était un voile noir en thème clair : chaque niveau d'empilement descendait d'un cran vers le même gris. Séparés en **relief** (blanc : carte, champ, bouton, onglet actif) et **creux** (bleu-nuit : rails, pistes, survols). Corollaire : le survol d'une surface en relief la REMPLACE — d'où `Glass.Surface.Hover/Press`, sans quoi un bouton blanc vire au gris foncé sous la souris. Invisible en thème sombre, où les deux familles sont du blanc | §7.10.12 |
+| 71 | **Scrim porté de 72-85 % à 97-99 %** : au-dessus d'un bureau sombre, 72 % de blanc sur du noir donne un gris à 220, pas du blanc. Le backdrop DWM ne fait plus que teinter la fenêtre — la lisibilité d'une fenêtre de réglages prime sur la démonstration d'optique. Vérifié au pixel : fond 236 (maquette 242), carte 249 (250), champ 254 (253), rail 229 (231) | §7.10.12, §7.10.7 |
+| 72 | **Accessibilité** : un interrupteur dont le libellé tient sur deux lignes a un `Content` qui est un `StackPanel`, plus une chaîne — UI Automation n'expose alors **aucun nom**. Relevé par un inventaire automatisé des contrôles, corrigé par `AutomationProperties.Name` sur les cinq interrupteurs concernés, les cinq curseurs, les deux listes déroulantes, les champs de saisie et les pas-à-pas | §9.7 |
+| 73 | Recette rejouable : 46 vérifications par UI Automation (bascule de chaque contrôle → relecture de `settings.json`), dont le garde-fou §4.4 et la restauration à l'identique de tous les réglages touchés | §9.7 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

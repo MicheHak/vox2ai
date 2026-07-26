@@ -180,8 +180,6 @@ public partial class App : Application
         // messages démarrée, pour pouvoir afficher l'écran de téléchargement si besoin.
         // L'état reste Loading (icône bleue, raccourci inopérant) pendant l'opération.
         Dispatcher.BeginInvoke(new Action(EnsureModelThenLoad));
-
-        if (e.Args.Contains("--settings")) Dispatcher.BeginInvoke(new Action(OpenSettingsWindow));
     }
 
     /// <summary>

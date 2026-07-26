@@ -46,7 +46,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,14"
                                            Text="Cliquez dans le champ puis appuyez sur la combinaison voulue." />
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:HotkeyRecorder x:Name="Recorder" Width="250" Height="52"
+                                    <controls:HotkeyRecorder x:Name="Recorder" Width="250" Height="52" AutomationProperties.Name="Raccourci d'activation"
                                                              FontSize="{StaticResource Glass.Size.Heading}" />
                                     <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Glass.Caption}"
                                                Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="330"
@@ -73,7 +73,7 @@
                                 <DockPanel>
                                     <Button x:Name="RefreshDevicesButton" DockPanel.Dock="Right" Content="Actualiser"
                                             Margin="10,0,0,0" Click="OnRefreshDevicesClick" />
-                                    <ComboBox x:Name="DeviceCombo" SelectionChanged="OnDeviceSelectionChanged" />
+                                    <ComboBox x:Name="DeviceCombo" AutomationProperties.Name="Périphérique d'entrée" SelectionChanged="OnDeviceSelectionChanged" />
                                 </DockPanel>
 
                                 <Rectangle Height="1" Margin="0,18" Fill="{DynamicResource Glass.Divider}" />
@@ -108,7 +108,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=SilenceSlider, StringFormat={}{0:0} ms}" />
                         </Grid>
-                        <Slider x:Name="SilenceSlider" Minimum="200" Maximum="1500" TickFrequency="50"
+                        <Slider x:Name="SilenceSlider" AutomationProperties.Name="Durée de silence avant fin de segment, en millisecondes" Minimum="200" Maximum="1500" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                    Text="Une pause de cette durée termine une phrase, sans arrêter la dictée." />
@@ -127,7 +127,7 @@
                                 <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                            Text="{Binding Value, ElementName=AutoStopSlider, StringFormat={}{0:0} ms}" />
                             </Grid>
-                            <Slider x:Name="AutoStopSlider" Minimum="1000" Maximum="5000" TickFrequency="250"
+                            <Slider x:Name="AutoStopSlider" AutomationProperties.Name="Durée de silence avant arrêt automatique, en millisecondes" Minimum="1000" Maximum="5000" TickFrequency="250"
                                     IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                        Text="Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement." />
@@ -139,7 +139,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=PartialSlider, StringFormat={}{0:0} ms}" />
                         </Grid>
-                        <Slider x:Name="PartialSlider" Minimum="200" Maximum="1000" TickFrequency="50"
+                        <Slider x:Name="PartialSlider" AutomationProperties.Name="Intervalle des aperçus, en millisecondes" Minimum="200" Maximum="1000" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                    Text="Fréquence de rafraîchissement du texte provisoire pendant que vous parlez." />
@@ -150,7 +150,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=ThreadsSlider, StringFormat={}{0:0}}" />
                         </Grid>
-                        <Slider x:Name="ThreadsSlider" Minimum="1" Maximum="8" TickFrequency="1"
+                        <Slider x:Name="ThreadsSlider" AutomationProperties.Name="Threads du décodage final" Minimum="1" Maximum="8" TickFrequency="1"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,20"
                                    Text="Prend effet au prochain démarrage de l'application." />
@@ -159,7 +159,7 @@
                             <CheckBox x:Name="ShowPartialBox" Style="{StaticResource Glass.Switch}"
                                       Content="Afficher le texte provisoire pendant la dictée"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
-                            <CheckBox x:Name="LowMemoryBox" Style="{StaticResource Glass.Switch}"
+                            <CheckBox x:Name="LowMemoryBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Mode mémoire réduite"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged">
                                 <StackPanel>
                                     <TextBlock Text="Mode mémoire réduite" />
@@ -197,7 +197,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0"
                                            Text="En mode Littéral, seules les corrections exactes ci-dessous s'appliquent : ni correction approximative, ni retrait d'hésitations (utile pour dicter des identifiants comme useState ou git)." />
                                 <StackPanel Margin="-12,8,-12,-6">
-                                    <CheckBox x:Name="RemoveHesitationsBox" Style="{StaticResource Glass.Switch}"
+                                    <CheckBox x:Name="RemoveHesitationsBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Retirer les hésitations"
                                               Checked="OnPostProcessChanged" Unchecked="OnPostProcessChanged">
                                         <StackPanel>
                                             <TextBlock Text="Retirer les hésitations (« euh », « heu », « hum »)" />
@@ -218,7 +218,7 @@
                             <Button DockPanel.Dock="Right" Content="Ajouter" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnTechTermAddClick" />
                             <Grid>
-                                <TextBox x:Name="TechTermBox" KeyDown="OnTechTermKeyDown" />
+                                <TextBox x:Name="TechTermBox" AutomationProperties.Name="Nouveau terme technique" KeyDown="OnTechTermKeyDown" />
                                 <TextBlock Text="Ajouter un terme…" Margin="12,0,0,0" IsHitTestVisible="False"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -272,7 +272,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Grid>
-                                <TextBox x:Name="VocabFromBox" KeyDown="OnVocabKeyDown" />
+                                <TextBox x:Name="VocabFromBox" AutomationProperties.Name="Mot dicté à corriger" KeyDown="OnVocabKeyDown" />
                                 <TextBlock Text="Ce que le modèle écrit (ex. : marge)" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -291,7 +291,7 @@
                             <TextBlock Grid.Column="1" Text="→" Margin="10,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Glass.Text.Secondary}" />
                             <Grid Grid.Column="2">
-                                <TextBox x:Name="VocabToBox" KeyDown="OnVocabKeyDown" />
+                                <TextBox x:Name="VocabToBox" AutomationProperties.Name="Mot inséré à la place" KeyDown="OnVocabKeyDown" />
                                 <TextBlock Text="Ce que vous vouliez dire (ex. : merge)" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -396,7 +396,7 @@
                              ses effets de transparence sont coupés au niveau système. -->
                         <TextBlock Text="Effets de verre" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,8" />
-                        <ComboBox x:Name="GlassEffectsCombo" Width="420" HorizontalAlignment="Left"
+                        <ComboBox x:Name="GlassEffectsCombo" AutomationProperties.Name="Effets de verre" Width="420" HorizontalAlignment="Left"
                                   SelectionChanged="OnGlassEffectsChanged">
                             <ComboBoxItem Content="Automatique — suivre les réglages de Windows" />
                             <ComboBoxItem Content="Toujours activés — malgré les réglages de Windows" />
@@ -474,7 +474,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:0} %}" />
                         </Grid>
-                        <Slider x:Name="OpacitySlider" Minimum="60" Maximum="100" TickFrequency="2"
+                        <Slider x:Name="OpacitySlider" AutomationProperties.Name="Opacité du matériau, en pourcentage" Minimum="60" Maximum="100" TickFrequency="2"
                                 IsSnapToTickEnabled="True" ValueChanged="OnBadgeValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
                                    Text="S'applique au badge et aux bulles de notes. Plus la valeur est basse, plus le verre laisse voir ce qu'il y a derrière ; à 100 % la surface devient dépolie et opaque." />
@@ -499,7 +499,7 @@
                         <!-- §7.9.7 : bulles de notes -->
                         <TextBlock Text="Bulles de notes" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Margin="-12,4,-12,0">
-                            <CheckBox x:Name="BubbleEnabledBox" Style="{StaticResource Glass.Switch}"
+                            <CheckBox x:Name="BubbleEnabledBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Afficher une bulle quand aucun champ de saisie n'a le focus"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
                                     <TextBlock Text="Afficher une bulle quand aucun champ de saisie n'a le focus" />
@@ -507,7 +507,7 @@
                                                Text="Le texte reste à l'écran : glissez-le dans un champ, ou cliquez « Insérer » pour le coller dans la fenêtre active." />
                                 </StackPanel>
                             </CheckBox>
-                            <CheckBox x:Name="BubbleCloseAfterUseBox" Style="{StaticResource Glass.Switch}"
+                            <CheckBox x:Name="BubbleCloseAfterUseBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Fermer la bulle après insertion ou dépôt"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
                                     <TextBlock Text="Fermer la bulle après insertion ou dépôt" />
@@ -522,12 +522,12 @@
                                        Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1" AutomationProperties.Name="Diminuer le nombre de bulles"
                                             Click="OnBubbleMaxStep" />
                                     <TextBlock x:Name="BubbleMaxText" Style="{StaticResource Glass.Value}"
                                                MinWidth="34" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1" AutomationProperties.Name="Augmenter le nombre de bulles"
                                             Click="OnBubbleMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -546,7 +546,7 @@
                     <StackPanel Margin="30,84,30,28">
 
                         <StackPanel Margin="-12,0,-12,0">
-                            <CheckBox x:Name="PreserveClipboardBox" Style="{StaticResource Glass.Switch}"
+                            <CheckBox x:Name="PreserveClipboardBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Préserver le presse-papiers après l'injection"
                                       Checked="OnAdvancedChanged" Unchecked="OnAdvancedChanged">
                                 <StackPanel>
                                     <TextBlock Text="Préserver le presse-papiers après l'injection" />
@@ -576,12 +576,12 @@
                             <TextBlock Text="Entrées conservées" VerticalAlignment="Center" Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-25"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-25" AutomationProperties.Name="Diminuer le nombre d'entrées d'historique"
                                             Click="OnHistoryMaxStep" />
                                     <TextBlock x:Name="HistoryMaxText" Style="{StaticResource Glass.Value}"
                                                MinWidth="46" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="25"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="25" AutomationProperties.Name="Augmenter le nombre d'entrées d'historique"
                                             Click="OnHistoryMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
