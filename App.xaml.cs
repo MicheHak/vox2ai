@@ -142,6 +142,18 @@ public partial class App : Application
         _badge = new BadgeWindow(_log, _settings, _state, _capture, _session);
         new System.Windows.Interop.WindowInteropHelper(_badge).EnsureHandle();
 
+        // §7.14.6 : une action dure 10 à 40 s et le bandeau de la bulle ne suffit pas —
+        // l'utilisateur regarde ailleurs. Le PREMIER libellé allume le badge, les suivants
+        // ne font que le réétiqueter : `ShowActivity` rallumerait un badge que
+        // l'utilisateur vient de voir s'éteindre.
+        bool activityLit = false;
+        _bubbles.ActivityChanged += label =>
+        {
+            if (label is null) { activityLit = false; _badge?.ClearActivity(); }
+            else if (activityLit) _badge?.UpdateActivity(label);
+            else { activityLit = true; _badge?.ShowActivity(label); }
+        };
+
         // §6.2 : raccourci global sur fenêtre message-only, créée sur le thread UI
         _hotkeys = new HotkeyManager(_log);
         _hotkeys.HotkeyPressed += id =>

@@ -108,7 +108,10 @@ public sealed class SettingsService
     }
 
     /// <summary>Bornes des réglages (§9.3, §4.4) appliquées au chargement.</summary>
-    private static void Sanitize(Settings s)
+    /// <summary>Public parce que TESTABLE : le chemin de <c>settings.json</c> est fixe, et
+    /// un test qui passerait par <see cref="Load"/> écraserait les réglages réels de
+    /// l'utilisateur. L'assainissement, lui, est une fonction pure sur un objet.</summary>
+    public static void Sanitize(Settings s)
     {
         s.Audio.SilenceDurationMs = Math.Clamp(s.Audio.SilenceDurationMs, 200, 1500);
         s.Transcription.PartialIntervalMs = Math.Clamp(s.Transcription.PartialIntervalMs, 200, 1000);
@@ -183,9 +186,36 @@ public sealed class SettingsService
             server.KnownTools = DistinctTools(server.KnownTools);
             server.ReadTools = Distinct(server.ReadTools);
             server.WriteTools = Distinct(server.WriteTools);
+
+            // v1.7 — deux invariants que l'interface tient déjà mais que le FICHIER ne
+            // tenait pas, et qui ne se verraient qu'à l'appel :
+            //
+            // 1. un droit ne porte que sur un outil du cache. Un nom hors cache ne serait
+            //    jamais refusé nommément (§7.14.4, règle 2 bis) tout en étant autorisé —
+            //    exactement le trou qu'on vient de fermer ;
+            // 2. lecture et écriture sont EXCLUSIVES. Un outil dans les deux listes
+            //    entrerait dans l'allowlist de l'appel 1, qui doit être en lecture seule.
+            //    L'écriture gagne : c'est l'intention la plus restrictive à l'appel 1.
+            var known = server.KnownTools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            server.WriteTools.RemoveAll(t => !known.Contains(t));
+            server.ReadTools.RemoveAll(t => !known.Contains(t) || server.WriteTools.Contains(t, StringComparer.Ordinal));
+
+            // Une entrée sans le moindre outil connu ni le moindre droit ne sert à rien.
+            // C'est le cas des entrées héritées de la voie connector abandonnée
+            // (Annexe D 83) : `{ "name": "linear", "url": … }` ne correspondra jamais à
+            // « claude.ai Linear », le nom que rend `claude mcp list` (§7.14.3).
+            if (server.KnownTools.Count == 0 && server.ReadTools.Count == 0 && server.WriteTools.Count == 0)
+                continue;
+
             kept.Add(server);
         }
         s.Actions.Servers = kept;
+
+        // Plus un seul droit ⇒ plus rien à activer. Sans cela, `Enabled` resterait vrai
+        // sur une configuration devenue vide et le bouton « Agir » s'afficherait pour
+        // échouer au premier clic.
+        if (!s.Actions.Servers.Any(x => x.ReadTools.Count > 0 || x.WriteTools.Count > 0))
+            s.Actions.Enabled = false;
 
         static List<string> Distinct(List<string>? tools)
         {

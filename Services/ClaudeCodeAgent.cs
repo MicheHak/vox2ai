@@ -9,25 +9,68 @@ using System.Text.RegularExpressions;
 namespace VoxLocal.Services;
 
 /// <summary>Issue d'un appel à l'agent. <see cref="AgentStatus.Blocked"/> est le seul
-/// statut qui ne vient pas du réseau : c'est le reçu <c>init</c> qui a refusé de
-/// continuer (§7.14.4, règle 4).</summary>
+/// statut qui ne vienne pas du réseau : c'est un contrôle de sécurité qui a refusé de
+/// continuer (§7.14.4, règles 5 et 6).</summary>
 public enum AgentStatus
 {
     Ok,
     NotInstalled,   // Claude Code introuvable sur la machine
-    Blocked,        // le reçu init exposait un outil non attendu — rien n'a été envoyé
+    Blocked,        // reçu init ou garde d'invocation : outil inattendu
     TimedOut,
     Unreadable,     // sortie vide ou illisible
     Failed,
+    Cancelled,      // l'utilisateur a renoncé — ne JAMAIS réessayer là-dessus
+    NoServerList,   // §7.14.7, piège 14 : `claude mcp list` indisponible
 }
 
-public sealed record AgentRunResult(AgentStatus Status, string Text, string? Message = null)
+/// <summary>Un appel d'outil RÉELLEMENT passé par le modèle, relevé dans le flux
+/// <c>stream-json</c>. Sert à deux choses (§7.14.4 règle 6, §7.14.5) : refuser un appel
+/// qui a invoqué autre chose que prévu, et comparer les arguments réellement envoyés à
+/// ceux que l'utilisateur a confirmés.</summary>
+public sealed record AgentToolCall(string Name, string ArgumentsJson);
+
+public sealed record AgentRunResult(
+    AgentStatus Status,
+    string Text,
+    string? Message = null,
+    IReadOnlyList<AgentToolCall>? Calls = null)
 {
     public bool IsOk => Status == AgentStatus.Ok;
+
+    /// <summary>Un échec sur lequel il est SENSÉ de retenter autrement. Ni un succès, ni
+    /// un renoncement de l'utilisateur, ni un refus de sécurité — réessayer après un
+    /// <see cref="AgentStatus.Blocked"/> reviendrait à contourner la barrière.</summary>
+    public bool IsRetryableFailure => Status is not (AgentStatus.Ok or AgentStatus.Cancelled
+                                                     or AgentStatus.Blocked or AgentStatus.NotInstalled);
+
+    public IReadOnlyList<AgentToolCall> ToolCalls => Calls ?? Array.Empty<AgentToolCall>();
 
     public static AgentRunResult Fail(AgentStatus status, string message)
         => new(status, "", message);
 }
+
+/// <summary>
+/// Les paramètres d'UN appel. Un enregistrement plutôt que huit arguments positionnels :
+/// <see cref="KnownMcpTools"/> et <see cref="DiscoveryServer"/> sont arrivés à l'audit du
+/// 27/07 et se seraient glissés au mauvais rang une fois sur deux.
+/// </summary>
+/// <param name="AllowedMcpTools">Outils MCP autorisés CE TOUR (§7.14.4, règle 4).</param>
+/// <param name="KnownMcpTools">Tout le cache de découverte. Ce qui n'est pas autorisé y
+/// est refusé NOMMÉMENT (§7.14.4, règle 2 bis) : c'est ce qui ferme la barrière, le reçu
+/// `init` ne voyant pas les outils MCP (Annexe D 94).</param>
+/// <param name="DiscoveryServer">Serveur exempté du refus par serveur. Renseigné pour le
+/// SEUL appel de découverte : refuser sa cible était le défaut d'Annexe D 93.</param>
+/// <param name="JsonSchema">Schéma de sortie structurée (§7.14.7, piège 13 : le drapeau
+/// ajoute `StructuredOutput` au reçu).</param>
+public sealed record AgentCall(
+    string Prompt,
+    IReadOnlyCollection<string> AllowedMcpTools,
+    int TimeoutSeconds,
+    IReadOnlyCollection<string>? KnownMcpTools = null,
+    string? SessionId = null,
+    bool Resume = false,
+    string? JsonSchema = null,
+    string? DiscoveryServer = null);
 
 /// <summary>Un serveur tel que le rend <c>claude mcp list</c> (§7.14.3). <see cref="Hint"/>
 /// est la manœuvre exacte à faire — dans Claude Code, jamais dans VoxLocal.</summary>
@@ -64,12 +107,15 @@ public sealed class ClaudeCodeAgent
     /// outils. C'est pourquoi elle ne suffit pas : <see cref="VerifyReceipt"/> refuse
     /// l'appel si <c>init</c> expose autre chose que ce qui est attendu.
     /// </summary>
+    /// <remarks>NE JAMAIS y ajouter <c>StructuredOutput</c> : c'est le CLI qui l'expose
+    /// quand on passe <c>--json-schema</c>, et le refuser casserait la sortie structurée
+    /// de l'appel 1 (§7.14.7, piège 13).</remarks>
     private static readonly string[] DeniedTools =
     [
         "Bash", "BashOutput", "KillShell", "PowerShell",
         "Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep",
         "WebFetch", "WebSearch",
-        "Task", "Agent", "TaskOutput", "TaskStop", "SendMessage",
+        "Task", "Agent", "TaskOutput", "TaskStop", "SendMessage", "SendUserMessage",
         "Workflow", "Skill", "SlashCommand",
         "Artifact", "DesignSync",
         "CronCreate", "CronDelete", "CronList", "ScheduleWakeup",
@@ -123,6 +169,7 @@ public sealed class ClaudeCodeAgent
     private readonly object _gate = new();
     private string? _executable;
     private bool _searched;
+    private bool? _loggedFound;   // dernier verdict journalisé — évite la ligne en double
 
     /// <summary>Dernier relevé de <c>claude mcp list</c>. Sert à REFUSER nommément les
     /// serveurs dont on n'utilise aucun outil — sans quoi leurs outils restent exposés
@@ -146,9 +193,17 @@ public sealed class ClaudeCodeAgent
                 if (_searched) return _executable;
                 _searched = true;
                 _executable = Locate();
-                _log.Info(_executable is null
-                    ? "Actions : Claude Code introuvable (ni PATH, ni npm global)."
-                    : "Actions : Claude Code détecté.");   // §13 : jamais le chemin complet
+                // Journalisé seulement quand le VERDICT change : `Rescan()` suivi de deux
+                // lectures écrivait deux fois la même ligne à chaque ouverture de la
+                // fenêtre, et le journal laissait croire à deux sondes distinctes.
+                bool found = _executable is not null;
+                if (_loggedFound != found)
+                {
+                    _loggedFound = found;
+                    _log.Info(found
+                        ? "Actions : Claude Code détecté."   // §13 : jamais le chemin complet
+                        : "Actions : Claude Code introuvable (ni PATH, ni npm global).");
+                }
                 return _executable;
             }
         }
@@ -240,7 +295,13 @@ public sealed class ClaudeCodeAgent
 
         _log.Info($"Actions : {servers.Count} serveur(s) vu(s) par Claude Code, " +
                   $"{servers.Count(s => s.IsUsable)} utilisable(s). (code {exit})");
-        lock (_gate) _knownServers = servers;
+
+        // §7.14.7, piège 14 — un relevé VIDE n'écrase pas un relevé valable. Sans cette
+        // garde, un `claude mcp list` en échec transformerait « je ne sais pas quoi
+        // refuser » en « il n'y a rien à refuser », ce qui rouvre exactement la porte
+        // fermée par l'Annexe D 92.
+        if (servers.Count > 0)
+            lock (_gate) _knownServers = servers;
         return servers;
 
         static string Normalize(string state)
@@ -263,90 +324,60 @@ public sealed class ClaudeCodeAgent
     }
 
     /// <summary>
-    /// Un appel à l'agent. <paramref name="allowedMcpTools"/> ne contient QUE des outils
-    /// MCP : <see cref="SchemaLoader"/> y est ajouté ici, et rien d'autre ne peut s'y
-    /// glisser (§7.14.4, règle 3).
+    /// Un appel à l'agent. <see cref="AgentCall.AllowedMcpTools"/> ne contient QUE des
+    /// outils MCP : <see cref="SchemaLoader"/> est ajouté ici, et rien d'autre ne peut
+    /// s'y glisser (§7.14.4, règle 3).
     /// </summary>
-    public async Task<AgentRunResult> RunAsync(
-        string prompt,
-        IReadOnlyCollection<string> allowedMcpTools,
-        int timeoutSeconds,
-        CancellationToken ct,
-        string? sessionId = null,
-        bool resume = false)
+    public async Task<AgentRunResult> RunAsync(AgentCall call, CancellationToken ct)
     {
         if (Executable is null)
             return AgentRunResult.Fail(AgentStatus.NotInstalled,
                 "Claude Code n'est pas installé sur cette machine.");
 
-        var allowed = allowedMcpTools.Where(IsAllowableMcpTool).Distinct(StringComparer.Ordinal).ToList();
-
-        // LES SERVEURS INUTILISÉS SONT REFUSÉS NOMMÉMENT. Mesuré (Annexe D 92) : la
-        // denylist des outils intégrés ne touche pas les serveurs MCP, et un serveur
-        // stdio charge ses outils D'EMBLÉE — trois outils de `keyword-planner` restaient
-        // donc dans `init.tools`, que le reçu voyait comme inattendus. Résultat : TOUS
-        // les appels étaient abandonnés.
-        //
-        // Un serveur qui fournit un outil autorisé n'est évidemment PAS refusé : un
-        // refus l'emporte sur une autorisation, ce serait s'interdire soi-même.
-        var usedServers = allowed.Select(ServerTokenOfTool)
-                                 .Where(t => t is not null)
-                                 .ToHashSet(StringComparer.Ordinal)!;
+        // §7.14.7, piège 14 — le relevé est un point de défaillance unique : sans lui,
+        // plus rien n'est refusé et le reçu abandonne TOUS les appels (Annexe D 92 par
+        // un autre chemin). Un relevé indisponible est donc un échec NOMMÉ, jamais un
+        // relevé vide qu'on traiterait comme « rien à refuser ».
         if (_knownServers.Count == 0)
-            await ListServersAsync(ct).ConfigureAwait(false);   // besoin du relevé pour nommer les refus
-        var deniedServers = _knownServers
-            .Select(s => ServerToken(s.Name))
-            .Where(t => !usedServers.Contains(t))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        var args = new List<string> { "-p", "--output-format", "stream-json", "--verbose" };
-
-        args.Add("--allowedTools");
-        args.Add(SchemaLoader);
-        args.AddRange(allowed);
-
-        args.Add("--disallowedTools");
-        args.AddRange(DeniedTools);
-        args.AddRange(deniedServers);
-
-        if (sessionId is not null)
+            await ListServersAsync(ct).ConfigureAwait(false);
+        if (_knownServers.Count == 0)
         {
-            args.Add(resume ? "--resume" : "--session-id");
-            args.Add(sessionId);
+            _log.Warn("Actions : relevé des serveurs indisponible — appel refusé (§7.14.7, piège 14).");
+            return AgentRunResult.Fail(AgentStatus.NoServerList,
+                "Impossible de lire la liste des connecteurs de Claude Code. Réessayez, ou cliquez sur « Actualiser » dans les paramètres.");
         }
 
-        var expected = new HashSet<string>(allowed, StringComparer.Ordinal) { SchemaLoader };
+        var plan = BuildInvocation(call, _knownServers.Select(s => s.Name).ToList());
         var started = DateTime.UtcNow;
 
-        // §13 : le NOMBRE d'outils autorisés, jamais leurs noms complets, jamais le
-        // prompt, jamais le résultat.
-        _log.Info($"Actions : appel à l'agent ({allowed.Count} outil(s) autorisé(s), " +
-                  $"{deniedServers.Count} serveur(s) refusé(s)" +
-                  (resume ? ", reprise de session)." : ")."));
+        // §13 : le NOMBRE d'outils, jamais leurs noms complets, jamais le prompt, jamais
+        // le résultat, jamais les arguments.
+        _log.Info($"Actions : appel à l'agent ({plan.AllowedCount} outil(s) autorisé(s), " +
+                  $"{plan.DeniedServerCount} serveur(s) et {plan.DeniedToolCount} outil(s) refusé(s)" +
+                  (call.Resume ? ", reprise de session)." : ")."));
 
         try
         {
             var (exit, stdout, stderr) = await RunProcessAsync(
-                args, prompt, TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 20, 600)), ct)
+                plan.Args, call.Prompt, TimeSpan.FromSeconds(Math.Clamp(call.TimeoutSeconds, 20, 600)), ct)
                 .ConfigureAwait(false);
 
             double elapsed = (DateTime.UtcNow - started).TotalSeconds;
-            var parsed = ReadStream(stdout, expected);
+            var parsed = ReadStream(stdout, plan.Expected);
 
             if (parsed.Blocked is not null)
             {
-                _log.Warn($"Actions : appel ABANDONNÉ — le reçu init exposait {parsed.Blocked}. " +
-                          "Rien n'a été envoyé (§7.14.4).");
+                _log.Warn($"Actions : appel ABANDONNÉ — {parsed.Blocked} (§7.14.4).");
                 return AgentRunResult.Fail(AgentStatus.Blocked,
-                    "Action annulée par sécurité : l'agent exposait des outils inattendus.");
+                    "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.");
             }
 
             if (parsed.Text.Length > 0)
             {
                 _log.Info($"Actions : appel terminé en {elapsed:F1} s " +
-                          $"({parsed.Turns} tour(s), {parsed.Text.Length} caractères rendus).");
-                return new AgentRunResult(AgentStatus.Ok, parsed.Text, null);
+                          $"({parsed.Turns} tour(s), {parsed.Calls.Count} appel(s) d'outil, " +
+                          $"{parsed.Text.Length} caractères rendus).");
+                return new AgentRunResult(AgentStatus.Ok, parsed.Text, null, parsed.Calls);
             }
 
             _log.Warn($"Actions : sortie inexploitable (code {exit}, {elapsed:F1} s, " +
@@ -360,7 +391,7 @@ public sealed class ClaudeCodeAgent
         }
         catch (OperationCanceledException)
         {
-            return AgentRunResult.Fail(AgentStatus.Failed, "Action annulée.");
+            return AgentRunResult.Fail(AgentStatus.Cancelled, "Action annulée.");
         }
         catch (Exception ex)
         {
@@ -369,18 +400,121 @@ public sealed class ClaudeCodeAgent
         }
     }
 
-    private sealed record StreamResult(string Text, int Turns, string? Blocked);
+    /// <summary>Outil que le CLI ajoute LUI-MÊME dès qu'on passe <c>--json-schema</c>
+    /// (§7.14.7, piège 13). Attendu par le reçu à cette seule condition — inconditionnel,
+    /// on perdrait la détection d'un ajout futur.</summary>
+    public const string StructuredOutputTool = "StructuredOutput";
+
+    /// <summary>La ligne de commande d'un appel, et ce que son reçu a le droit de
+    /// contenir. Les comptages servent le journal (§13 : des nombres, jamais des noms).</summary>
+    public sealed record AgentInvocation(
+        IReadOnlyList<string> Args, HashSet<string> Expected,
+        int AllowedCount, int DeniedServerCount, int DeniedToolCount);
 
     /// <summary>
-    /// §7.14.4, règle 4 — LE contrôle qui survit à une mise à jour du CLI. La première
-    /// ligne de <c>stream-json</c> est l'événement <c>init</c>, qui déclare les outils
-    /// réellement exposés. S'il en contient un que nous n'attendons pas — outil ajouté
-    /// par une version future, <c>permissions.allow</c> dans les réglages personnels de
-    /// l'utilisateur — on abandonne AVANT le premier jeton.
+    /// Toute la barrière du §7.14.4, en une fonction PURE — c'est délibéré. Ce calcul a
+    /// mis la fonctionnalité entière à terre deux fois de suite (Annexe D 92 puis 93) sans
+    /// qu'aucun test ne puisse s'y accrocher, parce qu'il vivait au milieu d'un lancement
+    /// de processus. Il est désormais vérifiable sans micro, sans réseau et sans CLI.
+    /// </summary>
+    /// <param name="serverNames">Le relevé de <c>claude mcp list</c>, tel quel.</param>
+    public static AgentInvocation BuildInvocation(AgentCall call, IReadOnlyList<string> serverNames)
+    {
+        var allowed = call.AllowedMcpTools.Where(IsAllowableMcpTool)
+                          .Distinct(StringComparer.Ordinal).ToList();
+        var allowedSet = new HashSet<string>(allowed, StringComparer.Ordinal);
+
+        // LES SERVEURS INUTILISÉS SONT REFUSÉS NOMMÉMENT. Mesuré (Annexe D 92) : la
+        // denylist des outils intégrés ne touche pas les serveurs MCP, et un serveur
+        // stdio charge ses outils D'EMBLÉE — trois outils de `keyword-planner` restaient
+        // donc dans `init.tools`, que le reçu voyait comme inattendus. Résultat : TOUS
+        // les appels étaient abandonnés.
+        //
+        // Un serveur qui fournit un outil autorisé n'est évidemment PAS refusé : un
+        // refus l'emporte sur une autorisation, ce serait s'interdire soi-même. Le
+        // serveur CIBLE D'UNE DÉCOUVERTE est exempté pour la même raison : son allowlist
+        // est vide par construction, et le refuser refusait la découverte elle-même
+        // (Annexe D 93 — c'est ce qui rendait tout le lot inopérant).
+        var usedServers = allowed.Select(ServerTokenOfTool)
+                                 .Where(t => t is not null)
+                                 .ToHashSet(StringComparer.Ordinal)!;
+        if (call.DiscoveryServer is { Length: > 0 } target)
+            usedServers.Add(ServerToken(target));
+
+        var deniedServers = serverNames
+            .Select(ServerToken)
+            .Where(t => !usedServers.Contains(t))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var deniedServerSet = new HashSet<string>(deniedServers, StringComparer.Ordinal);
+
+        // §7.14.4, règle 2 bis — LA barrière côté MCP. Le reçu `init` ne voit pas les
+        // outils MCP (Annexe D 94) : sans ce refus nominal, un `permissions.allow` dans
+        // les réglages personnels de l'utilisateur rendrait appelable un outil que nous
+        // n'avons pas autorisé, sans que rien ne le détecte. Mesuré (Annexe D 95) : le
+        // refus nominal l'emporte, et l'outil disparaît jusque de `ToolSearch`.
+        //
+        // Inutile de nommer un outil dont le serveur est DÉJÀ refusé en bloc — la ligne
+        // de commande n'y gagnerait que de la longueur.
+        var deniedTools = (call.KnownMcpTools ?? Array.Empty<string>())
+            .Where(IsAllowableMcpTool)
+            .Where(t => !allowedSet.Contains(t))
+            .Where(t => ServerTokenOfTool(t) is not { } srv || !deniedServerSet.Contains(srv))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var args = new List<string> { "-p", "--output-format", "stream-json", "--verbose" };
+
+        // §7.14.7, piège 8 (périmé en v1.7) : la sortie structurée EST garantie par le
+        // CLI. Corollaire piège 13 : le drapeau ajoute `StructuredOutput` au reçu.
+        if (call.JsonSchema is { Length: > 0 } schema)
+        {
+            args.Add("--json-schema");
+            args.Add(schema);
+        }
+
+        args.Add("--allowedTools");
+        args.Add(SchemaLoader);
+        args.AddRange(allowed);
+
+        args.Add("--disallowedTools");
+        args.AddRange(DeniedTools);
+        args.AddRange(deniedServers);
+        args.AddRange(deniedTools);
+
+        if (call.SessionId is not null)
+        {
+            args.Add(call.Resume ? "--resume" : "--session-id");
+            args.Add(call.SessionId);
+        }
+
+        // Ce que le reçu `init` a le droit de contenir : les outils INTÉGRÉS attendus,
+        // plus les outils MCP autorisés au cas où une version future les y listerait.
+        var expected = new HashSet<string>(allowed, StringComparer.Ordinal) { SchemaLoader };
+        if (call.JsonSchema is { Length: > 0 }) expected.Add(StructuredOutputTool);
+
+        return new AgentInvocation(args, expected, allowed.Count, deniedServers.Count, deniedTools.Count);
+    }
+
+    private sealed record StreamResult(
+        string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls);
+
+    /// <summary>
+    /// Deux contrôles en une passe (§7.14.4, règles 5 et 6) :
+    ///
+    /// — le REÇU : la première ligne de <c>stream-json</c> est l'événement <c>init</c>,
+    ///   qui déclare les outils exposés. Un outil INTÉGRÉ ajouté par une version future
+    ///   du CLI y est détecté avant le premier jeton. Le reçu ne dit RIEN des outils MCP :
+    ///   leurs schémas sont différés et n'entrent jamais dans <c>init.tools</c>
+    ///   (Annexe D 94) — ne jamais lui refaire porter cette promesse ;
+    ///
+    /// — la GARDE D'INVOCATION : ce que le modèle a réellement appelé. C'est elle qui
+    ///   couvre le MCP, et le seul filet de l'appel de découverte.
     /// </summary>
     private static StreamResult ReadStream(string stdout, HashSet<string> expected)
     {
         var text = new StringBuilder();
+        var calls = new List<AgentToolCall>();
         int turns = 0;
 
         foreach (var line in stdout.Split('\n'))
@@ -400,7 +534,24 @@ public sealed class ClaudeCodeAgent
             if (type == "system" && Str(root, "subtype") == "init")
             {
                 var unexpected = VerifyReceipt(root, expected);
-                if (unexpected is not null) return new StreamResult("", 0, unexpected);
+                if (unexpected is not null)
+                    return new StreamResult("", 0,
+                        $"le reçu init exposait « {unexpected} »", Array.Empty<AgentToolCall>());
+            }
+            else if (type == "assistant")
+            {
+                // §7.14.4, règle 6 — la GARDE D'INVOCATION. Le reçu `init` ne voit pas
+                // les outils MCP (Annexe D 94) ; ce que le modèle a réellement APPELÉ,
+                // lui, est nommé dans le flux. C'est le seul contrôle qui couvre l'appel
+                // de découverte, dont l'allowlist ne peut pas être close.
+                foreach (var call in ToolUses(root))
+                {
+                    if (!expected.Contains(call.Name))
+                        return new StreamResult("", 0,
+                            $"l'agent a appelé « {call.Name} », hors de l'allowlist du tour",
+                            Array.Empty<AgentToolCall>());
+                    calls.Add(call);
+                }
             }
             else if (type == "result")
             {
@@ -411,10 +562,29 @@ public sealed class ClaudeCodeAgent
             }
         }
 
-        return new StreamResult(text.ToString().Trim(), turns, null);
+        return new StreamResult(text.ToString().Trim(), turns, null, calls);
 
         static string? Str(JsonElement e, string name)
             => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        static IEnumerable<AgentToolCall> ToolUses(JsonElement root)
+        {
+            if (!root.TryGetProperty("message", out var message) ||
+                !message.TryGetProperty("content", out var content) ||
+                content.ValueKind != JsonValueKind.Array)
+                yield break;
+
+            foreach (var block in content.EnumerateArray())
+            {
+                if (block.ValueKind != JsonValueKind.Object) continue;
+                if (Str(block, "type") != "tool_use") continue;
+                var name = Str(block, "name");
+                if (name is null) continue;
+                var arguments = block.TryGetProperty("input", out var input)
+                    ? input.GetRawText() : "{}";
+                yield return new AgentToolCall(name, arguments);
+            }
+        }
     }
 
     /// <summary>Rend le premier outil inattendu, ou <c>null</c> si le reçu est conforme.

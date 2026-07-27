@@ -1893,6 +1893,19 @@ cache dans `settings.json`** (des noms d'outils, rien de sensible) et rafraîchi
 bouton explicite, jamais à chaque ouverture de la fenêtre. Un cache vide se dit ; il ne
 se devine pas.
 
+> **Correction v1.7 (audit du 27/07/2026) — la découverte ne refuse pas le serveur
+> qu'elle découvre.** La règle 2 du §7.14.4 refuse nommément tout serveur du relevé qui
+> ne fournit aucun outil *autorisé*. Or l'appel de découverte a, par construction, une
+> allowlist **vide** : la règle le faisait donc refuser **tous** les serveurs, y compris
+> celui que l'appel devait énumérer. Mesuré : `ToolSearch` rend « No matching deferred
+> tools found », le modèle ne produit aucun texte, `result` vaut `""` — et l'onglet
+> affiche « Réponse inattendue ». Le même appel sans ce refus rend **52 outils Linear en
+> 62 s**. Le serveur **cible** est donc exempté du refus, et lui seul (Annexe D 93).
+>
+> Ce cache n'est pas qu'un confort d'interface : depuis la v1.7 il est la **source de la
+> liste noire nominale** du §7.14.4, règle 2 bis. Sans cache, il n'y a pas de barrière
+> fermée — seulement une pré-approbation.
+
 #### 7.14.4 La barrière — mesurée, pas supposée
 
 Dans la voie connector, l'allowlist était appliquée **par le serveur d'Anthropic** : un
@@ -1912,7 +1925,23 @@ claude -p "ok" --output-format stream-json --verbose --allowedTools ToolSearch
 > **`--allowedTools` est une pré-approbation** (ce qui ne demandera pas confirmation) ;
 > **`--disallowedTools` est la seule barrière** (ce qui n'existe pas).
 
-Six règles cumulatives, toutes obligatoires :
+> **Correction v1.7 (audit du 27/07/2026) — le reçu `init` est AVEUGLE aux outils MCP,
+> c'est-à-dire à tout ce qui compte ici.** La règle 5 ci-dessous affirmait qu'il détecte
+> « un `permissions.allow` présent dans les réglages personnels de l'utilisateur ».
+> **Mesuré faux** : avec `--settings '{"permissions":{"allow":["mcp__claude_ai_Linear__list_teams"]}}'`
+> et une allowlist réduite à `ToolSearch`, l'outil **s'exécute**, `permission_denials`
+> reste vide, et `init.tools` vaut toujours exactement `["ToolSearch"]`. Les schémas MCP
+> étant différés (§7.14.3), ils n'entrent **jamais** dans `init.tools` — le reçu ne voit
+> que les outils **intégrés**. La garantie « l'appel 1 ne peut rien écrire » n'était donc
+> pas structurelle : elle dépendait des réglages personnels de Claude Code, hors de notre
+> contrôle (Annexe D 94).
+>
+> D'où la règle **2 bis** (liste noire nominale) et la règle **6** (garde d'invocation),
+> toutes deux ajoutées en v1.7. Mesuré après correction : un `permissions.allow` hostile
+> sur `save_issue` ne suffit plus — l'outil, refusé nommément, devient invisible jusqu'à
+> `ToolSearch`, et aucune écriture n'a lieu (Annexe D 95).
+
+Sept règles cumulatives, toutes obligatoires :
 
 1. **Liste noire exhaustive sur les outils intégrés.** Tout est refusé sauf `ToolSearch` —
    et « tout » veut dire *tout* ce que rend `init`, pas seulement le disque : `Artifact`
@@ -1926,8 +1955,17 @@ Six règles cumulatives, toutes obligatoires :
    les outils d'un serveur local sans rapport restent exposés à chaque appel. Le refus
    se fait par jeton de serveur (`mcp__keyword-planner`), pour **tout serveur du relevé
    qui ne fournit aucun outil autorisé** — jamais pour celui qui en fournit un, puisqu'un
-   refus l'emporterait sur l'autorisation. Mesuré : avec cette règle, `init.tools` vaut
-   exactement `["ToolSearch"]`.
+   refus l'emporterait sur l'autorisation, ni pour le serveur **cible d'une découverte**
+   (§7.14.3). Mesuré : avec cette règle, `init.tools` vaut exactement `["ToolSearch"]`.
+
+   **2 bis. Liste noire NOMINALE sur les outils MCP du serveur qu'on utilise** (v1.7).
+   Refuser le serveur entier est impossible dès qu'on veut un seul de ses outils — et
+   alors *tous* ses autres outils redeviennent pré-approuvables par un `permissions.allow`
+   que nous ne maîtrisons pas. La règle : **tout outil du cache de découverte qui n'est
+   pas dans l'allowlist du tour en cours est refusé par son nom complet.** Un connecteur
+   de 52 outils dont 3 sont autorisés en produit 49 refusés — mesuré à 1 917 caractères
+   de ligne de commande, sans commune mesure avec la limite de Windows. C'est cette
+   règle, et non le reçu, qui rend la barrière **close par construction** côté MCP.
 3. **`ToolSearch` est autorisé, et il le faut.** C'est le chargeur des schémas différés
    (§7.14.3) : sans lui, **aucun outil de connecteur n'est atteignable**. Il ne lit que
    des définitions d'outils, n'a aucun effet de bord, et ne donne le droit d'appeler
@@ -1935,13 +1973,23 @@ Six règles cumulatives, toutes obligatoires :
 4. **Liste blanche réduite à l'intention.** `--allowedTools` = `ToolSearch` + les outils
    `mcp__…` du tour en cours : lecture à l'appel 1, lecture **plus l'unique outil
    confirmé** à l'appel 2. Aucun outil intégré n'y entre jamais.
-5. **Reçu de vérification : l'événement `init`.** C'est le seul contrôle qui survit à une
-   mise à jour du CLI. Avant d'envoyer quoi que ce soit, VoxLocal lit `init.tools` et
-   **abandonne l'appel** s'il contient autre chose que `ToolSearch` et les outils
-   `mcp__…` attendus. Un outil ajouté par une version future, un `permissions.allow`
-   présent dans les réglages personnels de l'utilisateur — hors de notre contrôle — sont
-   ainsi détectés **avant** le premier jeton, pas après le dégât.
-6. **Aucun mode permissif, répertoire fixe.** Ni `--dangerously-skip-permissions`, ni
+5. **Reçu de vérification : l'événement `init`.** Il couvre les outils **intégrés**, et
+   eux seuls — voir l'encadré de correction ci-dessus. VoxLocal lit `init.tools` et
+   **abandonne l'appel** s'il contient autre chose que les outils intégrés attendus :
+   `ToolSearch`, plus `StructuredOutput` **quand et seulement quand `--json-schema` est
+   passé** (le CLI l'ajoute lui-même — l'oublier ferait abandonner *tous* les appels de
+   proposition, exactement la panne d'Annexe D 92). Un outil intégré ajouté par une
+   version future du CLI est ainsi détecté **avant** le premier jeton. Ce reçu ne dit
+   **rien** des outils MCP : ne jamais lui faire porter cette promesse.
+6. **Garde d'invocation : ce qui a été APPELÉ, pas ce qui était exposé** (v1.7). Le flux
+   `stream-json` nomme chaque `tool_use`. VoxLocal les relève et **abandonne l'appel**
+   dès qu'un outil hors de l'allowlist du tour a été invoqué. C'est le seul contrôle qui
+   voie les outils MCP, donc le seul filet là où la règle 2 bis ne peut pas s'appliquer :
+   l'appel de **découverte**, dont l'allowlist ne peut pas être close puisque son objet
+   est précisément d'apprendre les noms. Il est *a posteriori* pour le premier appel
+   fautif — c'est une limite assumée, écrite ici pour ne pas être redécouverte, et non
+   une équivalence avec un refus préventif.
+7. **Aucun mode permissif, répertoire fixe.** Ni `--dangerously-skip-permissions`, ni
    `--permission-mode bypassPermissions`, ni `acceptEdits` : le mode par défaut refuse ce
    qui n'est pas approuvé au lieu de le demander, et il n'existe pas de
    `--permission-prompt-tool` sur cette version (2.1.218) — **rien ne peut donc nous poser
@@ -1953,11 +2001,18 @@ Six règles cumulatives, toutes obligatoires :
 `--mcp-config` et **supprimerait donc précisément les connecteurs du compte**, qui sont
 la raison d'être du lot.
 
-Backstop d'exécution : délai maximal (60 s par défaut) puis arrêt de l'arbre de
-processus ; sortie lue en `--output-format stream-json` (le `init` en est la première
-ligne — c'est ce qui rend la règle 4 possible). **Le journal ne contient jamais** le
-prompt, le résultat, les arguments d'outil ni les URL de serveurs — seulement le nombre
-d'outils autorisés, la durée, le code de sortie. Mêmes règles qu'au §7.12.1.
+Backstop d'exécution : délai maximal (**240 s par défaut**, v1.7) puis arrêt de l'arbre
+de processus ; sortie lue en `--output-format stream-json` (le `init` en est la première
+ligne — c'est ce qui rend les règles 5 et 6 possibles). **Le journal ne contient jamais**
+le prompt, le résultat, les arguments d'outil ni les URL de serveurs — seulement le
+nombre d'outils autorisés et refusés, la durée, le nombre d'appels d'outil, le code de
+sortie. Mêmes règles qu'au §7.12.1.
+
+> **Le délai vient d'une mesure, pas d'une intuition** (Annexe D 99). Parcours complet
+> mesuré sur Linear : découverte **67 s**, appel 1 **112,6 s** (12 tours, 11 appels
+> d'outil), appel 2 **28,4 s**. Le défaut de 120 s laissait donc 7 s de marge à l'appel 1
+> — un plafond qu'on frôle n'est pas un plafond. Corollaire d'interface : une opération
+> de cette durée rend le canal d'activité du §7.14.6 **obligatoire**, pas décoratif.
 
 #### 7.14.5 Le parcours « Agir » — deux appels, une confirmation
 
@@ -1968,21 +2023,50 @@ clavier (§7.9.3), un champ de saisie y est impossible.
 | Étape | Ce qui se passe |
 |---|---|
 | 1. Instruction | Dictée via `DictationBroker` — silence initial 12 s, `addToHistory: false`, identique au §7.12. |
-| 2. **Appel 1 — proposition** | `--session-id <uuid généré par VoxLocal>`, allowlist = **outils de lecture** cochés. Le modèle explore et rend `{ resume, outil, cible }`. **Il ne peut rien écrire** : l'outil d'écriture n'est pas dans la liste — ce n'est pas sa bonne volonté qui l'en empêche. |
-| 3. Confirmation | La bulle affiche le résumé **et le nom de l'outil**, avec « Exécuter » / « Annuler ». Rien ne se passe sans clic. |
-| 4. **Appel 2 — exécution** | `--resume <même uuid>`, allowlist = lecture **+ le seul outil nommé à l'étape 2**. Pas l'allowlist d'écriture entière : l'outil que l'utilisateur vient de lire, et lui seul. |
-| 5. Compte rendu | Le texte rendu remplace le contenu de la bulle, bandeau « ACTION EXÉCUTÉE ». |
+| 2. **Appel 1 — proposition** | `--session-id <uuid généré par VoxLocal>`, `--json-schema`, allowlist = **outils de lecture** cochés. Le modèle explore et rend `{ resume, outil, cible, arguments }`. **Il ne peut rien écrire** : les outils d'écriture ne sont pas seulement absents de l'allowlist, ils sont **refusés nommément** (§7.14.4, règle 2 bis). |
+| 3. Confirmation | La bulle affiche le résumé, **le nom de l'outil** et **les arguments** qui seront envoyés, avec « Exécuter » / « Renoncer ». Rien ne se passe sans clic. |
+| 4. **Appel 2 — exécution** | `--resume <même uuid>`, allowlist = lecture **+ le seul outil nommé à l'étape 2** ; tous les autres outils connus restent refusés nommément. Les **arguments confirmés sont réinjectés verbatim** dans la consigne. |
+| 5. Compte rendu | Le texte rendu remplace le contenu de la bulle, bandeau « ACTION EXÉCUTÉE ». Une divergence entre l'appel réellement passé et celui qui a été confirmé est **dite**. |
 
-Trois points de conception :
+Cinq points de conception :
 
 - **Le `--session-id` est imposé par VoxLocal**, jamais relu dans la sortie : la
   corrélation reste sûre même si l'appel 1 échoue tard. `--resume` évite de refaire le
   travail de lecture ; si la reprise échoue, l'appel 2 repart seul avec la proposition
   en texte — dégradation, pas échec.
-- **Si l'outil proposé n'est pas marqué « Écriture » par l'utilisateur, il n'y a pas
-  d'appel 2**, et on le dit. Une proposition n'ouvre aucun droit.
+
+  > **Correction v1.7** : ce repli était **du code mort**. Mesuré : `--resume` sur une
+  > session inconnue rend un code de sortie 1, **aucun** événement `init`, et un `result`
+  > de sous-type `error_during_execution` **sans champ `result`** — donc un texte vide,
+  > donc `Unreadable`, alors que le repli n'était armé que sur `Failed`. L'utilisateur
+  > perdait l'action qu'il venait de confirmer. Le repli s'arme désormais sur **tout
+  > échec qui n'est ni une annulation ni un refus de sécurité** (Annexe D 96).
+
+- **Les outils d'écriture ne sont jamais rendus visibles au modèle** (v1.7). Ils sont
+  refusés nommément dès l'appel 1 — le modèle ne peut donc pas les *découvrir*. Pour
+  qu'il puisse néanmoins en **nommer** un, la liste des outils marqués « Écriture »
+  (nom **et** description, telles que le cache de découverte les porte) lui est donnée
+  **dans le texte du prompt**. Sans cela il invente un nom plausible et faux : mesuré,
+  `create_issue` proposé alors que le connecteur Linear n'expose que `save_issue`
+  (Annexe D 95). Nommer n'est pas pouvoir appeler : c'est toute la conception.
+- **L'outil proposé est vérifié contre le cache**, pas seulement contre le motif
+  `mcp__…__…`. Un nom bien formé mais absent du cache est un nom inventé : la proposition
+  est ramenée à une réponse, et on le dit. Si l'outil n'est pas marqué « Écriture », il
+  n'y a pas d'appel 2. Une proposition n'ouvre aucun droit.
 - **Le texte de la bulle est passé comme donnée délimitée**, jamais comme consigne
   (§7.12) : il sort d'un micro, et il peut désormais déclencher des actions.
+- **Ce que la confirmation engage — et ce qu'elle n'engage pas** (v1.7, à lire avant de
+  se rassurer). L'unité de consentement est l'**appel** : outil *et* arguments, tous deux
+  affichés. L'unité d'**application**, elle, reste l'outil, parce que VoxLocal ne parle
+  pas MCP — c'est le modèle qui compose l'appel final. Deux conséquences à ne pas
+  masquer : (1) les serveurs MCP actuels sont grossiers — `save_issue` chez Linear est un
+  *upsert*, donc autoriser « créer un ticket » autorise aussi « réécrire ou fermer un
+  ticket existant » ; (2) l'appel 1 lit du contenu **tiers** dans une session que
+  l'appel 2 **reprend**, si bien qu'une chaîne hostile lue à l'étape 2 est encore en
+  contexte quand le modèle compose l'appel. L'épinglage des arguments et leur
+  **relecture** dans le flux de l'appel 2 rendent une divergence *visible*, non
+  *impossible*. La seule parade préventive serait un point de contrôle sur les arguments
+  côté CLI (`PreToolUse`) : hors périmètre v1.7, noté ici pour ne pas être réinventé.
 
 #### 7.14.6 Le badge pendant l'action
 
@@ -2025,16 +2109,40 @@ Interdits inchangés : ni `Error`, ni `Processing`, ni élargissement du tableau
 7. **`claude` n'est pas un `.exe`.** Installé par npm, c'est `%APPDATA%\npm\claude.cmd` —
    un `ProcessStartInfo` avec `UseShellExecute = false` sur « claude » échoue. Résoudre
    par le PATH puis repli sur le dossier npm global, et refuser proprement si introuvable.
-8. **Claude Code n'a pas de sortie structurée garantie.** Contrairement au §7.12
-   (`output_config`), le JSON de la proposition n'est produit que par consigne. Analyse
-   tolérante (blocs de code retirés, premier objet équilibré) et **échec explicite** si
-   rien n'est exploitable — jamais de proposition devinée.
+8. ~~**Claude Code n'a pas de sortie structurée garantie.**~~ **Faux depuis la v1.7** :
+   `--json-schema <schéma>` existe (mesuré sur 2.1.218) et contraint la réponse aussi
+   sûrement que l'`output_config` du §7.12. La proposition passe par lui. L'analyse
+   tolérante (blocs de code retirés, premier objet équilibré) **reste** en second rideau,
+   pour l'appel de découverte et pour une version du CLI qui ne connaîtrait pas le
+   drapeau — mais elle n'est plus la ligne de front. *Corollaire à ne pas rater :* le
+   drapeau ajoute `StructuredOutput` à `init.tools` (§7.14.4, règle 5).
 9. **Ne jamais autoriser `mcp__voxlocal__*`.** VoxLocal s'interrogerait lui-même :
    `ask_user` ouvre une bulle et attend une réponse pendant que la bulle appelante attend
    l'action. Interblocage garanti.
 10. **Un serveur `Pending approval` ou `Needs authentication` ne sert à rien** et ne se
    répare pas depuis VoxLocal — il faut une session interactive de Claude Code
    (`claude mcp login <nom>`). Le dire, avec la manœuvre.
+11. **La découverte ne doit pas refuser le serveur qu'elle découvre** (v1.7). *Symptôme :*
+   « Réponse inattendue — impossible de lister les outils », donc aucun outil, donc aucun
+   droit accordable, donc **le bouton ⚡ Agir n'apparaît jamais** — une fonctionnalité
+   entière invisible pour un refus de trop. *Cause :* l'allowlist d'une découverte est
+   vide, et « refuser tout serveur sans outil autorisé » englobait alors la cible.
+   *Règle :* le serveur cible est exempté, et lui seul (§7.14.3).
+12. **Un refus l'emporte sur une pré-approbation, y compris celle de l'utilisateur**
+   (v1.7). C'est ce qui sauve le montage : `--disallowedTools <outil>` bat un
+   `permissions.allow` portant sur ce même outil, et l'outil disparaît jusque de
+   `ToolSearch`. C'est aussi ce qui le casse si on l'oublie : refuser un outil qu'on
+   voulait autoriser le rend introuvable et le modèle **invente** un nom voisin.
+13. **`--json-schema` ajoute un outil intégré.** *Symptôme :* « Action annulée par
+   sécurité » sur tous les appels de proposition, alors que l'appel de découverte passe.
+   *Cause :* `init.tools` vaut `["StructuredOutput", "ToolSearch"]` dès que le drapeau est
+   passé. *Règle :* le reçu attend `StructuredOutput` **si et seulement si** le schéma est
+   passé — pas inconditionnellement, sans quoi on perd la détection d'un ajout futur.
+14. **Le relevé des serveurs est un point de défaillance unique.** La liste noire par
+   serveur est calculée sur `claude mcp list`. Si ce relevé échoue, plus rien n'est refusé,
+   les outils d'un serveur stdio reviennent dans `init.tools`, et le reçu abandonne
+   **tous** les appels — la panne d'Annexe D 92 par un autre chemin. *Règle :* un relevé
+   indisponible est un **échec explicite et nommé**, jamais un relevé vide.
 11. **Le résultat d'un outil est du texte tiers.** Il ne devient jamais une consigne : ni
     pour le modèle (délimitation), ni pour nous (aucun contenu de résultat au journal).
 12. **Une bulle occupée par une action ne doit pas être fermée par `EnforceCap`** — même
@@ -2974,6 +3082,13 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 90 | **Une denylist « disque » laisse la porte ouverte** : `Artifact` publie une page web, `CronCreate` programme une exécution future, `Workflow`/`Task`/`SendMessage` délèguent à d'autres agents, `RemoteTrigger` et `PushNotification` sortent de la machine. La règle devient « tout refusé sauf `ToolSearch` », **vérifiée à chaque appel** par le reçu `init` — seul contrôle qui survive à une version future du CLI ou à un `permissions.allow` personnel | §7.14.4 |
 | 91 | **Les outils d'un connecteur de compte ne sont pas énumérables** : `claude mcp list` rend `✔ Connected` mais aucun outil ; l'événement `init` rend ces mêmes serveurs en `pending`, avec **zéro** de leurs outils dans `tools` — ils sont chargés à la demande via `ToolSearch`. L'onglet ne peut donc pas se remplir tout seul : la liste s'obtient par un **appel de découverte** conduit par le modèle, mise en cache dans `settings.json` et rafraîchie par bouton. « Connected » = joignable, pas chargé | §7.14.3 |
 | 92 | **Le reçu `init` abandonnait TOUS les appels (trouvé avant l'utilisateur, 27/07)** : la denylist des outils intégrés ne touche pas les serveurs MCP, et un serveur **stdio charge ses outils d'emblée** (contrairement aux connecteurs de compte, différés). Les trois outils de `keyword-planner` restaient donc dans `init.tools`, où le reçu les voyait comme inattendus — « Action annulée par sécurité », à chaque appel, sans qu'aucun outil n'ait servi. Correction : refuser **nommément** tout serveur du relevé qui ne fournit aucun outil autorisé. Mesuré après correction : `init.tools` vaut exactement `["ToolSearch"]` | §7.14.4 |
+| 93 | **La découverte refusait le serveur qu'elle découvrait (audit du 27/07)** : la correction 92 refuse nommément tout serveur du relevé « qui ne fournit aucun outil autorisé » ; l'appel de découverte ayant par construction une allowlist **vide**, elle les refusait **tous**, cible comprise. Mesuré : `ToolSearch` → « No matching deferred tools found », aucun texte produit, `result` vide → `Unreadable` → « Réponse inattendue ». Sans ce refus : **52 outils Linear en 62 s**. La correction 92 avait réparé les appels 1 et 2 et cassé la découverte dans le même geste — et comme la découverte les précède obligatoirement, la fonctionnalité entière était morte, bouton ⚡ Agir jamais affiché | §7.14.3, §7.14.7 |
+| 94 | **Le reçu `init` est aveugle aux outils MCP — la règle 5 promettait ce qu'elle ne pouvait pas tenir** : avec `--settings '{"permissions":{"allow":["mcp__claude_ai_Linear__list_teams"]}}'` et `--allowedTools ToolSearch`, l'outil **s'exécute**, `permission_denials` est vide, et `init.tools` vaut toujours `["ToolSearch"]`. Les schémas MCP sont différés : ils n'entrent jamais dans `init.tools`. La garantie « l'appel 1 ne peut rien écrire » dépendait donc des réglages personnels de Claude Code. Le reçu couvre les outils **intégrés**, et rien d'autre | §7.14.4 |
+| 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
+| 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
+| 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
+| 99 | **Le parcours complet, mesuré de bout en bout (27/07, ticket réel créé)** : découverte **67 s** / 52 outils ; appel 1 **112,6 s**, 12 tours, 11 appels d'outil ; appel 2 **28,4 s**. Trois enseignements : (a) le défaut de 120 s laissait **7 s** de marge à l'appel 1 — porté à 240 ; (b) l'appel 1 est de loin le plus long, parce qu'il **résout les identifiants** (équipe, cycle en cours, assigné, statut) avant de proposer — c'est précisément ce qui rend les arguments épinglables ; (c) les arguments réellement passés étaient **identiques** aux arguments confirmés, la garde de divergence n'a rien signalé | §7.14.4, §7.14.6 |
+| 98 | **La confirmation portait sur un nom d'outil, pas sur une opération** : `save_issue` étant un *upsert*, confirmer « crée un ticket » autorisait aussi « réécris ou ferme un ticket existant », et les arguments — jamais montrés, jamais figés — étaient recomposés librement à l'appel 2, dans une session contenant du contenu tiers lu à l'appel 1. Les arguments sont désormais épinglés à l'appel 1, **affichés**, réinjectés verbatim, et l'appel réellement passé est **relu dans le flux** : une divergence devient visible. Visible, pas impossible — la parade préventive (`PreToolUse`) est hors périmètre et notée comme telle | §7.14.5 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

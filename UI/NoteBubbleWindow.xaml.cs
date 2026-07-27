@@ -64,6 +64,19 @@ public partial class NoteBubbleWindow : Window
     /// le bas et chevauche ses voisines (§7.12.5, piège n°1).</summary>
     public event Action<NoteBubbleWindow>? LayoutChanged;
 
+    /// <summary>§7.14.6 — l'étape en cours d'une opération longue, ou <c>null</c> quand
+    /// elle se termine. Une action dure 10 à 40 s : le bandeau de la bulle ne suffit pas,
+    /// l'utilisateur regarde ailleurs. Relayé jusqu'au badge par le gestionnaire.</summary>
+    public event Action<string?>? ActivityChanged;
+
+    /// <summary>Bandeau de la bulle ET canal d'activité du badge en un seul geste : les
+    /// deux disaient déjà la même chose, et les tenir séparés les faisait diverger.</summary>
+    private void SetStage(string label, string colorKey, string? badgeLabel)
+    {
+        SetStatus(label, colorKey);
+        ActivityChanged?.Invoke(badgeLabel);
+    }
+
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
         DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
         string text, double audioSeconds = 0)
@@ -448,7 +461,7 @@ public partial class NoteBubbleWindow : Window
                 return;
             }
 
-            SetStatus("PRÉPARATION…", "Glass.State.Processing");
+            SetStage("PRÉPARATION…", "Glass.State.Processing", "Préparation de l'action…");
             SetAura(GlassTheme.AuraThinking, 0.9, 220);
 
             // Session imposée par nous (§7.14.5) : la corrélation avec l'appel 2 reste
@@ -490,11 +503,18 @@ public partial class NoteBubbleWindow : Window
         _actionSessionId = sessionId;
         _textBeforeProposal = _text;
 
-        SetText(proposal.Target is null
-            ? proposal.Summary
-            : $"{proposal.Summary}\n→ {proposal.Target}");
+        // §7.14.5 — ce qui est SOUMIS au clic. Le nom de l'outil ne suffit pas : chez
+        // Linear `save_issue` est un *upsert*, donc « crée un ticket » et « réécris ce
+        // ticket » sont le même outil (Annexe D 98). Ce sont les arguments qui disent
+        // laquelle des deux opérations va réellement avoir lieu.
+        var lines = new List<string> { proposal.Summary };
+        if (proposal.Target is { Length: > 0 } target) lines.Add($"→ {target}");
+        if (proposal.DescribeArguments() is { Length: > 0 } arguments)
+            lines.Add($"\n{arguments}");
+        SetText(string.Join('\n', lines));
 
-        SetStatus($"CONFIRMER · {ActionService.ShortName(proposal.Tool!)}", "Glass.State.Listening");
+        SetStage($"CONFIRMER · {ActionService.ShortName(proposal.Tool!)}", "Glass.State.Listening",
+                 "En attente de confirmation");
         SetAura(GlassTheme.AuraListening, 0.9, 240);
 
         // Pendant la confirmation, « Insérer » et « Copier » disparaissent : ils
@@ -526,7 +546,7 @@ public partial class NoteBubbleWindow : Window
 
         try
         {
-            SetStatus("EXÉCUTION…", "Glass.State.Processing");
+            SetStage("EXÉCUTION…", "Glass.State.Processing", "Exécution de l'action…");
             SetAura(GlassTheme.AuraThinking, 0.95, 220);
 
             var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);
@@ -563,8 +583,8 @@ public partial class NoteBubbleWindow : Window
         var previous = _textBeforeProposal;
         EndProposal();
         if (previous is not null) SetText(previous);
-        SetStatus(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
-                  _rewritten ? "Glass.State.Processing" : "Glass.State.Success");
+        SetStage(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
+                 _rewritten ? "Glass.State.Processing" : "Glass.State.Success", null);
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
         ShowStatus("Action abandonnée — rien n'a été exécuté.");
         _log.Info("Action : proposition refusée par l'utilisateur.");
@@ -591,7 +611,7 @@ public partial class NoteBubbleWindow : Window
     private void ApplyActionResult(string text, string label, string? notice)
     {
         if (text.Length > 0) SetText(text);
-        SetStatus(label, "Glass.State.Processing");
+        SetStage(label, "Glass.State.Processing", null);
         SetAura(GlassTheme.AuraSuccess, 0.95, 240);
 
         // Retombée DIFFÉRÉE : deux Glow() enchaînés dans la même passe se remplacent
@@ -617,15 +637,15 @@ public partial class NoteBubbleWindow : Window
         // pas sur la proposition, et « Exécuter » doit rester offert.
         if (_pendingProposal is not null)
         {
-            SetStatus($"CONFIRMER · {ActionService.ShortName(_pendingProposal.Tool!)}",
-                      "Glass.State.Listening");
+            SetStage($"CONFIRMER · {ActionService.ShortName(_pendingProposal.Tool!)}",
+                     "Glass.State.Listening", "En attente de confirmation");
             SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
             if (message is not null) ShowStatus(message);
             return;
         }
 
-        SetStatus(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
-                  _rewritten ? "Glass.State.Processing" : "Glass.State.Success");
+        SetStage(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
+                 _rewritten ? "Glass.State.Processing" : "Glass.State.Success", null);
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
         if (message is not null) ShowStatus(message);
     }

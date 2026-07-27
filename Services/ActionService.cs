@@ -7,10 +7,41 @@ using VoxLocal.Models;
 namespace VoxLocal.Services;
 
 /// <summary>Proposition rendue par l'appel 1 (§7.14.5). <see cref="Tool"/> nul = rien à
-/// écrire : <see cref="Summary"/> porte alors la réponse et il n'y a pas d'appel 2.</summary>
-public sealed record ActionProposal(string Summary, string? Tool, string? Target)
+/// écrire : <see cref="Summary"/> porte alors la réponse et il n'y a pas d'appel 2.
+///
+/// <see cref="Arguments"/> (JSON brut, v1.7) est ce qui rend la confirmation porteuse de
+/// sens : sans lui l'utilisateur approuve un NOM D'OUTIL, or `save_issue` chez Linear est
+/// un *upsert* — « crée un ticket » et « réécris ce ticket » sont le même outil
+/// (Annexe D 98).</summary>
+public sealed record ActionProposal(string Summary, string? Tool, string? Target, string? Arguments = null)
 {
     public bool NeedsConfirmation => Tool is not null;
+
+    /// <summary>Rendu lisible des arguments pour le bandeau de confirmation. Rien
+    /// d'astucieux : une ligne par champ de premier niveau, tronquée. Un JSON brut dans
+    /// une bulle de 376 points de large ne se lit pas.</summary>
+    public string? DescribeArguments(int maxPerValue = 120)
+    {
+        if (Arguments is null || Arguments.Length == 0) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(Arguments);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+
+            var lines = new List<string>();
+            foreach (var field in doc.RootElement.EnumerateObject())
+            {
+                var value = field.Value.ValueKind == JsonValueKind.String
+                    ? field.Value.GetString() ?? ""
+                    : field.Value.GetRawText();
+                value = value.Replace('\n', ' ').Replace('\r', ' ').Trim();
+                if (value.Length > maxPerValue) value = value[..maxPerValue] + "…";
+                lines.Add($"{field.Name} : {value}");
+            }
+            return lines.Count == 0 ? null : string.Join('\n', lines);
+        }
+        catch (JsonException) { return null; }
+    }
 }
 
 public sealed record ActionProposalResult(AgentStatus Status, ActionProposal? Proposal, string? Message)
@@ -66,9 +97,52 @@ public sealed class ActionService
             .ToList();
 
     /// <summary>Un outil est PROPOSABLE s'il est marqué « Écriture ». Cela ne le rend pas
-    /// appelable : il n'entre dans une allowlist qu'à l'appel 2, après le clic.</summary>
+    /// appelable : il n'entre dans une allowlist qu'à l'appel 2, après le clic — et il est
+    /// refusé NOMMÉMENT jusque-là (§7.14.4, règle 2 bis).</summary>
     public bool IsWritable(string tool)
         => _settings.Current.Actions.Servers.Any(s => s.WriteTools.Contains(tool, StringComparer.Ordinal));
+
+    /// <summary>Tout le cache de découverte, tous serveurs confondus. Ce qui n'est pas
+    /// autorisé au tour en cours est refusé nommément — c'est ce qui ferme la barrière
+    /// côté MCP, le reçu `init` n'y voyant rien (§7.14.4, règle 2 bis).</summary>
+    private List<string> KnownTools()
+        => _settings.Current.Actions.Servers
+            .SelectMany(s => s.KnownTools.Select(t => t.Name))
+            .Where(ClaudeCodeAgent.IsAllowableMcpTool)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>§7.14.5 — un nom bien formé mais absent du cache est un nom INVENTÉ.
+    /// Mesuré : privé de `save_issue` (refusé nommément), le modèle a proposé
+    /// `create_issue`, qui n'existe pas chez Linear (Annexe D 95).</summary>
+    private bool IsKnown(string tool)
+        => _settings.Current.Actions.Servers
+            .Any(s => s.KnownTools.Any(t => string.Equals(t.Name, tool, StringComparison.Ordinal)));
+
+    /// <summary>
+    /// §7.14.5 — les outils d'écriture ne sont JAMAIS rendus visibles au modèle : ils sont
+    /// refusés nommément dès l'appel 1. Pour qu'il puisse néanmoins en nommer un, on les
+    /// lui donne dans le TEXTE du prompt, avec leur description issue du cache. Sans cela
+    /// il invente un nom plausible et faux.
+    /// </summary>
+    private string WritableCatalogue()
+    {
+        var lines = _settings.Current.Actions.Servers
+            .SelectMany(s => s.KnownTools.Where(t => s.WriteTools.Contains(t.Name, StringComparer.Ordinal)))
+            .Select(t => t.Description.Length > 0 ? $"- {t.Name} — {t.Description}" : $"- {t.Name}")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        return lines.Count == 0
+            ? "(aucun — l'utilisateur n'a autorisé aucune écriture)"
+            : string.Join('\n', lines);
+    }
+
+    /// <summary>§7.14.7, piège 8 (périmé en v1.7) : la sortie structurée est GARANTIE par
+    /// `--json-schema`, elle n'est plus obtenue par consigne. `additionalProperties:false`
+    /// est délibéré — un champ surnuméraire signalerait que le schéma a dérivé.</summary>
+    private const string ProposalSchema =
+        """{"type":"object","properties":{"resume":{"type":"string"},"outil":{"type":["string","null"]},"cible":{"type":["string","null"]},"arguments":{"type":["object","null"]}},"required":["resume","outil","cible","arguments"],"additionalProperties":false}""";
 
     // ------------------------------------------------------------------ découverte
 
@@ -98,9 +172,24 @@ public sealed class ActionService
             """;
 
         // Allowlist VIDE : seul le chargeur de schémas est autorisé (ClaudeCodeAgent
-        // l'ajoute). La découverte est donc sans effet de bord par construction.
-        var run = await _agent.RunAsync(prompt, Array.Empty<string>(),
-            _settings.Current.Actions.TimeoutSeconds, ct).ConfigureAwait(false);
+        // l'ajoute).
+        //
+        // `DiscoveryServer` est TOUT le correctif d'Annexe D 93 : sans lui, la règle
+        // « refuser tout serveur qui ne fournit aucun outil autorisé » refusait le
+        // serveur qu'on vient énumérer — allowlist vide ⇒ aucun serveur épargné.
+        // `ToolSearch` rendait « No matching deferred tools found », le modèle ne
+        // produisait aucun texte, et l'onglet affichait « Réponse inattendue ». Aucun
+        // outil découvert ⇒ aucun droit accordable ⇒ bouton ⚡ Agir jamais affiché : le
+        // lot entier tenait à cette ligne.
+        //
+        // La découverte reste sans effet de bord par la GARDE D'INVOCATION (§7.14.4,
+        // règle 6) : son allowlist ne peut pas être close — c'est son objet même
+        // d'apprendre les noms — donc c'est le flux qui est relu.
+        var run = await _agent.RunAsync(new AgentCall(
+            Prompt: prompt,
+            AllowedMcpTools: Array.Empty<string>(),
+            TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            DiscoveryServer: server), ct).ConfigureAwait(false);
 
         if (!run.IsOk)
             return (run.Status, new List<McpKnownTool>(), run.Message);
@@ -150,7 +239,8 @@ public sealed class ActionService
     {
         var prompt = $$"""
             Tu PRÉPARES une action ; tu ne l'exécutes pas. Aucun outil d'écriture ne t'est
-            accessible à ce tour.
+            accessible à ce tour — ils te sont matériellement refusés, ce n'est pas une
+            consigne de bonne conduite.
 
             Voici l'instruction de l'utilisateur, dictée au micro :
             <instruction>
@@ -164,18 +254,35 @@ public sealed class ActionService
             {{noteText}}
             </note>
 
-            Consulte ce qui est nécessaire avec les outils de lecture dont tu disposes,
-            puis réponds UNIQUEMENT par un objet JSON, sans texte autour et sans bloc de
-            code :
+            Voici les SEULS outils d'écriture que l'utilisateur a autorisés. Tu ne peux
+            pas les voir avec ToolSearch — c'est normal, ils te sont refusés à ce tour.
+            Cette liste est la seule source valable pour le champ "outil" : n'en invente
+            aucun autre, et recopie le nom EXACTEMENT.
+            <outils-ecriture>
+            {{WritableCatalogue()}}
+            </outils-ecriture>
 
-            {"resume":"ce que tu vas faire, en une phrase française","outil":"mcp__...","cible":"l'objet concerné, court"}
+            Consulte ce qui est nécessaire avec les outils de lecture dont tu disposes,
+            puis rends :
+            - "resume" : ce que tu vas faire, en une phrase française ;
+            - "outil"  : le nom exact pris dans la liste ci-dessus ;
+            - "cible"  : l'objet concerné, court ;
+            - "arguments" : les arguments EXACTS que tu passeras à cet outil, complets et
+              prêts à l'emploi. L'utilisateur va les LIRE avant d'autoriser l'exécution :
+              ils doivent être définitifs, pas indicatifs.
 
             Si l'instruction ne demande aucune écriture — une question, une recherche —
-            mets "outil" et "cible" à null et place la RÉPONSE complète dans "resume".
+            mets "outil", "cible" et "arguments" à null et place la RÉPONSE complète dans
+            "resume".
             """;
 
-        var run = await _agent.RunAsync(prompt, ReadAllowlist(),
-            _settings.Current.Actions.TimeoutSeconds, ct, sessionId).ConfigureAwait(false);
+        var run = await _agent.RunAsync(new AgentCall(
+            Prompt: prompt,
+            AllowedMcpTools: ReadAllowlist(),
+            TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            KnownMcpTools: KnownTools(),
+            SessionId: sessionId,
+            JsonSchema: ProposalSchema), ct).ConfigureAwait(false);
 
         if (!run.IsOk)
             return new ActionProposalResult(run.Status, null, run.Message);
@@ -194,11 +301,25 @@ public sealed class ActionService
         var summary = Str(root, "resume") ?? "";
         var tool = Str(root, "outil");
         var target = Str(root, "cible");
+        var arguments = root.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object
+            ? a.GetRawText() : null;
 
         if (tool is not null && !ClaudeCodeAgent.IsAllowableMcpTool(tool))
         {
             _log.Warn("Actions : outil proposé invalide — proposition ramenée à une réponse.");
             tool = null;
+        }
+
+        // §7.14.5 — le motif ne suffit pas : un nom bien formé mais absent du cache est
+        // un nom inventé. Mesuré (Annexe D 95) : `create_issue` proposé alors que Linear
+        // n'expose que `save_issue`. Laisser passer un nom inventé produirait une
+        // confirmation portant sur un outil qui n'existe pas, puis un échec incompréhensible.
+        if (tool is not null && !IsKnown(tool))
+        {
+            _log.Warn("Actions : outil proposé absent du cache de découverte — proposition ramenée à une réponse.");
+            return new ActionProposalResult(AgentStatus.Ok,
+                new ActionProposal(summary, null, null),
+                "L'agent a nommé un outil qui n'existe pas. Relancez une découverte des outils dans les paramètres.");
         }
 
         // §7.14.5 : une proposition n'ouvre aucun droit. Si l'outil n'est pas marqué
@@ -214,7 +335,8 @@ public sealed class ActionService
         if (summary.Length == 0 && tool is null)
             return new ActionProposalResult(AgentStatus.Unreadable, null, "Réponse inattendue de l'agent.");
 
-        return new ActionProposalResult(AgentStatus.Ok, new ActionProposal(summary, tool, target), null);
+        return new ActionProposalResult(AgentStatus.Ok,
+            new ActionProposal(summary, tool, target, tool is null ? null : arguments), null);
     }
 
     // ------------------------------------------------------------------ appel 2
@@ -236,28 +358,111 @@ public sealed class ActionService
         if (!allowed.Contains(proposal.Tool, StringComparer.Ordinal))
             allowed.Add(proposal.Tool);
 
+        // Les arguments CONFIRMÉS sont réinjectés verbatim (§7.14.5). L'utilisateur les a
+        // lus : ce sont eux qui font l'objet du consentement, pas le nom de l'outil seul.
+        var pinned = proposal.Arguments is { Length: > 0 } json
+            ? $"""
+
+                Arguments EXACTS confirmés par l'utilisateur — utilise-les tels quels, ne
+                les reformule pas, n'en ajoute aucun, n'en retire aucun :
+                {json}
+                """
+            : "";
+
         var prompt = $"""
             L'utilisateur a lu ta proposition et l'a CONFIRMÉE par un clic. Exécute-la
             maintenant, en utilisant l'outil {proposal.Tool}.
 
             Proposition confirmée : {proposal.Summary}
-
-            N'entreprends rien d'autre que cela. Puis rends un compte rendu d'une à trois
-            phrases en français, en texte simple, sans JSON et sans bloc de code. Si
-            l'exécution a échoué, dis-le et explique pourquoi en une phrase.
+            {pinned}
+            N'entreprends rien d'autre que cela : un seul appel d'outil, celui-là. Puis
+            rends un compte rendu d'une à trois phrases en français, en texte simple, sans
+            JSON et sans bloc de code. Si l'exécution a échoué, dis-le et explique pourquoi
+            en une phrase.
             """;
 
+        var call = new AgentCall(
+            Prompt: prompt,
+            AllowedMcpTools: allowed,
+            TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            KnownMcpTools: KnownTools(),
+            SessionId: sessionId,
+            Resume: true);
+
         // Reprise de la session de l'appel 1 : évite de refaire le travail de lecture.
-        var run = await _agent.RunAsync(prompt, allowed,
-            _settings.Current.Actions.TimeoutSeconds, ct, sessionId, resume: true).ConfigureAwait(false);
+        var run = await _agent.RunAsync(call, ct).ConfigureAwait(false);
 
-        if (run.IsOk || run.Status != AgentStatus.Failed) return run;
+        // §7.14.5 — si la reprise échoue, l'appel 2 repart SEUL avec la proposition en
+        // texte. Ce repli était du code mort (Annexe D 96) : il n'était armé que sur
+        // `Failed`, alors qu'un `--resume` sur session inconnue rend un flux sans `init`
+        // et sans champ `result`, donc `Unreadable`. L'utilisateur perdait l'action qu'il
+        // venait de confirmer. On retente désormais sur TOUT échec récupérable — jamais
+        // sur un refus de sécurité ni sur un renoncement, qui ne sont pas des accidents.
+        if (run.IsRetryableFailure)
+        {
+            _log.Info($"Actions : reprise de session impossible ({run.Status}) — nouvel appel autonome.");
+            run = await _agent.RunAsync(call with { SessionId = null, Resume = false }, ct)
+                              .ConfigureAwait(false);
+        }
 
-        // §7.14.5 : si la reprise échoue, l'appel 2 repart seul avec la proposition en
-        // texte. Dégradation, pas échec.
-        _log.Info("Actions : reprise de session impossible — nouvel appel autonome.");
-        return await _agent.RunAsync(prompt, allowed,
-            _settings.Current.Actions.TimeoutSeconds, ct).ConfigureAwait(false);
+        return run.IsOk ? WithDivergenceNotice(run, proposal) : run;
+    }
+
+    /// <summary>
+    /// §7.14.5 — l'unité de consentement est l'APPEL (outil + arguments) ; l'unité
+    /// d'application reste l'outil, puisque VoxLocal ne parle pas MCP et que c'est le
+    /// modèle qui compose l'appel final. On relit donc dans le flux ce qui a réellement
+    /// été passé, et on le DIT quand cela diverge de ce qui a été confirmé.
+    ///
+    /// Visible, pas impossible : dire les choses honnêtement plutôt que promettre une
+    /// garantie que ce montage ne peut pas tenir.
+    /// </summary>
+    private AgentRunResult WithDivergenceNotice(AgentRunResult run, ActionProposal proposal)
+    {
+        var actual = run.ToolCalls.FirstOrDefault(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal));
+        if (actual is null || proposal.Arguments is not { Length: > 0 } confirmed) return run;
+
+        if (JsonEquivalent(confirmed, actual.ArgumentsJson)) return run;
+
+        // §13 : la DIVERGENCE, jamais les arguments eux-mêmes.
+        _log.Warn("Actions : les arguments réellement passés diffèrent de ceux confirmés.");
+        return run with
+        {
+            Message = "Attention : l'agent n'a pas envoyé exactement les arguments que vous aviez confirmés.",
+        };
+    }
+
+    /// <summary>Comparaison structurelle : l'ordre des champs et la mise en forme ne sont
+    /// pas une divergence, seul le contenu l'est.</summary>
+    private static bool JsonEquivalent(string left, string right)
+    {
+        try
+        {
+            using var a = JsonDocument.Parse(left);
+            using var b = JsonDocument.Parse(right);
+            return Same(a.RootElement, b.RootElement);
+        }
+        catch (JsonException) { return false; }
+
+        static bool Same(JsonElement x, JsonElement y)
+        {
+            if (x.ValueKind != y.ValueKind) return false;
+            switch (x.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    var xs = x.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+                    var ys = y.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+                    return xs.Count == ys.Count
+                        && xs.Zip(ys).All(pair => pair.First.Name == pair.Second.Name
+                                                  && Same(pair.First.Value, pair.Second.Value));
+                case JsonValueKind.Array:
+                    var xa = x.EnumerateArray().ToList();
+                    var ya = y.EnumerateArray().ToList();
+                    return xa.Count == ya.Count && xa.Zip(ya).All(pair => Same(pair.First, pair.Second));
+                default:
+                    return x.GetRawText() == y.GetRawText();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ outils

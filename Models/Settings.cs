@@ -233,8 +233,14 @@ public sealed class ActionsSettings
 
     /// <summary>Délai d'un appel d'action. Plus long qu'au §7.12 : l'agent peut
     /// enchaîner plusieurs outils, et le lancement du processus coûte déjà 1 à 3 s
-    /// (§7.14.1). Borné 20..600 (Sanitize).</summary>
-    public int TimeoutSeconds { get; set; } = 120;
+    /// (§7.14.1). Borné 20..600 (Sanitize).
+    ///
+    /// 240 et non 120 (v1.7) : MESURÉ de bout en bout sur Linear (Annexe D 99) —
+    /// découverte 67 s, appel 1 **112,6 s** (12 tours, 11 appels d'outil), appel 2 28 s.
+    /// À 120 s l'appel 1 passait à 7 s près, et un connecteur plus fourni ou une demande
+    /// qui exige plus de lectures dépassait. Un plafond qu'on frôle n'est pas un
+    /// plafond.</summary>
+    public int TimeoutSeconds { get; set; } = 240;
 
     /// <summary>Serveurs connus, indexés par le nom que rend <c>claude mcp list</c>.
     /// Décision D1′ (§7.14.1) : ni URL ni jeton — ils n'appartiennent pas à VoxLocal.</summary>

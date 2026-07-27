@@ -305,9 +305,16 @@ public partial class BadgeWindow : Window
                 break;
         }
         _lastState = state;
+
+        // §7.14.6 — RESTAURATION. Une action dure 10 à 40 s ; une dictée démarrée
+        // pendant ce temps rend le badge à la machine à états, qui le fait disparaître
+        // en revenant à Idle. Sans ceci, l'activité en cours disparaîtrait avec elle et
+        // l'utilisateur croirait l'action perdue — c'était la limite assumée du §7.13.5.
+        if (state == AppState.Idle && _activityLabel is not null)
+            RenderActivity();
     }
 
-    // ─── Activité hors dictée (§7.13.5) ──────────────────────────────────────
+    // ─── Activité hors dictée (§7.13.5, §7.14.6) ─────────────────────────────
     // Canal PARALLÈLE à la machine à états. Pendant un appel réseau (retouche de la
     // sélection, §7.13), l'état est Idle : le badge serait invisible et rien ne dirait
     // que l'application travaille. Les trois échappatoires tentantes sont interdites —
@@ -332,6 +339,21 @@ public partial class BadgeWindow : Window
         _activityColorKey = colorKey;
         if (IsDictationLive) return;
         RenderActivity();
+    }
+
+    /// <summary>
+    /// §7.14.6 : fait suivre le libellé à l'étape en cours (« Préparation… », « En attente
+    /// de confirmation », « Exécution… ») SANS repasser par <see cref="ShowActivity"/>.
+    /// La distinction compte : <c>ShowActivity</c> rallume un badge éteint, ce qui
+    /// ramènerait à l'écran une activité que l'utilisateur vient de voir disparaître ; ici
+    /// on ne fait que réétiqueter ce qui est déjà affiché.
+    /// </summary>
+    public void UpdateActivity(string label)
+    {
+        if (_activityLabel is null) return;   // aucune activité en cours : rien à suivre
+        _activityLabel = label;
+        if (IsDictationLive) return;          // la dictée garde le badge (§7.13.5)
+        PartialRun.Text = label;
     }
 
     /// <summary>

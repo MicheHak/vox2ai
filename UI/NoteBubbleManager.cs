@@ -29,6 +29,11 @@ public sealed class NoteBubbleManager
     /// <summary>Ordre de création : l'index 0 est la plus ancienne.</summary>
     private readonly List<NoteBubbleWindow> _bubbles = new();
 
+    /// <summary>§7.14.6 — relais de l'étape en cours d'une bulle vers le badge. Le
+    /// gestionnaire ne connaît pas le badge (et n'a pas à le connaître) : il fait suivre,
+    /// App câble.</summary>
+    public event Action<string?>? ActivityChanged;
+
     public NoteBubbleManager(Logger log, SettingsService settings, TextInjector injector,
                              DictationBroker? broker = null, AiRewriteService? ai = null,
                              ActionService? actions = null)
@@ -59,8 +64,12 @@ public sealed class NoteBubbleManager
             // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
             // défaut qui avait imposé le toast superposé au §7.9.7.
             bubble.LayoutChanged += _ => Layout();
+            bubble.ActivityChanged += label => ActivityChanged?.Invoke(label);
             bubble.Closed += (_, _) =>
             {
+                // Fermer une bulle en pleine action doit libérer le badge : sans cela il
+                // resterait sur « Exécution… » indéfiniment, sans rien derrière.
+                ActivityChanged?.Invoke(null);
                 _bubbles.Remove(bubble);
                 Layout();   // reflux des bulles restantes (§7.9.6)
                 // La plus récente survivante reprend l'aura entretenue.

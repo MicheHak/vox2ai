@@ -163,7 +163,17 @@ public class SettingsWindowSmokeTests
 
             // Annexe D 81 : l'interrupteur est GRISÉ tant qu'il ne peut rien produire, et
             // la raison est lisible sans rien déplier.
-            Assert.False(box.IsEnabled);
+            //
+            // On vérifie la RÈGLE, pas un résultat figé : cette fenêtre lit le vrai
+            // settings.json, donc l'issue dépend de ce que la machine a configuré. Le
+            // test affirmait « l'interrupteur est grisé » et ne passait que tant que les
+            // actions n'étaient configurées nulle part — il a cassé à la première
+            // configuration réelle, sans qu'aucun code de production ne soit en cause.
+            bool bulles = settings.Current.Bubble.Enabled;
+            bool unDroitAuMoins = settings.Current.Actions.Servers
+                .Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0);
+            if (!bulles || !unDroitAuMoins)
+                Assert.False(box.IsEnabled);   // rien à produire ⇒ rien à armer
             Assert.False(string.IsNullOrWhiteSpace(hint.Text));
 
             window.Close();
