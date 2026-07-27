@@ -2173,6 +2173,41 @@ Interdits inchangés : ni `Error`, ni `Processing`, ni élargissement du tableau
    les outils d'un serveur stdio reviennent dans `init.tools`, et le reçu abandonne
    **tous** les appels — la panne d'Annexe D 92 par un autre chemin. *Règle :* un relevé
    indisponible est un **échec explicite et nommé**, jamais un relevé vide.
+15. **Sans `--model`, le CLI emploie le modèle de SESSION.** *Symptôme :* une action
+   prend deux minutes, et l'utilisateur dit — à raison — qu'il ferait plus vite à la main.
+   *Cause :* le modèle de session est Opus. *Règle :* §7.14.8, et ne jamais laisser la
+   latence d'une fonctionnalité dépendre d'un réglage qu'on ne passe pas.
+
+#### 7.14.8 Le modèle est LE facteur de latence
+
+Mesuré le 27/07 après un test terrain où l'utilisateur a jugé la fonctionnalité
+inutilisable (« c'était super lent, je le fais plus vite à la main ») :
+
+| Configuration de l'appel 1 | Durée | Tours | Appels d'outil | Arguments rendus |
+|---|---|---|---|---|
+| Modèle de session (`claude-opus-4-8`), effort par défaut | **107 à 112 s** | 8 à 12 | 7 à 11 | identifiants résolus |
+| `--model sonnet --effort low` | **36 s** | 11 | 10 | identifiants résolus, **identiques** |
+
+Le point à retenir, parce qu'il est contre-intuitif : **le nombre d'appels d'outil est le
+même**. Ce n'étaient donc ni le réseau, ni la taille de l'allowlist, ni les allers-retours
+MCP — c'était le modèle. Trois fois plus rapide à travail et résultat rigoureusement
+égaux (Annexe D 102).
+
+Deux règles :
+
+1. **`--model` et `--effort` sont toujours passés**, jamais laissés au défaut de session.
+   Une fonctionnalité dont la latence dépend d'un réglage qu'on ne contrôle pas n'a pas de
+   latence : elle a une loterie. Défauts : `sonnet` et `low`.
+2. **Ces deux valeurs sont bornées à une liste close par `Sanitize`.** Elles partent en
+   arguments de ligne de commande, et `settings.json` est un fichier en clair que
+   l'utilisateur édite.
+
+L'effort `low` est acceptable ici alors qu'il ne l'était pas au §7.12 (Annexe D, retouche
+IA), et la différence mérite d'être dite : au §7.12 le modèle **rédige**, et un effort
+faible produisait une compression au lieu d'une amélioration. Ici il **oriente des appels
+d'outil**, tâche où l'effort compte peu — et surtout sa proposition passe sous les yeux de
+l'utilisateur avant la moindre écriture. Le garde-fou n'est pas la puissance du modèle,
+c'est la confirmation.
 11. **Le résultat d'un outil est du texte tiers.** Il ne devient jamais une consigne : ni
     pour le modèle (délimitation), ni pour nous (aucun contenu de résultat au journal).
 12. **Une bulle occupée par une action ne doit pas être fermée par `EnforceCap`** — même
@@ -3117,6 +3152,8 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
 | 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
 | 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
+| 102 | **« C'était super lent, je le fais plus vite à la main » — et le coupable n'était pas celui qu'on croyait.** Sans `--model`, le CLI emploie le modèle de SESSION : ici `claude-opus-4-8`. Mesuré, même prompt, même allowlist de 38 outils, même refus nominal : **107-112 s** en Opus contre **36 s** en `sonnet` + `effort low` — avec le **même nombre d'appels d'outil** (10-11) et les **mêmes identifiants résolus**. Ce n'étaient donc ni le réseau, ni les allers-retours MCP, ni la largeur de l'allowlist : c'était le modèle, et il n'avait jamais été choisi. Une fonctionnalité dont la latence dépend d'un réglage qu'on ne passe pas n'a pas de latence, elle a une loterie | §7.14.8 |
+| 101 | **La garde de divergence a sauté au PREMIER passage réel, et son message était inexploitable** : « les arguments réellement passés diffèrent de ceux confirmés » ne dit pas *sur quoi*, donc ne se vérifie pas. Le journal porte désormais les **noms** des champs divergents (`state`, `description`…) — et eux seuls. Un nom de champ est de la structure, pas de la donnée : il ne révèle rien de ce que l'utilisateur a dicté, et §13 interdit les valeurs, pas la forme | §7.14.5, §13 |
 | 100 | **« J'ai eu une confirmation que le ticket allait être créé, mais je ne l'ai jamais retrouvé » (test terrain du 27/07)** — et le ticket n'existait pas, à raison : le journal montre `proposition en attente de confirmation` sans reprise de session, donc « Exécuter » n'a jamais été cliqué. Le code a fait exactement ce qu'il devait ; c'est l'INTERFACE qui a menti, pour trois raisons cumulées : le résumé était rédigé par le modèle à la première personne au futur (« Je vais créer une issue… »), qui se lit comme un compte rendu ; le corps de la bulle ne portait aucune marque d'attente ; et un bandeau « CONFIRMER · save_issue » ne l'emporte pas sur quatre lignes de prose affirmative. Corrigé sur les trois plans — résumé exigé à l'**infinitif**, ligne « ⏸ RIEN N'EST ENCORE FAIT » en tête du texte, et bouton libellé « **Exécuter maintenant** ». Second enseignement du même test : l'appel 1 a duré **107 s** et l'utilisateur a conclu à une panne — d'où le **compteur de secondes** dans la bulle et sur le badge. Une attente muette est indiscernable d'un plantage, et des points animés ne prouvent rien | §7.14.5, §7.14.6 |
 | 99 | **Le parcours complet, mesuré de bout en bout (27/07, ticket réel créé)** : découverte **67 s** / 52 outils ; appel 1 **112,6 s**, 12 tours, 11 appels d'outil ; appel 2 **28,4 s**. Trois enseignements : (a) le défaut de 120 s laissait **7 s** de marge à l'appel 1 — porté à 240 ; (b) l'appel 1 est de loin le plus long, parce qu'il **résout les identifiants** (équipe, cycle en cours, assigné, statut) avant de proposer — c'est précisément ce qui rend les arguments épinglables ; (c) les arguments réellement passés étaient **identiques** aux arguments confirmés, la garde de divergence n'a rien signalé | §7.14.4, §7.14.6 |
 | 98 | **La confirmation portait sur un nom d'outil, pas sur une opération** : `save_issue` étant un *upsert*, confirmer « crée un ticket » autorisait aussi « réécris ou ferme un ticket existant », et les arguments — jamais montrés, jamais figés — étaient recomposés librement à l'appel 2, dans une session contenant du contenu tiers lu à l'appel 1. Les arguments sont désormais épinglés à l'appel 1, **affichés**, réinjectés verbatim, et l'appel réellement passé est **relu dans le flux** : une divergence devient visible. Visible, pas impossible — la parade préventive (`PreToolUse`) est hors périmètre et notée comme telle | §7.14.5 |

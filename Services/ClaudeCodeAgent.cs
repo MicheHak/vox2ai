@@ -62,6 +62,10 @@ public sealed record AgentRunResult(
 /// SEUL appel de découverte : refuser sa cible était le défaut d'Annexe D 93.</param>
 /// <param name="JsonSchema">Schéma de sortie structurée (§7.14.7, piège 13 : le drapeau
 /// ajoute `StructuredOutput` au reçu).</param>
+/// <param name="Model">Alias de modèle (`sonnet`, `opus`, `fable`) ou nom complet. Sans
+/// lui, le CLI emploie le modèle de session — Opus, mesuré 3× plus lent à travail égal
+/// (Annexe D 102).</param>
+/// <param name="Effort">low | medium | high | xhigh | max.</param>
 public sealed record AgentCall(
     string Prompt,
     IReadOnlyCollection<string> AllowedMcpTools,
@@ -70,7 +74,9 @@ public sealed record AgentCall(
     string? SessionId = null,
     bool Resume = false,
     string? JsonSchema = null,
-    string? DiscoveryServer = null);
+    string? DiscoveryServer = null,
+    string? Model = null,
+    string? Effort = null);
 
 /// <summary>Un serveur tel que le rend <c>claude mcp list</c> (§7.14.3). <see cref="Hint"/>
 /// est la manœuvre exacte à faire — dans Claude Code, jamais dans VoxLocal.</summary>
@@ -464,6 +470,13 @@ public sealed class ClaudeCodeAgent
             .ToList();
 
         var args = new List<string> { "-p", "--output-format", "stream-json", "--verbose" };
+
+        // §7.14.8 — le modèle est LE facteur de latence (Annexe D 102) : 107 s en Opus
+        // par défaut contre 36 s en sonnet/low, à travail et résultat identiques. Les
+        // valeurs sont bornées par Sanitize, donc rien d'arbitraire n'atteint la ligne
+        // de commande.
+        if (call.Model is { Length: > 0 } modele) { args.Add("--model"); args.Add(modele); }
+        if (call.Effort is { Length: > 0 } effort) { args.Add("--effort"); args.Add(effort); }
 
         // §7.14.7, piège 8 (périmé en v1.7) : la sortie structurée EST garantie par le
         // CLI. Corollaire piège 13 : le drapeau ajoute `StructuredOutput` au reçu.

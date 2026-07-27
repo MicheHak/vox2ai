@@ -175,6 +175,16 @@ public sealed class SettingsService
     {
         s.Actions.TimeoutSeconds = Math.Clamp(s.Actions.TimeoutSeconds, 20, 600);
 
+        // §7.14.8 — ces deux valeurs partent en ARGUMENTS de ligne de commande. Elles
+        // sont donc bornées à une liste close : `settings.json` est un fichier en clair
+        // que l'utilisateur édite, et un `--model` arbitraire est au mieux un appel qui
+        // échoue, au pire une chaîne qu'on n'a pas choisie sur la ligne de commande.
+        var modele = (s.Actions.Model ?? "").Trim().ToLowerInvariant();
+        s.Actions.Model = modele is "sonnet" or "opus" or "fable" or "haiku" ? modele : "sonnet";
+
+        var effort = (s.Actions.Effort ?? "").Trim().ToLowerInvariant();
+        s.Actions.Effort = effort is "low" or "medium" or "high" or "xhigh" or "max" ? effort : "low";
+
         var names = new HashSet<string>(StringComparer.Ordinal);
         var kept = new List<McpServerPermissions>();
         foreach (var server in s.Actions.Servers)

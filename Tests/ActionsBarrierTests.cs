@@ -293,6 +293,42 @@ public class ActionsBarrierTests
         Assert.False(s.Actions.Enabled);
     }
 
+    // ─── §7.14.8 : le modèle est LE facteur de latence ──────────────────────
+
+    [Fact]
+    public void Le_modele_et_l_effort_partent_bien_sur_la_ligne_de_commande()
+    {
+        var plan = ClaudeCodeAgent.BuildInvocation(
+            new AgentCall("p", Array.Empty<string>(), 240, Model: "sonnet", Effort: "low"), Releve);
+
+        var args = plan.Args.ToList();
+        Assert.Equal("sonnet", args[args.IndexOf("--model") + 1]);
+        Assert.Equal("low", args[args.IndexOf("--effort") + 1]);
+
+        // Absents = modèle de session, mesuré 3× plus lent (Annexe D 102).
+        var sans = ClaudeCodeAgent.BuildInvocation(new AgentCall("p", Array.Empty<string>(), 240), Releve);
+        Assert.DoesNotContain("--model", sans.Args);
+        Assert.DoesNotContain("--effort", sans.Args);
+    }
+
+    [Fact]
+    public void Un_modele_ou_un_effort_arbitraire_ne_traverse_pas_l_assainissement()
+    {
+        // settings.json est en clair et editable : rien d'arbitraire ne doit atteindre
+        // la ligne de commande.
+        var s = Settings.CreateDefault();
+        s.Actions.Model = "gpt-5 --dangerously-skip-permissions";
+        s.Actions.Effort = "maximum";
+        Sanitize(s);
+        Assert.Equal("sonnet", s.Actions.Model);
+        Assert.Equal("low", s.Actions.Effort);
+
+        s.Actions.Model = "OPUS"; s.Actions.Effort = "HIGH";
+        Sanitize(s);
+        Assert.Equal("opus", s.Actions.Model);     // la casse est tolérée, pas la valeur
+        Assert.Equal("high", s.Actions.Effort);
+    }
+
     [Fact]
     public void Le_delai_est_borne()
     {

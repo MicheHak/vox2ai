@@ -189,6 +189,8 @@ public sealed class ActionService
             Prompt: prompt,
             AllowedMcpTools: Array.Empty<string>(),
             TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            Model: _settings.Current.Actions.Model,
+            Effort: _settings.Current.Actions.Effort,
             DiscoveryServer: server), ct).ConfigureAwait(false);
 
         if (!run.IsOk)
@@ -285,6 +287,8 @@ public sealed class ActionService
             Prompt: prompt,
             AllowedMcpTools: ReadAllowlist(),
             TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            Model: _settings.Current.Actions.Model,
+            Effort: _settings.Current.Actions.Effort,
             KnownMcpTools: KnownTools(),
             SessionId: sessionId,
             JsonSchema: ProposalSchema), ct).ConfigureAwait(false);
@@ -390,6 +394,8 @@ public sealed class ActionService
             Prompt: prompt,
             AllowedMcpTools: allowed,
             TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
+            Model: _settings.Current.Actions.Model,
+            Effort: _settings.Current.Actions.Effort,
             KnownMcpTools: KnownTools(),
             SessionId: sessionId,
             Resume: true);
@@ -427,14 +433,45 @@ public sealed class ActionService
         var actual = run.ToolCalls.FirstOrDefault(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal));
         if (actual is null || proposal.Arguments is not { Length: > 0 } confirmed) return run;
 
-        if (JsonEquivalent(confirmed, actual.ArgumentsJson)) return run;
+        var champs = DivergingFields(confirmed, actual.ArgumentsJson);
+        if (champs.Count == 0) return run;
 
-        // §13 : la DIVERGENCE, jamais les arguments eux-mêmes.
-        _log.Warn("Actions : les arguments réellement passés diffèrent de ceux confirmés.");
+        // §13 : les NOMS des champs qui diffèrent, jamais leurs valeurs. Un nom de champ
+        // est de la structure (« state », « description »), pas de la donnée — il ne dit
+        // rien de ce que l'utilisateur a dicté. Sans lui, l'avertissement était
+        // inexploitable : « les arguments diffèrent » n'apprend rien et ne se vérifie
+        // pas (constaté au premier passage réel, Annexe D 101).
+        var liste = string.Join(", ", champs);
+        _log.Warn($"Actions : arguments divergents sur {champs.Count} champ(s) — {liste}.");
         return run with
         {
-            Message = "Attention : l'agent n'a pas envoyé exactement les arguments que vous aviez confirmés.",
+            Message = $"Attention : l'agent n'a pas envoyé ce que vous aviez confirmé pour : {liste}.",
         };
+    }
+
+    /// <summary>Noms des champs de premier niveau qui diffèrent entre l'appel confirmé et
+    /// l'appel réellement passé — ajoutés, retirés ou modifiés. Vide = identiques.</summary>
+    private static List<string> DivergingFields(string confirme, string reel)
+    {
+        try
+        {
+            using var a = JsonDocument.Parse(confirme);
+            using var b = JsonDocument.Parse(reel);
+            if (a.RootElement.ValueKind != JsonValueKind.Object ||
+                b.RootElement.ValueKind != JsonValueKind.Object)
+                return JsonEquivalent(confirme, reel) ? new List<string>() : new List<string> { "(tout)" };
+
+            var gauche = a.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+            var droite = b.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+
+            return gauche.Keys.Union(droite.Keys, StringComparer.Ordinal)
+                .Where(nom => !gauche.TryGetValue(nom, out var g)
+                           || !droite.TryGetValue(nom, out var d)
+                           || !JsonEquivalent(g.GetRawText(), d.GetRawText()))
+                .OrderBy(nom => nom, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (JsonException) { return new List<string> { "(illisible)" }; }
     }
 
     /// <summary>Comparaison structurelle : l'ordre des champs et la mise en forme ne sont

@@ -242,6 +242,22 @@ public sealed class ActionsSettings
     /// plafond.</summary>
     public int TimeoutSeconds { get; set; } = 240;
 
+    /// <summary>
+    /// Modèle et effort passés au CLI (§7.14.8). MESURÉ (Annexe D 102) : sans ces deux
+    /// drapeaux, Claude Code emploie le modèle de session — ici `claude-opus-4-8` à
+    /// l'effort par défaut — et l'appel 1 prend **107 à 112 s**. Le même appel, même
+    /// prompt, même allowlist, en `sonnet` + `low` : **36 s**, avec 11 tours et 10 appels
+    /// d'outil, donc exactement le même travail et les mêmes identifiants résolus.
+    ///
+    /// Le goulot n'était pas le réseau ni le nombre d'outils : c'était le modèle. Trois
+    /// fois plus rapide sans rien perdre — et la proposition passe de toute façon sous
+    /// les yeux de l'utilisateur avant la moindre écriture.
+    /// </summary>
+    public string Model { get; set; } = "sonnet";
+
+    /// <summary>low | medium | high | xhigh | max (Sanitize borne à cette liste).</summary>
+    public string Effort { get; set; } = "low";
+
     /// <summary>Serveurs connus, indexés par le nom que rend <c>claude mcp list</c>.
     /// Décision D1′ (§7.14.1) : ni URL ni jeton — ils n'appartiennent pas à VoxLocal.</summary>
     public List<McpServerPermissions> Servers { get; set; } = new();
