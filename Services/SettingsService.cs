@@ -141,6 +141,14 @@ public sealed class SettingsService
         if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.Model))
             s.Ai.Model = "claude-sonnet-5";
 
+        // Lot 20 (§7.15.5) : délai DÉDIÉ de la correction automatique, borné plus court
+        // que celui de la retouche. Ici l'utilisateur attend son texte au curseur, pas
+        // devant une bulle : au-delà d'une dizaine de secondes, un texte brut immédiat
+        // vaut mieux qu'un texte parfait en retard.
+        s.Ai.AutoCorrectTimeoutSeconds = Math.Clamp(s.Ai.AutoCorrectTimeoutSeconds, 5, 30);
+        if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.AutoCorrectModel))
+            s.Ai.AutoCorrectModel = "claude-haiku-4-5";
+
         // Lot 18 (§7.13.3) : borne de la sélection. Sous 200 caractères la
         // fonctionnalité n'aurait plus d'objet, au-delà de 100 000 l'appel serait
         // refusé par l'API après avoir fait patienter l'utilisateur pour rien.

@@ -185,6 +185,38 @@ public sealed class AiSettings
     public bool ConsentGiven { get; set; }          // confirmation du tout premier envoi
     public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
 
+    /// <summary>
+    /// Correction automatique de CHAQUE dictée (§7.15, lot 20). Rupture de promesse
+    /// assumée : activé, ce mode envoie tout ce qui est dicté à Anthropic — là où le
+    /// §7.12 n'envoie que ce que l'utilisateur désigne d'un clic. D'où un défaut FALSE
+    /// non négociable, un interrupteur distinct de <see cref="Enabled"/> (les deux sont
+    /// requis), et un consentement propre au moment de l'activation (§7.15.4).
+    /// </summary>
+    public bool AutoCorrect { get; set; }
+
+    /// <summary>Consentement du §7.15.4, distinct de <see cref="ConsentGiven"/> : celui-ci
+    /// couvre un envoi déclenché par clic, celui-là un envoi automatique et systématique.
+    /// Une promesse différente se demande à part.</summary>
+    public bool AutoCorrectConsentGiven { get; set; }
+
+    /// <summary>Modèle de la correction, distinct de <see cref="Model"/> (§7.15.3) : la
+    /// retouche à la demande exige du jugement, la correction est mécanique et sa latence
+    /// est payée à CHAQUE dictée. Défaut Haiku — mêmes choix que
+    /// <see cref="AvailableModels"/>.</summary>
+    public string AutoCorrectModel { get; set; } = "claude-haiku-4-5";
+
+    /// <summary>Délai dédié, borné 5..30 dans Sanitize (§7.15.5). Court, et pour une
+    /// raison précise : ici l'utilisateur attend son texte AU CURSEUR — au-delà d'une
+    /// dizaine de secondes, un texte brut immédiat vaut mieux qu'un texte parfait en
+    /// retard. Les 30 s du §7.12 valent pour quelqu'un qui attend devant une bulle.</summary>
+    public int AutoCorrectTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>En dessous, aucune correction n'est demandée (§7.15.2). « Oui », « ok »,
+    /// « ferme la fenêtre » n'ont rien à gagner d'un aller-retour réseau, et payer
+    /// 300 ms de latence pour trois mots est le meilleur moyen de faire décocher le
+    /// réglage.</summary>
+    public const int AutoCorrectMinChars = 15;
+
     /// <summary>Modèles proposés (§7.12.3). Le libellé porte le tarif : c'est la clé de
     /// l'utilisateur, il doit pouvoir arbitrer coût/qualité en connaissance de cause.</summary>
     public static readonly (string Id, string Label)[] AvailableModels =
