@@ -187,6 +187,16 @@ public partial class SettingsWindow : Window
                 Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.Model));
             RefreshAiKeyUi();
 
+            // Lot 20 (§7.15) : correction automatique de chaque dictée
+            AutoCorrectBox.IsChecked = s.Ai.AutoCorrect;
+            AutoCorrectModelCombo.Items.Clear();
+            foreach (var (id, label) in AiSettings.AvailableModels)
+                AutoCorrectModelCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
+            AutoCorrectModelCombo.SelectedIndex = Math.Max(0,
+                Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.AutoCorrectModel));
+            AutoCorrectTimeoutText.Text = $"{s.Ai.AutoCorrectTimeoutSeconds} s";
+            RefreshAutoCorrectUi();
+
             // Lot 18 (§7.13, §9.8) : retouche de la sélection au raccourci
             SelectionRewriteBox.IsChecked = s.SelectionRewrite.Enabled;
             SelectionRecorder.Text = s.SelectionRewrite.Hotkey.Display;
@@ -273,6 +283,7 @@ public partial class SettingsWindow : Window
             AiKeyStatus.Text = "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
 
         RefreshSelectionRewriteUi();   // §7.13 : la légende dépend de l'IA et de la clé
+        RefreshAutoCorrectUi();        // §7.15 : idem — même service, même clé
     }
 
     private void OnAiModelChanged(object sender, SelectionChangedEventArgs e)
@@ -325,6 +336,7 @@ public partial class SettingsWindow : Window
         _aiKeyEditing = false;
         RefreshAiKeyUi();
         RefreshSelectionRewriteUi();
+        RefreshAutoCorrectUi();
         AiKeyStatus.Text = _settings.Current.Ai.Enabled
             ? "Clé enregistrée et chiffrée. Testez-la pour vérifier qu'elle fonctionne."
             : "Clé enregistrée. Activez la retouche IA ci-dessus pour vous en servir.";
@@ -337,7 +349,94 @@ public partial class SettingsWindow : Window
         _aiKeyEditing = false;
         RefreshAiKeyUi();
         RefreshSelectionRewriteUi();
+        RefreshAutoCorrectUi();
         AiKeyStatus.Text = "Clé effacée. La retouche IA est inutilisable tant qu'aucune clé n'est renseignée.";
+    }
+
+    // ─── Correction automatique des dictées (§7.15, lot 20) ──────────────────
+
+    /// <summary>Annexe D 81, appliquée telle quelle : un interrupteur qui ne peut RIEN
+    /// produire est grisé, et la raison est lisible dans sa propre légende — pas
+    /// ailleurs, pas dans une zone repliée. Sans clé ni retouche IA activée, la
+    /// correction n'a aucun moyen d'aboutir : la proposer serait un piège.</summary>
+    private void RefreshAutoCorrectUi()
+    {
+        var ai = _settings.Current.Ai;
+        bool ready = ai.Enabled && _credentials.HasKey;
+
+        AutoCorrectBox.IsEnabled = ready;
+        AutoCorrectModelCombo.IsEnabled = ready && ai.AutoCorrect;
+
+        AutoCorrectHint.Text = !ai.Enabled
+            ? "Activez d'abord la retouche IA en haut de cet onglet : c'est le même service, la même clé et la même facture."
+            : !_credentials.HasKey
+                ? "Renseignez d'abord une clé API : sans elle, aucune correction n'est possible."
+                : ai.AutoCorrect
+                    ? "Actif : chaque dictée part chez Anthropic avant d'être insérée, y compris dans une bulle de note."
+                    : "Décoché, rien ne change : vos dictées restent exactement telles que le moteur local les produit.";
+    }
+
+    private void OnAutoCorrectChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AutoCorrectBox.IsChecked == true;
+
+        // §7.15.4 : le consentement du §7.12 couvre un envoi déclenché par un CLIC.
+        // Un envoi automatique et systématique est une promesse différente — elle se
+        // demande à part, et au moment de l'ACTIVATION, jamais en pleine dictée.
+        if (enabled && !_settings.Current.Ai.AutoCorrectConsentGiven)
+        {
+            bool accepte = MessageBox.Show(
+                "Activer la correction automatique ?\n\n" +
+                "Tant que ce réglage est activé, CHAQUE dictée sera envoyée à Anthropic " +
+                "pour être corrigée, sans autre confirmation et sans que vous ayez rien " +
+                "à cliquer.\n\n" +
+                "La transcription elle-même reste entièrement sur cette machine : c'est " +
+                "le texte déjà transcrit qui est relu. Les appels sont facturés sur votre " +
+                "clé API.",
+                "VoxLocal — correction automatique",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+            if (!accepte)
+            {
+                // Annexe D 82 : une bascule refusée n'est PAS un changement d'état —
+                // ni sauvegarde, ni ligne de journal. Le drapeau évite que le retour à
+                // « décoché » ne rappelle ce gestionnaire.
+                _initializing = true;
+                AutoCorrectBox.IsChecked = false;
+                _initializing = false;
+                RefreshAutoCorrectUi();
+                return;
+            }
+            _settings.Current.Ai.AutoCorrectConsentGiven = true;
+        }
+
+        _settings.Current.Ai.AutoCorrect = enabled;
+        Save();
+        _log.Info($"Correction automatique des dictées {(enabled ? "activée" : "désactivée")}.");
+        RefreshAutoCorrectUi();
+    }
+
+    private void OnAutoCorrectModelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (AutoCorrectModelCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+
+        _settings.Current.Ai.AutoCorrectModel = id;
+        Save();
+        _log.Info($"Modèle de correction automatique : {id}.");
+    }
+
+    private void OnAutoCorrectTimeoutStep(object sender, RoutedEventArgs e)
+    {
+        var ai = _settings.Current.Ai;
+        ai.AutoCorrectTimeoutSeconds = Math.Clamp(ai.AutoCorrectTimeoutSeconds + StepOf(sender), 5, 30);
+        AutoCorrectTimeoutText.Text = $"{ai.AutoCorrectTimeoutSeconds} s";
+        Save();
+        // Le délai du client SDK est le MAX des deux réglages (§7.15.5) : sans
+        // invalidation, un client déjà construit garderait l'ancienne borne.
+        _ai.InvalidateClient();
     }
 
     /// <summary>Le seul moyen de distinguer une clé fausse d'un problème réseau AVANT

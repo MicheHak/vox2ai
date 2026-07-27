@@ -673,6 +673,60 @@
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
                                    Text="Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection." />
+
+                        <!-- §7.15, lot 20 : correction automatique de CHAQUE dictée. En
+                             dernier de l'onglet parce que c'est le plus engageant des
+                             trois : au §7.12 on clique, au §7.13 on presse un raccourci,
+                             ici on n'a plus rien à faire — et c'est justement pourquoi
+                             la promesse doit être écrite en toutes lettres (§7.15.4). -->
+                        <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
+
+                        <TextBlock Text="Corriger automatiquement chaque dictée"
+                                   Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="La reconnaissance vocale entend parfois « voit sur » pour « vois-tu », ou se trompe de temps et de pronom. Activé, ce mode fait relire chaque dictée par Claude juste avant qu'elle ne soit insérée : orthographe, homophones, accords, ponctuation et noms propres sont corrigés, sans rien reformuler. C'est la seule fonctionnalité de VoxLocal qui envoie du texte sans que vous ayez rien à cliquer — tant qu'elle est active, TOUT ce que vous dictez part chez Anthropic." />
+                        <StackPanel Margin="-12,10,-12,-6">
+                            <CheckBox x:Name="AutoCorrectBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Corriger automatiquement chaque dictée"
+                                      Checked="OnAutoCorrectChanged" Unchecked="OnAutoCorrectChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Corriger chaque dictée par l'IA" />
+                                    <TextBlock x:Name="AutoCorrectHint" Style="{StaticResource Glass.Caption}"
+                                               Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+
+                        <TextBlock Text="Modèle de correction" Style="{StaticResource Glass.SectionTitle}"
+                                   Margin="0,20,0,8" />
+                        <ComboBox x:Name="AutoCorrectModelCombo" AutomationProperties.Name="Modèle de correction"
+                                  Width="420" HorizontalAlignment="Left"
+                                  SelectionChanged="OnAutoCorrectModelChanged" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Réglage distinct de celui de la retouche, et pour une bonne raison : corriger est mécanique, alors qu'une retouche demande du jugement. Ici la latence se paie à chaque dictée — Haiku répond en une à deux secondes pour une fraction de centime, et c'est le défaut." />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                            <TextBlock Text="Abandonner la correction au bout de" VerticalAlignment="Center"
+                                       Margin="0,0,16,0" />
+                            <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1"
+                                            AutomationProperties.Name="Diminuer le délai de correction"
+                                            Click="OnAutoCorrectTimeoutStep" />
+                                    <TextBlock x:Name="AutoCorrectTimeoutText" Style="{StaticResource Glass.Value}"
+                                               MinWidth="54" TextAlignment="Center"
+                                               Foreground="{DynamicResource Glass.Text.Primary}" />
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1"
+                                            AutomationProperties.Name="Augmenter le délai de correction"
+                                            Click="OnAutoCorrectTimeoutStep" />
+                                </StackPanel>
+                            </glass:SquircleBorder>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Passé ce délai — ou sans connexion, ou en cas d'erreur — votre texte est inséré tel que le moteur local l'a produit, sans message et sans perte. Ici vous attendez votre texte au curseur : un texte brut tout de suite vaut mieux qu'un texte parfait en retard." />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
