@@ -49,8 +49,13 @@ public sealed class NoteBubbleManager
     /// <summary>
     /// Affiche une bulle portant le texte final. Retourne false si rien n'a pu
     /// être affiché — l'appelant retombe alors sur la notification (§7.9.1).
+    ///
+    /// <paramref name="aiBanner"/> (§7.13.4, lot 21) marque une bulle dont le texte
+    /// ARRIVE d'un service en ligne, au lieu d'y être passé après coup par le bouton IA :
+    /// c'est le cas de la retouche de sélection. Null pour une dictée ordinaire, qui
+    /// n'a jamais quitté la machine.
     /// </summary>
-    public bool Show(string text, double audioSeconds = 0)
+    public bool Show(string text, double audioSeconds = 0, string? aiBanner = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
 
@@ -59,7 +64,7 @@ public sealed class NoteBubbleManager
             EnforceCap();
 
             var bubble = new NoteBubbleWindow(_log, _settings, _injector, _broker, _ai,
-                                              _actions, text, audioSeconds);
+                                              _actions, text, audioSeconds, aiBanner);
             // §7.12.5, piège n°1 : une retouche change la hauteur de la bulle. Sans ce
             // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
             // défaut qui avait imposé le toast superposé au §7.9.7.

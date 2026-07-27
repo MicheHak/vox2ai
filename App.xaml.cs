@@ -613,7 +613,7 @@ public partial class App : Application
 
             // 3) Remise
             bool hasInput = await hasInputProbe;
-            DeliverSelectionRewrite(result.Text!, target, hasInput);
+            DeliverSelectionRewrite(result.Text!, result.Kind, target, hasInput);
         }
         catch (Exception ex)
         {
@@ -630,44 +630,63 @@ public partial class App : Application
 
     /// <summary>
     /// §7.13.4 : remise du texte retouché, en cascade — injection, sinon bulle, sinon
-    /// presse-papiers. Deux raisons de ne PAS coller, toutes deux définitives :
-    /// la cible est en lecture seule (une page web), ou elle n'est plus au premier
-    /// plan — auquel cas `TextInjector` la réactiverait et le collage écraserait ce
-    /// qui est MAINTENANT sélectionné, ailleurs (§7.13.6).
+    /// presse-papiers. TROIS raisons de ne PAS coller, toutes définitives : le modèle a
+    /// RÉDIGÉ au lieu de retoucher (lot 21), la cible est en lecture seule (une page
+    /// web), ou elle n'est plus au premier plan — auquel cas `TextInjector` la
+    /// réactiverait et le collage écraserait ce qui est MAINTENANT sélectionné,
+    /// ailleurs (§7.13.6).
     /// </summary>
-    private void DeliverSelectionRewrite(string text, IntPtr target, bool hasInput)
+    private void DeliverSelectionRewrite(string text, AiOutputKind kind, IntPtr target, bool hasInput)
     {
+        // §7.13.4, lot 21 — testé AVANT la cible : une rédaction ne remplace jamais la
+        // sélection, même dans un champ parfaitement éditable. « Réponds à ce message »
+        // dans un éditeur de courriel écraserait sinon le message cité que l'utilisateur
+        // venait de sélectionner — la demande était d'obtenir une réponse, pas de perdre
+        // l'original. La bulle est la seule remise qui n'efface rien.
+        if (kind == AiOutputKind.Draft)
+        {
+            _log!.Info("§7.13.4 : rédaction — la sélection reste intacte, le texte part en bulle.");
+            HandOffSelectionRewrite(text, kind);
+            return;
+        }
+
         if (!hasInput)
         {
             _log!.Info("§7.13.4 : cible en lecture seule — le résultat part en bulle.");
-            HandOffSelectionRewrite(text);
+            HandOffSelectionRewrite(text, kind);
             return;
         }
 
         if (Win32.GetForegroundWindow() != target)
         {
             _log!.Info("§7.13.6 : la cible n'est plus au premier plan — aucun collage, remise en bulle.");
-            HandOffSelectionRewrite(text);
+            HandOffSelectionRewrite(text, kind);
             return;
         }
 
         var report = _injector!.Inject(text, target, _settings!.Current.Behavior.PreserveClipboard);
         if (report.Outcome != InjectionOutcome.Injected)
         {
-            HandOffSelectionRewrite(text);
+            HandOffSelectionRewrite(text, kind);
             return;
         }
         if (report.UserNotice is not null)
             ShowTrayNotification(report.UserNotice);
     }
 
-    /// <summary>Filet du §7.13.6 : le texte retouché n'est jamais perdu.</summary>
-    private void HandOffSelectionRewrite(string text)
+    /// <summary>Filet du §7.13.6 : le texte retouché n'est jamais perdu. La bulle porte le
+    /// bandeau permanent du §7.12.1 — ce texte est passé par un service en ligne, et
+    /// jusqu'au lot 21 elle s'annonçait « TRANSCRIPTION PRÊTE », ce qu'elle n'est pas.</summary>
+    private void HandOffSelectionRewrite(string text, AiOutputKind kind)
     {
-        if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0))
+        string banner = kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
+
+        if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0, banner))
             return;
         if (_injector!.CopyToClipboard(text))
-            ShowTrayNotification("Texte retouché copié dans le presse-papiers.");
+            ShowTrayNotification(kind == AiOutputKind.Draft
+                ? "Texte rédigé copié dans le presse-papiers."
+                : "Texte retouché copié dans le presse-papiers.");
         else
             ShowTrayNotification("Texte retouché : impossible de le remettre (presse-papiers occupé).");
     }
