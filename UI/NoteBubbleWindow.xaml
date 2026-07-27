@@ -89,20 +89,53 @@
                                Foreground="{DynamicResource Glass.OnMaterial.Tertiary}" />
                 </Grid>
 
-                <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
-                <TextBlock x:Name="NoteText" Grid.Row="2"
-                           FontSize="14"
-                           FontWeight="Medium"
-                           Foreground="{DynamicResource Glass.OnMaterial.Primary}"
-                           Background="Transparent"
-                           TextWrapping="Wrap"
-                           LineHeight="20"
-                           Margin="0,6,0,0"
-                           Focusable="False"
-                           Cursor="Hand"
-                           MouseLeftButtonDown="OnTextMouseDown"
-                           MouseMove="OnTextMouseMove"
-                           MouseLeftButtonUp="OnTextMouseUp" />
+                <!-- §7.9.3 (lot 21) : une bulle portait une DICTÉE — quelques dizaines de
+                     mots. Depuis le §7.13.4 elle porte aussi une RÉPONSE RÉDIGÉE, deux à
+                     cinq fois plus longue, et le plafond d'affichage la coupait en
+                     plein milieu. La bulle grandit donc avec son texte (SizeToContent),
+                     jusqu'à cette hauteur — au-delà, on défile plutôt que d'occuper
+                     l'écran. La molette suffit : une fenêtre WS_EX_NOACTIVATE est par
+                     définition « inactive », et Windows 10+ lui route WM_MOUSEWHEEL au
+                     survol. -->
+                <ScrollViewer x:Name="NoteScroll" Grid.Row="2"
+                              MaxHeight="264"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False"
+                              Margin="0,6,0,0">
+                    <!-- Deux vues du même texte, une seule visible à la fois (§7.9.3,
+                         lot 21). Un TextBox unique aurait coûté le `LineHeight` (que
+                         TextBlock seul sait rendre), la sélection au survol serait
+                         entrée en conflit avec le glisser-déposer, et le rendu au repos
+                         aurait changé pour tout le monde. L'éditeur n'existe donc que
+                         pendant l'édition. -->
+                    <Grid>
+                        <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
+                        <TextBlock x:Name="NoteText"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource Glass.OnMaterial.Primary}"
+                                   Background="Transparent"
+                                   TextWrapping="Wrap"
+                                   LineHeight="20"
+                                   Focusable="False"
+                                   Cursor="Hand"
+                                   ToolTipService.InitialShowDelay="450"
+                                   MouseLeftButtonDown="OnTextMouseDown"
+                                   MouseMove="OnTextMouseMove"
+                                   MouseLeftButtonUp="OnTextMouseUp" />
+
+                        <!-- Focusable="True" ici et NULLE PART ailleurs : c'est le seul
+                             élément d'une bulle qui prend le focus clavier, et seulement
+                             le temps d'une édition (§7.9.3). -->
+                        <TextBox x:Name="NoteEditor"
+                                 Style="{StaticResource Glass.Note.Editor}"
+                                 Visibility="Collapsed"
+                                 Focusable="True"
+                                 KeyDown="OnEditorKeyDown"
+                                 LostKeyboardFocus="OnEditorLostFocus" />
+                    </Grid>
+                </ScrollViewer>
 
                 <!-- Règle 7.5 : action primaire = verre teinté, secondaires = neutre.
                      Un seul élément teinté par bulle (règle 7.3). -->

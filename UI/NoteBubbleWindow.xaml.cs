@@ -17,9 +17,20 @@ namespace VoxLocal.UI;
 
 public partial class NoteBubbleWindow : Window
 {
-    /// <summary>Au-delà, le texte affiché est tronqué ; l'intégralité reste en
-    /// info-bulle et dans le presse-papiers / l'injection (§7.9.3).</summary>
-    private const int DisplayMaxChars = 150;
+    /// <summary>
+    /// Au-delà, le texte affiché est tronqué ; l'intégralité reste en info-bulle et dans
+    /// le presse-papiers / l'injection (§7.9.3).
+    ///
+    /// Lot 21 — ce plafond valait **150** et coupait en plein milieu la première réponse
+    /// rédigée par le §7.13.4 (223 caractères produits, « Je reste à … » à l'écran). Il
+    /// était calibré pour une transcription dictée, où passé quelques lignes on relit son
+    /// propre texte ; une réponse rédigée, elle, se lit AVANT d'être insérée — la tronquer
+    /// oblige à l'insérer à l'aveugle pour la découvrir. Le débordement n'est plus traité
+    /// par la troncature mais par la hauteur : la bulle grandit avec son texte, puis
+    /// défile (`NoteScroll`, §7.9.3). Ce plafond n'est plus qu'un filet contre le cas
+    /// pathologique — un texte que même le défilement rendrait ingérable.
+    /// </summary>
+    private const int DisplayMaxChars = 1500;
 
     /// <summary>Marge transparente qui entoure la surface de verre (ombre portée +
     /// marge de mise à l'échelle, §7.10.4). Le gestionnaire d'empilement doit la
@@ -50,6 +61,27 @@ public partial class NoteBubbleWindow : Window
     private bool _dragArmed;
     private bool _closing;
     private bool _rewritten;
+
+    /// <summary>§7.13.4, lot 21 — libellé permanent d'une bulle dont le texte ARRIVE d'un
+    /// service en ligne (retouche de sélection), au lieu d'y être passé après coup par le
+    /// bouton IA. Volontairement DISTINCT de <see cref="_rewritten"/>, qui signifie « une
+    /// retouche a eu lieu DANS cette bulle et elle est annulable » : ici il n'existe aucun
+    /// texte antérieur à restaurer — <c>_originalText</c> EST le texte de l'IA, et un
+    /// bouton « Annuler la retouche » y rendrait exactement le même texte. Donc bandeau
+    /// permanent, pas de bouton.</summary>
+    private readonly string? _aiOrigin;
+
+    /// <summary>Le libellé d'étape au REPOS, seul point de vérité. Trois chemins le
+    /// composaient chacun de leur côté et deux d'entre eux ignoraient
+    /// <see cref="_aiOrigin"/> — la bulle serait retombée sur « TRANSCRIPTION PRÊTE »
+    /// après une action abandonnée, effaçant le marqueur permanent du §7.12.1.</summary>
+    private string RestingLabel
+        => _rewritten ? "RETOUCHÉ PAR IA" : _aiOrigin ?? "TRANSCRIPTION PRÊTE";
+
+    /// <summary>Pastille d'état assortie : un texte passé par le réseau ne s'annonce
+    /// jamais en vert « succès local ».</summary>
+    private string RestingColorKey
+        => _rewritten || _aiOrigin is not null ? "Glass.State.Processing" : "Glass.State.Success";
 
     /// <summary>Annule la dictée d'instruction ET l'appel API en cours si la bulle est
     /// fermée entre-temps (§7.12.5, piège n°9).</summary>
@@ -125,7 +157,7 @@ public partial class NoteBubbleWindow : Window
 
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
         DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
-        string text, double audioSeconds = 0)
+        string text, double audioSeconds = 0, string? aiBanner = null)
     {
         InitializeComponent();
         _log = log;
@@ -136,9 +168,15 @@ public partial class NoteBubbleWindow : Window
         _actions = actions;
         _text = text;
         _originalText = text;
+        _aiOrigin = string.IsNullOrWhiteSpace(aiBanner) ? null : aiBanner;
 
         SetText(text);
         RefreshAiButton();
+
+        // §7.12.1 : le marqueur « ce texte est sorti de la machine » doit être posé dès
+        // l'ouverture. Le XAML annonce « TRANSCRIPTION PRÊTE » par défaut, ce qu'une
+        // bulle née d'une retouche de sélection n'est précisément pas.
+        if (_aiOrigin is not null) SetStatus(_aiOrigin, RestingColorKey);
 
         // §7.9.7 : durée de la dictée d'origine. Chiffres tabulaires impossibles sur
         // un TextBlock WPF sans police à variantes — le format à une décimale suffit
@@ -232,6 +270,11 @@ public partial class NoteBubbleWindow : Window
     public void Dismiss()
     {
         if (_closing) return;
+        // Fermer pendant une édition VALIDE la saisie — le texte part au presse-papiers
+        // ou dans l'historique, jamais aux oubliettes — et surtout rend le premier plan
+        // à l'utilisateur : une bulle qui disparaît en gardant le focus laisse le clavier
+        // dans le vide. Avant `_closing`, que `EndEdit` respecte.
+        if (_editing) EndEdit(commit: true);
         _closing = true;
         // §7.12.5, piège n°9 : une retouche peut être en vol. L'abandonner ici évite
         // qu'elle tente d'écrire dans une fenêtre en train de disparaître.
@@ -436,7 +479,9 @@ public partial class NoteBubbleWindow : Window
         SetText(_originalText);
         _rewritten = false;
         UndoButton.Visibility = Visibility.Collapsed;
-        SetStatus("TRANSCRIPTION PRÊTE", "Glass.State.Success");
+        // Annuler la retouche ne ramène PAS forcément à une transcription locale : sur une
+        // bulle née d'une rédaction (§7.13.4), le texte d'origine vient déjà du réseau.
+        SetStatus(RestingLabel, RestingColorKey);
         ShowStatus("Retouche annulée.");
         _log.Info("Retouche IA annulée — retour au texte dicté.");
         NotifyLayoutChanged();
@@ -648,8 +693,7 @@ public partial class NoteBubbleWindow : Window
         var previous = _textBeforeProposal;
         EndProposal();
         if (previous is not null) SetText(previous);
-        SetStage(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
-                 _rewritten ? "Glass.State.Processing" : "Glass.State.Success", null);
+        SetStage(RestingLabel, RestingColorKey, null);
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
         ShowStatus("Action abandonnée — rien n'a été exécuté.");
         _log.Info("Action : proposition refusée par l'utilisateur.");
@@ -711,8 +755,7 @@ public partial class NoteBubbleWindow : Window
             return;
         }
 
-        SetStage(_rewritten ? "RETOUCHÉ PAR IA" : "TRANSCRIPTION PRÊTE",
-                 _rewritten ? "Glass.State.Processing" : "Glass.State.Success", null);
+        SetStage(RestingLabel, RestingColorKey, null);
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
         if (message is not null) ShowStatus(message);
     }
@@ -775,7 +818,188 @@ public partial class NoteBubbleWindow : Window
         _dragArmed = true;
     }
 
-    private void OnTextMouseUp(object sender, MouseButtonEventArgs e) => _dragArmed = false;
+    /// <summary>
+    /// Relâchement SANS mouvement = clic simple ⇒ édition (§7.9.3, lot 21). Le geste ne
+    /// coûte rien au glisser-déposer : `OnTextMouseMove` désarme dès le seuil système
+    /// franchi, donc `_dragArmed` encore vrai ici signifie précisément « la souris n'a
+    /// pas bougé ». C'est cette distinction, déjà présente pour le drag, qui permet de
+    /// se passer d'un bouton « Modifier ».
+    /// </summary>
+    private void OnTextMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        bool clicSansMouvement = _dragArmed;
+        _dragArmed = false;
+        if (clicSansMouvement) BeginEdit(e.GetPosition(NoteText));
+    }
+
+    // ─── Édition directe du texte (§7.9.3, lot 21) ───────────────────────────
+
+    /// <summary>Vrai pendant l'édition — la fenêtre est alors ACTIVABLE, ce qu'elle n'est
+    /// à aucun autre moment de sa vie.</summary>
+    private bool _editing;
+
+    /// <summary>
+    /// Fenêtre à qui rendre le premier plan en sortant d'édition. Une bulle porte
+    /// `WS_EX_NOACTIVATE` précisément pour ne jamais le voler (§7.9.3) : « Insérer »
+    /// s'appuie sur le fait que la fenêtre de l'utilisateur est TOUJOURS au premier plan.
+    /// L'édition est la seule exception, donc la seule à devoir réparer ce qu'elle casse.
+    /// </summary>
+    private IntPtr _editReturnTarget;
+
+    /// <summary>Texte d'avant l'édition — Échap l'y ramène. Distinct de
+    /// <c>_originalText</c> (avant retouche IA) et de <c>_textBeforeProposal</c>.</summary>
+    private string? _textBeforeEdit;
+
+    /// <summary>
+    /// Entre en édition : mémorise la cible d'insertion, rend la fenêtre activable, lui
+    /// donne le premier plan, puis pose le curseur à l'endroit cliqué.
+    ///
+    /// L'ordre compte. `GetForegroundWindow()` doit être lu AVANT toute activation — une
+    /// fois la bulle au premier plan, la cible est irrécupérable. Et `SetForegroundWindow`
+    /// n'aboutit que parce que l'utilisateur vient de cliquer sur NOTRE fenêtre : Windows
+    /// l'accorde au processus qui a reçu la dernière entrée. C'est aussi pourquoi
+    /// l'édition ne peut pas s'ouvrir autrement que par un clic.
+    /// </summary>
+    private void BeginEdit(Point clickPoint)
+    {
+        // Une bulle occupée porte un texte qui ne lui appartient pas encore : résumé de
+        // proposition (§7.14.5), retouche en vol. L'éditer n'aurait aucun sens.
+        if (_editing || IsBusy || _closing || _pendingProposal is not null)
+        {
+            // §13 — un REFUS doit se voir. Sans cette ligne, un clic sans effet est
+            // indiscernable d'une édition qui n'a jamais démarré : c'est le défaut
+            // d'Annexe D 88 (trois refus corrects lus comme « le raccourci est mort »).
+            if (!_closing)
+                _log.Info("§7.9.3 : édition refusée — la bulle est occupée.");
+            return;
+        }
+
+        _editReturnTarget = Win32.GetForegroundWindow();
+        _editing = true;
+        _textBeforeEdit = _text;
+
+        SetWindowActivatable(true);
+
+        NoteEditor.Text = _text;
+        NoteEditor.Visibility = Visibility.Visible;
+        NoteText.Visibility = Visibility.Collapsed;
+
+        Activate();
+        Win32.SetForegroundWindow(new WindowInteropHelper(this).Handle);
+        NoteEditor.Focus();
+        Keyboard.Focus(NoteEditor);
+
+        // Curseur là où l'utilisateur a cliqué, pas en tête : il vise un mot précis.
+        int index = NoteEditor.GetCharacterIndexFromPoint(clickPoint, true);
+        NoteEditor.CaretIndex = index >= 0 ? index : NoteEditor.Text.Length;
+
+        SetStatus("MODIFICATION — ÉCHAP POUR ANNULER", "Glass.State.Listening");
+
+        // §13 : l'ENTRÉE en édition, pas seulement son résultat. C'est le seul moment où
+        // une bulle prend le focus clavier — donc le seul suspect si un vol de focus est
+        // rapporté. `IsActive` dit si la bascule a réellement abouti : `SetForegroundWindow`
+        // peut échouer silencieusement quand un autre processus tient le premier plan.
+        _log.Info($"§7.9.3 : édition ouverte ({_text.Length} caractères, " +
+                  $"fenêtre active={IsActive}).");
+
+        NotifyLayoutChanged();
+    }
+
+    /// <summary>
+    /// Sort d'édition. <paramref name="commit"/> faux = Échap, le texte d'avant revient.
+    /// Restaure `WS_EX_NOACTIVATE` et rend le premier plan à la fenêtre de l'utilisateur :
+    /// sans quoi « Insérer » collerait dans la bulle elle-même.
+    /// </summary>
+    private void EndEdit(bool commit)
+    {
+        if (!_editing) return;
+        _editing = false;
+
+        string retenu = commit ? NoteEditor.Text : _textBeforeEdit ?? _text;
+        _textBeforeEdit = null;
+
+        NoteEditor.Visibility = Visibility.Collapsed;
+        NoteText.Visibility = Visibility.Visible;
+        SetWindowActivatable(false);
+
+        // Un texte vidé par mégarde laisserait une bulle muette, avec « Insérer » actif
+        // sur du vide. On garde alors la version précédente.
+        int avant = _text.Length;
+        if (!string.IsNullOrWhiteSpace(retenu) && retenu != _text)
+        {
+            SetText(retenu);
+            _log.Info($"§7.9.3 : édition validée — {avant} → {retenu.Length} caractères.");
+            ShowStatus("Modification enregistrée.");
+        }
+        else if (!commit)
+        {
+            _log.Info("§7.9.3 : édition annulée (Échap) — texte inchangé.");
+            ShowStatus("Modification annulée.");
+        }
+        else
+        {
+            // Fermée sans changement : le cas le plus fréquent (clic pour lire, puis
+            // clic ailleurs). Journalisé quand même — sans lui, on ne saurait pas que
+            // l'édition s'est bien REFERMÉE, donc que le focus a été rendu.
+            _log.Info("§7.9.3 : édition fermée — texte inchangé.");
+        }
+
+        SetStatus(RestingLabel, RestingColorKey);
+
+        // Rendre le premier plan AVANT que l'utilisateur ne clique « Insérer » : ce
+        // bouton lit `GetForegroundWindow()` et n'a aucune cible mémorisée (§7.9.3).
+        //
+        // Mais SEULEMENT si c'est nous qui l'avons — sinon l'utilisateur a cliqué dans
+        // une troisième application, et lui reprendre le premier plan pour le rendre à
+        // une fenêtre qu'il vient de quitter serait exactement le vol de focus que tout
+        // le §7.9.3 s'emploie à éviter. La sortie d'édition répare ce qu'elle a cassé,
+        // rien de plus.
+        var self = new WindowInteropHelper(this).Handle;
+        if (_editReturnTarget != IntPtr.Zero &&
+            !Win32.IsShellWindow(_editReturnTarget) &&
+            Win32.GetForegroundWindow() == self)
+            Win32.SetForegroundWindow(_editReturnTarget);
+        _editReturnTarget = IntPtr.Zero;
+
+        NotifyLayoutChanged();
+    }
+
+    /// <summary>Bascule `WS_EX_NOACTIVATE` — le style qui interdit à la bulle de prendre
+    /// le focus. Retiré le temps de l'édition, remis aussitôt après : c'est lui qui fait
+    /// tenir tout le §7.9.3, et une bulle qui le perdrait durablement volerait le focus
+    /// à chaque clic.</summary>
+    private void SetWindowActivatable(bool activatable)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        long ex = Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE).ToInt64();
+        ex = activatable ? ex & ~Win32.WS_EX_NOACTIVATE : ex | Win32.WS_EX_NOACTIVATE;
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex));
+    }
+
+    /// <summary>Échap annule, Ctrl+Entrée valide. Entrée seul insère un saut de ligne :
+    /// une réponse rédigée est multi-ligne, en faire une validation rendrait le texte
+    /// impossible à mettre en forme.</summary>
+    private void OnEditorKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            EndEdit(commit: false);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            EndEdit(commit: true);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Cliquer ailleurs valide — c'est le geste attendu, et surtout la seule
+    /// sortie possible si l'utilisateur ne connaît aucun raccourci. Sans cela, une bulle
+    /// resterait activable indéfiniment et continuerait de voler le focus.</summary>
+    private void OnEditorLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        => EndEdit(commit: true);
 
     private void OnTextMouseMove(object sender, MouseEventArgs e)
     {

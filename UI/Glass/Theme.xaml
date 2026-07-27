@@ -180,6 +180,46 @@
         </Setter>
     </Style>
 
+    <!-- ═══ Éditeur de note, posé SUR le matériau (§7.9.3, lot 21) ════════════ -->
+    <!-- Le style implicite TextBox ci-dessus porte tout un chrome (fond, bordure,
+         MinHeight 32, alignement centré) et suit le THÈME : dans une bulle, qui est
+         toujours claire (§7.10.11), il donnerait un champ de formulaire gris au
+         milieu du verre. Celui-ci est nu au repos et ne se signale qu'en édition —
+         le texte ne doit pas avoir l'air d'un champ tant qu'on ne le modifie pas. -->
+    <Style x:Key="Glass.Note.Editor" TargetType="TextBox">
+        <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Primary}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource Glass.OnMaterial.Primary}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource Glass.OnMaterial.Accent.Fill}" />
+        <Setter Property="SelectionOpacity" Value="0.45" />
+        <Setter Property="AcceptsReturn" Value="True" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <glass:SquircleBorder x:Name="Surface" CornerRadius="10"
+                                          Padding="{TemplateBinding Padding}"
+                                          Background="{DynamicResource Glass.OnMaterial.Fill}"
+                                          BorderBrush="{DynamicResource Glass.OnMaterial.Stroke}"
+                                          BorderThickness="1">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto" />
+                    </glass:SquircleBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush"
+                                    Value="{DynamicResource Glass.OnMaterial.Accent.Stroke}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ═══ Boutons posés SUR le matériau (§7.10.11) ══════════════════════════ -->
     <!-- Le verre est toujours clair, y compris en thème sombre : les styles
          ci-dessus, qui suivent le thème, y deviendraient illisibles. Ces trois-là
