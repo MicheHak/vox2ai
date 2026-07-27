@@ -1,4 +1,4 @@
-# VoxLocal — Spécification technique complète (v1.6)
+# VoxLocal — Spécification technique complète (v1.7)
 
 > **Objectif du document** : cette spécification est conçue pour être donnée telle quelle à un modèle de génération de code afin de produire une application fonctionnelle en une seule passe. Elle est exhaustive et normative : chaque décision technique est arrêtée, aucune n'est laissée à l'interprétation.
 >
@@ -13,6 +13,8 @@
 > **Changements depuis la v1.4** : aura d'énergie (§7.11) — seconde couche visuelle empruntée au langage « Neural Expressive » de Gemini, empilée sur Liquid Glass sans s'y substituer : le verre reste achromatique, un halo coloré derrière lui respire au rythme de la voix et cycle pendant le décodage. Le détail figure en Annexe D.
 >
 > **Changements depuis la v1.5** : refonte UI/UX de la fenêtre de paramètres (§9.7) sur maquette de référence — vocabulaire de contrôles unifié (interrupteurs, sélecteurs segmentés, pas-à-pas, jetons), barre d'état permanente avec accusé de sauvegarde, réglage de thème par application, aperçu vivant du badge. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.6** : retouche IA d'une bulle (§7.12) et de la sélection (§7.13), actions dictées (§7.14), puis **correction IA automatique des dictées** (§7.15) — chaque dictée, une fois transcrite localement, peut être relue par Claude avant d'être livrée (orthographe, homophones, accords, noms propres ; aucune reformulation). Troisième et dernière fonctionnalité réseau, désactivée par défaut, avec son propre consentement : §1.1 est reformulé en conséquence. Le détail figure en Annexe D.
 
 ---
 
@@ -24,7 +26,7 @@
 
 | Principe | Implication |
 |---|---|
-| **Transcription 100 % locale** | La reconnaissance vocale ne quitte jamais la machine : aucun audio, aucun transcript n'est envoyé nulle part pour être transcrit. Aucune télémétrie. Deux fonctionnalités **optionnelles et désactivables** font des requêtes réseau, et elles seules : la vérification des mises à jour (§12.5) et la **retouche IA** (§7.12), désactivée par défaut et qui n'envoie du texte que sur action explicite de l'utilisateur. |
+| **Transcription 100 % locale** | La reconnaissance vocale ne quitte jamais la machine : aucun audio, aucun transcript n'est envoyé nulle part **pour être transcrit**. Aucune télémétrie. **Trois** fonctionnalités **optionnelles et désactivées par défaut** font des requêtes réseau, et elles seules : la vérification des mises à jour (§12.5), la **retouche IA** (§7.12 pour une bulle, §7.13 pour la sélection — qui n'envoient du texte que sur action explicite), et la **correction automatique des dictées** (§7.15), la seule qui envoie sans geste : une fois activée, tout ce qui est dicté part se faire relire. Dans les trois cas c'est du **texte déjà transcrit** qui circule, jamais l'audio. |
 | **100 % gratuit** | Toutes les dépendances sont sous licence permissive (MIT / Apache-2.0 / CC-BY-4.0). |
 | **Latence perçue nulle** | Le texte apparaît pendant que l'utilisateur parle, et se corrige progressivement. |
 | **Discret** | Pas de fenêtre principale. Icône dans la zone de notification + badge flottant. |
@@ -2246,6 +2248,202 @@ c'est la confirmation.
 
 ---
 
+### 7.15 Correction IA automatique des dictées (lot 20)
+
+Les §7.12 et §7.13 attendent un geste : cliquer un bouton, presser un raccourci. Le
+lot 20 supprime le geste — **chaque dictée, une fois transcrite localement, est relue par
+Claude avant d'être livrée**. Orthographe, homophones, accords, pronoms, temps et noms
+propres ; **aucune reformulation**.
+
+Origine de la décision : la comparaison du 27/07/2026 avec Superwhisper et Wispr Flow.
+Ils n'ont pas une meilleure *oreille* que Parakeet — les mesures 2026 donnent Parakeet v3
+**devant** Whisper sur le français. Ils ont une **couche de correction par LLM au-dessus
+de la transcription brute**, activée par défaut, et c'est elle qui absorbe les erreurs
+vécues ici : « je vais manger une pizza » pour « j'ai mangé une pizza », « tu peux faire
+la tâche » pour « je peux faire la tâche », « voit sur » pour « vois-tu ». Le vocabulaire
+personnel (§9.6) traite les substitutions **stables** ; il ne peut rien contre des erreurs
+grammaticales, contextuelles par nature. La littérature valide l'approche (« generative
+error correction » post-ASR, arXiv 2307.04172 et 2505.17410 : 40 à 60 % de réduction du
+taux d'erreur sur le vocabulaire spécialisé, sans réentraîner le modèle).
+
+```
+FinalizeSession → redécodage intégral → TranscriptPostProcessor (lot 16)
+               → [CorrectAsync, borné par un délai dédié, fail-open]
+               → HistoryService → TextInjector / bulle
+```
+
+#### 7.15.1 La rupture de promesse, dite en toutes lettres
+
+C'est la **troisième** fonctionnalité réseau de VoxLocal, après la vérification de mises à
+jour (§12.5) et la retouche IA (§7.12/§7.13) — et la seule qui envoie du texte **sans
+qu'on le lui demande à chaque fois**. Le §1.1 est reformulé en conséquence.
+
+Quatre règles, du même rang que celles du §7.12.1 :
+
+1. **Désactivée par défaut** (`ai.autoCorrect = false`), et invisible sans clé API : le
+   §7.12 doit être activé *et* une clé enregistrée, sinon l'interrupteur est grisé avec
+   la raison dans sa propre légende (Annexe D 81).
+2. **La transcription ne bouge pas.** Ce qui part est le texte **déjà transcrit**, jamais
+   l'audio. La reconnaissance vocale reste intégralement locale — c'est la promesse du
+   §1.1 et elle n'est pas entamée.
+3. **Consentement propre** au moment de l'activation (§7.15.4). `ai.consentGiven` couvre
+   un envoi déclenché par clic ; un envoi automatique est une autre promesse.
+4. **Le journal reste muet** (§10.3) : longueurs, durée, statut, modèle, tokens. Jamais le
+   texte, et **jamais le prompt assemblé** — il porte les termes du vocabulaire de
+   l'utilisateur, qui sont déjà du contenu personnel.
+
+Le point d'insertion est `FinalizeSession`, **entre le post-traitement (lot 16) et
+l'historique** : le seul endroit du parcours où le texte définitif existe sans être encore
+livré. Corriger *après* l'injection — remplacer le texte déjà collé, à la façon de Wispr
+Flow — imposerait une seconde injection, un clignotement visible, et la gestion du cas
+« l'utilisateur a déjà retouché à la main ». L'historique enregistre la version
+**corrigée** : c'est celle qu'on voudra recoller.
+
+L'appel est **synchrone sur le thread de finalisation**, et la machine à états reste à
+`Processing` : les points animés du badge couvrent l'attente. **Aucun état neuf, aucune
+transition ajoutée.**
+
+#### 7.15.2 La garde de déclenchement
+
+Cinq conditions, toutes nécessaires (`AiRewriteService.ShouldAutoCorrect`, fonction pure) :
+
+| Condition | Pourquoi |
+|---|---|
+| `ai.enabled` | même service, même clé, même facture que le §7.12 |
+| `ai.autoCorrect` | l'interrupteur propre à ce mode |
+| une clé enregistrée | sans elle rien ne peut aboutir : ne pas même essayer |
+| **`_addToHistory`** | LE discriminant : les dictées d'**instruction** ne sont pas des transcriptions |
+| texte ≥ 15 caractères | « oui », « ok », « ferme la fenêtre » n'ont rien à gagner d'un aller-retour |
+
+La quatrième est la moins évidente et la plus importante. `DictationBroker` (lots
+14/17/18/19) fait passer par la **même session** les instructions de retouche (« mets ça
+au passé »), les instructions d'action et les réponses à un `ask_user`. Les corriger
+doublerait les appels réseau et **déformerait des consignes**. Le drapeau existe déjà
+depuis le §7.12.3 : « une consigne n'est pas une transcription ».
+
+Elle est **pure et testée condition par condition** — c'est elle qui tient la promesse de
+confidentialité, et la leçon du lot 19 (Annexe D 92/93) est qu'un calcul de barrière
+enfoui dans du code d'appel ne se prend jamais en défaut avant l'utilisateur.
+
+#### 7.15.3 L'appel
+
+**Décision D2 — un prompt système DÉDIÉ, pas celui de la retouche.** Les deux tâches sont
+opposées : le §7.12 demande un travail d'écriture sur instruction, la correction
+l'**interdit**. Le risque est donc l'inverse de celui du lot 17 (§7.12.4, où un effort
+trop bas compressait) : c'est un modèle **zélé** qui reformulerait un texte déjà correct.
+D'où des exemples négatifs explicites (« ne raccourcis pas, ne réorganise pas, ne
+complète pas »), la consigne « dans le doute, ne corrige pas », et l'instruction de rendre
+un texte déjà correct **caractère pour caractère**.
+
+Le prompt inclut la **liste des termes que l'utilisateur emploie** — cibles des règles de
+vocabulaire (§9.6) puis termes techniques. C'est l'équivalent, au niveau du LLM, de
+l'`initial_prompt` de Whisper dont se servent les concurrents. Les cibles des règles
+passent **en premier** : une règle est un choix explicite, la liste technique est un seed
+que nous avons livré ; si le plafond tranche, il doit sacrifier le seed.
+
+Le texte et les termes sont des **données délimitées**, jamais des consignes (règle
+§7.12.2) — le texte sort d'un micro, et les termes sortent d'un `settings.json` que
+l'utilisateur édite. Un terme est nettoyé de ses chevrons et de ses retours à la ligne :
+sans quoi un terme nommé `</termes>` refermerait le bloc et la suite se lirait comme une
+instruction.
+
+**Décision D3 — modèle dédié, défaut `claude-haiku-4-5`**, `thinking` désactivé,
+`effort: low`. La retouche à la demande exige du jugement (§7.12.4) ; la correction est
+mécanique et sa latence est payée à **chaque** dictée. L'interdiction de reformuler est
+dans le prompt, pas dans la profondeur de raisonnement. Réglage `ai.autoCorrectModel`,
+distinct de `ai.model`, mêmes choix. Sortie structurée `{ text }` réutilisée telle quelle,
+`max_tokens = 4096` (sans raisonnement, la sortie ne fait guère plus que l'entrée, et une
+dictée plafonne à 55 s de parole).
+
+**Garde-fou de dernier recours contre la reformulation.** Le prompt l'interdit ; une
+interdiction n'est pas une garantie. `IsPlausibleCorrection` écarte une réponse dont la
+longueur tombe sous la moitié ou dépasse le double de l'original : ce n'est plus une
+correction, c'est un résumé ou un développement. Bornes volontairement **larges** — elles
+n'attrapent que les dérives grossières, la fidélité fine restant l'affaire du prompt et de
+la recette terrain. Une réponse écartée suit le fail-open : le texte brut poursuit sa route.
+
+#### 7.15.4 Le consentement
+
+`ai.consentGiven` (§7.12) couvre un envoi **déclenché par un clic**. Un envoi
+**automatique et systématique** est une promesse différente : elle se demande à part,
+dans un `ai.autoCorrectConsentGiven` propre, par un dialogue de confirmation **au moment
+où l'on coche l'interrupteur** dans les Paramètres — et **jamais en pleine dictée**, où il
+serait une interruption et non un choix.
+
+Le dialogue dit exactement trois choses : chaque dictée partira sans autre confirmation,
+la transcription reste sur la machine, les appels sont facturés sur la clé de
+l'utilisateur. Un refus **n'est pas un changement d'état** : ni sauvegarde, ni ligne de
+journal (Annexe D 82).
+
+#### 7.15.5 Le délai
+
+Réglage **dédié**, `ai.autoCorrectTimeoutSeconds`, défaut **10 s**, borné **5..30** par
+`Sanitize`. Les 30 s de `ai.timeoutSeconds` sont pensées pour quelqu'un qui attend devant
+une bulle ; ici l'utilisateur attend son texte **au curseur** — au-delà d'une dizaine de
+secondes, un texte brut immédiat vaut mieux qu'un texte parfait en retard.
+
+Deux conséquences d'implémentation :
+
+- le délai court est tenu par un `CancellationTokenSource` **lié au jeton d'annulation de
+  la session**, pas par le client SDK : Échap pendant `Processing` doit abandonner l'appel
+  et suivre le chemin d'annulation existant ;
+- le client SDK étant partagé avec la retouche, son `Timeout` prend le **maximum** des deux
+  réglages. Sans quoi régler la retouche à 5 s couperait aussi les corrections.
+
+#### 7.15.6 Pièges
+
+1. **Ne jamais bloquer `FinalizeSession` sans borne.** Le thread de finalisation tient la
+   fin de session. L'appel est enveloppé d'un délai **et** lié à l'annulation de la
+   session. Ne **jamais** passer par `Error` pour un échec réseau : fail-open, journal,
+   c'est tout.
+2. **Fail-open strict.** Tout statut ≠ `Ok` laisse le texte d'origine poursuivre sa route.
+   Une dictée n'est jamais perdue ni bloquée par le réseau — c'est ce qui rend le mode
+   supportable, puisqu'il s'interpose entre l'utilisateur et son texte à chaque fois.
+3. **Le prompt correcteur doit interdire ce que le prompt de retouche encourage** (voir
+   §7.15.3). La recette du §7.15.7 vérifie l'**identité** sur un texte déjà propre.
+4. **Ordre de construction dans `App`** : le service de retouche est créé bien **après** la
+   session. D'où `AttachAiCorrector`, jamais un paramètre de constructeur — et la session
+   doit rester fonctionnelle sans (tests, `--transcribe`, fenêtre de debug).
+5. **Les dictées d'instruction ne sont PAS corrigées** (§7.15.2, quatrième condition).
+6. **Plafonner les termes injectés** : 200, premiers de la liste. Le seed en livre une
+   soixantaine, un utilisateur enthousiaste peut en saisir cinq cents — et ce prompt part
+   à **chaque** dictée.
+7. **Pas de spam d'erreurs.** `Offline`, `TimedOut`, `RateLimited` sont **silencieux**
+   (journal seul) : une notification à chaque dictée dans un train serait insupportable et
+   l'utilisateur ne peut rien y faire. Seule une **clé refusée** est un échec réparable :
+   on le dit, **une fois par exécution** — le répéter à chaque dictée serait le défaut
+   d'Annexe D 82 à la cadence de la parole.
+8. **La latence perçue se mesure, elle ne s'estime pas.** Chronométrer raccourci-relâché →
+   texte au curseur, avec et sans le mode, sur les mêmes phrases. Si le défaut dépasse
+   ~2,5 s en médiane, il doit être réexaminé avant publication : c'est le facteur
+   d'adoption, comme l'a montré le lot 19 (Annexe D 102 — le modèle était LE facteur de
+   latence).
+
+#### 7.15.7 Recette terrain
+
+1. Les cinq phrases d'origine (« je vais manger une pizza », « tu peux faire la tâche »,
+   « vois-tu la voiture rouge », « claude », « Linear ») → corrigées.
+2. Un texte déjà correct d'environ 200 caractères → rendu **identique** (piège 3).
+3. Réseau coupé → la dictée sort en moins d'une seconde de plus que d'habitude, texte
+   brut, **zéro** notification.
+4. Échap pendant `Processing` → abandon propre, aucun texte livré.
+5. Bouton IA d'une bulle pendant que le mode est actif → l'instruction dictée n'est **pas**
+   corrigée (piège 5), et la retouche fonctionne comme avant.
+6. Mode Prompt (lot 16) : hésitations retirées **puis** correction — pas de résurrection.
+7. Latence médiane sur dix dictées, avec et sans (piège 8), consignée en Annexe D.
+
+#### 7.15.8 Hors périmètre
+
+- **Auto-apprentissage du dictionnaire** (Wispr Flow observe les corrections au clavier) :
+  exige de surveiller le champ cible après injection — intrusif, incompatible avec la
+  posture de confidentialité du projet.
+- **Hotwords sherpa-onnx** (le vrai biais du décodeur) : toujours bloqués par
+  l'hallucination de `modified_beam_search` (issue k2-fsa n° 3267).
+- **LLM local** pour corriger hors ligne : un second modèle résident contredirait le budget
+  mémoire (§3) ; à réexaminer si un modèle < 1 Go s'avère un jour suffisant.
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -2593,6 +2791,12 @@ Le champ `version` permet la migration des schémas futurs.
 > tokens et le code d'erreur. **Jamais** le texte, **jamais** l'instruction dictée,
 > **jamais** la clé API — y compris dans les messages d'exception, qui ne sont donc
 > jamais relayés bruts vers l'utilisateur ni vers le journal.
+>
+> **Lot 20** : la correction automatique (§7.15) journalise une ligne par dictée corrigée
+> — `Correction IA : 142 → 138 caractères en 1 240 ms (Ok, modèle …, N termes, tokens)`.
+> Longueurs, durée, statut, modèle, nombre de termes. **Jamais le texte, ni avant ni
+> après**, et **jamais le prompt assemblé** : il porte les termes du vocabulaire de
+> l'utilisateur, qui sont déjà du contenu personnel.
 
 ### 10.4 Clé API Claude (lot 17)
 
@@ -3189,6 +3393,16 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 99 | **Le parcours complet, mesuré de bout en bout (27/07, ticket réel créé)** : découverte **67 s** / 52 outils ; appel 1 **112,6 s**, 12 tours, 11 appels d'outil ; appel 2 **28,4 s**. Trois enseignements : (a) le défaut de 120 s laissait **7 s** de marge à l'appel 1 — porté à 240 ; (b) l'appel 1 est de loin le plus long, parce qu'il **résout les identifiants** (équipe, cycle en cours, assigné, statut) avant de proposer — c'est précisément ce qui rend les arguments épinglables ; (c) les arguments réellement passés étaient **identiques** aux arguments confirmés, la garde de divergence n'a rien signalé | §7.14.4, §7.14.6 |
 | 98 | **La confirmation portait sur un nom d'outil, pas sur une opération** : `save_issue` étant un *upsert*, confirmer « crée un ticket » autorisait aussi « réécris ou ferme un ticket existant », et les arguments — jamais montrés, jamais figés — étaient recomposés librement à l'appel 2, dans une session contenant du contenu tiers lu à l'appel 1. Les arguments sont désormais épinglés à l'appel 1, **affichés**, réinjectés verbatim, et l'appel réellement passé est **relu dans le flux** : une divergence devient visible. Visible, pas impossible — la parade préventive (`PreToolUse`) est hors périmètre et notée comme telle | §7.14.5 |
 
+**Correction IA automatique des dictées (lot 20, 27/07/2026)** — écarts entre le plan
+(`docs/PLAN-20-CORRECTION-IA-DICTEE.md`) et ce que l'implémentation a révélé.
+
+| # | Correction | Section |
+|---|---|---|
+| 104 | **La session n'avait aucun jeton d'annulation — le piège 1 du plan promettait donc quelque chose d'inapplicable.** « L'appel réseau est lié au token d'annulation de la session » supposait qu'il en existât un : `Cancel()` se contentait de poser `_cancelled` puis d'appeler un `EndSession` déjà neutralisé par son `Interlocked`. Échap pendant `Processing` aurait laissé l'appel courir jusqu'au bout de son délai, et la fin de session avec lui — exactement la vérification n° 4 de la recette. D'où `_sessionCts`, créé à chaque `TryStart`, annulé par `Cancel()`, lié à celui du délai. Un jeton libéré en fin de session peut encore être annulé par un Échap tardif : le `Cancel()` est donc protégé de l'`ObjectDisposedException` | §7.15.5, §7.15.6 |
+| 105 | **Le « délai dédié » du plan ne l'était qu'à moitié** : `GetClient` met un client SDK en cache, dont le `Timeout` était calculé sur `ai.timeoutSeconds` — celui de la RETOUCHE. Deux réglages nominalement indépendants, un seul client : régler la retouche à 5 s aurait coupé toutes les corrections à 5 s, et le réglage de correction n'aurait servi qu'à raccourcir. Le client prend désormais le **maximum** des deux, et le délai court est tenu par le jeton de chaque appel — le seul endroit où un délai *par appel* peut vivre. Corollaire : le pas-à-pas du délai invalide le client, sinon un client déjà construit garde l'ancienne borne | §7.15.5 |
+| 106 | **Le prompt interdit la reformulation ; une interdiction n'est pas une garantie.** Le plan s'en remettait entièrement au prompt et à la recette terrain (son piège 3). Ajouté : `IsPlausibleCorrection`, qui écarte une réponse tombée sous la moitié ou passée au-delà du double de l'original — un résumé ou un développement, plus une correction. Bornes volontairement larges (elles n'attrapent que le grossier) et marge additive pour les textes courts, où un accent pèse proportionnellement lourd. Une réponse écartée suit le fail-open, donc le pire cas d'un faux positif est le texte brut, jamais une perte | §7.15.3 |
+| 107 | **Un délai réglable seulement dans `settings.json` n'est pas réglable** : le plan ne prévoyait dans l'onglet IA que l'interrupteur, le sélecteur de modèle, la note et le consentement. Or le piège 8 du même plan demande à l'utilisateur de **mesurer** sa latence et de réexaminer le défaut — arbitrage impossible sans éditer un fichier JSON à la main. Ajout d'un pas-à-pas `− 10 s +` (§9.7 : nombre borné = pas-à-pas), aligné sur les bornes 5..30 de `Sanitize` pour ne pas rejouer le défaut d'Annexe D 65 (un curseur dont un tiers de la course ne produit rien) | §7.15.5, §9.8 |
+
 ## Annexe E — Positionnement face à Superwhisper
 
 VoxLocal vise l'équivalent libre et gratuit de Superwhisper (macOS/Windows/iOS, abonnement). État de la comparaison, fonctionnalité par fonctionnalité :
@@ -3202,6 +3416,7 @@ VoxLocal vise l'équivalent libre et gratuit de Superwhisper (macOS/Windows/iOS,
 | Historique des transcriptions | ✔ Inclus (§10.2) |
 | Fonctionnement 100 % hors ligne | ✔ Inclus — et imposé, là où Superwhisper le propose en option |
 | Maintien du raccourci en « push-to-talk » (parler tant que la touche est tenue) | ✘ Piste v2 — demande un hook clavier permanent pour détecter le relâchement, que la v1 évite |
-| Modes par contexte (message, e-mail…), reformulation LLM | ✘ Hors périmètre v1 (§1.2) |
+| Correction du transcript par LLM (« AI formatting »), activée par défaut | ✔ Inclus depuis le lot 20 (§7.15) — mais **désactivée** par défaut : c'est la seule différence de posture, et elle est délibérée (§1.1) |
+| Modes par contexte (message, e-mail…), reformulation LLM à la volée | ✘ Hors périmètre v1 (§1.2) — la retouche (§7.12/§7.13) couvre le besoin sur demande explicite |
 | Vocabulaire personnalisé | ✘ Piste v2 — réalisable via les « hotwords » de sherpa-onnx |
 | Transcription de fichiers audio/vidéo, notes de réunion | ✘ Hors périmètre v1 (§1.2) |
