@@ -293,6 +293,75 @@ public class ActionsBarrierTests
         Assert.False(s.Actions.Enabled);
     }
 
+    // ─── §7.14.9 : « du texte rendu » n'est pas « l'opération a eu lieu » ───
+
+    private static string Flux(params string[] lignes) => string.Join("\n", lignes);
+
+    private const string Init = """{"type":"system","subtype":"init","tools":["ToolSearch"]}""";
+
+    // Concaténation plutôt qu'un littéral brut interpolé : les accolades finales du JSON
+    // collent au délimiteur et le compilateur ne sait plus les départager (CS9007).
+    private static string Usage(string id, string outil, string args)
+        => "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\""
+           + id + "\",\"name\":\"" + outil + "\",\"input\":" + args + "}]}}";
+
+    private static string Retour(string id, bool echec)
+        => "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\""
+           + id + "\"" + (echec ? ",\"is_error\":true" : "") + ",\"content\":\"x\"}]}}";
+
+    private const string Fin = """{"type":"result","subtype":"success","num_turns":3,"result":"C'est fait."}""";
+
+    private static HashSet<string> Attendus(params string[] n)
+        => new(n.Append(ClaudeCodeAgent.SchemaLoader), StringComparer.Ordinal);
+
+    [Fact]
+    public void Un_outil_en_erreur_est_releve_comme_tel()
+    {
+        // Annexe D 103 : le modèle raconte l'échec en prose et le code de sortie reste 0.
+        // Seul `is_error` du tool_result dit structurellement que rien n'a eu lieu.
+        var flux = Flux(Init, Usage("t1", LinearEcrire, """{"title":"x"}"""), Retour("t1", echec: true), Fin);
+
+        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(LinearEcrire));
+
+        Assert.Null(lu.Blocked);
+        Assert.Equal("C'est fait.", lu.Text);          // la prose ment, et on la garde telle quelle
+        var appel = Assert.Single(lu.Calls);
+        Assert.True(appel.Failed);                      // le verdict, lui, ne ment pas
+    }
+
+    [Fact]
+    public void Un_outil_qui_reussit_n_est_pas_marque_en_echec()
+    {
+        var flux = Flux(Init, Usage("t1", LinearEcrire, """{"title":"x"}"""), Retour("t1", echec: false), Fin);
+        var appel = Assert.Single(ClaudeCodeAgent.ReadStream(flux, Attendus(LinearEcrire)).Calls);
+        Assert.False(appel.Failed);
+        Assert.Equal("""{"title":"x"}""", appel.ArgumentsJson);
+    }
+
+    [Fact]
+    public void La_garde_d_invocation_abandonne_sur_un_outil_hors_allowlist()
+    {
+        // §7.14.4, règle 6 — le seul contrôle qui voie les outils MCP : ce qui a été
+        // APPELÉ, pas ce que le reçu exposait.
+        var flux = Flux(Init, Usage("t1", "mcp__claude_ai_Linear__delete_comment", "{}"), Retour("t1", false), Fin);
+
+        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(LinearLire));
+
+        Assert.NotNull(lu.Blocked);
+        Assert.Contains("delete_comment", lu.Blocked);
+        Assert.Empty(lu.Text);                          // rien n'est rendu d'un appel abandonné
+        Assert.Empty(lu.Calls);
+    }
+
+    [Fact]
+    public void Le_recu_abandonne_sur_un_outil_integre_inattendu()
+    {
+        var flux = Flux("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Fin);
+        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus());
+        Assert.NotNull(lu.Blocked);
+        Assert.Contains("Bash", lu.Blocked);
+    }
+
     // ─── §7.14.8 : le modèle est LE facteur de latence ──────────────────────
 
     [Fact]

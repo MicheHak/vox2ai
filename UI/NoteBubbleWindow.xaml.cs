@@ -603,6 +603,20 @@ public partial class NoteBubbleWindow : Window
             var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);
             if (_closing || cts.IsCancellationRequested) return;
 
+            // §7.14.9 — l'agent a répondu, mais l'opération n'a PAS eu lieu : l'outil a
+            // rendu une erreur, ou n'a jamais été appelé. Ce cas affichait « ACTION
+            // EXÉCUTÉE » sur un ticket qui n'existait pas (Annexe D 103). Le compte rendu
+            // du modèle explique l'échec : il est utile, on le garde — mais sous un
+            // bandeau qui dit la vérité, et sans proposer de refaire le même appel à
+            // l'identique, qui échouerait pareil.
+            if (result.Status == AgentStatus.ToolFailed)
+            {
+                EndProposal();
+                ApplyActionResult(result.Text, "ACTION NON EXÉCUTÉE", result.Message,
+                                  GlassTheme.AuraError);
+                return;
+            }
+
             if (!result.IsOk)
             {
                 // L'échec ramène à la proposition, pas au texte d'origine : l'utilisateur
@@ -612,7 +626,7 @@ public partial class NoteBubbleWindow : Window
             }
 
             EndProposal();
-            ApplyActionResult(result.Text, "ACTION EXÉCUTÉE", null);
+            ApplyActionResult(result.Text, "ACTION EXÉCUTÉE", result.Message);
         }
         catch (Exception ex)
         {
@@ -659,11 +673,13 @@ public partial class NoteBubbleWindow : Window
 
     /// <summary>Compte rendu ou réponse : le texte de la bulle est remplacé, le bandeau
     /// dit ce qui s'est passé. Comme au §7.12, la hauteur change → il FAUT refluer.</summary>
-    private void ApplyActionResult(string text, string label, string? notice)
+    private void ApplyActionResult(string text, string label, string? notice,
+                                   GlassTheme.AuraPalette? palette = null)
     {
+        bool echec = palette is not null;
         if (text.Length > 0) SetText(text);
-        SetStage(label, "Glass.State.Processing", null);
-        SetAura(GlassTheme.AuraSuccess, 0.95, 240);
+        SetStage(label, echec ? "Glass.State.Error" : "Glass.State.Processing", null);
+        SetAura(palette ?? GlassTheme.AuraSuccess, 0.95, 240);
 
         // Retombée DIFFÉRÉE : deux Glow() enchaînés dans la même passe se remplacent
         // au lieu de se suivre (§7.12.5, piège n°5).

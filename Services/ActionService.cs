@@ -416,7 +416,46 @@ public sealed class ActionService
                               .ConfigureAwait(false);
         }
 
-        return run.IsOk ? WithDivergenceNotice(run, proposal) : run;
+        return run.IsOk ? VerifyOutcome(run, proposal) : run;
+    }
+
+    /// <summary>
+    /// §7.14.9 — « le CLI a rendu du texte » n'est PAS « l'opération a eu lieu ».
+    ///
+    /// Vécu (Annexe D 103) : un appel s'est terminé normalement, la bulle a affiché
+    /// « ACTION EXÉCUTÉE », et aucun ticket n'existait. C'était prévisible : le prompt
+    /// demande lui-même au modèle « si l'exécution a échoué, dis-le » — un échec produit
+    /// donc exactement le même code de sortie qu'un succès, avec une jolie phrase.
+    ///
+    /// Le seul signal fiable est STRUCTUREL : l'outil confirmé a-t-il été appelé, et son
+    /// `tool_result` porte-t-il <c>is_error</c> ? On ne lit jamais la prose du modèle pour
+    /// décider si quelque chose s'est produit.
+    /// </summary>
+    private AgentRunResult VerifyOutcome(AgentRunResult run, ActionProposal proposal)
+    {
+        var appels = run.ToolCalls.Where(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal)).ToList();
+
+        if (appels.Count == 0)
+        {
+            _log.Warn("Actions : l'outil confirmé n'a JAMAIS été appelé — action non exécutée (§7.14.9).");
+            return run with
+            {
+                Status = AgentStatus.ToolFailed,
+                Message = $"L'action n'a PAS été exécutée : l'agent n'a jamais appelé « {ShortName(proposal.Tool!)} ».",
+            };
+        }
+
+        if (appels.All(c => c.Failed))
+        {
+            _log.Warn($"Actions : les {appels.Count} appel(s) à l'outil confirmé ont échoué — action non exécutée (§7.14.9).");
+            return run with
+            {
+                Status = AgentStatus.ToolFailed,
+                Message = $"L'action n'a PAS été exécutée : « {ShortName(proposal.Tool!)} » a rendu une erreur.",
+            };
+        }
+
+        return WithDivergenceNotice(run, proposal);
     }
 
     /// <summary>
@@ -430,7 +469,10 @@ public sealed class ActionService
     /// </summary>
     private AgentRunResult WithDivergenceNotice(AgentRunResult run, ActionProposal proposal)
     {
-        var actual = run.ToolCalls.FirstOrDefault(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal));
+        // L'appel qui a RÉUSSI : comparer les arguments d'une tentative en échec dirait
+        // n'importe quoi (le modèle corrige souvent ses arguments après un refus).
+        var actual = run.ToolCalls.FirstOrDefault(
+            c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal) && !c.Failed);
         if (actual is null || proposal.Arguments is not { Length: > 0 } confirmed) return run;
 
         var champs = DivergingFields(confirmed, actual.ArgumentsJson);

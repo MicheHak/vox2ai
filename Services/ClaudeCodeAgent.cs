@@ -21,13 +21,23 @@ public enum AgentStatus
     Failed,
     Cancelled,      // l'utilisateur a renoncé — ne JAMAIS réessayer là-dessus
     NoServerList,   // §7.14.7, piège 14 : `claude mcp list` indisponible
+
+    /// <summary>L'agent a répondu normalement, mais l'outil confirmé a échoué ou n'a
+    /// jamais été appelé — donc L'OPÉRATION N'A PAS EU LIEU (§7.14.9). Distinct de
+    /// <see cref="Failed"/> : rien n'est cassé côté VoxLocal, et refaire le même appel
+    /// à l'identique ne servirait à rien.</summary>
+    ToolFailed,
 }
 
 /// <summary>Un appel d'outil RÉELLEMENT passé par le modèle, relevé dans le flux
 /// <c>stream-json</c>. Sert à deux choses (§7.14.4 règle 6, §7.14.5) : refuser un appel
 /// qui a invoqué autre chose que prévu, et comparer les arguments réellement envoyés à
 /// ceux que l'utilisateur a confirmés.</summary>
-public sealed record AgentToolCall(string Name, string ArgumentsJson);
+/// <param name="Failed">Le serveur MCP a rendu une erreur (`is_error` dans le
+/// <c>tool_result</c>). C'est le SEUL signal structurel de succès ou d'échec d'une
+/// opération : le texte final du modèle, lui, raconte un échec avec le même statut de
+/// sortie qu'un succès (§7.14.9, Annexe D 103).</param>
+public sealed record AgentToolCall(string Name, string ArgumentsJson, bool Failed = false);
 
 public sealed record AgentRunResult(
     AgentStatus Status,
@@ -41,7 +51,8 @@ public sealed record AgentRunResult(
     /// un renoncement de l'utilisateur, ni un refus de sécurité — réessayer après un
     /// <see cref="AgentStatus.Blocked"/> reviendrait à contourner la barrière.</summary>
     public bool IsRetryableFailure => Status is not (AgentStatus.Ok or AgentStatus.Cancelled
-                                                     or AgentStatus.Blocked or AgentStatus.NotInstalled);
+                                                     or AgentStatus.Blocked or AgentStatus.NotInstalled
+                                                     or AgentStatus.ToolFailed);
 
     public IReadOnlyList<AgentToolCall> ToolCalls => Calls ?? Array.Empty<AgentToolCall>();
 
@@ -509,7 +520,10 @@ public sealed class ClaudeCodeAgent
         return new AgentInvocation(args, expected, allowed.Count, deniedServers.Count, deniedTools.Count);
     }
 
-    private sealed record StreamResult(
+    /// <summary>Ce qu'un flux `stream-json` a produit. PUBLIC parce que testable : ce
+    /// parseur porte desormais le verdict de succes ou d'echec d'une operation reelle
+    /// (§7.14.9), et la garde d'invocation (§7.14.4, regle 6).</summary>
+    public sealed record StreamResult(
         string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls);
 
     /// <summary>
@@ -524,10 +538,13 @@ public sealed class ClaudeCodeAgent
     /// — la GARDE D'INVOCATION : ce que le modèle a réellement appelé. C'est elle qui
     ///   couvre le MCP, et le seul filet de l'appel de découverte.
     /// </summary>
-    private static StreamResult ReadStream(string stdout, HashSet<string> expected)
+    public static StreamResult ReadStream(string stdout, HashSet<string> expected)
     {
         var text = new StringBuilder();
         var calls = new List<AgentToolCall>();
+        // §7.14.9 — l'identifiant d'appel relie un `tool_use` à son `tool_result`, seul
+        // endroit où l'échec d'une opération est dit STRUCTURELLEMENT (`is_error`).
+        var parId = new Dictionary<string, int>(StringComparer.Ordinal);
         int turns = 0;
 
         foreach (var line in stdout.Split('\n'))
@@ -557,14 +574,23 @@ public sealed class ClaudeCodeAgent
                 // les outils MCP (Annexe D 94) ; ce que le modèle a réellement APPELÉ,
                 // lui, est nommé dans le flux. C'est le seul contrôle qui couvre l'appel
                 // de découverte, dont l'allowlist ne peut pas être close.
-                foreach (var call in ToolUses(root))
+                foreach (var (id, call) in ToolUses(root))
                 {
                     if (!expected.Contains(call.Name))
                         return new StreamResult("", 0,
                             $"l'agent a appelé « {call.Name} », hors de l'allowlist du tour",
                             Array.Empty<AgentToolCall>());
+                    if (id is not null) parId[id] = calls.Count;
                     calls.Add(call);
                 }
+            }
+            else if (type == "user")
+            {
+                // §7.14.9 — le verdict de chaque appel. Sans lui, « le CLI a rendu du
+                // texte » se confondait avec « l'opération a eu lieu » (Annexe D 103).
+                foreach (var (id, echec) in ToolResults(root))
+                    if (echec && parId.TryGetValue(id, out int i))
+                        calls[i] = calls[i] with { Failed = true };
             }
             else if (type == "result")
             {
@@ -580,22 +606,38 @@ public sealed class ClaudeCodeAgent
         static string? Str(JsonElement e, string name)
             => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-        static IEnumerable<AgentToolCall> ToolUses(JsonElement root)
+        static IEnumerable<JsonElement> Blocks(JsonElement root)
         {
             if (!root.TryGetProperty("message", out var message) ||
                 !message.TryGetProperty("content", out var content) ||
                 content.ValueKind != JsonValueKind.Array)
                 yield break;
-
             foreach (var block in content.EnumerateArray())
+                if (block.ValueKind == JsonValueKind.Object) yield return block;
+        }
+
+        static IEnumerable<(string? Id, AgentToolCall Call)> ToolUses(JsonElement root)
+        {
+            foreach (var block in Blocks(root))
             {
-                if (block.ValueKind != JsonValueKind.Object) continue;
                 if (Str(block, "type") != "tool_use") continue;
                 var name = Str(block, "name");
                 if (name is null) continue;
                 var arguments = block.TryGetProperty("input", out var input)
                     ? input.GetRawText() : "{}";
-                yield return new AgentToolCall(name, arguments);
+                yield return (Str(block, "id"), new AgentToolCall(name, arguments));
+            }
+        }
+
+        static IEnumerable<(string Id, bool Failed)> ToolResults(JsonElement root)
+        {
+            foreach (var block in Blocks(root))
+            {
+                if (Str(block, "type") != "tool_result") continue;
+                if (Str(block, "tool_use_id") is not { } id) continue;
+                bool echec = block.TryGetProperty("is_error", out var e)
+                             && e.ValueKind == JsonValueKind.True;
+                yield return (id, echec);
             }
         }
     }

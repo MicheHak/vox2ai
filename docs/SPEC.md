@@ -2178,6 +2178,36 @@ Interdits inchangés : ni `Error`, ni `Processing`, ni élargissement du tableau
    *Cause :* le modèle de session est Opus. *Règle :* §7.14.8, et ne jamais laisser la
    latence d'une fonctionnalité dépendre d'un réglage qu'on ne passe pas.
 
+#### 7.14.9 « Du texte rendu » n'est pas « l'opération a eu lieu »
+
+Vécu le 27/07 (Annexe D 103) : un appel s'est terminé normalement — `Action : terminée
+(112 caractères rendus)`, aucune alerte —, la bulle a affiché **ACTION EXÉCUTÉE**, et
+aucun ticket n'existait dans Linear.
+
+C'était prévisible, et c'est le prompt lui-même qui le rendait inévitable : il demande au
+modèle *« si l'exécution a échoué, dis-le et explique pourquoi en une phrase »*. Un échec
+produit donc **exactement le même code de sortie qu'un succès**, avec une phrase polie.
+`AgentStatus.Ok` ne signifie que « le CLI a rendu du texte ».
+
+> **Règle : le succès d'une opération ne se lit JAMAIS dans la prose du modèle.** Il se
+> lit dans le flux, structurellement — l'outil confirmé a-t-il été appelé, et son
+> `tool_result` porte-t-il `is_error` ? Mesuré : `is_error: true` est présent sur un
+> résultat en échec, absent sinon. Deux cas valent « non exécutée », et tous deux
+> produisent le statut `ToolFailed` :
+>
+> 1. **l'outil confirmé n'a jamais été appelé** — le modèle a raconté sans faire ;
+> 2. **tous ses appels ont échoué** — le serveur a refusé.
+>
+> La bulle affiche alors « ACTION NON EXÉCUTÉE » en teinte d'erreur, garde le compte
+> rendu (il explique le pourquoi) et **ne propose pas de refaire le même appel à
+> l'identique**, qui échouerait pareil. `ToolFailed` est exclu du repli automatique pour
+> la même raison.
+
+C'est la troisième fois dans ce lot que l'interface affirme quelque chose que le code ne
+sait pas : Annexe D 100 (« à confirmer » lu comme « c'est fait »), Annexe D 101 (« les
+arguments diffèrent » sans dire lesquels), et celle-ci. La règle transverse tient en une
+phrase : **ne jamais afficher une affirmation dont on n'a pas le signal.**
+
 #### 7.14.8 Le modèle est LE facteur de latence
 
 Mesuré le 27/07 après un test terrain où l'utilisateur a jugé la fonctionnalité
@@ -3152,6 +3182,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
 | 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
 | 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
+| 103 | **« ACTION EXÉCUTÉE » sur une action qui n'a pas eu lieu (test terrain du 27/07)** : `Action : terminée (112 caractères rendus)`, aucune alerte, bandeau vert — et aucune issue créée ni modifiée dans Linear. `AgentStatus.Ok` ne veut dire que « le CLI a rendu du texte », et le prompt demande lui-même au modèle de *raconter* un échec en une phrase : un échec sort donc avec le même code qu'un succès. Le succès d'une opération ne se lit pas dans la prose — il se lit dans le flux : l'outil confirmé a-t-il été appelé, et son `tool_result` porte-t-il `is_error` ? Nouveau statut `ToolFailed`, bandeau « ACTION NON EXÉCUTÉE », exclu du repli automatique. Troisième cas du même lot où l'interface affirmait ce que le code ne savait pas (cf. 100 et 101) — d'où la règle transverse : **ne jamais afficher une affirmation dont on n'a pas le signal** | §7.14.9 |
 | 102 | **« C'était super lent, je le fais plus vite à la main » — et le coupable n'était pas celui qu'on croyait.** Sans `--model`, le CLI emploie le modèle de SESSION : ici `claude-opus-4-8`. Mesuré, même prompt, même allowlist de 38 outils, même refus nominal : **107-112 s** en Opus contre **36 s** en `sonnet` + `effort low` — avec le **même nombre d'appels d'outil** (10-11) et les **mêmes identifiants résolus**. Ce n'étaient donc ni le réseau, ni les allers-retours MCP, ni la largeur de l'allowlist : c'était le modèle, et il n'avait jamais été choisi. Une fonctionnalité dont la latence dépend d'un réglage qu'on ne passe pas n'a pas de latence, elle a une loterie | §7.14.8 |
 | 101 | **La garde de divergence a sauté au PREMIER passage réel, et son message était inexploitable** : « les arguments réellement passés diffèrent de ceux confirmés » ne dit pas *sur quoi*, donc ne se vérifie pas. Le journal porte désormais les **noms** des champs divergents (`state`, `description`…) — et eux seuls. Un nom de champ est de la structure, pas de la donnée : il ne révèle rien de ce que l'utilisateur a dicté, et §13 interdit les valeurs, pas la forme | §7.14.5, §13 |
 | 100 | **« J'ai eu une confirmation que le ticket allait être créé, mais je ne l'ai jamais retrouvé » (test terrain du 27/07)** — et le ticket n'existait pas, à raison : le journal montre `proposition en attente de confirmation` sans reprise de session, donc « Exécuter » n'a jamais été cliqué. Le code a fait exactement ce qu'il devait ; c'est l'INTERFACE qui a menti, pour trois raisons cumulées : le résumé était rédigé par le modèle à la première personne au futur (« Je vais créer une issue… »), qui se lit comme un compte rendu ; le corps de la bulle ne portait aucune marque d'attente ; et un bandeau « CONFIRMER · save_issue » ne l'emporte pas sur quatre lignes de prose affirmative. Corrigé sur les trois plans — résumé exigé à l'**infinitif**, ligne « ⏸ RIEN N'EST ENCORE FAIT » en tête du texte, et bouton libellé « **Exécuter maintenant** ». Second enseignement du même test : l'appel 1 a duré **107 s** et l'utilisateur a conclu à une panne — d'où le **compteur de secondes** dans la bulle et sur le badge. Une attente muette est indiscernable d'un plantage, et des points animés ne prouvent rien | §7.14.5, §7.14.6 |
