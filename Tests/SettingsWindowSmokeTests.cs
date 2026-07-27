@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using VoxLocal.Core;
+using VoxLocal.Models;
 using VoxLocal.Services;
 using VoxLocal.UI;
 using VoxLocal.UI.Controls;
@@ -134,6 +135,43 @@ public class SettingsWindowSmokeTests
             // enregistrerait une combinaison qui ne sert à rien.
             if (!settings.Current.SelectionRewrite.Enabled)
                 Assert.False(recorder.IsEnabled);
+
+            window.Close();
+        });
+    }
+
+    /// <summary>§7.15.4 (lot 20) : les contrôles de la correction automatique existent, et
+    /// l'interrupteur est GRISÉ tant qu'il ne peut rien produire (Annexe D 81) — sans
+    /// retouche IA activée ni clé API, la correction n'a aucun moyen d'aboutir, et la
+    /// raison doit être lisible dans sa propre légende, pas ailleurs.</summary>
+    [Fact]
+    public void LesControlesDeCorrectionAutomatiqueRefletentLesReglages()
+    {
+        RunOnStaThread(() =>
+        {
+            var window = NewWindow(out var settings);
+            window.Show();
+            window.UpdateLayout();
+
+            var box = (CheckBox)window.FindName("AutoCorrectBox");
+            var model = (ComboBox)window.FindName("AutoCorrectModelCombo");
+            var timeout = (TextBlock)window.FindName("AutoCorrectTimeoutText");
+            var hint = (TextBlock)window.FindName("AutoCorrectHint");
+
+            var ai = settings.Current.Ai;
+            Assert.Equal(ai.AutoCorrect, box.IsChecked == true);
+            Assert.Equal($"{ai.AutoCorrectTimeoutSeconds} s", timeout.Text);
+
+            // Le sélecteur dédié est peuplé du même catalogue et pointe le bon modèle —
+            // une clé de style absente ou un Tag oublié se verraient ici et nulle part
+            // ailleurs avant l'ouverture réelle des Paramètres.
+            Assert.Equal(AiSettings.AvailableModels.Length, model.Items.Count);
+            Assert.Equal(ai.AutoCorrectModel,
+                ((ComboBoxItem)model.Items[model.SelectedIndex]).Tag);
+
+            // La RÈGLE, pas un résultat figé : cette fenêtre lit le vrai settings.json.
+            if (!ai.Enabled) Assert.False(box.IsEnabled);
+            Assert.False(string.IsNullOrWhiteSpace(hint.Text));
 
             window.Close();
         });
