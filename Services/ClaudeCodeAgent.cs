@@ -94,20 +94,40 @@ public sealed class ClaudeCodeAgent
            && McpToolPattern.IsMatch(name)
            && !name.StartsWith("mcp__voxlocal__", StringComparison.Ordinal);
 
-    /// <summary>Nom de serveur → préfixe des outils. Claude Code normalise espaces et
-    /// points en tirets bas : « claude.ai Linear » → « mcp__claude_ai_Linear__ ».</summary>
-    public static string ToolPrefix(string server)
+    /// <summary>Nom de serveur → jeton de serveur. Claude Code normalise espaces et
+    /// points en tirets bas : « claude.ai Linear » → « mcp__claude_ai_Linear ». C'est
+    /// aussi la forme qu'accepte <c>--disallowedTools</c> pour refuser un serveur
+    /// entier.</summary>
+    public static string ServerToken(string server)
     {
         var sb = new StringBuilder("mcp__");
         foreach (var c in server)
             sb.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
-        return sb.Append("__").ToString();
+        return sb.ToString();
+    }
+
+    /// <summary>Nom de serveur → préfixe de ses outils (« mcp__claude_ai_Linear__ »).</summary>
+    public static string ToolPrefix(string server) => ServerToken(server) + "__";
+
+    /// <summary>Outil → jeton de son serveur. « mcp__claude_ai_Linear__save_issue » →
+    /// « mcp__claude_ai_Linear ».</summary>
+    private static string? ServerTokenOfTool(string tool)
+    {
+        const string head = "mcp__";
+        if (!tool.StartsWith(head, StringComparison.Ordinal)) return null;
+        int sep = tool.IndexOf("__", head.Length, StringComparison.Ordinal);
+        return sep < 0 ? null : tool[..sep];
     }
 
     private readonly Logger _log;
     private readonly object _gate = new();
     private string? _executable;
     private bool _searched;
+
+    /// <summary>Dernier relevé de <c>claude mcp list</c>. Sert à REFUSER nommément les
+    /// serveurs dont on n'utilise aucun outil — sans quoi leurs outils restent exposés
+    /// (voir <see cref="RunAsync"/>).</summary>
+    private IReadOnlyList<McpServerStatus> _knownServers = Array.Empty<McpServerStatus>();
 
     public ClaudeCodeAgent(Logger log) => _log = log;
 
@@ -215,11 +235,12 @@ public sealed class ClaudeCodeAgent
             if (name.Equals("voxlocal", StringComparison.OrdinalIgnoreCase)) continue;
 
             bool usable = state.Contains("Connected", StringComparison.OrdinalIgnoreCase);
-            servers.Add(new McpServerStatus(name, Normalize(state), usable, Hint(state)));
+            servers.Add(new McpServerStatus(name, Normalize(state), usable, Hint(state, name)));
         }
 
         _log.Info($"Actions : {servers.Count} serveur(s) vu(s) par Claude Code, " +
                   $"{servers.Count(s => s.IsUsable)} utilisable(s). (code {exit})");
+        lock (_gate) _knownServers = servers;
         return servers;
 
         static string Normalize(string state)
@@ -229,12 +250,14 @@ public sealed class ClaudeCodeAgent
              : state.Contains("Failed", StringComparison.OrdinalIgnoreCase) ? "Échec de connexion"
              : state;
 
-        // §7.14.7, piège 9 : rien de tout cela ne se répare depuis VoxLocal.
-        static string? Hint(string state)
+        // §7.14.7, piège 9 : rien de tout cela ne se répare depuis VoxLocal — il faut une
+        // session INTERACTIVE de Claude Code. La commande exacte, guillemets compris,
+        // évite d'avoir à deviner comment citer un nom qui contient un espace.
+        static string? Hint(string state, string name)
             => state.Contains("Needs authentication", StringComparison.OrdinalIgnoreCase)
-                ? "Ouvrez un terminal et lancez « claude mcp login » suivi du nom du serveur."
+                ? $"Ouvrez un terminal et lancez :  claude mcp login \"{name}\""
              : state.Contains("Pending approval", StringComparison.OrdinalIgnoreCase)
-                ? "Lancez « claude » dans un terminal et approuvez ce serveur."
+                ? "Lancez « claude » dans un terminal, puis approuvez ce serveur quand il vous le demande."
              : state.Contains("Connected", StringComparison.OrdinalIgnoreCase) ? null
              : "Vérifiez ce serveur dans Claude Code.";
     }
@@ -258,6 +281,25 @@ public sealed class ClaudeCodeAgent
 
         var allowed = allowedMcpTools.Where(IsAllowableMcpTool).Distinct(StringComparer.Ordinal).ToList();
 
+        // LES SERVEURS INUTILISÉS SONT REFUSÉS NOMMÉMENT. Mesuré (Annexe D 92) : la
+        // denylist des outils intégrés ne touche pas les serveurs MCP, et un serveur
+        // stdio charge ses outils D'EMBLÉE — trois outils de `keyword-planner` restaient
+        // donc dans `init.tools`, que le reçu voyait comme inattendus. Résultat : TOUS
+        // les appels étaient abandonnés.
+        //
+        // Un serveur qui fournit un outil autorisé n'est évidemment PAS refusé : un
+        // refus l'emporte sur une autorisation, ce serait s'interdire soi-même.
+        var usedServers = allowed.Select(ServerTokenOfTool)
+                                 .Where(t => t is not null)
+                                 .ToHashSet(StringComparer.Ordinal)!;
+        if (_knownServers.Count == 0)
+            await ListServersAsync(ct).ConfigureAwait(false);   // besoin du relevé pour nommer les refus
+        var deniedServers = _knownServers
+            .Select(s => ServerToken(s.Name))
+            .Where(t => !usedServers.Contains(t))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
         var args = new List<string> { "-p", "--output-format", "stream-json", "--verbose" };
 
         args.Add("--allowedTools");
@@ -266,6 +308,7 @@ public sealed class ClaudeCodeAgent
 
         args.Add("--disallowedTools");
         args.AddRange(DeniedTools);
+        args.AddRange(deniedServers);
 
         if (sessionId is not null)
         {
@@ -278,7 +321,8 @@ public sealed class ClaudeCodeAgent
 
         // §13 : le NOMBRE d'outils autorisés, jamais leurs noms complets, jamais le
         // prompt, jamais le résultat.
-        _log.Info($"Actions : appel à l'agent ({allowed.Count} outil(s) autorisé(s)" +
+        _log.Info($"Actions : appel à l'agent ({allowed.Count} outil(s) autorisé(s), " +
+                  $"{deniedServers.Count} serveur(s) refusé(s)" +
                   (resume ? ", reprise de session)." : ")."));
 
         try

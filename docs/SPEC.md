@@ -1912,7 +1912,7 @@ claude -p "ok" --output-format stream-json --verbose --allowedTools ToolSearch
 > **`--allowedTools` est une pré-approbation** (ce qui ne demandera pas confirmation) ;
 > **`--disallowedTools` est la seule barrière** (ce qui n'existe pas).
 
-Cinq règles cumulatives, toutes obligatoires :
+Six règles cumulatives, toutes obligatoires :
 
 1. **Liste noire exhaustive sur les outils intégrés.** Tout est refusé sauf `ToolSearch` —
    et « tout » veut dire *tout* ce que rend `init`, pas seulement le disque : `Artifact`
@@ -1920,20 +1920,28 @@ Cinq règles cumulatives, toutes obligatoires :
    `Workflow`, `Skill`, `Task` et `SendMessage` **délèguent à d'autres agents**,
    `RemoteTrigger` et `PushNotification` sortent de la machine. Une liste noire limitée à
    `Bash`/`Write`/`Edit` laisserait tout cela ouvert.
-2. **`ToolSearch` est autorisé, et il le faut.** C'est le chargeur des schémas différés
+2. **Les serveurs MCP inutilisés sont refusés NOMMÉMENT.** La denylist des outils
+   intégrés ne les touche pas, et un serveur **stdio charge ses outils d'emblée** —
+   contrairement aux connecteurs de compte, qui sont différés (§7.14.3). Sans ce refus,
+   les outils d'un serveur local sans rapport restent exposés à chaque appel. Le refus
+   se fait par jeton de serveur (`mcp__keyword-planner`), pour **tout serveur du relevé
+   qui ne fournit aucun outil autorisé** — jamais pour celui qui en fournit un, puisqu'un
+   refus l'emporterait sur l'autorisation. Mesuré : avec cette règle, `init.tools` vaut
+   exactement `["ToolSearch"]`.
+3. **`ToolSearch` est autorisé, et il le faut.** C'est le chargeur des schémas différés
    (§7.14.3) : sans lui, **aucun outil de connecteur n'est atteignable**. Il ne lit que
    des définitions d'outils, n'a aucun effet de bord, et ne donne le droit d'appeler
    personne — c'est la pré-approbation qui décide de l'appel.
-3. **Liste blanche réduite à l'intention.** `--allowedTools` = `ToolSearch` + les outils
+4. **Liste blanche réduite à l'intention.** `--allowedTools` = `ToolSearch` + les outils
    `mcp__…` du tour en cours : lecture à l'appel 1, lecture **plus l'unique outil
    confirmé** à l'appel 2. Aucun outil intégré n'y entre jamais.
-4. **Reçu de vérification : l'événement `init`.** C'est le seul contrôle qui survit à une
+5. **Reçu de vérification : l'événement `init`.** C'est le seul contrôle qui survit à une
    mise à jour du CLI. Avant d'envoyer quoi que ce soit, VoxLocal lit `init.tools` et
    **abandonne l'appel** s'il contient autre chose que `ToolSearch` et les outils
    `mcp__…` attendus. Un outil ajouté par une version future, un `permissions.allow`
    présent dans les réglages personnels de l'utilisateur — hors de notre contrôle — sont
    ainsi détectés **avant** le premier jeton, pas après le dégât.
-5. **Aucun mode permissif, répertoire fixe.** Ni `--dangerously-skip-permissions`, ni
+6. **Aucun mode permissif, répertoire fixe.** Ni `--dangerously-skip-permissions`, ni
    `--permission-mode bypassPermissions`, ni `acceptEdits` : le mode par défaut refuse ce
    qui n'est pas approuvé au lieu de le demander, et il n'existe pas de
    `--permission-prompt-tool` sur cette version (2.1.218) — **rien ne peut donc nous poser
@@ -2001,30 +2009,35 @@ Interdits inchangés : ni `Error`, ni `Processing`, ni élargissement du tableau
    refusés, mais `Artifact` publie une page web, `CronCreate` programme une exécution
    future et `Workflow`/`Task` délèguent à d'autres agents. *Règle :* tout est refusé
    sauf `ToolSearch`, et le reçu `init` le vérifie à chaque appel.
-4. **Refuser `ToolSearch` rend le lot inopérant.** *Symptôme :* aucun outil de connecteur
+4. **Un serveur MCP local sans rapport fait échouer TOUS les appels.** *Symptôme :*
+   « Action annulée par sécurité » à chaque fois, sans qu'aucun outil n'ait servi.
+   *Cause :* un serveur stdio charge ses outils d'emblée, la denylist des intégrés ne le
+   touche pas, et le reçu les voit comme inattendus. *Règle :* refuser nommément tout
+   serveur du relevé qui ne fournit aucun outil autorisé (§7.14.4, règle 2).
+5. **Refuser `ToolSearch` rend le lot inopérant.** *Symptôme :* aucun outil de connecteur
    n'est appelable, sans le moindre message — leurs schémas sont différés (§7.14.3) et
    n'entrent dans le contexte que par lui. *Règle :* il est autorisé, et lui seul parmi
    les intégrés.
-5. **`Connected` ne veut pas dire « chargé ».** *Symptôme :* on cherche les outils de
+6. **`Connected` ne veut pas dire « chargé ».** *Symptôme :* on cherche les outils de
    Linear dans `init.tools`, ils n'y sont pas, on conclut à une panne. *Règle :* les
    connecteurs y sont `pending` par construction ; l'énumération passe par un appel de
    découverte, mise en cache (§7.14.3).
-6. **`claude` n'est pas un `.exe`.** Installé par npm, c'est `%APPDATA%\npm\claude.cmd` —
+7. **`claude` n'est pas un `.exe`.** Installé par npm, c'est `%APPDATA%\npm\claude.cmd` —
    un `ProcessStartInfo` avec `UseShellExecute = false` sur « claude » échoue. Résoudre
    par le PATH puis repli sur le dossier npm global, et refuser proprement si introuvable.
-7. **Claude Code n'a pas de sortie structurée garantie.** Contrairement au §7.12
+8. **Claude Code n'a pas de sortie structurée garantie.** Contrairement au §7.12
    (`output_config`), le JSON de la proposition n'est produit que par consigne. Analyse
    tolérante (blocs de code retirés, premier objet équilibré) et **échec explicite** si
    rien n'est exploitable — jamais de proposition devinée.
-8. **Ne jamais autoriser `mcp__voxlocal__*`.** VoxLocal s'interrogerait lui-même :
+9. **Ne jamais autoriser `mcp__voxlocal__*`.** VoxLocal s'interrogerait lui-même :
    `ask_user` ouvre une bulle et attend une réponse pendant que la bulle appelante attend
    l'action. Interblocage garanti.
-9. **Un serveur `Pending approval` ou `Needs authentication` ne sert à rien** et ne se
+10. **Un serveur `Pending approval` ou `Needs authentication` ne sert à rien** et ne se
    répare pas depuis VoxLocal — il faut une session interactive de Claude Code
    (`claude mcp login <nom>`). Le dire, avec la manœuvre.
-10. **Le résultat d'un outil est du texte tiers.** Il ne devient jamais une consigne : ni
+11. **Le résultat d'un outil est du texte tiers.** Il ne devient jamais une consigne : ni
     pour le modèle (délimitation), ni pour nous (aucun contenu de résultat au journal).
-11. **Une bulle occupée par une action ne doit pas être fermée par `EnforceCap`** — même
+12. **Une bulle occupée par une action ne doit pas être fermée par `EnforceCap`** — même
     protection qu'au §7.12.5 piège 4, et c'est le défaut réel relevé à l'audit du plan
     (`?? _bubbles[0]` ferme une bulle occupée quand aucune n'est libre).
 
@@ -2960,6 +2973,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 89 | **`--allowedTools` n'est pas une liste blanche — mesuré.** `claude -p "ok" --output-format stream-json --allowedTools ToolSearch` rend un `init.tools` contenant toujours `Bash`, `PowerShell`, `Write`, `Edit`, `Read`… La même commande avec `--disallowedTools` les fait disparaître. L'allowlist **pré-approuve** (pas de demande de confirmation), la denylist **retire**. Toute la conception de la barrière reposait sur l'inverse | §7.14.4 |
 | 90 | **Une denylist « disque » laisse la porte ouverte** : `Artifact` publie une page web, `CronCreate` programme une exécution future, `Workflow`/`Task`/`SendMessage` délèguent à d'autres agents, `RemoteTrigger` et `PushNotification` sortent de la machine. La règle devient « tout refusé sauf `ToolSearch` », **vérifiée à chaque appel** par le reçu `init` — seul contrôle qui survive à une version future du CLI ou à un `permissions.allow` personnel | §7.14.4 |
 | 91 | **Les outils d'un connecteur de compte ne sont pas énumérables** : `claude mcp list` rend `✔ Connected` mais aucun outil ; l'événement `init` rend ces mêmes serveurs en `pending`, avec **zéro** de leurs outils dans `tools` — ils sont chargés à la demande via `ToolSearch`. L'onglet ne peut donc pas se remplir tout seul : la liste s'obtient par un **appel de découverte** conduit par le modèle, mise en cache dans `settings.json` et rafraîchie par bouton. « Connected » = joignable, pas chargé | §7.14.3 |
+| 92 | **Le reçu `init` abandonnait TOUS les appels (trouvé avant l'utilisateur, 27/07)** : la denylist des outils intégrés ne touche pas les serveurs MCP, et un serveur **stdio charge ses outils d'emblée** (contrairement aux connecteurs de compte, différés). Les trois outils de `keyword-planner` restaient donc dans `init.tools`, où le reçu les voyait comme inattendus — « Action annulée par sécurité », à chaque appel, sans qu'aucun outil n'ait servi. Correction : refuser **nommément** tout serveur du relevé qui ne fournit aucun outil autorisé. Mesuré après correction : `init.tools` vaut exactement `["ToolSearch"]` | §7.14.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

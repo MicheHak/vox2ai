@@ -736,9 +736,13 @@
 
                         <TextBlock x:Name="NoServerHint" Style="{StaticResource Glass.Caption}"
                                    Margin="0,0,0,10" Text="Aucun connecteur détecté pour l'instant." />
+                        <!-- WrapPanel et non StackPanel : six connecteurs aux noms longs
+                             débordaient la fenêtre et deux d'entre eux étaient
+                             physiquement INATTEIGNABLES, coupés au bord droit. Même
+                             raison qu'au §7.12.5 piège n°6 pour la barre d'une bulle. -->
                         <glass:SquircleBorder x:Name="ServerTrack" Style="{StaticResource Glass.SegmentTrack}"
-                                              HorizontalAlignment="Left">
-                            <StackPanel x:Name="ServerSelector" Orientation="Horizontal" />
+                                              HorizontalAlignment="Left" MaxWidth="840">
+                            <WrapPanel x:Name="ServerSelector" />
                         </glass:SquircleBorder>
 
                         <glass:SquircleBorder x:Name="ServerEditor" Style="{StaticResource Glass.Card}"

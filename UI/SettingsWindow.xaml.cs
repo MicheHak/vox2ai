@@ -538,8 +538,12 @@ public partial class SettingsWindow : Window
             {
                 Style = (Style)FindResource("Glass.Segment"),
                 // §7.14.3 : l'état est rendu TEL QUEL, jamais masqué — un connecteur
-                // inutilisable doit se voir, avec la manœuvre à faire.
-                Content = server.IsUsable ? name : $"{name} · {server.State.ToLowerInvariant()}",
+                // inutilisable doit se voir. Abrégé ici (« Gmail · à authentifier ») et
+                // développé dans la carte : six libellés complets ne tiennent pas, et
+                // « claude.ai » répété quatre fois n'apprend rien.
+                Content = server.IsUsable ? ShortServerName(name)
+                                          : $"{ShortServerName(name)} · {ShortState(server.State)}",
+                ToolTip = server.Hint is null ? name : $"{name} — {server.Hint}",
                 GroupName = "McpServers",
                 IsChecked = name == _selectedServer,
             };
@@ -552,6 +556,22 @@ public partial class SettingsWindow : Window
             ServerSelector.Children.Add(segment);
         }
     }
+
+    /// <summary>« claude.ai Linear » → « Linear ». Le préfixe est le même pour tous les
+    /// connecteurs de compte : répété quatre fois, il n'apprend rien et fait déborder la
+    /// barre. Le nom complet reste en info-bulle et dans la carte.</summary>
+    private static string ShortServerName(string name)
+        => name.StartsWith("claude.ai ", StringComparison.OrdinalIgnoreCase)
+            ? name["claude.ai ".Length..]
+            : name;
+
+    private static string ShortState(string state) => state switch
+    {
+        "Authentification requise" => "à authentifier",
+        "En attente d'approbation" => "à approuver",
+        "Échec de connexion" => "hors service",
+        _ => state.ToLowerInvariant(),
+    };
 
     private void RefreshServerEditor()
     {
@@ -566,10 +586,15 @@ public partial class SettingsWindow : Window
         ServerTitle.Text = status.Name;
         ServerStateText.Text = status.Hint is null
             ? $"État : {status.State}."
-            : $"État : {status.State}. {status.Hint}";
+            : $"État : {status.State}.\n{status.Hint}";
 
         var permissions = SelectedPermissions();
         int known = permissions?.KnownTools.Count ?? 0;
+
+        // Un connecteur inutilisable n'a pas de bouton grisé : il a une CONSIGNE. Un
+        // bouton mort au milieu d'une carte se lit comme une panne de l'application
+        // (Annexe D 81), alors que la manœuvre est ailleurs, dans Claude Code.
+        DiscoverToolsButton.Visibility = status.IsUsable ? Visibility.Visible : Visibility.Collapsed;
         DiscoverToolsButton.IsEnabled = status.IsUsable && !_busyWithAgent;
         DiscoverToolsButton.Content = known > 0 ? "Redécouvrir les outils" : "Découvrir les outils";
         ClearToolsButton.IsEnabled = known > 0 && !_busyWithAgent;
@@ -719,7 +744,13 @@ public partial class SettingsWindow : Window
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            _agentServers = await _actions.Agent.ListServersAsync(cts.Token);
+            // Les connecteurs UTILISABLES d'abord (tri stable : l'ordre de Claude Code
+            // est conservé à l'intérieur de chaque groupe). Sans cela, la sélection par
+            // défaut et le regard tombent sur un serveur à authentifier, et l'onglet
+            // paraît mort alors que trois connecteurs marchent — constaté au test.
+            _agentServers = (await _actions.Agent.ListServersAsync(cts.Token))
+                .OrderByDescending(s => s.IsUsable)
+                .ToList();
         }
         catch (Exception ex)
         {
