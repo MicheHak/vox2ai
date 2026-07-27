@@ -64,6 +64,17 @@ public sealed class TranscriptionSession : IDisposable
     // lot 16 : mode de post-traitement de la session (§3). Résolu au démarrage depuis
     // le paramètre optionnel de TryStart, ou à défaut TranscriptionSettings.DefaultMode.
     private TranscriptionMode _mode = TranscriptionMode.Prompt;
+    // Lot 20 (§7.15) : correcteur IA, ATTACHÉ après construction — App crée le service
+    // de retouche bien après la session (§7.15.6, piège 4). null = pas de correction,
+    // et c'est un état normal : tests d'intégration, `--transcribe`, fenêtre de debug.
+    private AiRewriteService? _aiCorrector;
+    // Annule l'appel réseau de la correction quand Échap tombe pendant Processing
+    // (§7.15.6, piège 1) : sans lui, la fin de session attendrait le délai entier.
+    private CancellationTokenSource? _sessionCts;
+    // §7.15.6, piège 7 : une clé refusée est un échec RÉPARABLE, donc on le dit — mais
+    // une seule fois par exécution. Le répéter à chaque dictée serait le même défaut
+    // que celui d'Annexe D 82, à la cadence de la parole.
+    private bool _keyNoticeShown;
 
     private readonly object _vadGate = new();
     private VoiceActivityDetector? _vad;
@@ -123,6 +134,12 @@ public sealed class TranscriptionSession : IDisposable
 
     /// <summary>Fin de session — thread d'arrière-plan, marshaler côté UI.</summary>
     public event Action<SessionResult>? SessionEnded;
+
+    /// <summary>§7.15.6, piège 4 — attache APRÈS construction, jamais par le
+    /// constructeur : dans <c>App</c>, la session existe bien avant le service de
+    /// retouche. Ne pas l'appeler laisse la session dans son comportement d'avant le
+    /// lot 20, ce dont dépendent les tests et <c>--transcribe</c>.</summary>
+    public void AttachAiCorrector(AiRewriteService corrector) => _aiCorrector = corrector;
 
     public bool IsActive { get; private set; }
 
@@ -194,6 +211,10 @@ public sealed class TranscriptionSession : IDisposable
         _stopRequested = 0;
         _cancelled = false;
         _endNotice = resolution.UserNotice;
+        // Jeton neuf à chaque session (§7.15.6, piège 1). L'ancien est libéré ici, où
+        // IsActive est faux : personne ne peut plus l'annuler.
+        _sessionCts?.Dispose();
+        _sessionCts = new CancellationTokenSource();
         lock (_vadGate)
         {
             _vad?.Dispose();
@@ -311,6 +332,10 @@ public sealed class TranscriptionSession : IDisposable
     {
         if (!IsActive) return;
         _cancelled = true;
+        // §7.15.6, piège 1 : abandonner l'appel de correction s'il est en cours — Échap
+        // pendant Processing doit rendre la main tout de suite, pas au bout du délai.
+        // Le catch couvre la course avec la libération du jeton en fin de session.
+        try { _sessionCts?.Cancel(); } catch (ObjectDisposedException) { }
         EndSession("Dictée annulée", decode: false, "annulation");
     }
 
@@ -596,6 +621,15 @@ public sealed class TranscriptionSession : IDisposable
                     _log.Info($"Post-traitement ({_mode}) : {report}.");
             }
 
+            // Lot 20 (§7.15.1) : correction IA du texte final. Point d'insertion unique,
+            // entre le post-traitement et l'historique — le seul endroit du parcours où
+            // le texte définitif existe sans être encore livré. Le post-traitement
+            // déterministe (lot 16) est passé AVANT : la correction reçoit un texte à qui
+            // le vocabulaire de l'utilisateur a déjà été appliqué, et ne peut donc pas
+            // ressusciter une hésitation retirée.
+            if (text.Length > 0 && !_cancelled)
+                text = ApplyAiCorrection(text);
+
             var delivery = TextDelivery.None;
 
             if (!_cancelled && text.Length > 0)
@@ -655,6 +689,53 @@ public sealed class TranscriptionSession : IDisposable
     }
 
     /// <summary>
+    /// §7.15 — correction IA de la dictée, bornée et fail-open. Appelée sur le thread de
+    /// finalisation, donc de façon SYNCHRONE : la machine à états reste à
+    /// <c>Processing</c>, dont les points animés couvrent l'attente. Aucun état neuf,
+    /// aucune transition ajoutée (§7.15.1).
+    ///
+    /// **Fail-open strict** : tout statut ≠ <c>Ok</c> rend le texte d'origine. Une dictée
+    /// n'est jamais perdue ni bloquée par le réseau — c'est ce qui rend le mode
+    /// supportable, puisqu'il s'interpose entre l'utilisateur et son texte à chaque fois.
+    /// </summary>
+    private string ApplyAiCorrection(string text)
+    {
+        var corrector = _aiCorrector;
+        if (corrector is null) return text;
+        if (!AiRewriteService.ShouldAutoCorrect(
+                _settings.Current, corrector.HasKey, _addToHistory, text))
+            return text;
+
+        try
+        {
+            var result = corrector
+                .CorrectAsync(text, _sessionCts?.Token ?? CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+            if (result.IsOk) return result.Text!;
+
+            // §7.15.6, piège 7 : Offline / TimedOut / RateLimited sont SILENCIEUX — le
+            // journal suffit. Une notification à chaque dictée dans un train serait
+            // insupportable, et l'utilisateur ne peut rien y faire. Seule la clé refusée
+            // est un échec qu'il peut réparer : on le dit, une fois par exécution.
+            if (result.Status == AiRewriteStatus.NoKey && !_keyNoticeShown)
+            {
+                _keyNoticeShown = true;
+                var notice = result.Message ?? "Correction IA impossible — vérifiez la clé API.";
+                _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";
+            }
+            return text;
+        }
+        catch (Exception ex)
+        {
+            // CorrectAsync ne lève pas ; ce filet couvre tout ce qui viendrait d'ailleurs
+            // (jeton libéré, épuisement). Une dictée ne se perd pas sur un imprévu réseau.
+            _log.Error("Correction IA : échec inattendu — texte brut conservé", ex);
+            return text;
+        }
+    }
+
+    /// <summary>
     /// §7.9.2 : la cible avait-elle un champ de saisie au démarrage ? Appelé sur
     /// un thread de travail, jamais sur le thread UI. La sonde a son propre
     /// timeout (400 ms) et a démarré au moins une seconde plus tôt : la courte
@@ -689,5 +770,7 @@ public sealed class TranscriptionSession : IDisposable
             _vad?.Dispose();
             _vad = null;
         }
+        _sessionCts?.Dispose();
+        _sessionCts = null;
     }
 }

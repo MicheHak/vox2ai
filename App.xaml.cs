@@ -110,6 +110,12 @@ public partial class App : Application
         _credentials = new CredentialStore(_log);
         _aiRewrite = new AiRewriteService(_log, _settings, _credentials);
 
+        // Lot 20 (§7.15) : correction automatique des dictées. Attache APRÈS coup — la
+        // session est construite plus haut, bien avant ce service (§7.15.6, piège 4).
+        // Elle reste parfaitement fonctionnelle sans, et le réglage est à FALSE par
+        // défaut : attacher ne déclenche rien.
+        _session.AttachAiCorrector(_aiRewrite);
+
         // Lot 19 (§7.14, décision D1′) : actions déléguées au CLI Claude Code. Aucun
         // identifiant de service tiers côté VoxLocal (§10.5). Services créés même
         // désactivés — les Paramètres en ont besoin pour détecter Claude Code, lister
