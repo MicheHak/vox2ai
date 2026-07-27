@@ -264,7 +264,12 @@ public sealed class ActionService
 
             Consulte ce qui est nécessaire avec les outils de lecture dont tu disposes,
             puis rends :
-            - "resume" : ce que tu vas faire, en une phrase française ;
+            - "resume" : l'opération à effectuer, en une phrase française, à l'INFINITIF
+              (« Créer un ticket… », « Ajouter un commentaire… »). Jamais à la première
+              personne, jamais au futur, jamais au passé : ce texte est soumis à
+              l'utilisateur POUR DÉCISION, et « je vais créer un ticket » se lit comme un
+              compte rendu de ce qui a déjà eu lieu. Vécu au test terrain : l'utilisateur
+              est parti chercher dans Linear un ticket qui n'existait pas (Annexe D 100) ;
             - "outil"  : le nom exact pris dans la liste ci-dessus ;
             - "cible"  : l'objet concerné, court ;
             - "arguments" : les arguments EXACTS que tu passeras à cet outil, complets et

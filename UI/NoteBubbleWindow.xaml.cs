@@ -70,11 +70,57 @@ public partial class NoteBubbleWindow : Window
     public event Action<string?>? ActivityChanged;
 
     /// <summary>Bandeau de la bulle ET canal d'activité du badge en un seul geste : les
-    /// deux disaient déjà la même chose, et les tenir séparés les faisait diverger.</summary>
+    /// deux disaient déjà la même chose, et les tenir séparés les faisait diverger.
+    /// Arrête toujours le compteur : une étape stable n'a pas de durée à afficher.</summary>
     private void SetStage(string label, string colorKey, string? badgeLabel)
     {
+        StopStageClock();
         SetStatus(label, colorKey);
         ActivityChanged?.Invoke(badgeLabel);
+    }
+
+    // ─── Compteur d'attente (§7.14.6, Annexe D 100) ──────────────────────────
+
+    private DispatcherTimer? _stageClock;
+    private DateTime _stageStarted;
+    private string _stageLabel = "";
+    private string _stageBadge = "";
+
+    /// <summary>
+    /// Étape LONGUE : le libellé porte les secondes écoulées, dans la bulle et sur le
+    /// badge. Mesuré au test terrain : un appel de préparation a duré 107 s, et
+    /// l'utilisateur a conclu à une panne — il est parti chercher dans Linear un ticket
+    /// qui n'avait jamais été demandé (Annexe D 100).
+    ///
+    /// Ni un libellé fixe ni les points animés du badge ne prouvent quoi que ce soit :
+    /// ils tournent aussi bien quand le processus est mort. Un nombre qui avance est la
+    /// seule preuve de vie qu'une interface puisse donner sans mentir.
+    /// </summary>
+    private void SetWorkingStage(string label, string colorKey, string badgeLabel)
+    {
+        SetStage(label, colorKey, badgeLabel);   // pose l'étape et arrête l'ancien compteur
+        _stageLabel = label;
+        _stageBadge = badgeLabel;
+        _stageStarted = DateTime.UtcNow;
+
+        _stageClock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _stageClock.Tick += (_, _) =>
+        {
+            if (_closing) { StopStageClock(); return; }
+            int secondes = (int)(DateTime.UtcNow - _stageStarted).TotalSeconds;
+            // Avant 3 s, le compteur ne ferait que clignoter sur une attente qu'on ne
+            // voit pas passer.
+            if (secondes < 3) return;
+            StatusText.Text = $"{_stageLabel} {secondes} s";
+            ActivityChanged?.Invoke($"{_stageBadge} {secondes} s");
+        };
+        _stageClock.Start();
+    }
+
+    private void StopStageClock()
+    {
+        _stageClock?.Stop();
+        _stageClock = null;
     }
 
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
@@ -461,7 +507,7 @@ public partial class NoteBubbleWindow : Window
                 return;
             }
 
-            SetStage("PRÉPARATION…", "Glass.State.Processing", "Préparation de l'action…");
+            SetWorkingStage("PRÉPARATION…", "Glass.State.Processing", "Préparation de l'action…");
             SetAura(GlassTheme.AuraThinking, 0.9, 220);
 
             // Session imposée par nous (§7.14.5) : la corrélation avec l'appel 2 reste
@@ -507,7 +553,12 @@ public partial class NoteBubbleWindow : Window
         // Linear `save_issue` est un *upsert*, donc « crée un ticket » et « réécris ce
         // ticket » sont le même outil (Annexe D 98). Ce sont les arguments qui disent
         // laquelle des deux opérations va réellement avoir lieu.
-        var lines = new List<string> { proposal.Summary };
+        //
+        // La PREMIÈRE ligne dit qu'aucune décision n'est prise (Annexe D 100). Ce n'est
+        // pas une redondance avec les boutons : l'utilisateur qui a lancé l'action il y a
+        // deux minutes ne relit pas les boutons, il lit le texte — et il est parti
+        // chercher dans Linear un ticket qui n'existait pas.
+        var lines = new List<string> { "⏸ RIEN N'EST ENCORE FAIT — à confirmer :", proposal.Summary };
         if (proposal.Target is { Length: > 0 } target) lines.Add($"→ {target}");
         if (proposal.DescribeArguments() is { Length: > 0 } arguments)
             lines.Add($"\n{arguments}");
@@ -546,7 +597,7 @@ public partial class NoteBubbleWindow : Window
 
         try
         {
-            SetStage("EXÉCUTION…", "Glass.State.Processing", "Exécution de l'action…");
+            SetWorkingStage("EXÉCUTION…", "Glass.State.Processing", "Exécution de l'action…");
             SetAura(GlassTheme.AuraThinking, 0.95, 220);
 
             var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);

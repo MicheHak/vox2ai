@@ -143,8 +143,10 @@
                                 ToolTip="Dicter une action à exécuter dans vos services"
                                 Click="OnActClick" />
                         <!-- §7.14.5 : la confirmation. Rien ne s'exécute sans ce clic, et
-                             le bandeau dit AVANT quel outil sera employé. -->
-                        <Button x:Name="ConfirmButton" Content="Exécuter"
+                             le bandeau dit AVANT quel outil sera employé.
+                             « maintenant » n'est pas décoratif (Annexe D 100) : « Exécuter »
+                             seul se lit comme l'étiquette d'une action déjà lancée. -->
+                        <Button x:Name="ConfirmButton" Content="Exécuter maintenant"
                                 Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
                                 ToolTip="Exécuter l'action proposée" Click="OnConfirmActionClick" />

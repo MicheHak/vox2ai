@@ -2024,7 +2024,7 @@ clavier (§7.9.3), un champ de saisie y est impossible.
 |---|---|
 | 1. Instruction | Dictée via `DictationBroker` — silence initial 12 s, `addToHistory: false`, identique au §7.12. |
 | 2. **Appel 1 — proposition** | `--session-id <uuid généré par VoxLocal>`, `--json-schema`, allowlist = **outils de lecture** cochés. Le modèle explore et rend `{ resume, outil, cible, arguments }`. **Il ne peut rien écrire** : les outils d'écriture ne sont pas seulement absents de l'allowlist, ils sont **refusés nommément** (§7.14.4, règle 2 bis). |
-| 3. Confirmation | La bulle affiche le résumé, **le nom de l'outil** et **les arguments** qui seront envoyés, avec « Exécuter » / « Renoncer ». Rien ne se passe sans clic. |
+| 3. Confirmation | La bulle affiche le résumé, **le nom de l'outil** et **les arguments** qui seront envoyés, avec « Exécuter » / « Renoncer ». Rien ne se passe sans clic — et la bulle doit le **dire**, voir la correction ci-dessous. |
 | 4. **Appel 2 — exécution** | `--resume <même uuid>`, allowlist = lecture **+ le seul outil nommé à l'étape 2** ; tous les autres outils connus restent refusés nommément. Les **arguments confirmés sont réinjectés verbatim** dans la consigne. |
 | 5. Compte rendu | Le texte rendu remplace le contenu de la bulle, bandeau « ACTION EXÉCUTÉE ». Une divergence entre l'appel réellement passé et celui qui a été confirmé est **dite**. |
 
@@ -2041,6 +2041,36 @@ Cinq points de conception :
   > donc `Unreadable`, alors que le repli n'était armé que sur `Failed`. L'utilisateur
   > perdait l'action qu'il venait de confirmer. Le repli s'arme désormais sur **tout
   > échec qui n'est ni une annulation ni un refus de sécurité** (Annexe D 96).
+
+> **Correction v1.7 (test terrain du 27/07) — une question posée doit ressembler à une
+> question.** Vécu : l'utilisateur a lu la proposition, compris que le ticket était créé,
+> est allé le chercher dans Linear et ne l'a pas trouvé. Le journal donnait raison au
+> code — `proposition en attente de confirmation`, jamais suivie d'une reprise de
+> session : rien n'avait été exécuté, exactement comme prévu. **Le défaut est
+> entièrement dans la formulation** (Annexe D 100), et il a trois causes cumulées :
+>
+> 1. le modèle rédigeait le résumé à la **première personne au futur** — « Je vais créer
+>    une nouvelle issue… » — ce qui se lit comme un compte rendu, pas comme une intention.
+>    Le résumé est désormais demandé à l'**infinitif** (« Créer un ticket… ») : un
+>    infinitif ne peut pas se lire comme un fait accompli ;
+> 2. le corps de la bulle ne portait **aucune** marque d'attente. Une ligne explicite
+>    « ⏸ RIEN N'EST ENCORE FAIT » ouvre désormais le texte, avant le résumé ;
+> 3. le bandeau disait « CONFIRMER · save_issue », mais un bandeau de 11 caractères ne
+>    l'emporte pas sur quatre lignes de prose affirmative.
+>
+> *Règle :* dans un état d'attente de décision, **le texte le plus visible de la bulle
+> doit dire qu'aucune décision n'est prise**. Ce n'est pas une redondance avec les
+> boutons : l'utilisateur qui a lancé l'action il y a deux minutes ne relit pas les
+> boutons, il lit le texte.
+
+> **Correction v1.7 (même test terrain) — un compteur, parce qu'une attente muette se
+> lit comme une panne.** L'appel 1 a duré **107 s** ; l'utilisateur a conclu à un blocage
+> et n'a plus regardé la bulle. Ni le libellé fixe (« Préparation de l'action… ») ni les
+> points animés du badge ne prouvent quoi que ce soit — ils tournent aussi bien quand le
+> processus est mort. Le libellé porte donc les **secondes écoulées**, dans la bulle et
+> sur le badge, à partir de la 3ᵉ seconde (avant, le compteur ne ferait que clignoter sur
+> des attentes qu'on ne voit pas). Un nombre qui avance est la seule preuve de vie qu'une
+> interface puisse donner sans mentir (Annexe D 100).
 
 - **Les outils d'écriture ne sont jamais rendus visibles au modèle** (v1.7). Ils sont
   refusés nommément dès l'appel 1 — le modèle ne peut donc pas les *découvrir*. Pour
@@ -3087,6 +3117,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
 | 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
 | 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
+| 100 | **« J'ai eu une confirmation que le ticket allait être créé, mais je ne l'ai jamais retrouvé » (test terrain du 27/07)** — et le ticket n'existait pas, à raison : le journal montre `proposition en attente de confirmation` sans reprise de session, donc « Exécuter » n'a jamais été cliqué. Le code a fait exactement ce qu'il devait ; c'est l'INTERFACE qui a menti, pour trois raisons cumulées : le résumé était rédigé par le modèle à la première personne au futur (« Je vais créer une issue… »), qui se lit comme un compte rendu ; le corps de la bulle ne portait aucune marque d'attente ; et un bandeau « CONFIRMER · save_issue » ne l'emporte pas sur quatre lignes de prose affirmative. Corrigé sur les trois plans — résumé exigé à l'**infinitif**, ligne « ⏸ RIEN N'EST ENCORE FAIT » en tête du texte, et bouton libellé « **Exécuter maintenant** ». Second enseignement du même test : l'appel 1 a duré **107 s** et l'utilisateur a conclu à une panne — d'où le **compteur de secondes** dans la bulle et sur le badge. Une attente muette est indiscernable d'un plantage, et des points animés ne prouvent rien | §7.14.5, §7.14.6 |
 | 99 | **Le parcours complet, mesuré de bout en bout (27/07, ticket réel créé)** : découverte **67 s** / 52 outils ; appel 1 **112,6 s**, 12 tours, 11 appels d'outil ; appel 2 **28,4 s**. Trois enseignements : (a) le défaut de 120 s laissait **7 s** de marge à l'appel 1 — porté à 240 ; (b) l'appel 1 est de loin le plus long, parce qu'il **résout les identifiants** (équipe, cycle en cours, assigné, statut) avant de proposer — c'est précisément ce qui rend les arguments épinglables ; (c) les arguments réellement passés étaient **identiques** aux arguments confirmés, la garde de divergence n'a rien signalé | §7.14.4, §7.14.6 |
 | 98 | **La confirmation portait sur un nom d'outil, pas sur une opération** : `save_issue` étant un *upsert*, confirmer « crée un ticket » autorisait aussi « réécris ou ferme un ticket existant », et les arguments — jamais montrés, jamais figés — étaient recomposés librement à l'appel 2, dans une session contenant du contenu tiers lu à l'appel 1. Les arguments sont désormais épinglés à l'appel 1, **affichés**, réinjectés verbatim, et l'appel réellement passé est **relu dans le flux** : une divergence devient visible. Visible, pas impossible — la parade préventive (`PreToolUse`) est hors périmètre et notée comme telle | §7.14.5 |
 
