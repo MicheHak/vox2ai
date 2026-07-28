@@ -59,6 +59,15 @@ public partial class App : Application
             return;
         }
 
+        // Lot 20 : VoxLocal.exe --selftest-correction rapport.md — déroule la part de la
+        // recette du §7.15.7 qui ne demande pas de micro (tests 1, 2 et 7). Contourne le
+        // mutex comme --transcribe : il doit pouvoir tourner pendant que l'app est ouverte.
+        if (e.Args.Length >= 2 && e.Args[0] == "--selftest-correction")
+        {
+            RunHeadlessCorrectionSelfTest(e.Args[1]);
+            return;
+        }
+
         // §2.5 : instance unique — la seconde instance se termine silencieusement
         _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\VoxLocal.SingleInstance", out _ownsMutex);
         if (!_ownsMutex)
@@ -331,6 +340,34 @@ public partial class App : Application
         catch (Exception ex)
         {
             try { File.WriteAllText(outputPath, "ERREUR: " + ex.Message); } catch { }
+            Shutdown(1);
+        }
+        finally
+        {
+            log?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Lot 20 (§7.15.7) — auto-test de la correction IA, sans micro ni moteur : seuls le
+    /// service de retouche, les réglages et la clé sont construits. Aucune fenêtre, aucun
+    /// chargement de modèle, donc quelques secondes au lieu de quelques dizaines.
+    /// </summary>
+    private void RunHeadlessCorrectionSelfTest(string reportPath)
+    {
+        Logger? log = null;
+        try
+        {
+            log = new Logger();
+            var settings = new SettingsService(log);
+            settings.Load();
+            var credentials = new CredentialStore(log);
+            var service = new AiRewriteService(log, settings, credentials);
+            Shutdown(CorrectionSelfTest.Run(service, settings, credentials, reportPath));
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(reportPath, "ERREUR: " + ex.Message); } catch { }
             Shutdown(1);
         }
         finally

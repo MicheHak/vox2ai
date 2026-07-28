@@ -229,6 +229,28 @@ public sealed class AiRewriteService
     }
 
     /// <summary>
+    /// §7.15.6, piège 9 — TOUS les modèles de <see cref="AiSettings.AvailableModels"/>
+    /// n'acceptent pas les mêmes réglages. <c>effort</c> et le thinking ADAPTATIF sont
+    /// arrivés avec la génération 4.6 ; sur <c>claude-haiku-4-5</c>, antérieur, l'API
+    /// REFUSE <c>effort</c> — 400, systématiquement.
+    ///
+    /// Ce n'est pas théorique : le lot 20 avait choisi Haiku par défaut (D3, pour la
+    /// latence) tout en envoyant <c>Effort.Low</c>, donc la correction automatique n'a
+    /// JAMAIS fonctionné — onze appels, onze <c>AnthropicBadRequestException</c>, mesurés
+    /// au harnais du §7.15.7. La retouche (§7.12) y échappait par accident : son défaut
+    /// est Sonnet 5. Mais elle serait tombée pareillement dès qu'un utilisateur aurait
+    /// choisi Haiku dans la liste, qui est la même pour les trois réglages.
+    ///
+    /// Fonction PURE, donc testable — même leçon qu'au lot 19 (<c>BuildInvocation</c>) :
+    /// ce qui décide de la forme d'un appel réseau ne doit pas vivre au milieu de l'appel.
+    /// Formulée en LISTE NOIRE : un modèle ajouté demain est présumé moderne, ce qui est
+    /// vrai de tout ce qui sort depuis la 4.6.
+    /// </summary>
+    public static bool SupportsEffort(string? model)
+        => !string.IsNullOrWhiteSpace(model)
+        && !model.StartsWith("claude-haiku-4-5", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Applique <paramref name="instruction"/> à <paramref name="text"/>.
     /// Ne lève jamais : toute erreur revient en <see cref="AiRewriteResult"/> affichable.
     /// </summary>
@@ -252,6 +274,21 @@ public sealed class AiRewriteService
         _log.Info($"Retouche IA démarrée (modèle {model}, texte {text.Length} car., " +
                   $"instruction {instruction.Length} car.).");
 
+        // §7.15.6, piège 9 : la liste de modèles est COMMUNE aux trois réglages, donc la
+        // retouche tombe sur Haiku dès que l'utilisateur le choisit — elle n'échappait au
+        // 400 que par la grâce de son défaut (Sonnet 5). Sur Haiku : ni effort, ni
+        // adaptatif. La retouche y perd le jugement du §7.12.4, ce que le libellé du
+        // modèle annonce (« le plus rapide et le moins cher ») ; l'alternative serait de
+        // retirer Haiku de la liste, plus brutal pour la correction qui en a besoin.
+        var rewriteFormat = new JsonOutputFormat { Schema = ParseSchema(RewriteSchemaJson) };
+        ThinkingConfigParam? rewriteThinking = null;
+        OutputConfig rewriteOutput = new() { Format = rewriteFormat };
+        if (SupportsEffort(model))
+        {
+            rewriteThinking = new ThinkingConfigAdaptive();
+            rewriteOutput = new OutputConfig { Effort = Effort.Medium, Format = rewriteFormat };
+        }
+
         try
         {
             var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
@@ -270,12 +307,8 @@ public sealed class AiRewriteService
                 // Le thinking ADAPTATIF résout les deux cas d'un coup : le modèle décide
                 // lui-même, donc « corrige les fautes » reste quasi instantané pendant
                 // qu'« améliore ce message » obtient la profondeur qu'il demande.
-                Thinking = new ThinkingConfigAdaptive(),
-                OutputConfig = new OutputConfig
-                {
-                    Effort = Effort.Medium,
-                    Format = new JsonOutputFormat { Schema = ParseSchema(RewriteSchemaJson) },
-                },
+                Thinking = rewriteThinking,
+                OutputConfig = rewriteOutput,
                 System = SystemPrompt,
                 Messages =
                 [
@@ -351,14 +384,26 @@ public sealed class AiRewriteService
         if (string.IsNullOrWhiteSpace(apiKey))
             return new(AiRewriteStatus.NoKey, Message: "Saisissez d'abord une clé API.");
 
+        // §7.15.6, piège 9 — le plus insidieux des trois points d'appel : avec Haiku
+        // sélectionné, « Tester la clé » renvoyait 400 et annonçait donc une CLÉ INVALIDE
+        // sur une clé parfaitement bonne. Le thinking reste coupé là où c'est accepté :
+        // 16 jetons ne survivraient pas à un raisonnement (Opus 5 pense par défaut).
+        ThinkingConfigParam? testThinking = null;
+        OutputConfig? testOutput = null;
+        if (SupportsEffort(model))
+        {
+            testThinking = new ThinkingConfigDisabled();
+            testOutput = new OutputConfig { Effort = Effort.Low };
+        }
+
         try
         {
             var response = await GetClient(apiKey.Trim()).Messages.Create(new MessageCreateParams
             {
                 Model = model,
                 MaxTokens = 16,
-                Thinking = new ThinkingConfigDisabled(),
-                OutputConfig = new OutputConfig { Effort = Effort.Low },
+                Thinking = testThinking,
+                OutputConfig = testOutput,
                 Messages = [new() { Role = Role.User, Content = "Réponds exactement : OK" }],
             }, ct).ConfigureAwait(false);
 
@@ -546,6 +591,18 @@ public sealed class AiRewriteService
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(timeout));
 
+        // §7.15.6, piège 9 : Haiku 4.5 refuse `effort` (400) et ne connaît pas le
+        // thinking adaptatif — sur lui on n'envoie NI l'un NI l'autre. L'omission du
+        // thinking y vaut « pas de raisonnement », qui est exactement le réglage voulu.
+        var correctorFormat = new JsonOutputFormat { Schema = ParseSchema(CorrectorSchemaJson) };
+        ThinkingConfigParam? correctorThinking = null;
+        OutputConfig correctorOutput = new() { Format = correctorFormat };
+        if (SupportsEffort(model))
+        {
+            correctorThinking = new ThinkingConfigDisabled();
+            correctorOutput = new OutputConfig { Effort = Effort.Low, Format = correctorFormat };
+        }
+
         try
         {
             var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
@@ -558,12 +615,8 @@ public sealed class AiRewriteService
                 // §7.15.3, décision D3 — ici l'inverse du §7.12.4 est le bon réglage :
                 // l'interdiction de reformuler est dans le PROMPT, pas dans la
                 // profondeur de raisonnement, et la latence se paie à chaque dictée.
-                Thinking = new ThinkingConfigDisabled(),
-                OutputConfig = new OutputConfig
-                {
-                    Effort = Effort.Low,
-                    Format = new JsonOutputFormat { Schema = ParseSchema(CorrectorSchemaJson) },
-                },
+                Thinking = correctorThinking,
+                OutputConfig = correctorOutput,
                 System = CorrectorSystemPrompt,
                 Messages = [new() { Role = Role.User, Content = BuildCorrectorMessage(text, terms) }],
             }, cts.Token).ConfigureAwait(false);

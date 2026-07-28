@@ -189,6 +189,52 @@ public class AutoCorrectTests
         Assert.False(AiRewriteService.ShouldAutoCorrect(Armes(), true, true, ""));
     }
 
+    // ─── §7.15.6, piège 9 : tous les modèles n'acceptent pas les mêmes réglages ───
+
+    /// <summary>
+    /// Le défaut qui a mis le lot 20 par terre, et que rien ne pouvait attraper : la
+    /// correction envoyait `effort` à `claude-haiku-4-5`, qui le REFUSE (400). Défaut
+    /// systématique — onze appels, onze rejets, mesurés au harnais du §7.15.7 le
+    /// 28/07/2026. Ancré ici comme <c>BuildInvocation</c> l'a été au lot 19 : ce qui
+    /// décide de la FORME d'un appel réseau est une fonction pure et se teste.
+    /// </summary>
+    [Fact]
+    public void Haiku_4_5_n_accepte_pas_le_reglage_d_effort()
+    {
+        Assert.False(AiRewriteService.SupportsEffort("claude-haiku-4-5"));
+        Assert.False(AiRewriteService.SupportsEffort("claude-haiku-4-5-20251001"));
+        Assert.False(AiRewriteService.SupportsEffort("CLAUDE-HAIKU-4-5"));
+
+        Assert.True(AiRewriteService.SupportsEffort("claude-sonnet-5"));
+        Assert.True(AiRewriteService.SupportsEffort("claude-opus-5"));
+    }
+
+    /// <summary>La liste de modèles est COMMUNE aux trois réglages (retouche, correction,
+    /// test de clé) : le défaut ne concernait donc pas que la correction. Il dormait dans
+    /// la retouche et dans « Tester la clé », où il aurait annoncé une clé invalide sur
+    /// une clé bonne — le pire des trois symptômes.</summary>
+    [Fact]
+    public void Chaque_modele_proposable_est_classe_sans_ambiguite()
+    {
+        Assert.Contains(AiSettings.AvailableModels, m => m.Id == "claude-haiku-4-5");
+
+        foreach (var (id, _) in AiSettings.AvailableModels)
+        {
+            bool moderne = AiRewriteService.SupportsEffort(id);
+            Assert.Equal(!id.StartsWith("claude-haiku-4-5"), moderne);
+        }
+
+        // Liste NOIRE et non blanche : un modèle inconnu est présumé moderne, ce qui vaut
+        // de tout ce qui sort depuis la génération 4.6. Un défaut par excès de zèle serait
+        // pire — il retirerait `effort` à un modèle qui le gère.
+        Assert.True(AiRewriteService.SupportsEffort("claude-modele-de-2027"));
+
+        // Ni null ni vide ne doivent lever : le réglage vient de settings.json, éditable
+        // à la main (Annexe D 106 — un champ absent ne fait jamais planter une dictée).
+        Assert.False(AiRewriteService.SupportsEffort(null));
+        Assert.False(AiRewriteService.SupportsEffort("  "));
+    }
+
     // ─── §7.15.3 : les termes de l'utilisateur, donnés comme DONNÉES ────────
 
     [Fact]

@@ -2493,20 +2493,45 @@ Deux conséquences d'implémentation :
    texte au curseur, avec et sans le mode, sur les mêmes phrases. Si le défaut dépasse
    ~2,5 s en médiane, il doit être réexaminé avant publication : c'est le facteur
    d'adoption, comme l'a montré le lot 19 (Annexe D 102 — le modèle était LE facteur de
-   latence).
+   latence). **Correction du 28/07/2026** : ce protocole ne peut pas mesurer ce qu'il vise
+   — un temps de réaction humain (200-300 ms sur chaque borne) contre un seuil de 2 500,
+   et « les mêmes phrases » est impossible puisque deux dictées produisent deux audios
+   donc deux durées de décodage. L'appel étant **synchrone** dans le thread de
+   finalisation, sa durée journalisée EST le surcoût : la mesure se lit dans le journal,
+   le bras témoin disparaît (Annexe D 114).
+9. **Tous les modèles proposables n'acceptent pas les mêmes réglages.** `effort` et le
+   thinking adaptatif datent de la génération 4.6 ; `claude-haiku-4-5` lui est antérieur
+   et l'API y **refuse** `effort` — 400 systématique. Or `AvailableModels` est **commune**
+   aux trois réglages (retouche, correction, test de clé) et les trois points d'appel
+   envoyaient `effort` sans condition. Le lot 20 ayant choisi Haiku par défaut (D3, pour
+   la latence), la correction automatique **n'a jamais fonctionné une seule fois**. D'où
+   `AiRewriteService.SupportsEffort`, fonction **pure** et testée — même leçon qu'au lot
+   19 : ce qui décide de la forme d'un appel réseau ne vit pas au milieu de l'appel
+   (Annexe D 113).
 
 #### 7.15.7 Recette terrain
 
-1. Les cinq phrases d'origine (« je vais manger une pizza », « tu peux faire la tâche »,
-   « vois-tu la voiture rouge », « claude », « Linear ») → corrigées.
-2. Un texte déjà correct d'environ 200 caractères → rendu **identique** (piège 3).
+Sept vérifications, **de deux natures** — et la distinction commande le protocole
+(Annexe D 114). Les points 1, 2 et 7 portent sur le **comportement du modèle** et ne
+demandent qu'un texte en entrée : ils sont déroulés sans micro par
+`VoxLocal.exe --selftest-correction <rapport.md>` (`Services/CorrectionSelfTest.cs`), en
+une vingtaine de secondes, rejouables à chaque changement de modèle, de prompt ou de
+liste de vocabulaire. Les points 3 à 6 portent sur la **plomberie du bureau** et exigent
+un micro et des mains. Le protocole détaillé vit dans
+`docs/RECETTE-20-CORRECTION-IA-DICTEE.md`.
+
+1. *(harnais)* Des textes fautifs de longueurs variées → corrigés.
+2. *(harnais)* Des textes déjà corrects, jusqu'à ~300 caractères → rendus **caractère
+   pour caractère** (piège 3).
 3. Réseau coupé → la dictée sort en moins d'une seconde de plus que d'habitude, texte
    brut, **zéro** notification.
 4. Échap pendant `Processing` → abandon propre, aucun texte livré.
 5. Bouton IA d'une bulle pendant que le mode est actif → l'instruction dictée n'est **pas**
    corrigée (piège 5), et la retouche fonctionne comme avant.
 6. Mode Prompt (lot 16) : hésitations retirées **puis** correction — pas de résurrection.
-7. Latence médiane sur dix dictées, avec et sans (piège 8), consignée en Annexe D.
+7. *(harnais)* Surcoût médian, lu dans le journal et non au chronomètre (piège 8),
+   consigné en Annexe D. **Mesuré le 28/07/2026 : 1 229 ms** sur onze appels avec
+   `claude-haiku-4-5` — sous le seuil des 2 500 ms.
 
 #### 7.15.8 Hors périmètre
 
@@ -3484,6 +3509,8 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 
 | 111 | **La bulle coupait la réponse à 150 caractères** — « Je reste à … » sur les 223 produits. Le plafond n'était pas faux, il était **calibré pour une autre charge** : une transcription dictée, qu'on relit en connaissant son contenu. Une réponse rédigée (§7.13.4) se lit **avant** d'être insérée ; la tronquer oblige à l'insérer à l'aveugle pour la découvrir, ou à survoler pour une info-bulle. Le débordement est désormais traité par la **hauteur** (la bulle grandit, puis défile à 264 px) et non par la troncature, qui remonte à 1500 et ne sert plus que de filet. Enseignement transverse : un lot qui change la **nature** de ce qui transite doit rouvrir les bornes dimensionnées pour l'ancienne — comme le prompt du §7.12.2 avait dû l'être (108) | §7.9.3 |
 | 112 | **Éditer le texte d'une bulle était réputé impossible ; c'était vrai d'un champ PERMANENT, pas d'une édition bornée.** La règle « `WS_EX_NOACTIVATE` partout, jamais d'`Activate()` » (§7.9.3) est ce qui rend « Insérer » trivial, et elle interdisait tout clavier — d'où l'instruction dictée du §7.12.2. Levée le temps d'une édition seulement, déclenchée par un **clic simple** (aucun bouton : `_dragArmed` encore armé au relâchement dit déjà « la souris n'a pas bougé », la distinction du §7.9.4 servait déjà au glisser-déposer). Trois conditions rendent la levée sûre : lire `GetForegroundWindow()` **avant** toute activation (après, la cible est perdue) ; ne déclencher que par un clic, car `SetForegroundWindow` n'est accordé qu'au processus ayant reçu la dernière entrée ; et **ne reprendre le premier plan en sortie que si la bulle l'a encore** — sinon un utilisateur parti dans une troisième application se le fait arracher, soit exactement le vol de focus que la règle combat | §7.9.3, §7.9.4 |
+| 113 | **La correction automatique du lot 20 n'a jamais fonctionné une seule fois — un paramètre incompatible avec son propre modèle par défaut.** `effort` et le thinking adaptatif datent de la génération 4.6 ; `claude-haiku-4-5` lui est antérieur et l'API y **refuse** `effort` (400). Or la décision D3 avait choisi Haiku *pour la latence* tout en envoyant `Effort.Low` : onze appels, onze `AnthropicBadRequestException`, mesurés au premier passage du harnais. Le fail-open du §7.15.2 a parfaitement joué son rôle — texte brut livré, ligne de journal, aucune notification — et c'est précisément ce qui a rendu la panne **invisible** : un mode dont l'échec est silencieux par conception ne se signale jamais tout seul, il ne peut être constaté que par une mesure. Deux amplificateurs : `AvailableModels` est **commune** aux trois réglages, donc le même défaut dormait dans la retouche (qui n'y échappait que par la grâce de son défaut Sonnet 5) et dans « Tester la clé », où il aurait annoncé une **clé invalide sur une clé bonne** — le pire des trois symptômes, puisqu'il envoie l'utilisateur réparer ce qui n'est pas cassé. Corrigé par `AiRewriteService.SupportsEffort`, fonction **pure** appliquée aux trois points d'appel, en liste **noire** (un modèle inconnu est présumé moderne, ce qui vaut de tout ce qui sort depuis la 4.6). Enseignement : un réglage n'est pas une propriété du produit mais du **couple (modèle, paramètre)** — une liste de modèles offerte à l'utilisateur est une matrice de compatibilité, et elle se teste | §7.15.6 |
+| 114 | **Le protocole de mesure du piège 8 ne pouvait pas mesurer ce qu'il visait, et la moitié de la recette ne demandait pas de micro.** Le §7.15.7 exigeait de chronométrer « raccourci relâché → texte au curseur, avec et sans, sur les mêmes phrases » : un temps de réaction humain pèse 200-300 ms sur chaque borne contre un seuil de 2 500, et « les mêmes phrases » est irréalisable — deux dictées produisent deux audios, donc deux durées de décodage, et la comparaison appariée mélange les deux effets. Or l'appel est **synchrone** dans le thread de finalisation : sa durée, déjà journalisée à la milliseconde, **EST** le surcoût. La mesure se lit donc dans le journal et le bras témoin disparaît — dix dictées au lieu de vingt, et plus juste. Second constat du même mouvement : trois des sept vérifications (corrige-t-il, abîme-t-il un texte propre, en combien de temps) portent sur le **comportement du modèle**, pas sur la plomberie du bureau, et ne demandent qu'un texte en entrée — d'où `--selftest-correction` (`Services/CorrectionSelfTest.cs`), qui les déroule en vingt secondes et a trouvé 113 avant qu'un micro soit branché. Une recette qui mélange « ce qui exige des mains » et « ce qui exige seulement un texte » retarde la seconde moitié au rythme de la première. **Mesure du 28/07/2026** : médiane **1 229 ms** sur onze appels (min 913, max 2 598), `claude-haiku-4-5`, 73 termes de vocabulaire — sous le seuil des 2 500 ms. Les trois textes déjà propres sont rendus **caractère pour caractère** (piège 3 tenu) et les deux erreurs hors de portée d'un correcteur sans audio restent inchangées : le modèle n'invente pas | §7.15.7 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
