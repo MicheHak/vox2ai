@@ -10,7 +10,13 @@ namespace VoxLocal.Core;
 public enum SelectionCaptureStatus
 {
     Ok,                    // du texte a été copié
-    NothingSelected,       // la séquence du presse-papiers n'a pas bougé, ou contenu non textuel
+    NothingSelected,       // la séquence du presse-papiers n'a pas bougé : RIEN n'était sélectionné
+    /// <summary>§7.13.7 — la séquence a bougé, mais la copie n'est pas du texte (une image,
+    /// un fichier de l'Explorateur). Distinct de <see cref="NothingSelected"/> depuis le
+    /// mode question : l'utilisateur a bel et bien DÉSIGNÉ quelque chose, sa demande porte
+    /// donc sur cette sélection — ouvrir le micro pour une question serait un contresens.
+    /// Les deux cas étaient confondus tant qu'ils menaient tous deux au même refus.</summary>
+    NonTextual,
     ConsoleRefused,        // §7.13.2 : Ctrl+C interromprait le processus en cours
     TooLong,               // au-delà de la borne : on prévient, on ne tronque jamais
     ClipboardUnavailable,  // presse-papiers tenu par une autre application malgré les reprises
@@ -22,6 +28,21 @@ public sealed record SelectionCaptureResult(
     SelectionCaptureStatus Status, string? Text = null, string? Message = null)
 {
     public bool IsOk => Status == SelectionCaptureStatus.Ok && !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>
+    /// §7.13.7 — cet échec de capture doit-il devenir une QUESTION plutôt qu'un refus ?
+    ///
+    /// Fonction pure, et c'est la même leçon qu'au lot 20 (<c>ShouldAutoCorrect</c>) : ce
+    /// qui décide qu'un micro s'ouvre et qu'un texte part sur le réseau ne doit pas vivre
+    /// au milieu d'une méthode asynchrone de 80 lignes, où rien ne peut s'y accrocher.
+    ///
+    /// UN SEUL statut ouvre le micro. <see cref="SelectionCaptureStatus.NonTextual"/> en
+    /// est exclu, et c'est tout l'intérêt de l'avoir séparé : la copie a bien eu lieu,
+    /// l'utilisateur a DÉSIGNÉ quelque chose (une image, un fichier), sa demande porte
+    /// dessus. Les autres statuts décrivent un empêchement, pas une intention.
+    /// </summary>
+    public static bool ShouldAskInstead(SelectionCaptureStatus status, bool askWhenNoSelection)
+        => askWhenNoSelection && status == SelectionCaptureStatus.NothingSelected;
 }
 
 /// <summary>
@@ -151,8 +172,8 @@ public static class SelectionCapture
         {
             // La séquence a bougé mais il n'y a pas de texte : l'application a copié
             // autre chose (un fichier dans l'Explorateur, une image). Rien à retoucher.
-            log.Info("§7.13.3 : copie non textuelle — traitée comme « rien n'était sélectionné ».");
-            return new(SelectionCaptureStatus.NothingSelected,
+            log.Info("§7.13.3 : copie non textuelle — la sélection existe mais n'est pas du texte.");
+            return new(SelectionCaptureStatus.NonTextual,
                 Message: "La sélection ne contient pas de texte.");
         }
 

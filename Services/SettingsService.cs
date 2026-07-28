@@ -140,6 +140,12 @@ public sealed class SettingsService
         // catalogue) ferait échouer chaque retouche par un 404 incompréhensible.
         if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.Model))
             s.Ai.Model = "claude-sonnet-5";
+        // Lot 22 (§7.16) : l'effort de la retouche. On borne le VOCABULAIRE, on ne
+        // « snappe » PAS la paire (modèle, effort) sur les cinq crans de l'échelle —
+        // opus + effort faible écrit à la main reste un choix légitime, servi tel quel.
+        // L'échelle est un chemin, pas une cage ; AiPower.LevelOf rend alors le cran le
+        // plus proche, et l'interface nomme la paire réelle.
+        s.Ai.Effort = AiPower.SanitizeEffort(s.Ai.Effort);
 
         // Lot 20 (§7.15.5) : délai DÉDIÉ de la correction automatique, borné plus court
         // que celui de la retouche. Ici l'utilisateur attend son texte au curseur, pas

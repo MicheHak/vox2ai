@@ -1,4 +1,4 @@
-# VoxLocal — Spécification technique complète (v1.7)
+# VoxLocal — Spécification technique complète (v1.8)
 
 > **Objectif du document** : cette spécification est conçue pour être donnée telle quelle à un modèle de génération de code afin de produire une application fonctionnelle en une seule passe. Elle est exhaustive et normative : chaque décision technique est arrêtée, aucune n'est laissée à l'interprétation.
 >
@@ -15,6 +15,8 @@
 > **Changements depuis la v1.5** : refonte UI/UX de la fenêtre de paramètres (§9.7) sur maquette de référence — vocabulaire de contrôles unifié (interrupteurs, sélecteurs segmentés, pas-à-pas, jetons), barre d'état permanente avec accusé de sauvegarde, réglage de thème par application, aperçu vivant du badge. Le détail figure en Annexe D.
 >
 > **Changements depuis la v1.6** : retouche IA d'une bulle (§7.12) et de la sélection (§7.13), actions dictées (§7.14), puis **correction IA automatique des dictées** (§7.15) — chaque dictée, une fois transcrite localement, peut être relue par Claude avant d'être livrée (orthographe, homophones, accords, noms propres ; aucune reformulation). Troisième et dernière fonctionnalité réseau, désactivée par défaut, avec son propre consentement : §1.1 est reformulé en conséquence. Le détail figure en Annexe D.
+>
+> **Changements depuis la v1.7** : **prise en main des fenêtres flottantes** (§7.10.13) — badge et bulles rétrécissent dans la main pendant un déplacement et repoussent en se reposant. Les horloges de rendu s'arrêtent le temps du geste, et le rééchantillonnage du fond est ordonnancé *dans* la repousse au lieu de la précéder. **Puissance de l'IA à la molette** (§7.16) — une échelle de cinq crans mêlant modèle et effort de raisonnement, réglable en survolant une bulle ou le badge, avec un indicateur permanent ; le cran 3 reproduit exactement le comportement antérieur. Le détail figure en Annexe D.
 
 ---
 
@@ -262,6 +264,7 @@ VoxLocal/
 │   │   ├── SquircleBorder.cs    // conteneur à coins continus
 │   │   ├── Squircle.cs          // géométrie superellipse + ondulation (§7.10.9)
 │   │   ├── SpringEase.cs        // oscillateur amorti
+│   │   ├── DragLift.cs          // prise en main d'une fenêtre flottante (§7.10.13)
 │   │   └── PressEffect.cs       // retour d'appui + lueur au contact
 │   └── Controls/
 │       ├── HotkeyRecorder.cs
@@ -816,6 +819,8 @@ private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 
 Après déplacement, `Left` et `Top` sont persistés (avec un délai de 500 ms pour éviter d'écrire à chaque pixel).
 
+> **Ajout v1.8** : le badge est **pris en main** comme une bulle — il se réduit à 0,85 autour du point saisi le temps du déplacement, ses horloges de rendu s'arrêtent, et il repousse en se rééchantillonnant. Voir §7.10.13, qui porte le geste pour les deux fenêtres flottantes.
+
 ### 7.4 Restauration de position
 
 > **Correction v1.1** : la v1.0 utilisait `System.Windows.Forms.Screen` et `System.Drawing.Rectangle`, indisponibles dans un projet WPF pur. Le code ne compilait pas.
@@ -1002,8 +1007,53 @@ Contenu, de gauche à droite : **poignée** `⠿` (déplacement), **texte** (sou
 
 Le badge confond aujourd'hui « glisser » et « déplacer la fenêtre » (§7.3). Une bulle doit faire les deux ; l'arbitrage est **spatial**, jamais modal :
 
-- **Glisser depuis la poignée `⠿`** → `DragMove()` : déplace la bulle. Elle devient alors **détachée** et sort de l'empilement automatique (§7.9.6) — le reflux ne doit jamais reprendre une bulle que l'utilisateur a placée lui-même.
-- **Glisser depuis le texte** → `DragDrop.DoDragDrop` : sort le texte de l'application.
+- **Glisser depuis n'importe où sur la carte, texte compris** → `DragMove()` : déplace la bulle. Elle devient alors **détachée** et sort de l'empilement automatique (§7.9.6) — le reflux ne doit jamais reprendre une bulle que l'utilisateur a placée lui-même. Depuis la v1.8, la bulle **se réduit dans la main** pendant ce geste et repousse en se reposant (§7.10.13).
+- **Double-cliquer le texte** → ouvre l'édition (§7.9.3).
+
+> **Correction v1.8 bis (test terrain, 28/07)** — il n'y a plus qu'**un seul** geste de
+> glissement. Le glisser-déposer OLE du texte (`DragDrop.DoDragDrop`) est **retiré** : il
+> occupait exactement les pixels que « toute la carte se déplace » réclame, et deux gestes
+> ne peuvent pas se partager les mêmes pixels (Annexe D 122).
+>
+> Ce n'est pas une perte sèche, et le paragraphe ci-dessous le disait déjà : le dépôt OLE
+> **n'est pas universel** — Windows Terminal et plusieurs applications Electron l'ignorent
+> silencieusement — et « Insérer » existe précisément parce que `Ctrl+V`, lui, fonctionne
+> partout. Le geste retiré était le moins fiable des deux, et c'est celui qui, manqué,
+> **fermait la bulle** (Annexe D 120). Les deux chemins de sortie restants, « Insérer » et
+> « Copier », marchent partout.
+>
+> L'édition passe donc du clic simple (lot 21) au **double-clic** : le clic simple est
+> désormais l'amorce du déplacement. Un double-clic ne franchit aucun seuil de glissement,
+> les deux gestes ne se disputent rien — mais le premier de ses deux clics arme un
+> déplacement qui ne partira jamais, d'où un désarmement explicite à l'ouverture de
+> l'édition, sans quoi un mouvement de souris juste après ferait décoller la carte.
+
+> **Correction v1.8 (test terrain du 28/07)** — la prise était la **poignée seule**, 18 px
+> sur 376. L'auteur de l'application l'a manquée, a attrapé le texte, et la bulle s'est
+> fermée : le dépôt a été accepté, donc `bubble.closeAfterUse` a fait son travail. Rien
+> n'était cassé — mais se tromper de zone ne rate pas le geste, ça **consomme la bulle**,
+> et c'est une sanction disproportionnée pour une cible de cette taille (Annexe D 120).
+> Désormais **toute la carte déplace**, sauf le texte et les boutons. La poignée reste
+> comme **affordance** : elle dit encore où saisir, elle ne dit plus où saisir *seulement*.
+>
+> Deux conséquences, toutes deux obligatoires :
+>
+> - **L'appui n'engage plus rien, il ARME.** Le déplacement ne démarre qu'au franchissement
+>   de `SystemParameters.MinimumHorizontal/VerticalDragDistance` — le seuil que le
+>   glisser-déposer du texte utilisait déjà. Sans lui, un simple clic sur le verre
+>   détacherait la bulle de l'empilement et ferait clignoter le repli en jeton du
+>   §7.10.13 : deux effets qu'on ne demande pas en cliquant.
+> - **L'appui sur le texte est marqué `Handled`**, sinon il remonte jusqu'à la surface qui
+>   arme *aussi* le déplacement, et le premier des deux gestes à franchir son seuil
+>   l'emporte — c'est-à-dire un comportement aléatoire. Le marquage se fait **avant** le
+>   contrôle de `ButtonState` : l'arbitrage entre deux gestes ne peut pas dépendre d'une
+>   condition qui décrit le périphérique.
+>
+> `Cursor` étant une propriété **héritée**, poser `SizeAll` sur la surface le donne à tout
+> ce qu'elle contient. Chaque exception est redéclarée (`Arrow` sur la rangée d'actions,
+> `Hand` sur le texte, `IBeam` sur l'éditeur) et un test l'ancre : rien ne rappelle cette
+> règle au moment d'ajouter un contrôle, et un bouton au curseur `SizeAll` s'annonce comme
+> une prise.
 
 Le glisser-déposer est armé sur `MouseLeftButtonDown` et déclenché au-delà de `SystemParameters.MinimumHorizontal/VerticalDragDistance`, afin qu'un simple clic ne démarre pas un drag. `DataObject` alimenté en `UnicodeText` **et** `Text` (les applications anciennes ne demandent que `Text`), effet `Copy`.
 
@@ -1040,6 +1090,40 @@ le flux repoussait les boutons vers le bas : la bulle changeait de hauteur à ch
 clic et **toute la pile refluait**. Le toast est une pastille sombre posée *sur* le
 verre — pas une surface de verre (règle 1.2) — centrée en bas, hors flux, donc la
 géométrie ne bouge plus.
+
+**Actions révélées au survol (v1.8, demande utilisateur).** Au repos, une bulle ne montre
+que ce qu'elle porte : poignée, bandeau de provenance, texte. La rangée d'actions (`✨ IA`,
+`⚡ Agir`, `Insérer`, `Copier`, `✕`) est **repliée** et n'apparaît qu'au survol de la carte.
+Cinq boutons par bulle et jusqu'à cinq bulles (§7.9.6) faisaient vingt-cinq contrôles
+affichés en permanence au-dessus du travail de l'utilisateur.
+
+`Collapsed` et non `Hidden` : la carte doit vraiment **rétrécir**, sinon on remplace des
+boutons par une bande vide et l'écran n'est pas moins chargé. Quatre points structurants :
+
+- **Le reflux est sûr, et ce n'est pas un hasard.** La pile ancre le bord **bas** (§7.9.6),
+  donc une bulle empilée grandit vers le **haut** ; une bulle détachée garde son `Top`,
+  donc elle grandit vers le **bas**. Dans les deux cas le nouveau rectangle **contient**
+  l'ancien : le curseur ne peut pas se retrouver dehors du fait de la révélation, et
+  l'oscillation révèle/cache est structurellement impossible. Inverser l'ancrage de la
+  pile la réintroduirait.
+- **Quatre états forcent l'affichage, survol ou non** : une proposition d'action en attente
+  (§7.14.5 — « Exécuter maintenant » *est* le message, une confirmation invisible n'est pas
+  une confirmation), une opération en cours (§7.12.5 — « Fermer » doit rester atteignable
+  pour l'abandonner), une édition (§7.9.3), et **un toast affiché** — il partage la
+  rangée 3, et rangée repliée il en deviendrait le seul occupant, redéfinissant la hauteur
+  de la carte, soit exactement le défaut que le toast avait été introduit pour supprimer.
+- **Un seul point de décision** (`RefreshActions`), branché sur `SetStatus` — le
+  dénominateur commun par lequel passent toutes ces bascules pour écrire leur bandeau.
+  Quatre appels dispersés auraient laissé le prochain état ajouté oublier le sien.
+- **Retard à la retombée seulement** (260 ms), immédiat à la révélation : un passage de
+  souris au-dessus d'une pile ne doit pas laisser cinq cartes grandir puis rétrécir dans
+  son sillage, alors qu'une révélation est la réponse à un geste.
+
+> Cette fonctionnalité n'était pas payable avant la correction d'Annexe D 119 : chaque
+> changement de hauteur passe par `NotifyLayoutChanged`, donc par un rééchantillonnage du
+> fond — qui, jusqu'à la v1.7, éteignait la fenêtre 200 ms. Révéler au survol aurait fait
+> **clignoter chaque bulle survolée**. Une correction de confort en a rendu une autre
+> possible.
 
 #### 7.9.8 Réglages
 
@@ -1169,10 +1253,32 @@ boîte), applique deux passes de flou et +70 % de saturation (règle 2.2) sur l'
 réduite — quelques milliers de pixels, de l'ordre de la milliseconde — et en tire la
 luminance moyenne, qui module l'ombre portée (règle 2.5).
 
-**La capture a lieu pendant que la fenêtre est affichée mais à opacité 0** : une fenêtre à
-couches entièrement transparente ne contribue pas à l'écran, la copie est donc propre —
-ni rétroaction, ni clignotement. Après un déplacement, la surface s'efface le temps d'une
-image, rééchantillonne et se rematérialise.
+**Une fenêtre visible se photographierait elle-même**, d'où la question du moment de la
+copie. Deux réponses, dans cet ordre historique :
+
+- **À l'apparition**, la fenêtre est affichée mais à **opacité 0** : une fenêtre à couches
+  entièrement transparente ne contribue pas à l'écran, la copie est donc propre. C'est le
+  chemin de `FadeIn` et de `ShowBadge`, et il n'a jamais posé de problème — il n'y a rien
+  à faire clignoter dans une fenêtre qui n'est pas encore là.
+- **Sur une fenêtre déjà posée** (après un déplacement, après un changement de hauteur),
+  la même méthode obligeait à l'**éteindre** le temps de la copie. C'est ce qui se lisait
+  comme un clignotement au relâchement d'une bulle (Annexe D 119). Depuis la v1.8, la
+  fenêtre est retirée de la **capture** au lieu d'être retirée de l'**écran** :
+  `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` le temps du `StretchBlt`, puis
+  `WDA_NONE`. Elle reste affichée d'un bout à l'autre.
+
+> **Mesuré sur cette machine** (fenêtre à couches, `StretchBlt` du DC écran sur son propre
+> rectangle) : sans affinité **100 %** de ses pixels dans la copie, affinité posée **0 %**,
+> affinité retirée **100 %** à nouveau. L'exclusion est effective **sans attendre** de
+> composition ; le `DwmFlush()` conservé (~13 ms) achète une garantie là où l'alternative
+> serait un pari sur l'instant de composition, et il se paie hors de toute animation.
+
+Deux garde-fous. L'affinité est **toujours** retirée (`finally`) : une fenêtre qui
+resterait exclue serait invisible aux captures d'écran de l'utilisateur, donc
+indiagnosticable. Et sur un Windows antérieur à 10 2004, où l'appel échoue,
+`SupportsLiveCapture` retombe à faux et l'appelant reprend l'extinction — un fond faux
+étant pire qu'un clignotement, une capture refusée rend `null` et **ne remplace pas**
+l'échantillon précédent.
 
 **Confidentialité (§1.1).** La promesse de VoxLocal porte sur la voix et le texte : rien
 ne sort de la machine, rien n'est écrit sur disque. Cette copie suit la même règle — elle
@@ -1293,6 +1399,112 @@ Vérification **au pixel**, capture d'écran au-dessus d'un bureau sombre, valeu
 maquette entre parenthèses : fond de fenêtre **236** (242), carte **249** (250), champ et
 bouton **254** (253), rail creux **229** (231), onglet actif **252** (255).
 
+#### 7.10.13 Prise en main d'une fenêtre flottante — `UI/Glass/DragLift.cs` (v1.8)
+
+> **Ajout v1.8 (demande utilisateur, 28/07/2026)** : « quand je déplace une bulle,
+> j'aimerais qu'elle rétrécisse en taille afin que je puisse la déplacer plus facilement,
+> et quand je la lâche, qu'elle regrandisse de façon fluide ».
+
+La règle vaut pour les **deux** fenêtres flottantes — le badge (§7.3) et les bulles
+(§7.9.4) — parce que la contrainte est la même : ce sont des fenêtres
+`AllowsTransparency`, `Topmost`, `WS_EX_NOACTIVATE`, déplacées par `DragMove()`. Le geste
+est donc porté par une brique unique, `DragLift`, et non recopié dans les deux
+fenêtres — qui dupliquaient déjà `ReseatBackdrop`, désormais absorbé par la même brique.
+
+**1. Ce qui rétrécit est le CONTENU, jamais la fenêtre.** `DragMove()` entre dans la
+boucle modale de déplacement de Windows, qui suit la souris à partir du rectangle de la
+fenêtre au moment de l'appel : changer `Width`/`Height` en cours de boucle fait dériver
+le contenu sous le curseur. Redimensionner coûterait de surcroît une passe de layout
+complète, une reconstruction de la pile optique et une invalidation de l'image de fond
+échantillonnée — exactement le poste de coût déjà mesuré au §7.5 quand la capsule suivait
+le texte mot à mot. La réduction passe donc par un `ScaleTransform` posé sur le **plan**
+(la racine visuelle de la fenêtre), qui porte l'aura *et* le verre : ne mettre à l'échelle
+que la surface laisserait le halo à sa taille pleine, détaché de la carte.
+
+**Échelle de préhension 0,85**, ressort de morphing sur **180 ms** à la prise, **460 ms**
+au relâchement. Le dépassement du ressort est proportionnel à la course (0,15) et non à la
+cible : il culmine à ~1,002, donc rien ne déborde de la marge d'ombre.
+
+**2. L'origine de la réduction est le point de préhension.** `RenderTransformOrigin` est
+posée sur le point cliqué, normalisé aux dimensions du plan. C'est la seule origine qui
+laisse **le pixel sous le curseur là où il est** pendant toute la contraction : une
+origine fixe (0,5 – 0,9 pour une bulle, 0,5 – 0,5 pour le badge) ferait fuir la poignée
+sous la main au moment même où l'utilisateur commence à tirer. Une contraction vers un
+point intérieur envoie le rectangle strictement dans lui-même : rien ne peut sortir de la
+fenêtre, quel que soit le point saisi.
+
+**3. Les horloges de rendu s'arrêtent le temps du déplacement.** Une fenêtre à couches ne
+re-rend pas son contenu quand elle bouge — le coût d'un déplacement, c'est ce qui tourne
+*par ailleurs* : l'ondulation de silhouette de `GlassSurface` à 24 Hz (huit `StreamGeometry`
+reconstruites par image, « le poste le plus lourd du matériau », §7.10.9) et l'horloge de
+l'aura à 20 Hz avec son `BlurEffect` (§7.11.4). Aucune des deux ne raconte quoi que ce
+soit pendant un déplacement : la fenêtre bouge déjà. D'où `SetMotionSuspended(bool)` sur
+`GlassSurface` et sur `AuraLayer` — les horloges s'arrêtent, **la phase courante est
+conservée**, donc rien ne disparaît et rien n'est recalculé. Elles repartent au
+relâchement si leur état le justifie encore.
+
+**4. La repousse d'abord, le rééchantillonnage du fond APRÈS.** Le décor a changé sous la
+fenêtre : il faut rejouer le §7.10.8.
+
+> **Correction v1.8 (test terrain, second essai)** — la première version faisait
+> l'inverse. Elle éteignait la fenêtre 60 ms pour échantillonner, puis la remontait en
+> 140 ms *pendant* la repousse, en pariant que l'extinction se lirait comme le temps mort
+> du geste. Elle ne s'est pas lue ainsi : « quand je relâche et qu'elle grandit, il y a un
+> clignotement glitch ». ~200 ms d'absence sur une fenêtre `Topmost`, ça ne se déguise
+> pas. **Une extinction ne se cache pas dans une animation, elle se supprime**
+> (Annexe D 119).
+
+Depuis que le §7.10.8 sait échantillonner une fenêtre **visible**, il n'y a plus rien à
+éteindre, et le moment de la copie redevient libre. Il est placé **après** le ressort,
+sur une fenêtre posée et immobile — jamais pendant, car il faudrait alors corriger
+l'échelle pour que la copie voie la géométrie finale, ce qui *cette fois* se verrait,
+puisque plus rien n'est éteint. Le fond est de toute façon périmé depuis le début du
+déplacement : le corriger 460 ms plus tard ne se voit pas.
+
+> Ordre à ne pas intervertir : échantillonner pendant que la fenêtre est encore réduite
+> donnerait une image du fond calibrée sur une surface plus petite, ré-étirée ensuite sur
+> la surface pleine — la réfraction de bord montrerait un décor agrandi et décentré.
+
+**5. Une bulle se replie en JETON le temps du geste.** La rangée d'actions (`ActionsRow`)
+disparaît : il ne reste que la poignée, le bandeau d'état et le texte. Ce qu'on déplace
+n'est pas une carte, c'est une prise. Le badge n'a pas de boutons, la règle ne le concerne
+donc pas.
+
+Le point délicat est le **moment**, pas le repli. `SizeToContent="Height"` fait suivre la
+fenêtre : c'est un vrai redimensionnement, celui que le point 1 interdit. Il est donc joué
+**avant** l'entrée dans la boucle modale et défait **après** en être sorti — jamais
+pendant. Ainsi la boucle démarre sur un rectangle déjà replié et n'a rien à subir. La
+hauteur change par le **bas** (`Top` ne bouge pas), donc la poignée reste exactement sous
+la main. `UpdateLayout()` force la mesure sur-le-champ : sans lui elle serait différée à
+la première image, c'est-à-dire dans la boucle. Le dépliage, lui, se joue pendant
+l'extinction de 60 ms du point 4 — il ne se voit pas.
+
+**6. Le plan est mis en cache bitmap pendant tout le geste** (`CacheMode = BitmapCache`),
+et le cache ne tombe qu'à la fin du ressort de repousse. Deux animations lourdes le
+justifient, et ni l'une ni l'autre n'apparaissait dans le coût *par seconde* mesuré au
+point 3 — les horloges étaient bel et bien suspendues, c'est **l'animation d'échelle
+elle-même** qui payait :
+
+- l'`AuraLayer` porte un `BlurEffect` gaussien (rayon jusqu'à ~22, §7.11.4). Un flou n'est
+  pas une transformation : il se **recalcule à chaque échelle**, donc à chaque image de la
+  réduction comme de la repousse ;
+- `Materialize(320)` anime `Refraction`, qui est `AffectsRender` — chacune de ses images
+  reconstruit les huit `StreamGeometry` de `GlassSurface.OnRender`, pile pendant que le
+  ressort tourne.
+
+D'où deux mesures conjointes : le cache, et **pas de `Materialize` sur le chemin du
+relâchement** (`Reseat(materialize: false)`). La réfraction n'a de toute façon pas bougé —
+seule l'image de fond a changé, et `RefreshBackdrop` l'affiche en une passe ; le fondu
+d'opacité suffit à faire lire « le verre se repose ». Contrepartie assumée du cache : le
+contenu est rastérisé à l'échelle 1 puis réduit, donc légèrement adouci pendant le geste.
+Un texte qu'on déplace ne se lit pas.
+
+**7. Mouvement réduit** (`ClientAreaAnimation` = false, ou `appearance.glassEffects` à
+`Jamais`) : **aucune réduction du tout**. Une réduction qui saute d'un coup à 0,85 puis
+revient d'un coup à 1 est plus violente que pas de réduction — la règle 11.5 retire les
+propriétés élastiques, elle n'autorise pas à les remplacer par des créneaux. La suspension
+des horloges (point 3), elle, s'applique dans tous les cas : elle n'est pas décorative.
+
 ---
 
 ### 7.11 Aura d'énergie — la couche vivante
@@ -1360,6 +1572,45 @@ Seuls le succès et l'erreur en sortent, parce qu'ils interrompent le flux.
   badge (§7.6).
 - **Repos** : **rien**. Aucune horloge, aucun rendu (règle 12.4).
 
+**Deux roues : ce que la machine fait, et à qui l'on parle.** Les points ci-dessus
+décrivent l'**étape**, et ils la décrivent par la vitesse et l'intensité, jamais par la
+teinte — c'est la règle de ce paragraphe depuis l'origine (la pastille, le texte et le
+vumètre disent déjà l'état, règle 7.6). Une seule information échappe à cette règle,
+parce qu'elle ne se lit **nulle part ailleurs** : s'agit-il d'une dictée, ou d'une
+instruction adressée à l'IA ? Les deux raccourcis du §6.7 ouvrent le même micro,
+affichent le même badge et suivent la même machine à états ; entre « je dicte un
+paragraphe » et « je commande une retouche », l'écran montrait exactement la même chose
+jusqu'à l'appel réseau — deux à trois secondes plus tard (Annexe D 121).
+
+D'où **deux roues de teintes**, et un seul commutateur :
+
+| Roue | Quand | Ce qu'elle dit |
+|---|---|---|
+| `Spectrum` — violet → bleu → vert → orange → rose | dictée ordinaire, décodage local | on transcrit |
+| `SpectrumAction` — terre cuite → orange → ambre → or | instruction dictée (§7.12, §7.13, §7.14) et attente réseau | on parle à l'IA |
+
+La roue d'action est **volontairement resserrée** sur un arc chaud d'environ 40° de
+teinte. C'est le contraste avec le spectre entier qui porte l'information, pas la
+richesse de la roue : elle tourne encore — un arc, pas un aplat, sinon la rotation se
+paierait pour rien — mais on ne peut pas la confondre du coin de l'œil, et c'est tout ce
+qu'on lui demande.
+
+Le commutateur est `TranscriptionSession.IsInstruction`, c'est-à-dire l'inverse
+d'`addToHistory` — le drapeau posé au §7.12.3 pour tenir les consignes hors de
+l'historique, et sur lequel le §7.15 branche déjà sa garde de correction automatique.
+Les trois usages disent la même chose et doivent le rester : **une dictée qui ne va pas
+dans l'historique est une phrase adressée à la machine, pas au document.** Les réponses
+MCP du lot 14 en sont bien exclues (`addToHistory: true`), et c'est le bon verdict —
+répondre à la question d'un agent, c'est dicter une vraie phrase, pas piloter une
+retouche.
+
+Et parce que la couleur ne porte **jamais** seule (règle 7.6), le badge annonce
+« **Dites l'instruction…** » là où une dictée annonce « À l'écoute… ». C'est le seul
+moment de la séquence où le libellé ne disait pas déjà la nature de ce qui se passe :
+partout ailleurs le bandeau de la bulle (« DITES LA MODIFICATION… », « CONFIRMER · … »)
+ou le libellé d'activité (« Retouche… ») portent l'information et le halo ne fait que la
+doubler — ce qui doit rester vrai quand `appearance.aura` est sur « Jamais ».
+
 **Coût, mesuré par A/B sur le réglage `appearance.aura`** — la comparaison
 repos ↔ écoute ne veut rien dire, le décodage partiel la domine et la variance est
 énorme. À conditions égales : écoute **sans** aura 516 ms de CPU sur 6 s, **avec**
@@ -1378,6 +1629,17 @@ l'écran. Le coût (~4 % d'un cœur par couche animée) impose une règle : **se
 la plus récente respire**. Les précédentes gardent leur halo, figé à 0,16, et se
 réveillent au survol (0,78). C'est aussi juste visuellement — c'est celle qui vient
 d'arriver qu'on regarde. Quand la plus récente se ferme, la suivante reprend le relais.
+
+> **Divergence relevée le 28/07/2026, non corrigée** (Annexe D 116). « Figé à 0,16 » est
+> tenu pour l'**intensité**, pas pour le **mouvement** : les deux horloges d'une bulle ne
+> s'arrêtent jamais au repos. `GlassSurface.OnPulse` ne se coupe que si `Wobble < 0,03`
+> **et** `AuraEnergy < 0,01` ; `AuraLayer.OnTick`, que si `Energy < 0,005`. Une bulle au
+> repos vaut 0,44 ou 0,16 : les deux seuils restent hors d'atteinte, et cinq bulles
+> ouvertes font tourner dix horloges en continu (20 Hz + 24 Hz chacune). L'écart assumé du
+> §7.10.1 — « ces surfaces sont statiques et n'invalident rien au repos » — décrit
+> l'intention, pas le code. La primitive du correctif existe (`SetMotionSuspended`,
+> §7.10.13) ; reste à la brancher sur `SetLiving(false)` **après** la fin de la transition
+> d'énergie, et à la relâcher au survol.
 
 #### 7.11.4 Rendu — deux couches, toujours pilotées ensemble
 
@@ -1567,6 +1829,16 @@ Sonnet 5 / Opus 5 / Haiku 4.5. Les appels sont facturés sur la clé de l'utilis
   couvre le raisonnement ET la réponse** : c'est pourquoi il a dû doubler en même temps
   que le passage au thinking adaptatif.
 
+> **Amendement v1.8 (lot 22, §7.16).** Le modèle et l'effort ne sont plus fixes : ils
+> viennent du **cran de puissance** que la molette déplace. `effort: medium` reste le
+> défaut — c'est le cran 3, et la non-régression du lot. Trois conséquences sur ce
+> paragraphe : le cran 1 (Haiku 4.5) **omet** le champ `effort` et n'a donc **pas** de
+> thinking adaptatif, ce qui le place *en dessous* de la configuration invalidée par le
+> test terrain ci-dessus — son libellé l'annonce (§7.16.2) ; `max_tokens` **suit
+> l'effort** (16384 au cran 5, puisque le plafond couvre le raisonnement) ; et le test
+> `stop_reason == "max_tokens"` passe **avant** la lecture du schéma, faute de quoi une
+> troncature se diagnostiquait « schéma non respecté » (Annexe D 124).
+
 **Le prompt système doit distinguer le rôle du contenu.** Défaut vu au premier essai
 réel : l'instruction « améliore mon message **tel un** senior prompt engineer » a
 produit un texte *commençant par* « En tant que senior prompt engineer… ». Le modèle
@@ -1658,7 +1930,7 @@ franchise supplémentaires :
 `ConsoleWindowClass` (conhost, `cmd`, PowerShell classique) et
 `CASCADIA_HOSTING_WINDOW_CLASS` (Windows Terminal). La règle est **structurelle, pas
 optionnelle** : on synthétise une frappe réelle, et `Ctrl+C` dans un terminal
-**interrompt le processus en cours** (§7.13.7, piège n° 2). Le raccourci se contente
+**interrompt le processus en cours** (§7.13.8, piège n° 2). Le raccourci se contente
 alors d'une notification et ne touche à rien.
 
 > **Correction (analyse d'implémentation, 26/07/2026)** — le plan `docs/PLAN-18-RETOUCHE-SELECTION.md`
@@ -1693,14 +1965,22 @@ l'interface, badge et bulles compris.
 3. **Attendre le relâchement des modificateurs** (§8.5) avant d'envoyer `Ctrl+C`. Au
    moment du déclenchement, les touches du raccourci sont **encore physiquement
    enfoncées** : avec le défaut `Ctrl + Alt + ²`, une frappe envoyée immédiatement
-   arriverait en `Ctrl+Alt+C` dans l'application cible (§7.13.7, piège n° 3).
+   arriverait en `Ctrl+Alt+C` dans l'application cible (§7.13.8, piège n° 3).
 4. Envoyer `Ctrl+C` par `SendInput`.
 5. Sonder `GetClipboardSequenceNumber()` toutes les **50 ms**, plafond **600 ms**.
    - **Séquence inchangée** ⇒ rien n'était sélectionné : on s'arrête, notification, le
      presse-papiers **n'a pas bougé**, aucune requête réseau.
    - **Séquence changée** ⇒ lire le texte, puis **restaurer immédiatement** le
      presse-papiers (si `behavior.preserveClipboard`). Un contenu copié qui n'est pas du
-     texte (un fichier, une image) est traité comme « rien n'était sélectionné ».
+     texte (un fichier, une image) rend `NonTextual`.
+
+> **Correction du 28/07/2026 (relecture, Annexe D 131).** Ce dernier cas était rendu comme
+> `NothingSelected`, ce qui était sans conséquence tant que les deux menaient au même refus.
+> Le mode question (§7.13.7) a rendu la distinction structurante : une copie non textuelle
+> signifie que l'utilisateur a **désigné quelque chose** — sa demande porte dessus, et son
+> presse-papiers vient d'être écrasé sans être restaurable (§8.4). Ouvrir le micro pour une
+> question y serait un contresens. Deux issues indiscernables cessent de l'être dès qu'une
+> troisième branche apparaît en aval.
 6. **Borner la sélection** à `selectionRewrite.maxCharacters` (défaut **20 000**) :
    au-delà on **prévient** et on s'arrête — jamais de troncature silencieuse, qui
    remplacerait un courriel par sa moitié retouchée.
@@ -1838,7 +2118,118 @@ avant d'injecter (§7.9.1). Ici la remise dégrade en cascade : injection, sinon
 note, sinon presse-papiers + notification. Il n'entre pas dans l'historique : ce n'est
 pas une transcription, mais la transformation d'un texte qui existait déjà ailleurs.
 
-#### 7.13.7 Pièges
+#### 7.13.7 Sans sélection : poser une question
+
+*Ajouté le 28/07/2026 (demande utilisateur, Annexe D 130).*
+
+Jusqu'ici, presser le raccourci sans rien avoir sélectionné donnait un refus :
+« Aucun texte sélectionné », 2,2 s sur le badge. Correct — la fonctionnalité s'appelle
+« retouche de **la sélection** » — mais l'utilisateur qui presse ce raccourci a en tête
+« je parle à l'IA », pas « je désigne un texte ». Le refus se lit alors comme une panne.
+
+**Le geste sans sélection devient donc une QUESTION**, derrière le réglage
+`selectionRewrite.askWhenNoSelection`, **décoché par défaut**. Le défaut n'est pas de la
+timidité de principe : sans lui, un appui par mégarde ouvre le micro et part sur le
+réseau, là où il ne coûtait qu'un refus. Le consentement se demande pour le geste qui
+**envoie**, jamais pour celui qui refuse — c'est l'argument qui donne déjà au §7.15 un
+consentement distinct de celui du §7.12.
+
+Le parcours réutilise celui du §7.13.4 en n'en changeant que deux points :
+
+| Étape | Retouche (§7.13.4) | Question |
+|---|---|---|
+| Capture | la sélection, sentinelle du §7.13.3 | **rien** — `NothingSelected` est le déclencheur |
+| Dictée | « dites la modification » | « dites la question » — mêmes 12 s de silence initial, même `addToHistory: false`, donc même roue d'action au badge (§7.11.3) |
+| Appel | `RewriteAsync(texte, instruction)` | `AskAsync(question)` |
+| Badge | « Retouche… » | « Question… » |
+| Remise | cascade injection → bulle → presse-papiers | **bulle, toujours** |
+
+**La remise n'est pas un choix.** La cascade du §7.13.4 arbitre un *remplacement* ; une
+réponse n'a rien à remplacer, il n'y avait pas de sélection. L'injecter la collerait à
+l'endroit du curseur, c'est-à-dire au milieu de ce que l'utilisateur était en train
+d'écrire. `AskAsync` rend donc toujours `AiOutputKind.Draft`, et la bulle porte
+**« RÉPONSE DE L'IA »** — ni « RETOUCHÉ », ni « RÉDIGÉ PAR IA », qui annonceraient tous
+deux un travail sur un original qui n'a jamais existé (même exigence qu'à l'Annexe D 110 :
+ce bandeau est le seul endroit qui dise d'où vient ce texte).
+
+**Le prompt est DÉDIÉ**, et pour la raison exacte du lot 21 : celui du §7.12 est bâti
+autour d'un TEXTE et d'une INSTRUCTION qui porte dessus. Sans texte, ses règles deviennent
+bancales (« conserve la langue du texte », « conserve le registre de l'auteur ») ou vides
+(le bloc anti-injection protège d'une donnée qui n'existe pas). Une règle juste pour un
+contexte, appliquée à un autre, obéie à la lettre et absurde en pratique — c'est
+littéralement le défaut mesuré à l'Annexe D 108.
+
+Une contrainte du prompt n'est pas cosmétique et vient de l'architecture : **le modèle ne
+peut pas demander de précision.** La réponse s'affiche dans une bulle, qui ne prend jamais
+le focus clavier (§7.9.3) — une question en retour serait un cul-de-sac que l'utilisateur
+ne pourrait même pas refermer. Il lui est donc demandé de trancher sur la lecture la plus
+probable, toujours. S'y ajoutent : texte **brut** (il finira collé dans un champ
+quelconque), longueur **proportionnée**, et la tolérance aux mots mal transcrits — la
+question sort d'un moteur de reconnaissance vocale, pas d'un clavier.
+
+**La bascule est une fonction PURE**, `SelectionCaptureResult.ShouldAskInstead(status,
+askWhenNoSelection)` — même leçon qu'au §7.15 avec `ShouldAutoCorrect` : ce qui décide
+qu'un micro s'ouvre et qu'un texte part sur le réseau ne vit pas au milieu d'une méthode
+asynchrone où aucun test ne peut s'y accrocher. **Un seul statut la franchit**,
+`NothingSelected`. `NonTextual` en est exclu (§7.13.3), et les autres décrivent un
+empêchement, pas une intention.
+
+Deux limites assumées, à connaître avant de les prendre pour des défauts :
+
+- **Dans un terminal, le mode question ne se déclenche pas.** La garde du §7.13.2 refuse
+  la capture *avant* tout `Ctrl+C`, donc avant qu'on puisse savoir si quelque chose était
+  sélectionné. Une question n'aurait pourtant besoin d'aucun presse-papiers, et une
+  retouche de sélection y est de toute façon impossible : le geste pourrait donc y basculer
+  sans risque. Non fait — la garde reste la plus simple des deux, et elle échoue du bon
+  côté.
+- **Le badge annonce « Dites l'instruction… », pas « Dites votre question… »**, parce que
+  le libellé se déduit d'`IsInstruction` (§7.11.3), un booléen qui ne distingue pas les
+  deux usages. Un libellé plus précis demanderait un état mutable porté par le badge d'un
+  appel à l'autre, avec le risque exact que l'Annexe D 121 vient de corriger : un drapeau
+  posé pour une session et lu pour la suivante.
+
+##### La latence d'une question, et ce qui la détermine vraiment
+
+Mesuré le 28/07 sur trois crans, même question (Annexe D 133) :
+
+| Cran | Durée | Jetons sortie | dont raisonnement | Réponse |
+|---|---|---|---|---|
+| 1 — Haiku | 2,4 s | 107 | — | 355 car. |
+| 3 — Sonnet · moyen | 7,1 s | 381 | **0** | 920 car. |
+| 5 — Opus · élevé | 12,1 s | 616 | **30** | 1422 car. |
+
+Le chiffre qui compte n'est pas dans le tableau, il est dans la division : **45, 54 et 51
+jetons par seconde**. Les trois modèles produisent au même débit. **La durée est donc
+entièrement prédite par le nombre de jetons écrits**, et par rien d'autre — le cran ne rend
+pas la réponse plus lente à produire, il la rend **plus longue**.
+
+D'où la règle de méthode : *sur une chaîne à débit constant, toute question de latence est
+une question de volume, et se traite là où le volume est décidé* — ici, le prompt. Sa
+consigne de longueur était qualitative (« proportionnée », « pas un exposé ») et rendait
+1422 caractères pour une question de 85, en tenant de moins en moins à mesure que le modèle
+est capable. Une consigne qualitative ne borne rien : elle est remplacée par un **budget
+chiffré** — une à trois phrases, deux échappatoires nommées (l'utilisateur demande de
+développer ; une réponse courte serait fausse). Le cran achète alors le **jugement**, pas le
+volume, ce qui est ce qu'on attend d'une échelle de puissance.
+
+**Le raisonnement, lui, ne joue aucun rôle sur une question** : 0 jeton au cran 3, 30 au
+cran 5, alors que l'adaptatif était demandé — le modèle a le droit de penser et décline.
+`AiPower.ThinksAt` (coupé sous le cran 3) reste donc en place comme **garde-fou** — le bas
+de l'échelle ne paiera jamais une pensée, même si un futur modèle devient zélé — et non
+comme correctif de latence, ce qu'une première version de ce paragraphe affirmait à tort
+(Annexe D 132). La retouche garde l'adaptatif à tous les crans, et là le modèle pense pour
+de bon (73 jetons au cran 4, 185 au cran 5) : l'asymétrie entre les deux prompts est
+mesurée, pas supposée.
+
+Le reste est inchangé et le reste volontairement : même clé, même service, même échelle de
+puissance à la molette (§7.16), même journalisation (longueurs, modèle, cran, durée —
+jamais la question ni la réponse, §13). S'y ajoutent depuis la même mesure les **jetons de
+raisonnement** (`Usage.OutputTokensDetails.ThinkingTokens`), sur la question comme sur la
+retouche : un compte, jamais le contenu. Sans eux, un appel de 11 s rendant douze jetons de
+réponse reste indiagnostiquable — rien ne distingue « le modèle a pensé » de « le service a
+mis longtemps », et c'est l'angle mort de l'Annexe D 113 transposé du statut à la durée.
+
+#### 7.13.8 Pièges
 
 1. **`Ctrl+C` sans sélection ne vide pas le presse-papiers.** *Symptôme :* on retouche le
    texte copié une heure plus tôt et on l'écrase par-dessus la sélection supposée.
@@ -2391,6 +2782,15 @@ Cinq conditions, toutes nécessaires (`AiRewriteService.ShouldAutoCorrect`, fonc
 | **`_addToHistory`** | LE discriminant : les dictées d'**instruction** ne sont pas des transcriptions |
 | texte ≥ 15 caractères | « oui », « ok », « ferme la fenêtre » n'ont rien à gagner d'un aller-retour |
 
+> **Amendement v1.8 (lot 22, §7.16).** La correction automatique **ne suit pas** la molette
+> de puissance : elle garde `ai.autoCorrectModel` (Haiku 4.5) et son effort en dur. La
+> raison est chiffrée — elle tourne à chaque dictée, et sa latence médiane mesurée
+> (1 229 ms, Annexe D 114) tient précisément parce qu'elle est sur le modèle le moins cher.
+> L'emporter avec le cran renchérirait et ralentirait **toutes** les dictées à l'insu de
+> l'utilisateur, pour un mode dont le §7.15.6 dit que le risque est le modèle *zélé*, pas
+> le modèle *faible*. La frontière est ancrée par un test (`AiPower.Apply` n'écrit que
+> `Model` et `Effort`), pas par cette phrase.
+
 La quatrième est la moins évidente et la plus importante. `DictationBroker` (lots
 14/17/18/19) fait passer par la **même session** les instructions de retouche (« mets ça
 au passé »), les instructions d'action et les réponses à un `ask_user`. Les corriger
@@ -2542,6 +2942,328 @@ un micro et des mains. Le protocole détaillé vit dans
   l'hallucination de `modified_beam_search` (issue k2-fsa n° 3267).
 - **LLM local** pour corriger hors ligne : un second modèle résident contredirait le budget
   mémoire (§3) ; à réexaminer si un modèle < 1 Go s'avère un jour suffisant.
+
+---
+
+### 7.16 Puissance de l'IA à la molette (lot 22)
+
+Jusqu'ici, arbitrer la qualité contre le coût et la latence demandait d'ouvrir les
+Paramètres et de dérouler une liste de modèles — et l'**effort de raisonnement**, lui,
+n'était pas réglable du tout : il était codé en dur par point d'appel (`Effort.Medium` +
+thinking adaptatif pour la retouche, `Effort.Low` + thinking coupé pour la correction et le
+test de clé). Le lot 22 met ce cadran **sous la main** : la molette, en survolant une bulle
+de note ou le badge, monte ou descend une **échelle de puissance à cinq crans**, et un
+indicateur dit en permanence où l'on se situe.
+
+#### 7.16.1 Un réglage GLOBAL, et pourquoi
+
+Le cran vaut pour **les trois usages qui appellent `RewriteAsync`** : le bouton ✨ IA d'une
+bulle (§7.12), la retouche de la sélection au raccourci (§7.13) et « Tester la clé ».
+
+C'est délibéré, et c'est le §7.13 qui l'impose : ce chemin s'exerce depuis **n'importe
+quelle application**, sans aucune interface où se régler. Un cran propre à chaque bulle
+l'aurait laissé sur le réglage global, c'est-à-dire sur un réglage que rien n'exposait. Une
+molette qui règle « cette bulle-ci » ne peut pas servir un raccourci global.
+
+Il ne vaut **pas** pour la correction automatique des dictées (§7.15), qui garde
+`ai.autoCorrectModel`. Elle tourne à **chaque** dictée : sa latence médiane mesurée
+(1 229 ms, Annexe D 114) tient précisément parce qu'elle est sur Haiku, et l'emporter avec
+la molette renchérirait et ralentirait toutes les dictées à l'insu de l'utilisateur. La
+frontière est ancrée par un test, pas par cette phrase.
+
+#### 7.16.2 L'échelle
+
+| cran | modèle | effort envoyé | thinking | `max_tokens` | plancher de délai |
+|---|---|---|---|---|---|
+| 5 | `claude-opus-5` | `high` | adaptatif | 16384 | 90 s |
+| 4 | `claude-opus-5` | `medium` | adaptatif | 8192 | 60 s |
+| **3** | `claude-sonnet-5` | `medium` | adaptatif | 8192 | — |
+| 2 | `claude-sonnet-5` | `low` | adaptatif | 8192 | — |
+| 1 | `claude-haiku-4-5` | **aucun — champ omis** | aucun | 8192 | — |
+
+**Le cran 3 est le comportement d'avant le lot 22, au bit près.** C'est la propriété
+structurante, et elle est gratuite : un `settings.json` d'avant ce lot n'a pas de champ
+`ai.effort`, il vaut donc `medium`, et la requête produite est identique. Une échelle qui
+déplacerait silencieusement le comportement par défaut de tout le parc à la mise à jour
+serait pire que pas d'échelle du tout.
+
+**Le cran 1 est honnêtement dégradé, et son libellé le dit.** Sur `claude-haiku-4-5`, l'API
+**refuse** `effort` (Annexe D 113) : ni effort, ni thinking adaptatif. Or le test terrain du
+26/07 (§7.12.4) a mesuré qu'à effort *faible* — configuration **supérieure** à celle-ci —
+« améliore mon message tel un senior prompt engineer » produisait une **compression, plus
+floue que l'original**. Le cran existe parce que le bout bon marché de l'échelle a un usage
+réel (corriger des fautes, traduire), mais il s'annonce « corrections mécaniques, pas de
+réécriture » plutôt que « le plus rapide ». Le §7.16.10 le mesure avant publication.
+
+#### 7.16.3 Le modèle de données : le cran est DÉDUIT, jamais stocké
+
+`ai.model` et `ai.effort` restent la seule vérité ; le cran est une **dérivation pure**
+(`Services/AiPower.cs`). Un champ `ai.powerLevel` aurait été une seconde source de vérité :
+il se serait périmé dès qu'un autre chemin aurait touché le modèle, et `Sanitize` aurait dû
+arbitrer entre deux champs décrivant la même chose — sans arbitrage correct possible
+(Annexe D 122). L'invariant `LevelOf(Rung(n)) == n` est ce qui rend la déduction sûre.
+
+**L'échelle est un CHEMIN, pas une CAGE.** `Sanitize` borne le *vocabulaire* de l'effort
+(`low|medium|high` ; `xhigh`/`max` rabattus sur `high`) ; il ne ramène pas la paire sur un
+cran. Une combinaison écrite à la main (`opus + low`) reste légitime et servie telle quelle.
+L'indicateur montre alors le cran le plus **proche** — à égalité, le plus **bas**, on ne
+surclasse jamais silencieusement la dépense sur la clé de l'utilisateur — et l'info-bulle
+nomme la **paire réelle**, pas le libellé du cran.
+
+`EffortFor(model, effort)` replie `SupportsEffort` : la garde du §7.15.6 devient impossible
+à contourner, même avec un `settings.json` qui associerait Haiku à un effort élevé.
+
+#### 7.16.4 Le geste
+
+**Le geste est `Ctrl` + `Alt` + molette, et il vaut PARTOUT** — un hook souris bas niveau
+(`Core/WheelHook.cs`, `WH_MOUSE_LL`) le capte quelle que soit l'application au premier plan.
+Les fenêtres de VoxLocal gardent le même geste en `PreviewMouseWheel` (avant `NoteScroll`,
+qui consomme la molette *même en butée*) : c'est le **repli** quand le hook est coupé.
+
+> **Correction v1.8 (test terrain du 28/07/2026).** La première version ne branchait le
+> geste que sur les fenêtres de VoxLocal, en écartant explicitement le hook global comme
+> « hostile ». À l'usage, cela le rendait presque inatteignable : la molette n'atteint que
+> les fenêtres de son propre processus, or le badge est masqué au repos (§7.16.5) et une
+> bulle n'existe que si une dictée en a produit une. *« Ça s'active que quand je hover sur
+> la bulle. »* Le hook est donc installé — mais le choix de la combinaison change avec lui.
+
+**Pourquoi `Ctrl` + `Alt` et pas `Ctrl` seul.** Un hook qui capte la molette doit
+**consommer** l'événement, sans quoi l'application dessous défile ou zoome pendant qu'on
+règle la puissance. Or `Ctrl` + molette est le zoom dans à peu près tout — navigateurs,
+éditeurs, Explorateur, lecteurs PDF : le confisquer globalement coûterait un geste
+fondamental du système, en permanence, pour un réglage qu'on touche quelques fois par jour.
+`Ctrl` + `Alt` n'est presque jamais lié, et appartient déjà à la famille des raccourcis du
+projet (`Ctrl + ²` pour la dictée, `Ctrl + Alt + ²` pour la retouche de sélection, §6.7).
+
+**Deux garde-fous, parce qu'un hook global reste une confiscation** :
+
+- `ai.powerWheelGlobal` (Paramètres → IA, **actif par défaut** — ce geste n'envoie rien,
+  contrairement aux réglages du §7.12). Décoché, seules les fenêtres de VoxLocal répondent.
+- Le hook ne consomme l'événement **que si la retouche IA est réellement utilisable**
+  (§7.12.1). Sur une installation sans clé, `Ctrl + Alt + molette` repart intact vers
+  l'application dessous : rien n'est confisqué à qui n'a rien demandé.
+
+**Le callback est appelé pour CHAQUE mouvement de souris du bureau**, pas seulement pour
+les touches — c'est la différence avec le hook d'Échap (§6.6), et elle est structurante. Le
+test le moins cher vient donc en premier (le message), le prédicat de disponibilité en
+dernier, et le corps se réduit à un `PostMessage` vers la fenêtre message-only de
+`HotkeyManager` (§6.6 : référence forte au délégué, `CallNextHookEx` sur tout le reste).
+Contrairement au hook d'Échap, celui-ci vit toute la session : le geste doit valoir à tout
+instant, pas seulement pendant une dictée.
+
+> **Correction v1.8 (test terrain du 28/07/2026).** La première version arbitrait dans
+> l'**espace**, sur la doctrine du §7.9.4 : le texte gardait la molette, le reste de la
+> carte réglait la puissance. Elle fonctionnait, et elle a été rejetée à l'usage pour deux
+> raisons liées. La même molette faisait **deux choses selon le pixel survolé** — un geste
+> dont le sens dépend d'une frontière invisible. Et surtout, elle **exigeait un indicateur
+> permanent** dans le bandeau de chaque bulle pour être devinable : c'est ce que
+> l'arbitrage spatial coûte, une affordance résidente dans une fenêtre dont le contenu est
+> un texte à lire. Le modificateur supprime les deux d'un coup — le geste est explicite,
+> **identique sur les deux fenêtres**, la molette nue redevient partout le défilement, et
+> l'indicateur peut quitter la bulle pour vivre le temps du geste (§7.16.5). L'argument
+> « `Ctrl+molette` est indécouvrable » reste vrai, et c'est le pas-à-pas des Paramètres qui
+> y répond : il est le contrôle canonique, la molette n'est qu'un accélérateur.
+
+Trois décisions, dans l'ordre du code — et l'ordre est la conception :
+
+1. **disponibilité d'abord**, avant toute consommation de l'événement — sans clé ni
+   consentement, le geste est **muet et laisse passer** : la note défile comme avant, et
+   rien n'annonce une fonctionnalité en ligne que l'installation n'a pas demandée (§7.12.1) ;
+2. **les deux modificateurs ensuite**, avant tout effet ; le badge applique la même règle
+   bien que rien n'y défile, et le hook global la même encore — un modificateur qui ne
+   vaudrait qu'à un endroit ne serait pas un modificateur, ce serait un piège ;
+3. **refus journalisé** quand la bulle travaille (`IsBusy`, édition, proposition d'action en
+   attente) — même motif que `BeginEdit` : un geste sans effet est indiscernable d'une
+   panne. Une ligne par **épisode** d'occupation, pas une par encoche.
+
+**L'accumulation des deltas est une fonction pure** (`UI/Glass/WheelNotch.cs`). Une souris à
+crans envoie ±120 par encoche, mais un pavé tactile de précision envoie une rafale de
+deltas partiels (8 à 40) plus une traîne d'inertie : un `if (e.Delta > 0) cran++` ferait
+traverser les cinq crans d'un seul geste — l'utilisateur croirait avoir monté d'un cran, la
+facture verrait autre chose. Un reste vieux de plus de 500 ms est jeté (paramètre
+`reprise`, décidé sur `e.Timestamp` pour que la fonction reste pure).
+
+Tous les crans d'une rafale sont appliqués **d'un coup** : un toast, une écriture, une
+ligne de journal.
+
+#### 7.16.5 La bulle DÉDIÉE à la puissance
+
+**L'indicateur ne vit dans aucune fenêtre existante — il a la sienne**, `PowerHudWindow` :
+une capsule de verre qui apparaît **près du curseur** au premier cran, porte la jauge, le
+`n/5` et le libellé du cran, et se retire 1,6 s après la dernière encoche. C'est l'idiome
+de l'incrustation de volume.
+
+> **Correction v1.8 (demande utilisateur du 28/07/2026).** La première version posait une
+> jauge **permanente** dans le bandeau de métadonnées de chaque bulle de note. Elle était
+> le prix de l'arbitrage spatial (§7.16.4) : sans elle, rien n'annonçait le geste. Verdict
+> à l'usage : *« je ne suis pas fan de montrer la jauge des bulles de message »*. Le
+> diagnostic tient en une phrase — **une bulle de note porte un texte à lire**, et un
+> indicateur résident y ajoute du mobilier pour une valeur qui ne change qu'au moment où on
+> la règle. Le passage à `Ctrl + molette` a supprimé le besoin d'affordance résidente ;
+> l'indicateur a donc pu partir dans sa propre fenêtre, où il ne coûte plus rien au repos.
+
+Trois propriétés structurantes :
+
+- **Elle est SURVOLABLE, et le survol la retient** (demande utilisateur du 28/07). On lâche
+  `Ctrl` + `Alt` pour lire ce qu'on vient de choisir, et jusque-là elle s'effaçait pendant
+  qu'on la lisait. Corollaire non négociable : **elle prend alors la molette à son compte**
+  (`OnWheel`). La première version portait `IsHitTestVisible="False"` pour qu'elle n'avale
+  pas l'encoche suivante — ce qui la rendait du même coup insurvolable. Le correctif n'est
+  pas de la rendre inerte mais de lui **apprendre le geste** : une surface qui répond à la
+  molette ne peut pas l'avaler, et régler la puissance en pointant l'indicateur de
+  puissance est d'ailleurs le geste le plus évident qui soit. Sans cela, une fenêtre
+  survolable posée au-dessus de tout priverait de molette la bulle qu'elle recouvre, et le
+  repli du §7.16.4 (hook global coupé) cesserait de fonctionner.
+- **Elle naît SOUS le curseur, jamais dessous** — décalage de 26 unités. Née survolée, elle
+  ne repartirait plus tant que la souris n'a pas bougé. Près du bas de l'écran, où le
+  bornage la ramènerait sur le curseur, elle bascule **au-dessus** : l'invariant est
+  préservé au lieu de dépendre de l'endroit du geste.
+- **Une seule instance, partagée, créée à la demande.** En créer une par geste paierait un
+  HWND, un échantillon GDI du fond et une pile optique à chaque encoche ; deux instances se
+  superposeraient sur un geste rapide. Elle ne se **déplace pas** une fois visible — suivre
+  le curseur la ferait papillonner et périmerait l'échantillon de fond à chaque cran.
+- **Aucune aura.** Un halo est une horloge à 20 Hz ; cette fenêtre vit 1,6 s pour dire un
+  nombre (règle 12.4 — rien ne s'anime hors action).
+
+**Le badge n'affiche donc rien de plus**, et c'est ce qui rend le geste gratuit chez lui :
+sa largeur ne change pas, or c'est le redimensionnement qui est le poste de coût nº 1 du
+§7.5. Il ne fallait surtout pas passer par `ShowActivity` / `FlashActivity` — trois pièges
+vérifiables dans `BadgeWindow` : `RenderActivity` vide `HeadRun`/`AccumRun` (il
+**effacerait le transcript à l'écran**) ; `ShowActivity` mémorise `_activityLabel` même
+sous dictée et `HandleState` le **restaure** au retour à `Idle` (un « Puissance 4/5 »
+survivrait à la dictée et se rallumerait après) ; `ClearActivity` **masque le badge**.
+
+`_hideTimer` se **prolonge**, jamais ne s'**arme** : il n'est démarré que dans la branche
+`Idle` de `HandleState`, et le lancer ici masquerait le badge en pleine dictée.
+
+Pendant une dictée le geste est **refusé et journalisé** : le badge appartient alors au
+transcript.
+
+> **Limite assumée.** Au repos, `HideBadge` pose `Visibility.Hidden`, et une fenêtre masquée
+> ne reçoit aucune entrée souris. Le geste n'existe donc sur le badge que lorsqu'il est
+> **déjà à l'écran** (dictée, appel en cours, message d'erreur, maintien après injection).
+> Le rallumer exigerait un hook souris global, qui intercepterait toute molette du bureau —
+> hors de question. Le badge est une surface de bonus ; **la bulle et les Paramètres sont
+> les surfaces réelles.** Par construction, la molette ne passe pas non plus pendant un
+> `DragMove()` ni un `DoDragDrop` : ce sont des boucles modales Windows et OLE.
+
+#### 7.16.6 L'indicateur
+
+`UI/Controls/PowerMeter.cs`, calqué sur `LevelMeter` : une **capsule qui se remplit** avec
+le cran, pleine au cran 5. Aucune allocation au rendu (§7.5), brosses figées, capsule et non
+rond (§7.10.3). Le dégradé violet → bleu est **partagé** avec le vumètre
+(`GlassTheme.EnergyFill`) pour que les deux ne puissent pas diverger.
+
+> **Correction v1.8 (choix utilisateur du 28/07/2026).** La première version dessinait
+> **cinq barres** de hauteur croissante dont N allumées — l'idiome de la force d'un signal,
+> retenu au motif que cinq crans sont cinq choses et non une fraction. À l'écran, l'escalier
+> se lisait comme un objet composite là où le geste, lui, est continu. La lecture discrète
+> n'est pas perdue : elle est portée par le « n/5 » et par le libellé du cran, qui
+> accompagnent toujours la jauge — la règle 7.6 est tenue par le texte, pas par la forme.
+> Le cran 1 remplit un cinquième et non zéro : l'échelle commence à 1, et un cran bas doit
+> se voir comme *un peu* de puissance, pas comme une jauge éteinte.
+
+**La teinte ne varie PAS avec le cran.** Une rampe vert → rouge lirait « danger » sur le
+cran 5, qui est justement le bon quand on le demande ; la règle 7.6 veut que la couleur ne
+porte jamais l'information seule, et le §7.10.11 veut le matériau achromatique — seule la
+lumière derrière lui change. **Le signal est le REMPLISSAGE.**
+
+**Une transition ponctuelle, jamais entretenue.** Le remplissage court en 220 ms sur un
+changement de cran — c'est le geste qui le déclenche, donc c'est une action (règle 12.4), et
+c'est ce qui fait que la jauge se remplit *sous la molette* au lieu de sauter. En mouvement
+réduit elle est **supprimée**, pas remplacée par un créneau (règle 11.5). Rien ne tourne
+entre deux gestes : sous une bulle au repos, deux horloges tournent déjà sans jamais
+s'arrêter (Annexe D 116, constat non corrigé), et une troisième pour décrire une valeur qui
+ne bouge pas serait indéfendable.
+
+**Il n'apparaît que dans deux endroits** : la bulle dédiée du §7.16.5, le temps du geste, et
+le pas-à-pas de Paramètres → IA, où il double la valeur numérique. **Jamais** dans une bulle
+de note ni dans le badge — un test de fumée épingle cette absence, sans quoi un refactor
+futur pourrait la réintroduire « pour la découvrabilité » sans voir qu'elle a été retirée
+exprès.
+
+#### 7.16.7 La persistance
+
+L'ordre est structurant, et il est porté une seule fois par `Services/AiPowerController.cs`
+pour les trois surfaces :
+
+1. la **mémoire** change immédiatement — un clic ✨ IA 50 ms plus tard doit déjà voir le
+   nouveau cran ; un réglage qui n'agit qu'après un délai n'est pas un réglage ;
+2. le **client SDK** est invalidé immédiatement — le plancher de délai a pu changer ;
+3. le **fichier** n'est écrit qu'après un anti-rebond de 600 ms. Chaque `Save()`
+   re-sérialise l'objet entier (une trentaine de kilo-octets avec le vocabulaire et le cache
+   d'outils MCP) : une écriture par encoche en ferait une trentaine par seconde.
+
+`Flush()` est appelé à la fermeture : sans lui, un dernier cran suivi d'une fermeture rapide
+est perdu, et « global et persistant » devient « global et parfois persistant ».
+
+> **Divergence assumée avec le §9.7.** `SettingsWindow.Save()` était le « point de passage
+> unique » des écritures. Le contrôleur devient un second écrivain, parce qu'il doit sauver
+> depuis une bulle et depuis le badge, où cette fenêtre n'existe pas. `SettingsWindow`
+> devient *abonnée* : elle suit le cran (`LevelChanged`) et joue l'accusé sur `Saved`, sans
+> jamais rappeler `Save()` derrière — ce serait une seconde écriture pour rien.
+
+Le pas-à-pas de Paramètres → IA **remplace** l'ancienne liste de modèles. Garder les deux
+aurait déplacé la double source de vérité du modèle de données vers l'interface, et une
+matrice modèle × effort proposerait deux cases **impossibles** (`haiku + effort`, 400
+systématique) : rejouer l'Annexe D 113 mot pour mot. Ce pas-à-pas est aussi le **chemin
+accessible** — la molette est un accélérateur, jamais le seul chemin.
+
+#### 7.16.8 Le délai suit le cran, sans écraser le réglage
+
+Le client SDK est **partagé** entre la retouche et la correction, et son délai était figé au
+plus long des deux réglages, soit 30 s par défaut. Opus en effort élevé le dépasse : sans
+plancher, **monter la molette rendrait un échec** — « La retouche a pris trop de temps » —,
+facturé jusqu'à deux fois par `MaxRetries = 1` (Annexe D 123).
+
+Le cran porte donc un **plancher** (`AiPower.ClientTimeoutSeconds`), jamais une écriture de
+`ai.timeoutSeconds` : celui-ci appartient à l'utilisateur, et l'écraser ferait que le cran 3
+ne serait plus le comportement d'avant pour qui l'a porté à 45 s. Un réglage plus long n'est
+jamais raccourci. La correction automatique conserve sa borne courte par son propre jeton
+d'annulation (§7.15.5).
+
+#### 7.16.9 Journal
+
+Le cran, l'identifiant du modèle, la chaîne d'effort et l'**origine** du geste (`bulle`,
+`badge`, `paramètres`). Ce sont des **catégories**, pas du contenu — même argument que
+`kind` au §7.13.4 : §13 l'autorise. **Jamais** le texte de la bulle, ni sa longueur, ni
+l'instruction : un changement de réglage n'est pas une opération sur un texte.
+
+Une ligne par valeur **stabilisée** (sur le tick d'anti-rebond), pas une par encoche. Les
+deux lignes de `RewriteAsync` gagnent le cran et l'effort : sans eux, les crans 4 et 5 —
+tous deux Opus — seraient indiscernables au journal, et une plainte « c'est lent » ou « ça a
+coûté cher » resterait indiagnostiquable. C'est l'angle mort exact qui a rendu l'Annexe
+D 113 invisible.
+
+#### 7.16.10 Recette
+
+`VoxLocal.exe --selftest-puissance rapport.md` (`Services/PowerSelfTest.cs`) déroule deux
+textes témoins aux cinq crans et rapporte latence, longueur, statuts. **Appels réels,
+facturés** : jamais déclenché depuis l'interface. Le cran est déplacé en mémoire puis
+restauré ; rien n'est enregistré.
+
+Deux questions bloquent la publication, et elles n'ont pas de réponse théorique :
+
+1. **le cran 1 rend-il une correction ou une compression ?** Un ratio de longueur inférieur
+   à 1 sur le cas « jugement » confirmerait qu'il rejoue le défaut du §7.12.4 ;
+2. **le cran 5 se cogne-t-il au délai ou au plafond de jetons ?** Un `TimedOut` ou un
+   `max_tokens` au cran 5 invalide les valeurs du §7.16.2.
+
+Restent à la main, parce qu'elles exigent une souris : la molette elle-même sur une bulle
+(le bandeau règle, le texte défile), sur le badge pendant une dictée (refus), la
+synchronisation du pas-à-pas avec une fenêtre de paramètres ouverte, et la survie du cran à
+un redémarrage.
+
+#### 7.16.11 Hors périmètre
+
+- **L'agent d'actions (§7.14)** garde ses propres `actions.model` / `actions.effort` : il
+  parle au CLI Claude Code, avec son propre vocabulaire d'alias et cinq niveaux d'effort.
+  Une échelle commune mélangerait deux surfaces d'autorisation disjointes (décision D1′).
+- **Le cache de prompt** (`cache_control`) sur le bloc système : c'est la seule optimisation
+  qui rendrait vraie une promesse chiffrée sur le coût, et elle est **indépendante du cran**.
+  À traiter séparément ; d'ici là l'interface reste qualitative.
+- **Une surcharge par bulle** (« cette note-ci mérite Opus ») : elle laisserait le §7.13 sur
+  un réglage que rien n'exposerait, et ajouterait une règle à expliquer.
 
 ---
 
@@ -2776,7 +3498,16 @@ réseau au nom de l'utilisateur, il ne doit pas l'apprendre après coup.
 | **Clé API** | Chiffrée à l'enregistrement (§10.4). Une fois posée, le champ affiche un **masque** (`sk-ant-…7f2a`) en lecture seule : une clé enregistrée n'est jamais réaffichée en clair. « Modifier » vide le champ et rend la main. |
 | **Tester la clé** | Appel minimal (`max_tokens = 16`). Seul moyen de distinguer une clé fausse d'un problème réseau **avant** le premier usage réel. Teste la clé saisie si l'utilisateur est en train d'en entrer une, sinon celle qui est enregistrée. |
 | **Effacer la clé** | Supprime `credentials.dat`. |
-| **Modèle** | Sonnet 5 (défaut) / Opus 5 / Haiku 4.5. Un modèle inconnu dans `settings.json` retombe sur le défaut (§10.1) — sinon chaque retouche échouerait sur un 404 incompréhensible. |
+| **Puissance de l'IA** | *Amendé au lot 22 (§7.16)* — pas-à-pas `− n +` de 1 à 5 avec indicateur, remplaçant la liste de modèles. Le cran fixe le **modèle ET l'effort** ; défaut **3/5** (Sonnet 5, effort moyen), qui est le comportement d'avant le lot. Réglable aussi **à la molette** en survolant une bulle ou le badge. Un modèle inconnu dans `settings.json` retombe sur le défaut (§10.1) — sinon chaque retouche échouerait sur un 404 incompréhensible. |
+
+> **Pourquoi le pas-à-pas remplace la liste, et ne s'y ajoute pas** (§7.16.7). Garder les
+> deux aurait déplacé la double source de vérité du modèle de données vers l'interface, et
+> une matrice modèle × effort proposerait deux cases **impossibles** (`haiku + effort` =
+> 400 systématique, Annexe D 113). Ce contrôle est aussi le **chemin accessible** : une
+> bulle porte `WS_EX_NOACTIVATE` et ne prend jamais le focus (§7.9.3), donc un réglage qui
+> n'existerait qu'à la molette serait inatteignable au clavier et pour un lecteur d'écran.
+> La légende énonce que le cran vaut pour les trois usages — bouton ✨ IA, retouche de la
+> sélection, test de la clé — et **pas** pour la correction automatique (§7.15).
 
 Il n'existe pas de style de verre pour `PasswordBox` (§7.10) ; le champ est donc un
 `TextBox` ordinaire dont le contenu est masqué **par affichage**. Le résultat est
@@ -2858,7 +3589,7 @@ processus tiers est lancé sur la machine.
     "closeAfterUse": true
   },
   "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto" },
-  "ai": { "enabled": false, "model": "claude-sonnet-5", "consentGiven": false, "timeoutSeconds": 30 },
+  "ai": { "enabled": false, "model": "claude-sonnet-5", "effort": "medium", "consentGiven": false, "timeoutSeconds": 30 },
   "selectionRewrite": {
     "enabled": false,
     "hotkey": { "modifiers": 3, "virtualKey": 222, "display": "Ctrl + Alt + ²" },
@@ -3511,6 +4242,29 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 112 | **Éditer le texte d'une bulle était réputé impossible ; c'était vrai d'un champ PERMANENT, pas d'une édition bornée.** La règle « `WS_EX_NOACTIVATE` partout, jamais d'`Activate()` » (§7.9.3) est ce qui rend « Insérer » trivial, et elle interdisait tout clavier — d'où l'instruction dictée du §7.12.2. Levée le temps d'une édition seulement, déclenchée par un **clic simple** (aucun bouton : `_dragArmed` encore armé au relâchement dit déjà « la souris n'a pas bougé », la distinction du §7.9.4 servait déjà au glisser-déposer). Trois conditions rendent la levée sûre : lire `GetForegroundWindow()` **avant** toute activation (après, la cible est perdue) ; ne déclencher que par un clic, car `SetForegroundWindow` n'est accordé qu'au processus ayant reçu la dernière entrée ; et **ne reprendre le premier plan en sortie que si la bulle l'a encore** — sinon un utilisateur parti dans une troisième application se le fait arracher, soit exactement le vol de focus que la règle combat | §7.9.3, §7.9.4 |
 | 113 | **La correction automatique du lot 20 n'a jamais fonctionné une seule fois — un paramètre incompatible avec son propre modèle par défaut.** `effort` et le thinking adaptatif datent de la génération 4.6 ; `claude-haiku-4-5` lui est antérieur et l'API y **refuse** `effort` (400). Or la décision D3 avait choisi Haiku *pour la latence* tout en envoyant `Effort.Low` : onze appels, onze `AnthropicBadRequestException`, mesurés au premier passage du harnais. Le fail-open du §7.15.2 a parfaitement joué son rôle — texte brut livré, ligne de journal, aucune notification — et c'est précisément ce qui a rendu la panne **invisible** : un mode dont l'échec est silencieux par conception ne se signale jamais tout seul, il ne peut être constaté que par une mesure. Deux amplificateurs : `AvailableModels` est **commune** aux trois réglages, donc le même défaut dormait dans la retouche (qui n'y échappait que par la grâce de son défaut Sonnet 5) et dans « Tester la clé », où il aurait annoncé une **clé invalide sur une clé bonne** — le pire des trois symptômes, puisqu'il envoie l'utilisateur réparer ce qui n'est pas cassé. Corrigé par `AiRewriteService.SupportsEffort`, fonction **pure** appliquée aux trois points d'appel, en liste **noire** (un modèle inconnu est présumé moderne, ce qui vaut de tout ce qui sort depuis la 4.6). Enseignement : un réglage n'est pas une propriété du produit mais du **couple (modèle, paramètre)** — une liste de modèles offerte à l'utilisateur est une matrice de compatibilité, et elle se teste | §7.15.6 |
 | 114 | **Le protocole de mesure du piège 8 ne pouvait pas mesurer ce qu'il visait, et la moitié de la recette ne demandait pas de micro.** Le §7.15.7 exigeait de chronométrer « raccourci relâché → texte au curseur, avec et sans, sur les mêmes phrases » : un temps de réaction humain pèse 200-300 ms sur chaque borne contre un seuil de 2 500, et « les mêmes phrases » est irréalisable — deux dictées produisent deux audios, donc deux durées de décodage, et la comparaison appariée mélange les deux effets. Or l'appel est **synchrone** dans le thread de finalisation : sa durée, déjà journalisée à la milliseconde, **EST** le surcoût. La mesure se lit donc dans le journal et le bras témoin disparaît — dix dictées au lieu de vingt, et plus juste. Second constat du même mouvement : trois des sept vérifications (corrige-t-il, abîme-t-il un texte propre, en combien de temps) portent sur le **comportement du modèle**, pas sur la plomberie du bureau, et ne demandent qu'un texte en entrée — d'où `--selftest-correction` (`Services/CorrectionSelfTest.cs`), qui les déroule en vingt secondes et a trouvé 113 avant qu'un micro soit branché. Une recette qui mélange « ce qui exige des mains » et « ce qui exige seulement un texte » retarde la seconde moitié au rythme de la première. **Mesure du 28/07/2026** : médiane **1 229 ms** sur onze appels (min 913, max 2 598), `claude-haiku-4-5`, 73 termes de vocabulaire — sous le seuil des 2 500 ms. Les trois textes déjà propres sont rendus **caractère pour caractère** (piège 3 tenu) et les deux erreurs hors de portée d'un correcteur sans audio restent inchangées : le modèle n'invente pas | §7.15.7 |
+| 115 | **La prise en main des fenêtres flottantes (v1.8), et l'ordre qu'elle a imposé.** Trois choix ne sont pas interchangeables. (a) **Le contenu rétrécit, pas la fenêtre** : `DragMove()` entre dans la boucle modale de Windows, qui suit la souris à partir du rectangle saisi *à l'appel* — redimensionner en cours de boucle fait dériver le contenu sous le curseur, et coûterait en prime une passe de layout, une pile optique reconstruite et un échantillon de fond périmé, soit exactement le poste de coût mesuré au §7.5 quand la capsule suivait le texte mot à mot. (b) **L'échelle est posée sur le PLAN, pas sur la surface** : `RootScale` ne porte que le verre, l'`AuraLayer` est son frère — réduire la surface seule laisserait le halo à sa taille pleine, décollé de la carte. (c) **Le rééchantillonnage du fond s'ordonnance DANS la repousse** : l'extinction de ~60 ms qu'exige le §7.10.8 était jouée après le déplacement, à pleine taille, et se lisait comme un clignotement ; elle est devenue le temps mort du geste — échelle rendue à 1 pendant l'extinction pour que la copie GDI voie la géométrie **finale**, puis ramenée au format de préhension et rendue à 1 par le ressort **pendant** le fondu de retour. Intervertir (c) donnerait un décor agrandi et décentré dans la réfraction de bord. Origine de la réduction = **point de préhension**, seule origine qui laisse le pixel sous le curseur là où il est ; une contraction vers un point intérieur envoie le rectangle dans lui-même, donc rien ne peut sortir de la fenêtre | §7.10.13 |
+| 116 | **Un déplacement ne coûte pas ce qu'on croit — et le repos non plus.** Une fenêtre à couches ne re-rend pas son contenu quand elle bouge : le coût d'un déplacement, c'est ce qui tourne *par ailleurs*. Or les deux horloges les plus chères tournaient précisément pendant le geste : l'ondulation de silhouette de `GlassSurface` à 24 Hz (huit `StreamGeometry` par image, §7.10.9), portée à son maximum par le survol du bouton de la souris, et l'horloge d'aura à 20 Hz avec son `BlurEffect`. Aucune ne raconte rien pendant un déplacement — la fenêtre bouge déjà. D'où `SetMotionSuspended(bool)`, qui **conserve la phase** au lieu d'éteindre : rien ne disparaît, rien n'est recalculé. **Constat non corrigé du même examen** : ces deux horloges ne s'arrêtent JAMAIS sous une bulle au repos. `OnPulse` ne se coupe que si `Wobble < 0,03` **et** `AuraEnergy < 0,01`, et `AuraLayer.OnTick` que si `Energy < 0,005` — or une bulle au repos vaut 0,44 (la plus récente) ou **0,16** (les autres). Le « halo figé à 0,16 » du §7.11.3 est donc figé d'intensité, pas de mouvement : cinq bulles ouvertes font tourner **dix** horloges en continu, et l'écart assumé du §7.10.1 (« ces surfaces sont statiques et n'invalident rien au repos ») ne décrit pas le code. La primitive du correctif existe désormais ; son branchement — geler une bulle non récente après la fin de sa transition d'énergie, dégeler au survol — reste à faire et à mesurer | §7.10.13, §7.11.3 |
+| 117 | **« Ça saccade un peu entre les deux tailles » (test terrain du 28/07, premier essai réel).** Le point 3 avait suspendu les horloges de rendu — et il avait raison, mais il ne pouvait pas suffire : il traite le coût *par seconde*, or ce qui saccadait était l'**animation d'échelle elle-même**. Deux postes, un par bout du geste. À la **prise** : l'`AuraLayer` porte un `BlurEffect` gaussien de rayon ~22 ; un flou n'est pas une transformation, il se recalcule à chaque échelle, donc à chaque image des 180 ms. Au **relâchement** : `Reseat` enchaînait `Materialize(320)`, qui anime `Refraction` — propriété `AffectsRender` — pendant que le ressort de repousse tournait ; chacune de ses ~19 images reconstruisait les huit `StreamGeometry` de `GlassSurface.OnRender`. Corrigé par `CacheMode = BitmapCache` sur le plan pour toute la durée du geste (le sous-arbre est rastérisé une fois, le ressort met à l'échelle une image) **et** par la suppression du `Materialize` sur ce chemin : la réfraction n'avait pas bougé, seule l'image de fond avait changé, et `RefreshBackdrop` l'affiche en une passe. Enseignement : suspendre ce qui tourne **en continu** ne dit rien de ce que coûte une animation **ponctuelle** — un `Effect` et une propriété `AffectsRender` sont invisibles à une comptabilité en hertz | §7.10.13 |
+| 118 | **Le repli en jeton ne pouvait pas être joué au même endroit que la réduction.** Masquer la rangée d'actions pendant un déplacement (demande utilisateur du 28/07 : « qu'elles soient encore plus petites ») passe par `Visibility.Collapsed`, donc par `SizeToContent="Height"`, donc par un **redimensionnement de fenêtre** — exactement ce que le point 1 interdit à l'intérieur de la boucle modale de `DragMove()`. Résolu par le calendrier et non par la mécanique : le repli est joué **avant** l'entrée dans la boucle et défait **après** en être sorti, si bien que la boucle démarre sur un rectangle déjà replié et n'a rien à subir. Deux propriétés rendent le tour indolore — la hauteur change par le bas (`Top` immobile, donc la poignée reste sous la main), et le dépliage tombe dans l'extinction de 60 ms du point 4, donc il ne se voit pas. `UpdateLayout()` est obligatoire : sans lui la mesure est différée à la première image, c'est-à-dire dans la boucle | §7.10.13 |
+| 119 | **« Quand je relâche et qu'elle grandit, il y a un clignotement glitch » (test terrain du 28/07, second essai).** La correction 115 avait ordonnancé l'extinction du §7.10.8 *dans* la repousse en pariant qu'elle s'y lirait comme le temps mort du geste. Le pari était faux, et il l'était par construction : ~60 ms d'invisibilité totale plus 140 ms de fondu font **200 ms d'absence** d'une fenêtre `Topmost` claire au-dessus d'un éditeur sombre — l'envelopper dans une animation ne la cache pas, ça la déplace. **Une extinction ne se déguise pas, elle se supprime.** Elle n'existait que parce que `BackdropSampler` fait un `StretchBlt` du DC écran : fenêtre visible ⇒ elle se photographie elle-même. Or Windows sait retirer une fenêtre d'une **capture** sans la retirer de l'**écran**. Vérifié avant d'être adopté, sur une fenêtre à couches capturant son propre rectangle : sans affinité **100 %** de ses pixels dans la copie, `WDA_EXCLUDEFROMCAPTURE` posée **0 %**, affinité retirée **100 %** — et l'exclusion est effective **sans attendre** de composition (0 `DwmFlush` suffisait déjà ; celui qui reste coûte ~13 ms et achète une garantie plutôt qu'un pari). Conséquences en cascade : plus d'extinction nulle part, donc le rééchantillonnage se place **après** le ressort au lieu d'être enchevêtré dedans, donc les deux sauts d'échelle qui servaient à lui montrer la géométrie finale disparaissent — la correction a retiré du code au lieu d'en ajouter. Le même clignotement disparaît du chemin `NotifyLayoutChanged` (§7.12.5, piège 2), où il sévissait depuis le lot 17 sans avoir jamais été nommé | §7.10.8, §7.10.13 |
+| 120 | **« J'attrape la bulle pour la dragguer et elle disparaît » (test terrain du 28/07) — et le code faisait exactement ce qui était écrit.** Le journal a tranché en deux lignes : `Bulle de note affichée (64 caractères)` puis `Bulle déposée par glisser-déposer (64 caractères)`. C'était le **second** geste du §7.9.4, `DoDragDrop`, avec un dépôt accepté (`Copy`) — donc le texte est parti dans la cible et `bubble.closeAfterUse` a fermé la bulle. Aucun bug, rien de perdu. Le défaut est ailleurs : la prise faisait **18 px sur 376**, l'auteur de l'application l'a manquée, et manquer la prise ne rate pas le geste — ça **consomme la bulle**. Une cible que son propre auteur manque est trop petite ; une sanction destructrice pour un écart de quelques pixels est disproportionnée. Toute la carte déplace désormais, sauf le texte et les boutons. Deux corollaires découverts en l'écrivant, chacun capable de casser l'autre geste : (a) l'appui doit **armer** au lieu d'engager — au seuil système, celui que le glisser-déposer du texte utilisait déjà —, sans quoi un simple clic sur le verre détache la bulle de l'empilement et fait clignoter le repli du §7.10.13 ; (b) l'appui sur le texte doit être marqué `Handled`, sinon il remonte à la surface qui arme *aussi* le déplacement et le premier des deux à franchir son seuil l'emporte, soit un comportement aléatoire. Le marquage se fait **avant** le contrôle de `ButtonState` — un arbitrage entre deux gestes ne peut pas dépendre d'une condition qui décrit le périphérique — et c'est le test qui l'a imposé, en échouant sur un appui synthétique où l'état du bouton vaut `Released`. Troisième piège, silencieux : `Cursor` est **héritée**, donc `SizeAll` sur la surface l'aurait donné aux boutons, qui se seraient annoncés comme des prises | §7.9.4, §7.10.13 |
+| 121 | **Vingt-cinq boutons en permanence au-dessus du travail de l'utilisateur** (demande du 28/07 : « ne pas trop surcharger l'écran »). Cinq actions par bulle, cinq bulles au plafond (§7.9.6). La rangée est désormais **repliée** au repos et révélée au survol — `Collapsed` et non `Hidden`, sinon on remplace des boutons par une bande vide et l'écran n'est pas moins chargé. Trois pièges, dont deux invisibles à la relecture. (a) **L'oscillation révèle/cache n'existe pas, et ce n'est pas de la chance** : la pile ancre le bord bas, donc une bulle empilée grandit vers le haut ; une bulle détachée garde son `Top`, donc elle grandit vers le bas — dans les deux cas le nouveau rectangle contient l'ancien, le curseur ne peut pas se retrouver dehors du fait de la révélation. Inverser l'ancrage de la pile réintroduirait le défaut, et rien dans `Layout()` ne le dit. (b) **Le toast partage la rangée 3** : rangée repliée, il en devient le seul occupant et redéfinit la hauteur de la carte — soit exactement le défaut que le §7.9.7 l'avait introduit pour supprimer. Il fait donc partie des quatre états qui forcent l'affichage, avec l'occupation, l'édition et la proposition en attente (§7.14.5 — « Exécuter maintenant » EST le message ; une confirmation invisible n'est pas une confirmation). (c) Le point de décision est **unique** et branché sur `SetStatus`, dénominateur commun par lequel ces quatre bascules passent déjà pour écrire leur bandeau ; quatre appels dispersés auraient laissé le prochain état ajouté oublier le sien. **Enseignement de calendrier** : cette demande n'était pas payable une heure plus tôt — tout changement de hauteur passe par `NotifyLayoutChanged`, donc par un rééchantillonnage qui, avant l'Annexe D 119, éteignait la fenêtre 200 ms. Révéler au survol aurait fait clignoter chaque bulle survolée. Une correction de confort en a rendu une autre possible | §7.9.7 |
+| 122 | **Deux gestes ne peuvent pas se partager les mêmes pixels.** « Rendre toute la carte déplaçable » (demande du 28/07) et le glisser-déposer OLE du texte revendiquaient la même surface ; il a fallu en retirer un. Le choix n'était pas arbitraire : le §7.9.4 notait **depuis l'origine** que le dépôt OLE n'est pas universel (Windows Terminal, plusieurs applications Electron l'ignorent silencieusement) et que « Insérer » existe parce que `Ctrl+V`, lui, marche partout. Le geste retiré est donc le moins fiable des deux — et c'est celui qui, manqué, fermait la bulle (Annexe D 120). Corollaire : l'édition passe du clic simple au **double-clic**, le clic simple étant devenu l'amorce du déplacement. Les deux ne se disputent rien (un double-clic ne franchit aucun seuil de glissement) mais le premier de ses deux clics arme un déplacement qui ne partira jamais — d'où un désarmement explicite à l'ouverture de l'édition, sans quoi un mouvement de souris juste après ferait décoller la carte. Et puisqu'un double-clic ne s'annonce pas tout seul, le texte prend un **creux au survol** (`Glass.OnMaterial.Well`, bleu-nuit à 11 % — un gris neutre paraîtrait sale sur un matériau bleuté, §7.10.12), peint DERRIÈRE le texte et non en fond de celui-ci : animer l'opacité d'un parent ferait pâlir le texte avec lui. Marges négatives, pour que le creux respire sans déplacer une ligne | §7.9.3, §7.9.4 |
+| 123 | **« Elle s'ouvre trop brutalement et se ferme trop brutalement » — la révélation du 121 changeait la hauteur d'un coup.** `Collapsed` ↔ `Visible` est un saut de mise en page, et l'opacité seule ne l'adoucit pas : c'est la HAUTEUR qu'il faut animer. Trois conséquences qu'on ne voit qu'en le faisant. (a) **Détente et non ressort** — `SizeToContent` fait suivre la fenêtre, donc chaque dépassement d'un ressort est un redimensionnement de fenêtre pour rien ; c'est la leçon déjà tirée au §7.5 pour la largeur du badge, et elle vaut identiquement ici. (b) **Le reflux de la pile doit suivre chaque image, le rééchantillonnage du fond surtout pas** : le premier ne coûte qu'un `SetWindowPos` par bulle, le second un `StretchBlt` plus un `DwmFlush`, soit ~14 ms sur les 16 d'une image. D'où deux canaux distincts — `SizeChanged` porte le reflux, la fin d'animation porte l'échantillon. Sans le premier, une carte qui grandit dépasserait le bas de la zone de travail pendant toute l'animation puis sauterait à sa place à la dernière image. (c) **La hauteur est RELÂCHÉE à l'arrivée** (`Height = NaN`) : la laisser tenue par l'animation épinglerait la rangée à la valeur mesurée ce jour-là, et « Annuler » apparaissant après une retouche — ou le `WrapPanel` du §7.12.5 passant à deux lignes — serait rogné par une hauteur figée avant lui. La hauteur naturelle est donc **remesurée à chaque ouverture**, jamais mise en cache | §7.9.7 |
+| 121 | **Rien ne distinguait « je dicte » de « je parle à l'IA » — même micro, même badge, même halo** (demande utilisateur du 28/07). Les deux raccourcis du §6.7 passent par la même machine à états, donc par les mêmes palettes : jusqu'à l'appel réseau, deux à trois secondes plus tard, l'écran montrait strictement la même chose. Corrigé par une **seconde roue conique** (`SpectrumAction`, arc chaud resserré) et **un seul** commutateur — `TranscriptionSession.IsInstruction`, l'inverse d'`addToHistory`, qui porte déjà exactement ce sens depuis le §7.12.3 et que la garde du §7.15 lit déjà. Inventer un drapeau « mode action » de plus aurait créé une seconde définition de la même chose, vouée à diverger. **Un piège d'ordonnancement au passage** : `_addToHistory` était affecté dans le bloc « réinitialisation complète », donc **après** `TryTransition(Listening)` — or le badge lit le drapeau *sur l'événement d'état*, et aurait donc peint la session **précédente** (une dictée ordinaire suivant une retouche serait partie en orange, et inversement). L'affectation remonte avant la transition, seule des dix-huit à devoir le faire. La règle 7.6 est tenue par le libellé « Dites l'instruction… » : le halo double l'information, il ne la porte pas | §7.11.3 |
+| 122 | **Un `ai.powerLevel` aurait été une seconde source de vérité.** L'échelle du §7.16 décrit une paire (modèle, effort) que d'autres chemins écrivent déjà — l'ancien sélecteur de modèle posait `ai.model` seul. Persister le CRAN aurait donc créé deux champs décrivant la même chose, périmés dès qu'un seul des deux bouge, et `Sanitize` aurait dû arbitrer entre eux sans qu'aucun arbitrage soit correct : croire le niveau efface un choix de modèle explicite, croire la paire rend le niveau menteur. Le cran est donc **déduit** (`AiPower.LevelOf`), et l'invariant `LevelOf(Rung(n)) == n` est ce qui rend la déduction sûre — sans lui, la molette dériverait d'un cran à chaque redémarrage. Corollaire tiré dans le même mouvement : l'assainissement borne le **vocabulaire** de l'effort, il ne ramène pas la paire sur un cran. Une combinaison hors échelle écrite à la main reste légitime, l'indicateur montre le cran le plus proche, et l'info-bulle nomme la **paire réelle** — afficher un libellé de cran qui ne décrit pas ce qui sera envoyé serait un mensonge, pas une approximation. Le précédent existait dans le dépôt : `ActionsSettings` stocke `Model` + `Effort` en chaînes bornées, jamais un « niveau » | §7.16.3 |
+| 123 | **Le cran 5 dépassait le délai du client, donc demander plus de puissance rendait un ÉCHEC.** `GetClient` fige `Timeout` au plus long des deux réglages (§7.15.5), soit 30 s par défaut, et le client est **caché** : le délai est celui de sa construction. Opus 5 en effort élevé avec thinking adaptatif dépasse couramment 30 s sur un texte de bulle, et davantage sur les 20 000 caractères du §7.13.3 — l'appel revenait en `TimedOut`, message « La retouche a pris trop de temps », après une reprise possible (`MaxRetries = 1`) : **deux appels Opus facturés pour zéro résultat, et un toast de 2,2 s**. Le cran porte donc un **plancher** de délai, jamais une écriture de `ai.timeoutSeconds` — écraser ce réglage ferait que le cran 3 ne serait plus le comportement d'avant pour qui l'a porté à 45 s. Deux fausses pistes écartées : un `CancellationTokenSource` local dans `RewriteAsync` y lèverait une `OperationCanceledException` non liée à `ct`, qui tomberait dans le `default:` de `Classify` et produirait un `_log.Error` + « Retouche impossible » — le mauvais message ET une fausse erreur au journal, parce que cette méthode n'a pas le `catch (OperationCanceledException)` que `CorrectAsync` possède. Bénéfice collatéral : la politique de délai devient une fonction **pure et testable**, ce qu'elle n'était pas au milieu de `GetClient` | §7.16.8 |
+| 124 | **Une réponse tronquée était diagnostiquée « schéma non respecté ».** Dans `RewriteAsync`, le test `stop_reason == "max_tokens"` venait **après** `TryReadOutput`. Or une sortie tronquée est d'abord un JSON coupé en plein milieu : le schéma échouait le premier, l'utilisateur lisait « Réponse inattendue du modèle » et le journal accusait le **schéma**, c'est-à-dire tout sauf la cause. Le défaut était inatteignable tant que la retouche tournait à 8192 jetons sur Sonnet ; il devient courant au cran 5, où le raisonnement mange le budget — car ce plafond couvre le raisonnement **et** la réponse. Corrigé avant de rendre le cran atteignable : l'ordre est inversé, le plafond suit l'effort (16384 au cran 5), et le message nomme le cran (« redescendez d'un cran à la molette ») au lieu de renvoyer vers une longueur de texte que l'utilisateur ne contrôle pas. Enseignement : dans une chaîne de diagnostics, **l'ordre des tests EST le diagnostic** — le premier qui échoue est celui que l'utilisateur lira, indépendamment de celui qui a raison | §7.16.2 |
+| 125 | **`TextTrimming` ne se déclenche jamais dans un empilement horizontal — et la rangée 1 de la bulle n'avait aucune colonne.** Deux défauts découverts en y posant l'indicateur de puissance, tous deux **silencieux**. (a) Le `Grid` du bandeau n'avait aucune `ColumnDefinition` : ses deux enfants occupaient la même cellule et ne se croisaient que par la grâce de leurs alignements — WPF ne rogne ni n'avertit dans ce cas, donc un troisième élément aurait chevauché sans rien dire. (b) Une fois les colonnes posées, le libellé débordait toujours : dans un `StackPanel` horizontal la largeur disponible d'un enfant est **infinie**, donc `TextTrimming` ne s'arme pas — 254 unités mesurées pour 241 disponibles. Résolu par un `Grid` intérieur (`Auto`, `*`), qui borne réellement le texte. Troisième constat du même examen, sans rapport avec l'indicateur : le seul test de géométrie de la bulle était une `[Theory]` sur `Badge.TextSize` « Normal »/« Grande », or ce réglage n'est lu QUE par `BadgeWindow` — la bulle a ses tailles en dur. Les deux cas étaient le **même** cas, et la garantie « la barre d'actions tient en texte grand » n'a jamais été prouvée. Un test qui rassure à tort est exactement le mécanisme du 113 : il est ramené à ce qu'il mesure | §7.16.6 |
+| 126 | **Le canal d'activité du badge n'est pas éphémère, et le réutiliser aurait effacé un transcript.** Trois pièges, tous dans `BadgeWindow`. `RenderActivity` vide `HeadRun`/`AccumRun` et écrit dans `PartialRun` : afficher « Puissance 4/5 » par ce chemin **effacerait le texte de la dictée en cours à l'écran**. `ShowActivity` mémorise `_activityLabel` **même** sous dictée, et `HandleState` le **restaure** au retour à `Idle` : le libellé aurait survécu à la dictée et se serait rallumé après elle, sans que rien ne l'ait redemandé. `ClearActivity` **masque** le badge : régler la puissance l'aurait fait disparaître. D'où un troisième canal, sans état, qui ne touche ni `_activityLabel`, ni les points animés, ni l'aura. Quatrième piège du même endroit : `_hideTimer` doit être **prolongé, jamais armé** — il n'est démarré que dans la branche `Idle` de `HandleState`, et le lancer ailleurs masquerait le badge en pleine dictée. Limite assumée et documentée plutôt que contournée : au repos le badge est `Visibility.Hidden`, donc il ne reçoit aucune entrée souris — la molette n'y vit que lorsqu'il est déjà à l'écran. Le rallumer exigerait un hook souris global interceptant toute molette du bureau | §7.16.5 |
+| 130 | **« Qu'elle reste affichée quand je la survole, même si je lâche Ctrl+Alt » (demande utilisateur du 28/07) — et la propriété qui l'en empêchait avait été posée pour une bonne raison.** La bulle de puissance portait `IsHitTestVisible="False"` sur toute la fenêtre, parce qu'elle apparaît sous le curseur pendant que la molette tourne encore : intercepter le geste ferait qu'un cran avalerait l'encoche suivante, et le réglage paraîtrait bloqué. Mais une fenêtre inerte est aussi une fenêtre insurvolable — la contrainte et la demande étaient la même propriété, vue des deux côtés. Le correctif n'était donc pas de rendre la fenêtre inerte mais de lui **apprendre le geste** : une surface qui répond à la molette ne peut pas l'avaler, et pointer l'indicateur pour régler la puissance est le geste le plus évident qui soit. Deux corollaires découverts en l'écrivant : (a) sans ce `OnWheel`, une fenêtre survolable posée au-dessus de tout priverait de molette la bulle de note qu'elle recouvre, donc le repli du §7.16.4 (hook global coupé) cesserait de marcher — la fenêtre n'aurait pas juste été passive, elle aurait été **nuisible** ; (b) `MouseLeave` ne se déclenche pas sur un `Hide()`, donc une bulle masquée alors qu'elle était survolée resterait « survolée » et ne se retirerait plus jamais toute seule. Troisième point, géométrique : le décalage de 26 unités sous le curseur cesse d'être cosmétique et devient un **invariant** — née survolée, elle ne repartirait plus tant que la souris n'a pas bougé ; près du bas de l'écran, où le bornage la ramènerait sur le curseur, elle bascule au-dessus | §7.16.5 |
+| 129 | **« Ça s'active que quand je hover sur la bulle » (test terrain du 28/07) — le geste était juste, sa PORTÉE ne l'était pas.** Le plan avait écarté le hook souris global d'une phrase (« il intercepterait toute molette du bureau — hors de question ») et branché le geste sur les seules fenêtres de VoxLocal. C'était juste sur le principe et faux en pratique : la molette n'atteint que les fenêtres de son propre processus, or le badge est masqué au repos et une bulle n'existe que si une dictée en a produit une. Un réglage global n'était donc réglable que dans les rares instants où l'application avait quelque chose à l'écran. Le hook est installé — mais le vrai enseignement est ailleurs : **rendre un geste global change la combinaison qu'il peut porter**. `Ctrl + molette`, parfaitement acceptable dans une fenêtre à soi, devient inacceptable globalement, car un hook doit CONSOMMER l'événement et `Ctrl + molette` est le zoom dans à peu près tout — navigateurs, éditeurs, Explorateur, lecteurs PDF. D'où `Ctrl + Alt`, qui appartient déjà à la famille du §6.7, et deux garde-fous : un réglage pour reprendre la combinaison, et la non-consommation quand la retouche IA n'est pas configurée (§7.12.1 — rien n'est confisqué à qui n'a rien demandé). Différence structurante avec le hook d'Échap (§6.6) : celui-ci est appelé pour **chaque mouvement de souris du bureau**, pas seulement pour les touches — le test le moins cher vient donc en premier, le prédicat de disponibilité en dernier, et il vit toute la session au lieu d'être posé pendant la seule capture | §7.16.4 |
+| 128 | **« Je ne suis pas fan de montrer la jauge des bulles de message » (test terrain du 28/07, premier essai réel) — et l'arbitrage spatial en était la cause, pas la jauge.** L'indicateur permanent n'avait pas été posé dans le bandeau des bulles par goût : c'était le **prix** de l'arbitrage du §7.16.4 première version (le texte garde la molette, le reste de la carte règle la puissance). Sans affordance résidente, un geste dont le sens dépend d'une frontière invisible est indevinable. Le retirer supposait donc de changer d'abord l'**arbitrage** : `Ctrl + molette` rend le geste explicite, identique sur les deux fenêtres, rend la molette nue au défilement partout — et rend l'indicateur permanent inutile. Il est alors parti dans sa **propre fenêtre** (`PowerHudWindow`), qui ne coûte rien au repos parce qu'elle n'existe pas. Deux propriétés non évidentes de cette fenêtre : `IsHitTestVisible="False"` sur tout, car elle apparaît **sous le curseur** pendant que la molette tourne encore et avalerait l'encoche suivante ; et elle ne **se déplace pas** une fois visible — suivre le curseur la ferait papillonner et périmerait l'échantillon de fond du §7.10.8 à chaque cran. Enseignement transverse : quand une affordance résidente gêne, la question n'est pas où la mettre mais **quel arbitrage l'exige** — ici, supprimer la cause a supprimé le besoin. Bénéfice collatéral, la rangée 1 de la bulle redevient à deux colonnes, mais garde les `ColumnDefinition` explicites et le `TextTrimming` du 125 : ce sont des correctifs, pas des échafaudages | §7.16.4, §7.16.5 |
+| 127 | **`SupportsEffort` répond `false` sur un modèle VIDE pour dire « je ne peux pas me prononcer », pas « ce modèle refuse ».** Trouvé par le test de repli de `LevelOf` : un `settings.json` tronqué (modèle absent) voyait son effort ignoré dans le calcul du score, et retombait donc au cran 2 (« Sonnet + effort faible ») au lieu du cran 3, le défaut. La liste noire du 113 est écrite pour un usage — décider si un effort peut PARTIR — où l'abstention et le refus se confondent sans dommage ; réutilisée pour CLASSER, la confusion devient un décalage d'un cran. Corrigé par un test de non-vacuité explicite. Enseignement : une fonction pure réutilisée hors de son intention d'origine doit être relue pour ce que valent ses cas dégénérés, pas seulement pour ce que dit son nom | §7.16.3 |
+| 130 | **« Si je ne sélectionne pas de texte, je ne peux pas poser une question ? » (demande utilisateur du 28/07).** Non, et le refus était CORRECT au sens du §7.13 — la fonctionnalité retouche *la sélection*. Mais le raccourci s'était fait une autre réputation dans la tête de son utilisateur : « celui par lequel je parle à l'IA ». Cinq appuis sans sélection en quarante secondes, cinq refus corrects, et la conclusion « le raccourci ne marche plus » — le même mode de panne qu'à l'Annexe D 88, un cran plus haut : là le refus était invisible, ici il est visible et c'est l'INTENTION qu'il ne couvre pas. Un refus juste peut être une mauvaise réponse. Traité en réutilisant tout le parcours du §7.13.4 et en n'en changeant que ce qui n'a plus d'objet : pas de capture (l'absence de sélection EST le déclencheur), prompt dédié (celui du §7.12 est bâti autour d'un TEXTE — sans lui ses règles sont bancales ou vides, exactement le défaut du 108), et **remise en bulle imposée** (la cascade du §7.13.4 arbitre un remplacement ; une réponse n'a rien à remplacer, l'injecter la collerait au milieu de ce que l'utilisateur écrivait). Décoché par défaut, parce que le geste passe d'un refus gratuit à un envoi réseau | §7.13.7 |
+| 131 | **Deux issues indiscernables cessent de l'être dès qu'une branche apparaît en aval.** `SelectionCapture` rendait `NothingSelected` dans DEUX situations : la séquence du presse-papiers n'a pas bougé (rien n'était sélectionné) et la copie a bien eu lieu mais n'est pas du texte (une image, un fichier de l'Explorateur). La confusion était sans conséquence tant que les deux menaient au même refus — elle était même documentée comme telle. Le mode question du §7.13.7 l'a rendue fausse en une ligne : sur une image copiée, le raccourci aurait ouvert le micro pour poser une question, alors que l'utilisateur venait précisément de DÉSIGNER quelque chose et que son presse-papiers, lui, avait été écrasé sans être restaurable (§8.4). Trouvé à la relecture, avant tout test terrain. Corrigé par un statut `NonTextual` distinct, une bascule devenue **fonction pure** (`ShouldAskInstead`, doctrine du §7.15) et un test qui épingle les sept statuts un par un. Enseignement : quand on ajoute une branche à un aval, relire les statuts d'amont pour ce qu'ils DISTINGUENT, pas pour ce qu'ils déclenchent aujourd'hui | §7.13.3, §7.13.7 |
+| 132 | **« Quelle est la capitale de la France » a coûté 11,0 s pour six caractères de réponse** (test terrain du 28/07). Décomposition au journal, du raccourci à la bulle : 0,65 s de sonde presse-papiers, 2,5 s de réaction humaine, 1,9 s de question, 2,0 s de silence d'arrêt, 0,9 s de décodage local — et **11,0 s d'appel réseau**, soit 85 % de tout ce qui suit la fin de la parole. Trois comparaisons ont désigné le coupable sans l'ouvrir : deux appels identiques au jeton près (953→10 et 955→12) ont donné **4,1 s et 11,0 s** ; la correction automatique, mêmes ~1 000 jetons d'entrée mais **raisonnement coupé**, tient une médiane de **1,9 s** sur une vingtaine d'appels ; et une vraie rédaction de 456 caractères au cran 5 n'a pris que **8,8 s** — la latence ne suivait pas le travail. Cause supposée alors : `AskAsync` armait le raisonnement adaptatif dès qu'un effort existait, par recopie de `RewriteAsync` (§7.12.4). **⚠ CETTE CAUSE EST FAUSSE — voir 133**, qui l'a mesurée à 0 jeton de pensée au cran 3. L'indice était pourtant dans cette ligne même : 12 jetons de sortie, or le raisonnement en est un sous-ensemble, donc il valait au plus 12 — il ne pouvait pas porter onze secondes. Une hypothèse plausible a été retenue *contre* une donnée déjà présente. `AiPower.ThinksAt` reste en place et reste juste (le bas de l'échelle ne doit pas payer une pensée), mais comme **garde-fou**, jamais comme correctif de latence. **Second défaut, révélé par l'enquête** : le journal ne portait qu'entrée/sortie, or les jetons de raisonnement n'entrent pas dans `OutputTokens` — un appel de 11 s à douze jetons de sortie était donc indiagnostiquable, « le modèle a pensé » et « le service a mis longtemps » étant indiscernables. `Usage.OutputTokensDetails.ThinkingTokens` est désormais journalisé sur les deux chemins : c'est l'angle mort de l'Annexe D 113 transposé du statut à la durée. **Ce second correctif-là était le bon** : c'est lui qui a permis au 133 de trancher une heure plus tard | §7.13.7, §7.16.3 |
+| 133 | **Le cran ne rend pas la réponse plus lente : il la rend plus LONGUE.** Trois questions identiques passées aux crans 1, 3 et 5 (test terrain du 28/07, mesure demandée pour valider le 132) : **2,4 s / 107 jetons / 355 car.**, **7,1 s / 381 / 920 car.**, **12,1 s / 616 / 1422 car.** Le rapport qui compte n'est pas dans le tableau, il est dans la division : **45, 54 et 51 jetons par seconde** — en retirant ~0,3 s de coût fixe, 51, 56, 52. Les trois modèles produisent au même débit. La durée est donc entièrement prédite par le nombre de jetons écrits, et rien d'autre. Deux conséquences. (a) **Le raisonnement ne joue AUCUN rôle sur une question** : 0 jeton au cran 3, 30 au cran 5, alors que l'adaptatif était demandé — le modèle a le droit de penser et décline, ce qui invalide la cause du 132 et réduit `ThinksAt` à un garde-fou. Sur la RETOUCHE le même jour, à l'inverse, il pense pour de bon (73 jetons au cran 4, 185 au cran 5) : l'asymétrie prompt-question / prompt-retouche est donc réelle et mesurée, pas supposée. (b) **Le vrai levier est le PROMPT**, pas le modèle : sa règle de longueur (« proportionnée », « pas un exposé ») rendait 1422 caractères pour une question de 85, et tenait de moins en moins à mesure que le modèle est capable. Une consigne qualitative ne borne rien ; remplacée par un budget chiffré — une à trois phrases, deux échappatoires nommées. Enseignement de méthode : sur une chaîne à débit constant, **toute question de latence est une question de volume**, et se traite là où le volume est décidé | §7.13.7, §7.16.3 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

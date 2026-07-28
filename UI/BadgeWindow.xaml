@@ -25,7 +25,14 @@
          « Thin » — petit élément, donc plus transparent et plus dynamique
          (règle 3.1). La marge de 28 unités porte l'ombre portée, la mise à
          l'échelle d'apparition ET le halo de l'aura ; elle n'est pas décorative. -->
-    <Grid Focusable="False">
+    <!-- §7.10.13 : le PLAN — c'est lui que la prise en main met à l'échelle, parce qu'il
+         porte l'aura ET le verre. Réduire la seule surface laisserait le halo à sa taille
+         pleine, décollé de la capsule. `RootScale` (sur la surface) reste réservé à
+         l'apparition et à la disparition ; les deux échelles se composent. -->
+    <Grid x:Name="Plane" Focusable="False" RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="PlaneScale" ScaleX="1" ScaleY="1" />
+        </Grid.RenderTransform>
         <!-- §7.11 : l'AURA, couche d'ÉNERGIE, DERRIÈRE le verre. Elle ne fait jamais
              partie du matériau (règle 1.2) : le verre reste achromatique, seule la
              lumière change. Inset doit valoir EXACTEMENT le Margin de Root pour que
@@ -41,7 +48,8 @@
                             InteractiveLight="True"
                             Focusable="False"
                             RenderTransformOrigin="0.5,0.5"
-                            MouseLeftButtonDown="OnDragStart">
+                            MouseLeftButtonDown="OnDragStart"
+                            PreviewMouseWheel="OnRootWheel">
             <glass:GlassSurface.RenderTransform>
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
             </glass:GlassSurface.RenderTransform>
@@ -86,6 +94,11 @@
 
                 <controls:LevelMeter x:Name="Meter" Width="48" Height="8" Margin="0,0,12,0"
                                      VerticalAlignment="Center" Visibility="Collapsed" />
+<!-- §7.16.5 : aucun indicateur de puissance ICI. Il vit dans sa propre bulle
+                     éphémère (`PowerHudWindow`), pour deux raisons qui valent aussi pour
+                     les bulles de note : le badge porte le transcript en cours, et toute
+                     largeur ajoutée le fait se redimensionner — le poste de coût nº 1
+                     du §7.5. -->
                 <!-- §7.5 : la LARGEUR FIXE est portée par ce conteneur, pas par le
                      TextBlock. C'est ce qui empêche la fenêtre de se redimensionner à
                      chaque mot (le poste de coût nº 1, et la cause de l'arête dans la

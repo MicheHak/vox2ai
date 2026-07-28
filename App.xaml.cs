@@ -9,6 +9,7 @@ using VoxLocal.Models;
 using VoxLocal.Native;
 using VoxLocal.Services;
 using VoxLocal.UI;
+using VoxLocal.UI.Glass;   // §7.16.4 : WheelNotch, l'accumulation des crans
 
 namespace VoxLocal;
 
@@ -29,7 +30,14 @@ public partial class App : Application
     private McpPipeServer? _pipeServer;
     private HotkeyManager? _hotkeys;
     private EscapeHook? _escapeHook;
+    private WheelHook? _wheelHook;              // §7.16.4, lot 22
     private PowerMonitor? _powerMonitor;
+
+    /// <summary>Reste de molette du geste global et horodatage du dernier cran (§7.16.4) :
+    /// un pavé tactile envoie des deltas partiels, et un reste périmé ne doit pas
+    /// s'ajouter à une pichenette.</summary>
+    private int _wheelResidu;
+    private int _wheelTick;
     private ModelDownloader? _downloader;
     private UpdateService? _updateService;
     private SoundService? _sounds;
@@ -38,6 +46,7 @@ public partial class App : Application
     private NoteBubbleManager? _bubbles;
     private CredentialStore? _credentials;
     private AiRewriteService? _aiRewrite;
+    private AiPowerController? _aiPower;
     private ClaudeCodeAgent? _agent;
     private ActionService? _actions;
     private SettingsWindow? _settingsWindow;
@@ -65,6 +74,15 @@ public partial class App : Application
         if (e.Args.Length >= 2 && e.Args[0] == "--selftest-correction")
         {
             RunHeadlessCorrectionSelfTest(e.Args[1]);
+            return;
+        }
+
+        // Lot 22 : VoxLocal.exe --selftest-puissance rapport.md — déroule les cinq crans
+        // du §7.16 sur deux textes témoins et mesure latence, longueur et statuts. APPELS
+        // RÉELS, facturés : jamais déclenché depuis l'interface (§7.16.10).
+        if (e.Args.Length >= 2 && e.Args[0] == "--selftest-puissance")
+        {
+            RunHeadlessPowerSelfTest(e.Args[1]);
             return;
         }
 
@@ -118,6 +136,13 @@ public partial class App : Application
         // qu'on ne les sollicite pas, et les Paramètres en ont besoin pour saisir la clé.
         _credentials = new CredentialStore(_log);
         _aiRewrite = new AiRewriteService(_log, _settings, _credentials);
+        // §7.16 : le cran de puissance, partagé par les bulles, le badge et les Paramètres.
+        // Un seul porteur de la politique — deux anti-rebonds concurrents donneraient une
+        // course à l'écriture de settings.json.
+        _aiPower = new AiPowerController(_log, _settings, _aiRewrite);
+        // §7.16.5 : la bulle de puissance est survolable, donc elle prend la molette à son
+        // compte — il lui faut le contrôleur, sinon elle avalerait le geste sans rien régler.
+        PowerHudWindow.Attach(_aiPower);
 
         // Lot 20 (§7.15) : correction automatique des dictées. Attache APRÈS coup — la
         // session est construite plus haut, bien avant ce service (§7.15.6, piège 4).
@@ -133,7 +158,7 @@ public partial class App : Application
         _actions = new ActionService(_log, _settings, _agent);
 
         // §7.9 : bulles de notes — remise du texte quand il n'a pas pu être inséré.
-        _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite, _actions);
+        _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite, _actions, _aiPower);
 
         // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
         // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
@@ -154,7 +179,7 @@ public partial class App : Application
 
         // §7 : badge flottant — HWND créé tout de suite (styles étendus appliqués),
         // fenêtre montrée uniquement par les changements d'état
-        _badge = new BadgeWindow(_log, _settings, _state, _capture, _session);
+        _badge = new BadgeWindow(_log, _settings, _state, _capture, _session, _aiPower);
         new System.Windows.Interop.WindowInteropHelper(_badge).EnsureHandle();
 
         // §7.14.6 : une action dure 10 à 40 s et le bandeau de la bulle ne suffit pas —
@@ -202,6 +227,16 @@ public partial class App : Application
         _updateService = new UpdateService(_log!, UpdateFeedUrl);
         _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
             ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
+
+        // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
+        // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
+        // dictée. Il ne consomme l'événement que si le réglage est actif ET la retouche IA
+        // réellement utilisable — sinon la molette repart intacte vers l'application
+        // dessous, et rien n'est confisqué à personne (§7.12.1).
+        _wheelHook = new WheelHook(_log, _hotkeys.Handle,
+            () => _settings!.Current.Ai.PowerWheelGlobal && _aiPower?.IsAvailable == true);
+        _hotkeys.WheelNotched += OnGlobalWheelNotch;
+        _wheelHook.Install();
 
         // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture
         _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
@@ -376,6 +411,34 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Lot 22 (§7.16.10) — mesure des cinq crans de puissance. Même forme que l'auto-test
+    /// du lot 20 : ni micro, ni moteur, ni fenêtre. Contrairement à lui, il déplace le
+    /// cran EN MÉMOIRE puis le restaure : rien n'est enregistré.
+    /// </summary>
+    private void RunHeadlessPowerSelfTest(string reportPath)
+    {
+        Logger? log = null;
+        try
+        {
+            log = new Logger();
+            var settings = new SettingsService(log);
+            settings.Load();
+            var credentials = new CredentialStore(log);
+            var service = new AiRewriteService(log, settings, credentials);
+            Shutdown(PowerSelfTest.Run(service, settings, credentials, reportPath));
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(reportPath, "ERREUR: " + ex.Message); } catch { }
+            Shutdown(1);
+        }
+        finally
+        {
+            log?.Dispose();
+        }
+    }
+
     /// <summary>§13 : ne jamais planter — journaliser et tenter de poursuivre.</summary>
     private void InstallExceptionHandlers()
     {
@@ -394,6 +457,32 @@ public partial class App : Application
             args.Handled = true;
             _state?.TryTransition(AppState.Error, args.Exception.GetType().Name);
         };
+    }
+
+    /// <summary>
+    /// §7.16.4 — un cran de Ctrl+Alt+molette, capté n'importe où sur le bureau. Le hook
+    /// n'a fait que poster le delta : c'est ici, sur le fil d'interface, que tout le reste
+    /// se passe.
+    ///
+    /// Même accumulation que dans les fenêtres (<see cref="WheelNotch"/>) : elle n'est pas
+    /// dupliquée pour le plaisir, un pavé tactile de précision envoie des deltas partiels
+    /// et une traîne d'inertie qui, prise au signe, traverserait les cinq crans d'un geste.
+    /// L'horodatage vient d'<c>Environment.TickCount</c> et non de l'événement : un message
+    /// posté n'en porte pas.
+    /// </summary>
+    private void OnGlobalWheelNotch(int delta)
+    {
+        if (_aiPower is null || !_aiPower.IsAvailable) return;
+
+        var maintenant = Environment.TickCount;
+        var reprise = unchecked(maintenant - _wheelTick) > 500;
+        _wheelTick = maintenant;
+        var (crans, residu) = WheelNotch.Accumulate(_wheelResidu, delta, reprise);
+        _wheelResidu = residu;
+        if (crans == 0) return;
+
+        if (!_aiPower.TryStep(crans, "molette globale", out var rung)) return;   // butée
+        PowerHudWindow.Display(rung);
     }
 
     private void CreateTrayIcon()
@@ -584,28 +673,54 @@ public partial class App : Application
             // temps, badge et bulles compris.
             var capture = await Task.Run(() => SelectionCapture.Capture(
                 target, settings.SelectionRewrite.MaxCharacters, settings.Behavior.PreserveClipboard, _log!));
+
+            // §7.13.7 — RIEN N'ÉTAIT SÉLECTIONNÉ : deux lectures du même geste, et c'est
+            // un réglage qui tranche. Refuser (comportement d'origine, seul sûr par
+            // défaut), ou comprendre « je te parle directement » et poser une question.
+            bool question = false;
             if (!capture.IsOk)
             {
-                // §7.13.5 : « rien n'était sélectionné » se dit SUR LE BADGE, pas dans
-                // une notification système. L'utilisateur vient de presser une touche :
-                // il regarde son texte, pas le coin de son écran. Vécu au test terrain
-                // du 26/07 — trois appuis sans sélection, trois refus corrects, et
-                // l'impression que le raccourci était mort.
-                if (capture.Status == SelectionCaptureStatus.NothingSelected &&
-                    settings.Badge.Enabled)
-                    _badge!.FlashActivity("Aucun texte sélectionné");
-                else if (capture.Message is not null)
-                    ShowTrayNotification(capture.Message);
-                return;
+                // La bascule n'accepte QUE la sélection vraiment vide. Une copie non
+                // textuelle (image, fichier de l'Explorateur) est un `NonTextual` depuis
+                // la même vérification : l'utilisateur a DÉSIGNÉ quelque chose, sa demande
+                // porte dessus — ouvrir le micro pour une question serait un contresens,
+                // et son presse-papiers vient d'être écrasé sans être restaurable (§8.4).
+                if (SelectionCaptureResult.ShouldAskInstead(
+                        capture.Status, settings.SelectionRewrite.AskWhenNoSelection))
+                {
+                    question = true;
+                    _log!.Info("§7.13.7 : aucune sélection — le raccourci pose une question.");
+                }
+                // §7.13.5 : un refus se dit SUR LE BADGE, pas dans une notification
+                // système. L'utilisateur vient de presser une touche : il regarde son
+                // texte, pas le coin de son écran. Vécu au test terrain du 26/07 — trois
+                // appuis sans sélection, trois refus corrects, et l'impression que le
+                // raccourci était mort.
+                else if (settings.Badge.Enabled &&
+                         capture.Status is SelectionCaptureStatus.NothingSelected
+                                        or SelectionCaptureStatus.NonTextual)
+                {
+                    _badge!.FlashActivity(capture.Status == SelectionCaptureStatus.NonTextual
+                        ? "Sélection non textuelle"
+                        : "Aucun texte sélectionné");
+                    return;
+                }
+                else
+                {
+                    if (capture.Message is not null) ShowTrayNotification(capture.Message);
+                    return;
+                }
             }
             // Avis non bloquant : presse-papiers non textuel, non restaurable (§8.4).
-            if (capture.Message is not null) ShowTrayNotification(capture.Message);
+            else if (capture.Message is not null) ShowTrayNotification(capture.Message);
 
             // 1) Instruction dictée — mêmes paramètres qu'au §7.12.3 : 12 s de silence
             //    initial (l'utilisateur vient de presser le raccourci, il sait quoi
             //    dire) et hors historique (une consigne n'est pas une transcription).
+            //    §7.11.3 : `addToHistory: false` fait aussi passer le badge sur la roue
+            //    des actions — une question à l'IA n'est pas une dictée, et se voit.
             var dictation = await _broker!.DictateAsync(
-                reason: "instruction de retouche de sélection",
+                reason: question ? "question à l'IA" : "instruction de retouche de sélection",
                 timeout: TimeSpan.FromSeconds(90),
                 ct: cts.Token,
                 initialSilenceMs: DictationBroker.InstructionInitialSilenceMs,
@@ -621,7 +736,9 @@ public partial class App : Application
                 case DictationOutcomeKind.Cancelled:
                     return;   // Échap : rien n'est remplacé, silence assumé (§6.6)
                 case DictationOutcomeKind.TimedOut:
-                    ShowTrayNotification("Aucune instruction entendue — retouche abandonnée.");
+                    ShowTrayNotification(question
+                        ? "Aucune question entendue — abandon."
+                        : "Aucune instruction entendue — retouche abandonnée.");
                     return;
                 default:
                     ShowTrayNotification(dictation.Error ?? "Dictée impossible.");
@@ -631,24 +748,37 @@ public partial class App : Application
             var instruction = dictation.Text ?? "";
             if (string.IsNullOrWhiteSpace(instruction))
             {
-                ShowTrayNotification("Aucune instruction entendue — retouche abandonnée.");
+                ShowTrayNotification(question
+                    ? "Aucune question entendue — abandon."
+                    : "Aucune instruction entendue — retouche abandonnée.");
                 return;
             }
 
             // 2) Appel API. §7.13.5 : la machine à états est à Idle, donc le badge
             //    serait invisible — canal d'activité parallèle, surtout pas un détour
             //    par Error ou Processing.
-            _badge!.ShowActivity("Retouche…");
-            var result = await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
+            _badge!.ShowActivity(question ? "Question…" : "Retouche…");
+            var result = question
+                ? await _aiRewrite.AskAsync(instruction, cts.Token)
+                : await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
             _badge.ClearActivity();
 
             if (!result.IsOk)
             {
-                ShowTrayNotification(result.Message ?? "Retouche impossible.");
+                ShowTrayNotification(result.Message
+                    ?? (question ? "Question impossible." : "Retouche impossible."));
                 return;
             }
 
-            // 3) Remise
+            // 3) Remise. §7.13.7 : une réponse ne passe JAMAIS par la cascade du §7.13.4
+            //    — celle-ci arbitre un remplacement, et il n'y a rien à remplacer. Elle
+            //    part en bulle, d'où l'utilisateur l'insère s'il la veut.
+            if (question)
+            {
+                HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft, "RÉPONSE DE L'IA");
+                return;
+            }
+
             bool hasInput = await hasInputProbe;
             DeliverSelectionRewrite(result.Text!, result.Kind, target, hasInput);
         }
@@ -714,9 +844,13 @@ public partial class App : Application
     /// <summary>Filet du §7.13.6 : le texte retouché n'est jamais perdu. La bulle porte le
     /// bandeau permanent du §7.12.1 — ce texte est passé par un service en ligne, et
     /// jusqu'au lot 21 elle s'annonçait « TRANSCRIPTION PRÊTE », ce qu'elle n'est pas.</summary>
-    private void HandOffSelectionRewrite(string text, AiOutputKind kind)
+    private void HandOffSelectionRewrite(string text, AiOutputKind kind, string? banner = null)
     {
-        string banner = kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
+        // §7.13.7 : une RÉPONSE n'est ni une retouche ni une rédaction tirée d'un texte —
+        // le bandeau le dit, sans quoi la bulle annoncerait un travail sur un original
+        // qui n'a jamais existé. Même exigence qu'au lot 21 (Annexe D 110) : ce bandeau
+        // est le seul endroit qui dise à l'utilisateur d'où vient ce texte.
+        banner ??= kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
 
         if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0, banner))
             return;
@@ -821,7 +955,7 @@ public partial class App : Application
         _settingsWindow = new SettingsWindow(
             _log!, _settings!, _devices!, _capture!, _state!, _session!, _engine!,
             _hotkeys!, _history!, _badge!, _downloader!, _credentials!, _aiRewrite!,
-            _actions!,
+            _actions!, _aiPower!,
             hotkeyChanged: () =>
             {
                 if (_dictateMenuItem is not null)
@@ -834,12 +968,18 @@ public partial class App : Application
     private void ExitApplication()
     {
         _log?.Info("— Arrêt de VoxLocal —");
+        // §7.16.7 : le cran de puissance s'écrit après un anti-rebond. Sans ce vidage, un
+        // dernier cran suivi d'une fermeture rapide serait perdu — « global et persistant »
+        // deviendrait « global et parfois persistant ».
+        _aiPower?.Flush();
         // §12.5 : si une mise à jour a été téléchargée, l'installer après la fermeture.
         _updateService?.ApplyPendingOnExit();
         _settingsWindow?.Close();
+        PowerHudWindow.CloseShared();   // §7.16.5 : instance partagée, créée à la demande
         _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle
         _badge?.Close();
         _escapeHook?.Dispose();
+        _wheelHook?.Dispose();
         _powerMonitor?.Dispose();
         _pipeServer?.Dispose();
         _hotkeys?.Dispose();

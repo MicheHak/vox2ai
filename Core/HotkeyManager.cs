@@ -66,6 +66,11 @@ public sealed class HotkeyManager : IDisposable
     /// <summary>Échap capté par EscapeHook pendant une dictée (§6.6), sur le thread UI.</summary>
     public event EventHandler? EscapePressed;
 
+    /// <summary>Ctrl+Alt+molette capté par <see cref="WheelHook"/> (§7.16.4), sur le thread
+    /// UI. Le paramètre est le delta signé — 120 par encoche d'une souris à crans, moins
+    /// sur un pavé tactile de précision.</summary>
+    public event Action<int>? WheelNotched;
+
     /// <summary>Reprise du système après veille (§5.1.8), sur le thread UI.</summary>
     public event EventHandler? SystemResumed;
 
@@ -149,6 +154,11 @@ public sealed class HotkeyManager : IDisposable
         {
             handled = true;
             EscapePressed?.Invoke(this, EventArgs.Empty);
+        }
+        else if (msg == Win32.WM_APP_WHEEL)
+        {
+            handled = true;
+            WheelNotched?.Invoke(wParam.ToInt32());
         }
         else if (msg == Win32.WM_POWERBROADCAST)
         {

@@ -93,9 +93,13 @@ public class SettingsWindowSmokeTests
         // processus externe.
         var actions = new ActionService(log, settings, new ClaudeCodeAgent(log));
 
+        // Lot 22 (§7.16) : le contrôleur ne touche au disque qu'après un anti-rebond, et
+        // aucun test ne déplace de cran — rien n'est écrit.
+        var power = new AiPowerController(log, settings, ai);
+
         return new SettingsWindow(log, settings, devices, capture, state, session, engine,
             hotkeys, history, badge, new ModelDownloader(log), credentials, ai,
-            actions,
+            actions, power,
             hotkeyChanged: () => { });
     }
 
@@ -172,6 +176,38 @@ public class SettingsWindowSmokeTests
             // La RÈGLE, pas un résultat figé : cette fenêtre lit le vrai settings.json.
             if (!ai.Enabled) Assert.False(box.IsEnabled);
             Assert.False(string.IsNullOrWhiteSpace(hint.Text));
+
+            window.Close();
+        });
+    }
+
+    /// <summary>§7.16 (lot 22) : le pas-à-pas de puissance existe, reflète le cran déduit
+    /// des réglages, et l'ancienne liste de modèles a DISPARU. Cette dernière assertion
+    /// épingle la décision : garder les deux contrôles rendrait possible une paire hors
+    /// échelle choisie à la souris, et proposerait deux cases impossibles (Haiku + effort,
+    /// 400 systématique — Annexe D 113).</summary>
+    [Fact]
+    public void LesControlesDePuissanceRefletentLesReglages()
+    {
+        RunOnStaThread(() =>
+        {
+            var window = NewWindow(out var settings);
+            window.Show();
+            window.UpdateLayout();
+
+            var meter = (PowerMeter)window.FindName("AiPowerMeter");
+            var valeur = (TextBlock)window.FindName("AiPowerValue");
+            var legende = (TextBlock)window.FindName("AiPowerLabel");
+
+            var ai = settings.Current.Ai;
+            var niveau = AiPower.LevelOf(ai.Model, ai.Effort);
+            Assert.Equal(niveau, meter.Level);
+            Assert.Equal($"{niveau}/{AiPower.MaxLevel}", valeur.Text);
+            Assert.Contains(AiPower.Rung(niveau).ShortLabel, legende.Text);
+            // L'info-bulle nomme la PAIRE réelle, pas le libellé du cran (§7.16.3).
+            Assert.Contains(ai.Model, (string)meter.ToolTip);
+
+            Assert.Null(window.FindName("AiModelCombo"));
 
             window.Close();
         });

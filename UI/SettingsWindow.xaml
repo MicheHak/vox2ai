@@ -609,13 +609,58 @@
 
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
 
-                        <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
-                        <ComboBox x:Name="AiModelCombo" AutomationProperties.Name="Modèle Claude"
-                                  Width="420" HorizontalAlignment="Left"
-                                  SelectionChanged="OnAiModelChanged" />
+                        <!-- §7.16 : le CONTRÔLE CANONIQUE de la puissance. La molette d'une
+                             bulle ou du badge est un accélérateur, jamais le seul chemin —
+                             une bulle porte WS_EX_NOACTIVATE et ne prend jamais le focus
+                             (§7.9.3), donc un réglage qui n'existerait qu'à la molette
+                             serait inatteignable au clavier et pour un lecteur d'écran.
+                             Un pas-à-pas et non une liste : le §9.7 réserve le pas-à-pas
+                             aux nombres bornés à petit pas, et c'en est un. -->
+                        <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal">
+                            <!-- La molette est posée sur le RAIL seulement : le ScrollViewer
+                                 de l'onglet garde la sienne partout ailleurs. -->
+                            <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}"
+                                                  PreviewMouseWheel="OnAiPowerWheel">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1"
+                                            AutomationProperties.Name="Diminuer la puissance de l'IA"
+                                            Click="OnAiPowerStep" />
+                                    <controls:PowerMeter x:Name="AiPowerMeter" VerticalAlignment="Center"
+                                                         Margin="10,0,8,0" />
+                                    <TextBlock x:Name="AiPowerValue" Style="{StaticResource Glass.Value}"
+                                               MinWidth="40" TextAlignment="Center"
+                                               Foreground="{DynamicResource Glass.Text.Primary}" />
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1"
+                                            AutomationProperties.Name="Augmenter la puissance de l'IA"
+                                            Click="OnAiPowerStep" />
+                                </StackPanel>
+                            </glass:SquircleBorder>
+                            <TextBlock x:Name="AiPowerLabel" Style="{StaticResource Glass.Caption}"
+                                       Margin="16,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente." />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Une retouche de phrase coûte une fraction de centime avec n'importe lequel de ces modèles. Sonnet 5 est le meilleur compromis ; Haiku suffit pour corriger la ponctuation ; Opus est le plus soigné sur une reformulation ou une traduction." />
+                                   Text="Ce cran vaut pour les trois usages ci-dessous — le bouton IA d'une bulle, la retouche de la sélection au raccourci, et le test de la clé. Il ne vaut PAS pour la correction automatique des dictées, qui garde son propre modèle plus bas." />
+
+                        <!-- §7.16.4 : le geste global confisque une combinaison à TOUTES
+                             les applications. Il doit donc être repris d'un clic. -->
+                        <StackPanel Margin="-12,14,-12,-6">
+                            <CheckBox x:Name="PowerWheelBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Régler la puissance à Ctrl + Alt + molette partout"
+                                      Checked="OnPowerWheelChanged" Unchecked="OnPowerWheelChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Régler la puissance à Ctrl + Alt + molette, partout"
+                                               FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Glass.Caption}" MaxWidth="560"
+                                               TextWrapping="Wrap" Margin="0,3,0,0"
+                                               Text="Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif VoxLocal se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
 
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
@@ -673,6 +718,24 @@
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
                                    Text="Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection." />
+
+                        <!-- §7.13.7 : sans sélection, poser une question. Sous le réglage
+                             dont il dépend, et pas ailleurs : c'est le MÊME raccourci. -->
+                        <StackPanel Margin="-12,10,-12,-6">
+                            <CheckBox x:Name="AskWhenNoSelectionBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Sans sélection, poser une question à l'IA"
+                                      Checked="OnAskWhenNoSelectionChanged" Unchecked="OnAskWhenNoSelectionChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Sans sélection, poser une question à l'IA" />
+                                    <TextBlock x:Name="AskWhenNoSelectionHint" Style="{StaticResource Glass.Caption}"
+                                               Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
+                                               Text="Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="Coché, le raccourci pressé sans sélection ouvre le micro et envoie votre question chez Anthropic : la réponse arrive dans une bulle, d'où vous l'insérez ou la copiez — elle ne remplace jamais ce que vous étiez en train d'écrire. Décoché par défaut : un appui par mégarde ne doit pas déclencher un envoi." />
 
                         <!-- §7.15, lot 20 : correction automatique de CHAQUE dictée. En
                              dernier de l'onglet parce que c'est le plus engageant des

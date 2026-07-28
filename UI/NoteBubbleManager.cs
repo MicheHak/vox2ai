@@ -25,6 +25,7 @@ public sealed class NoteBubbleManager
     private readonly DictationBroker? _broker;      // lot 17 : dictée de l'instruction
     private readonly AiRewriteService? _ai;         // lot 17 : appel Claude
     private readonly ActionService? _actions;       // lot 19 : actions déléguées (§7.14)
+    private readonly AiPowerController? _power;     // lot 22 : puissance à la molette (§7.16)
 
     /// <summary>Ordre de création : l'index 0 est la plus ancienne.</summary>
     private readonly List<NoteBubbleWindow> _bubbles = new();
@@ -36,7 +37,7 @@ public sealed class NoteBubbleManager
 
     public NoteBubbleManager(Logger log, SettingsService settings, TextInjector injector,
                              DictationBroker? broker = null, AiRewriteService? ai = null,
-                             ActionService? actions = null)
+                             ActionService? actions = null, AiPowerController? power = null)
     {
         _log = log;
         _settings = settings;
@@ -44,6 +45,7 @@ public sealed class NoteBubbleManager
         _broker = broker;
         _ai = ai;
         _actions = actions;
+        _power = power;
     }
 
     /// <summary>
@@ -64,7 +66,7 @@ public sealed class NoteBubbleManager
             EnforceCap();
 
             var bubble = new NoteBubbleWindow(_log, _settings, _injector, _broker, _ai,
-                                              _actions, text, audioSeconds, aiBanner);
+                                              _actions, text, audioSeconds, aiBanner, _power);
             // §7.12.5, piège n°1 : une retouche change la hauteur de la bulle. Sans ce
             // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
             // défaut qui avait imposé le toast superposé au §7.9.7.

@@ -84,6 +84,11 @@ internal static class GlassTheme
         // Poignée de déplacement et rail du vumètre — rgba(40,46,60,.22) et
         // rgba(55,62,78,.2) de la maquette.
         Set(r, "Glass.OnMaterial.Grip", hc ? SystemColors.WindowTextColor : Argb(0x38, 0x28, 0x2E, 0x3C));
+        // §7.9.3 (v1.8) — creux discret sous le texte d'une bulle au survol : « ici, un
+        // double-clic ouvre l'édition ». Bleu-nuit et non gris neutre (§7.10.12) — sur un
+        // matériau légèrement bleuté un gris paraît sale. Alpha volontairement sous celui
+        // de `Fill.Press` : c'est une invitation, pas un contrôle.
+        Set(r, "Glass.OnMaterial.Well", hc ? SystemColors.ControlLightColor : Argb(0x1C, 0x28, 0x2E, 0x3C));
 
         // ─── Texte ───────────────────────────────────────────────────────────
         // Règle 11.1 : contraste ≥ 4,5:1 mesuré APRÈS flou. #F2F5F9 sur le matériau
@@ -270,6 +275,26 @@ internal static class GlassTheme
         Color.FromRgb(0xF0, 0x44, 0x7A),
     };
 
+    /// <summary>
+    /// §7.11.3 — la roue des ACTIONS : arc chaud resserré (~40° de teinte), volontairement
+    /// pauvre là où <see cref="Spectrum"/> est riche.
+    ///
+    /// Elle répond à la seule question que le badge ne sait pas poser autrement : est-ce
+    /// que je dicte, ou est-ce que je parle à l'IA ? Les deux raccourcis (§6.7) ouvrent le
+    /// même micro et suivent la même machine à états — sans elle, rien ne les distingue
+    /// avant l'appel réseau, deux à trois secondes plus tard (Annexe D 121).
+    ///
+    /// C'est le CONTRASTE avec le spectre entier qui porte l'information, pas la richesse
+    /// de la roue. L'arc reste un arc et non un aplat, sinon la rotation se paierait pour
+    /// rien ; il reste assez étroit pour être reconnu du coin de l'œil.
+    /// </summary>
+    private static readonly Color[] SpectrumAction =
+    {
+        Color.FromRgb(0xD9, 0x5A, 0x2B), Color.FromRgb(0xFF, 0x7A, 0x2E),
+        Color.FromRgb(0xFF, 0xA5, 0x3D), Color.FromRgb(0xFF, 0xC2, 0x5C),
+        Color.FromRgb(0xEE, 0x63, 0x2E),
+    };
+
     /// <summary>Roue de la carte de notification : six teintes, un cran plus chaude
     /// que celle du badge (l'orange y est doublé d'un ambre).</summary>
     private static readonly Color[] SpectrumWarm =
@@ -299,10 +324,45 @@ internal static class GlassTheme
         Color.FromRgb(0xFF, 0x45, 0x3A), Color.FromRgb(0xFF, 0x9A, 0x6B),
         Color.FromRgb(0xF0, 0x44, 0x7A));
 
+    // ─── Le même vocabulaire, sur la roue des actions (§7.11.3) ──────────────
+    // Mêmes énergies, mêmes vitesses : l'étape se lit exactement pareil. Seule la
+    // TEINTE change, et elle ne dit qu'une chose — cette dictée-là s'adresse à l'IA.
+
+    /// <summary>Micro ouvert pour une INSTRUCTION (§7.12, §7.13, §7.14).</summary>
+    internal static readonly AuraPalette AuraActionListening = new(0.50, 0.85, SpectrumAction);
+
+    /// <summary>L'instruction est en train d'être dictée.</summary>
+    internal static readonly AuraPalette AuraActionSpeaking = new(0.68, 1.3, SpectrumAction);
+
+    /// <summary>Le décodage de l'instruction, puis l'attente réseau — du point de vue de
+    /// l'utilisateur c'est la même chose : la machine travaille pour lui, ailleurs.</summary>
+    internal static readonly AuraPalette AuraAction = new(0.85, 2.4, SpectrumAction);
+
     /// <summary>Bulle de note : la roue chaude, entretenue et LENTE — 18 s le tour
     /// dans la maquette, soit 0,5 fois la cadence du badge. Une carte persistante ne
     /// doit pas tourner comme un badge qui ne dure que le temps d'une phrase.</summary>
     internal static readonly AuraPalette AuraNote = new(0.85, 0.5, SpectrumWarm);
+
+    /// <summary>
+    /// Le violet → bleu de l'énergie, figé (aucune allocation au rendu, §7.5) et relatif
+    /// à la boîte englobante, donc il s'étire avec ce qu'il remplit — exactement le
+    /// `linear-gradient(90deg, …)` de la maquette. Ce sont les deux premières couleurs de
+    /// <see cref="Spectrum"/> : le vumètre (§5.1.7) et l'indicateur de puissance (§7.16)
+    /// appartiennent visiblement à la même famille que le halo, qu'ils décrivent.
+    ///
+    /// Indépendant du thème et de la palette de l'aura : c'est un jeton de RENDU, pas un
+    /// jeton de surface. Le partager évite qu'un des deux contrôles dérive de l'autre.
+    /// </summary>
+    internal static readonly Brush EnergyFill = CreateEnergyFill();
+
+    private static Brush CreateEnergyFill()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(0x7C, 0x5C, 0xFF), Color.FromRgb(0x2E, 0xA6, 0xFF),
+            new Point(0, 0.5), new Point(1, 0.5));
+        brush.Freeze();
+        return brush;
+    }
 
     /// <summary>Brosse figée d'un jeton — pour le code de rendu (LevelMeter, GlassSurface).</summary>
     internal static SolidColorBrush Brush(string key)

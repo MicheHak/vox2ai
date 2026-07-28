@@ -6,10 +6,13 @@
 // l'application — seulement en usage réel, potentiellement des jours plus tard.
 // Ce test construit et affiche réellement une bulle sur un thread STA.
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Services;
 using VoxLocal.UI;
+using VoxLocal.UI.Controls;
 using Xunit;
 
 namespace VoxLocal.Tests;
@@ -251,18 +254,26 @@ public class NoteBubbleSmokeTests
     /// « Annuler » affiché, quatre actions ne tiennent plus sur la largeur de la bulle.
     /// Avec un empilement horizontal rigide, « Insérer » glissait SOUS le bouton de
     /// fermeture et sortait du verre. Ce test mesure la géométrie réelle après rendu.
+    ///
+    /// CORRECTION DU 28/07/2026 (§7.16, Annexe D 125) — ce test était une [Theory] sur
+    /// `Badge.TextSize` « Normal » / « Grande », au motif que le réglage du §9.4
+    /// aggravait le débordement. Vérifié à l'occasion du lot 22 : `Badge.TextSize` n'est
+    /// lu QUE par `BadgeWindow` (et l'aperçu des Paramètres) — la bulle ne le consulte
+    /// nulle part, ses tailles sont en dur dans son XAML. Les deux cas étaient donc le
+    /// MÊME cas, et la garantie « la barre tient en texte grand » n'a jamais été prouvée.
+    /// Un test qui rassure à tort est exactement le mécanisme de l'Annexe D 113 : il est
+    /// ramené à ce qu'il mesure réellement. Brancher `Badge.TextSize` sur la bulle serait
+    /// une évolution à part entière (elle changerait l'apparence de toutes les bulles),
+    /// pas un raccommodage de test.
     /// </summary>
-    [Theory]
-    [InlineData("Normal")]
-    [InlineData("Grande")]   // le réglage de taille de texte (§9.4) aggravait le débordement
-    public void AucuneActionNeDebordeDuVerreQuandAnnulerEstVisible(string textSize)
+    [Fact]
+    public void AucuneActionNeDebordeDuVerreQuandAnnulerEstVisible()
     {
         RunOnStaThread(() =>
         {
             var log = new Logger();
             var settings = new SettingsService(log);
             settings.Load();
-            settings.Current.Badge.TextSize = textSize;   // en mémoire, jamais sauvegardé
 
             var bubble = new NoteBubbleWindow(log, settings, new TextInjector(log), null, null, null,
                                               "Un texte retouché par l'IA, assez long pour occuper la bulle.");
@@ -274,7 +285,15 @@ public class NoteBubbleSmokeTests
             // aggravé d'un bouton par le lot 19.
             foreach (var optional in new[] { "AiButton", "ActButton", "UndoButton" })
                 ((System.Windows.Controls.Button)bubble.FindName(optional)).Visibility = Visibility.Visible;
+
+            // §7.9.7 (v1.8) : la rangée est repliée tant que la carte n'est pas survolée.
+            // Sans cette ligne le test mesurerait des boutons de largeur nulle contre une
+            // rangée de hauteur nulle — il passerait toujours, et sur rien.
+            var row = (FrameworkElement)bubble.FindName("ActionsRow");
+            row.Visibility = Visibility.Visible;
             bubble.UpdateLayout();
+
+            Assert.True(row.ActualHeight > 0, "La barre d'actions n'a pas été mesurée.");
 
             var root = (FrameworkElement)bubble.FindName("Root");
             foreach (var name in new[] { "AiButton", "ActButton", "UndoButton", "InsertButton", "CopyButton" })
@@ -283,9 +302,243 @@ public class NoteBubbleSmokeTests
                 var origin = button.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0));
                 double right = origin.X + button.ActualWidth;
                 Assert.True(right <= root.ActualWidth + 0.5,
-                    $"[{textSize}] « {button.Content} » déborde : bord droit {right:0.#} " +
+                    $"« {button.Content} » déborde : bord droit {right:0.#} " +
                     $"pour une surface de {root.ActualWidth:0.#}.");
             }
+
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// §7.16.5 (correction du 28/07, test terrain) — <b>aucune jauge de puissance dans une
+    /// bulle de note</b>. La première version en posait une, permanente, dans le bandeau de
+    /// métadonnées : c'était le prix de l'arbitrage spatial, qui avait besoin d'un
+    /// indicateur pour rendre le geste devinable. Le passage à `Ctrl + molette` supprime ce
+    /// besoin, et l'utilisateur a tranché — une bulle porte un texte à lire, pas du
+    /// mobilier pour une valeur qui ne change qu'au moment où on la règle.
+    ///
+    /// Ce test épingle l'absence. Sans lui, un refactor futur pourrait la réintroduire
+    /// « pour la découvrabilité » sans voir qu'elle a été retirée exprès.
+    /// </summary>
+    [Fact]
+    public void UneBulleDeNoteNePorteAucuneJaugeDePuissance()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Texte.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            Assert.Null(bubble.FindName("PowerMeter"));
+
+            var root = (FrameworkElement)bubble.FindName("Root");
+            var trouve = false;
+            void Parcours(DependencyObject d)
+            {
+                if (d is PowerMeter) trouve = true;
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+                    Parcours(VisualTreeHelper.GetChild(d, i));
+            }
+            Parcours(root);
+            Assert.False(trouve, "Une jauge de puissance a réapparu dans la bulle (§7.16.5).");
+
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// §7.16.6, Annexe D 125 — la rangée 1 n'avait AUCUNE ColumnDefinition : ses deux
+    /// enfants occupaient la même cellule et ne se croisaient que par la grâce de leurs
+    /// alignements. WPF ne rogne ni n'avertit dans ce cas. Et `TextTrimming` ne s'arme
+    /// jamais dans un empilement horizontal, où la largeur disponible est infinie : le
+    /// libellé débordait sous la durée au lieu de s'ellipser.
+    ///
+    /// Mesuré dans le pire cas réel : le libellé d'état le plus long que le code produise
+    /// (`BeginEdit`), allongé du compteur de secondes de `SetWorkingStage`.
+    /// </summary>
+    [Fact]
+    public void LeBandeauNeDebordeNiNeChevauche()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Un texte de bulle.");
+            bubble.Show();
+
+            var status = (TextBlock)bubble.FindName("StatusText");
+            var duration = (TextBlock)bubble.FindName("DurationText");
+            var root = (FrameworkElement)bubble.FindName("Root");
+
+            status.Text = "MODIFICATION — ÉCHAP POUR ANNULER 12 s";
+            duration.Text = "12,4 s";
+            bubble.UpdateLayout();
+
+            double Droite(FrameworkElement e) =>
+                e.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0)).X + e.ActualWidth;
+            double Gauche(FrameworkElement e) =>
+                e.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0)).X;
+
+            Assert.True(Droite(duration) <= root.ActualWidth + 0.5,
+                $"La durée déborde : {Droite(duration):0.#} pour {root.ActualWidth:0.#}.");
+            Assert.True(Droite(status) <= Gauche(duration) + 0.5,
+                $"Le libellé chevauche la durée : {Droite(status):0.#} > {Gauche(duration):0.#}.");
+
+            bubble.Close();
+        });
+    }
+
+    /// <summary>§7.16.5 : la bulle DÉDIÉE à la puissance se construit et s'affiche. Même
+    /// raison d'être que les autres tests de ce fichier — son XAML n'est parsé qu'au
+    /// premier `Ctrl + molette`, donc une clé de style absente ne se verrait qu'en usage
+    /// réel. Elle est aussi la seule fenêtre du projet à ne rien attendre de personne :
+    /// instance partagée, créée à la demande, refermée à l'arrêt.</summary>
+    [Fact]
+    public void LaBulleDePuissanceSAfficheEtPorteSonCran()
+    {
+        RunOnStaThread(() =>
+        {
+            PowerHudWindow.Display(AiPower.Rung(4));
+
+            var hud = PowerHudWindow.Current;
+            Assert.NotNull(hud);
+            hud!.UpdateLayout();
+
+            var meter = (PowerMeter)hud.FindName("Meter");
+            var valeur = (TextBlock)hud.FindName("ValueText");
+            var legende = (TextBlock)hud.FindName("LabelText");
+
+            Assert.Equal(4, meter.Level);
+            Assert.Equal($"4/{AiPower.MaxLevel}", valeur.Text);
+            Assert.Contains(AiPower.Rung(4).ShortLabel, legende.Text);
+            Assert.True(hud.ActualWidth > 0, "La bulle de puissance n'a aucune largeur mesurée.");
+            // §7.16.5 : elle DOIT répondre à la souris — c'est ce qui permet au survol de
+            // la retenir à l'écran une fois Ctrl+Alt relâché. La première version portait
+            // `IsHitTestVisible="False"` pour qu'elle n'avale pas l'encoche suivante ; le
+            // correctif n'a pas été de la rendre inerte mais de lui apprendre le geste
+            // (`OnWheel`), et cette assertion épingle le renversement.
+            Assert.True(hud.IsHitTestVisible);
+
+            PowerHudWindow.CloseShared();
+        });
+    }
+
+    /// <summary>
+    /// §7.9.4 (v1.8) — TOUTE la carte déplace la bulle, texte compris.
+    ///
+    /// Le texte ne retient que le DOUBLE-clic (édition). Un appui simple ne doit surtout
+    /// pas être consommé : c'est en remontant jusqu'à `Root` qu'il arme le déplacement.
+    /// La bascule tient dans un `if (e.ClickCount &lt; 2) return;` — la marquer par erreur
+    /// rendrait le texte inerte au déplacement, c'est-à-dire un trou au milieu de la carte
+    /// que rien à l'écran n'annoncerait.
+    /// </summary>
+    [Fact]
+    public void LAppuiSimpleSurLeTexteRemonteJusquALaCarte()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Bonjour, ceci est un texte de test.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            // `ClickCount` vaut 1 sur un événement construit ainsi : c'est le cas de
+            // l'appui simple. Le cas du double-clic ne se synthétise pas — le compteur
+            // est posé par le gestionnaire d'entrée de WPF — et se vérifie à la main.
+            var note = (System.Windows.Controls.TextBlock)bubble.FindName("NoteText");
+            var appui = new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonDownEvent,
+                Source = note,
+            };
+            note.RaiseEvent(appui);
+
+            Assert.False(appui.Handled,
+                "Le texte consomme l'appui simple : il devient un trou inerte au milieu " +
+                "d'une carte déplaçable, que rien à l'écran n'annonce.");
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// §7.9.3 (v1.8) — le creux de survol sous le texte est la SEULE chose qui annonce le
+    /// double-clic. Au repos il doit être totalement transparent : un creux permanent se
+    /// lirait comme un champ de saisie, sur une fenêtre qui ne prend jamais le focus.
+    /// </summary>
+    [Fact]
+    public void LeCreuxDeSurvolEstInvisibleAuRepos()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Bonjour.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            var well = (FrameworkElement)bubble.FindName("TextHover");
+            Assert.Equal(0.0, well.Opacity);
+            Assert.False(well.IsHitTestVisible,
+                "Le creux intercepterait les gestes destinés au texte et à la carte.");
+
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// Le curseur est la seule chose qui dise ce qui est saisissable. WPF le résout en
+    /// faisant REMONTER `QueryCursor` depuis l'élément survolé : poser `SizeAll` sur la
+    /// surface le donne donc à tout ce qu'elle contient, boutons compris, qui
+    /// s'annonceraient comme des prises. Chaque exception doit être redéclarée, et rien
+    /// ne le rappelle au moment d'ajouter un contrôle.
+    /// </summary>
+    [Fact]
+    public void LeCurseurAnnonceCeQuiEstSaisissable()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Bonjour.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            var root = (FrameworkElement)bubble.FindName("Root");
+            var actions = (FrameworkElement)bubble.FindName("ActionsRow");
+            var note = (FrameworkElement)bubble.FindName("NoteText");
+            var editor = (FrameworkElement)bubble.FindName("NoteEditor");
+
+            Assert.Equal(System.Windows.Input.Cursors.SizeAll, root.Cursor);
+            Assert.Equal(System.Windows.Input.Cursors.Arrow, actions.Cursor);
+            Assert.Equal(System.Windows.Input.Cursors.IBeam, editor.Cursor);
+
+            // Le texte ne réclame PLUS de curseur propre : il se déplace comme le reste
+            // de la carte, donc il hérite du `SizeAll`. Lui rendre un `Hand` annoncerait
+            // un clic simple qui ne fait plus rien.
+            Assert.Null(note.Cursor);
+
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// §7.9.7 (v1.8) — au repos, une bulle ne montre que ce qu'elle porte. Demande
+    /// utilisateur du 28/07 : cinq boutons par bulle, jusqu'à cinq bulles, tout le temps
+    /// à l'écran. Ce test vaut surtout pour l'état INITIAL : la révélation au survol se
+    /// vérifie à la souris, mais une carte qui naîtrait déjà dépliée annulerait
+    /// silencieusement toute la fonctionnalité.
+    /// </summary>
+    [Fact]
+    public void UneBulleNaitAvecSesActionsRepliees()
+    {
+        RunOnStaThread(() =>
+        {
+            var bubble = NewBubble(null, null, "Bonjour, ceci est une dictée locale.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            var row = (FrameworkElement)bubble.FindName("ActionsRow");
+            Assert.Equal(Visibility.Collapsed, row.Visibility);
+
+            // Le texte, lui, reste lisible : c'est la charge visuelle qu'on retire, pas
+            // le contenu. Une bulle repliée qui n'affiche plus rien serait un régression.
+            var scroll = (System.Windows.Controls.ScrollViewer)bubble.FindName("NoteScroll");
+            Assert.True(scroll.ActualHeight > 0, "Le texte a disparu avec les actions.");
 
             bubble.Close();
         });

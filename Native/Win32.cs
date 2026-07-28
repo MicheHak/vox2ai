@@ -67,6 +67,29 @@ internal static class Win32
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
 
+    // ─── Hook souris bas niveau — Ctrl+Alt+molette uniquement (§7.16.4) ──────
+    // MÊMES contraintes que le hook clavier, en PIRE : ce callback est appelé pour
+    // chaque mouvement de souris du bureau, pas seulement pour les touches. Le premier
+    // test doit donc être le moins cher possible (le message), et rien de lourd ne doit
+    // suivre. C'est le seul endroit du projet où l'on CONSOMME l'événement — et
+    // uniquement quand les deux modificateurs sont tenus.
+
+    internal const int WH_MOUSE_LL = 14;
+    internal const int WM_MOUSEWHEEL = 0x020A;
+
+    /// <summary>Message applicatif posté par le hook souris vers la fenêtre message-only.
+    /// Le <c>wParam</c> porte le delta signé de la molette.</summary>
+    internal const int WM_APP_WHEEL = 0x8002;   // WM_APP + 2
+
+    /// <summary>Décalage de <c>mouseData</c> dans <c>MSLLHOOKSTRUCT</c> : il suit un
+    /// <c>POINT</c> (deux entiers). Le delta est le mot HAUT, signé.</summary>
+    internal const int MSLLHOOKSTRUCT_MOUSEDATA_OFFSET = 8;
+
+    internal delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool UnhookWindowsHookEx(IntPtr hhk);
 
@@ -97,6 +120,19 @@ internal static class Win32
     internal const int GWL_EXSTYLE = -20;
     internal const int WS_EX_NOACTIVATE = 0x08000000;
     internal const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    /// <summary>§7.16.5 : la bulle de puissance se place là où le geste a lieu. En pixels
+    /// PHYSIQUES — l'appelant convertit en unités WPF.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct POINT
+    {
+        internal int X;
+        internal int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     internal static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
@@ -299,4 +335,25 @@ internal static class Win32
 
     internal const int HALFTONE = 4;
     internal const uint SRCCOPY = 0x00CC0020;
+
+    // ─── Retrait d'une fenêtre d'une capture, SANS la retirer de l'écran (§7.10.8) ──
+    // C'est ce qui permet d'échantillonner le fond sous une fenêtre VISIBLE : sans
+    // cela il faut l'éteindre le temps de la copie, et l'extinction se voit (Annexe
+    // D 119). Windows 10 2004 (build 19041) et au-delà ; sur une version antérieure
+    // l'appel rend faux et l'appelant retombe sur l'extinction.
+    //
+    // Mesuré sur cette machine : fenêtre affichée, un `StretchBlt` de l'écran rend
+    // 100 % de ses pixels ; affinité posée, 0 % ; affinité retirée, 100 % à nouveau.
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
+    /// <summary>Bloque jusqu'à la prochaine composition DWM. ~13 ms au pire — le prix
+    /// d'une garantie plutôt que d'un pari sur l'instant où l'affinité prend effet.</summary>
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmFlush();
+
+    internal const uint WDA_NONE = 0x00;
+    internal const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 }

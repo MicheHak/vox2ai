@@ -144,6 +144,21 @@ public sealed class TranscriptionSession : IDisposable
     public bool IsActive { get; private set; }
 
     /// <summary>
+    /// §7.11.3 — cette dictée est-elle une CONSIGNE adressée à l'IA (« mets ça au
+    /// passé ») plutôt qu'une transcription destinée à un document ?
+    ///
+    /// C'est exactement l'inverse d'<c>addToHistory</c>, et ce n'est pas un raccourci
+    /// d'écriture : le drapeau porte ce sens-là depuis le §7.12.3 (une consigne n'a rien
+    /// à faire dans l'historique) et le §7.15 s'en sert déjà pour ne pas faire corriger
+    /// les instructions. Une définition, trois lecteurs — un drapeau « mode action »
+    /// séparé finirait par en diverger.
+    ///
+    /// Les réponses MCP du lot 14 en sont exclues (<c>addToHistory: true</c>), et c'est
+    /// le bon verdict : répondre à la question d'un agent, c'est dicter une vraie phrase.
+    /// </summary>
+    public bool IsInstruction => !_addToHistory;
+
+    /// <summary>
     /// Démarre une session. targetWindow : fenêtre au premier plan au moment du
     /// déclenchement (§8.6) — IntPtr.Zero pour une dictée sans injection.
     /// clipboardFallbackIfNoTarget : sans cible, copier le texte final dans le
@@ -186,6 +201,13 @@ public sealed class TranscriptionSession : IDisposable
         if (resolution.Kind == DeviceResolutionKind.ByNameIdUpdated)
             _settings.Save();
 
+        // §7.11.3 : AVANT la transition, et seul de tout le bloc de réinitialisation à
+        // devoir l'être. Le badge lit `IsInstruction` SUR l'événement d'état pour choisir
+        // sa roue de teintes : affecté quatre lignes plus bas comme les autres, il peindrait
+        // la session PRÉCÉDENTE — une dictée ordinaire suivant une retouche partirait en
+        // orange, et inversement (Annexe D 121).
+        _addToHistory = addToHistory;
+
         if (!_state.TryTransition(AppState.Listening, "début de session"))
         {
             error = $"État courant incompatible ({_state.State}).";
@@ -198,7 +220,6 @@ public sealed class TranscriptionSession : IDisposable
         _targetHasTextInput = targetHasTextInput;
         _initialSilenceMs = initialSilenceTimeoutMs ?? DefaultInitialSilenceTimeoutMs;
         _forceAutoStop = forceAutoStop;
-        _addToHistory = addToHistory;
         _mode = mode ?? _settings.Current.Transcription.DefaultMode;
         lock (_segmentsGate) _segments.Clear();
         _decodeChain = Task.CompletedTask;

@@ -318,9 +318,29 @@ public sealed class AuraLayer : FrameworkElement
     private static void OnGeometryChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         => ((AuraLayer)d).UpdateBlur();
 
+    /// <summary>
+    /// §7.10.13, point 3 — gèle l'horloge le temps d'un déplacement de fenêtre. Le halo
+    /// reste peint à sa phase courante ; c'est son `BlurEffect`, recalculé 20 fois par
+    /// seconde, qu'on suspend. Il ne raconte rien pendant qu'on déplace la fenêtre.
+    /// </summary>
+    public void SetMotionSuspended(bool suspended)
+    {
+        if (_motionSuspended == suspended) return;
+        _motionSuspended = suspended;
+
+        if (suspended)
+        {
+            _clock?.Stop();
+            return;
+        }
+        if (Energy > 0.005 || _smoothLevel > 0.01) StartClock();
+    }
+
+    private bool _motionSuspended;
+
     private void StartClock()
     {
-        if (!GlassEnvironment.AllowMotion) return;
+        if (!GlassEnvironment.AllowMotion || _motionSuspended) return;
 
         if (_clock is null)
         {

@@ -44,7 +44,18 @@ public partial class NoteBubbleWindow : Window
     private readonly DictationBroker? _broker;
     private readonly AiRewriteService? _ai;
     private readonly ActionService? _actions;      // lot 19 : actions déléguées (§7.14)
+    private readonly AiPowerController? _power;    // lot 22 : puissance à la molette (§7.16)
     private readonly DispatcherTimer _statusTimer;
+
+    /// <summary>Reste de molette et horodatage du dernier événement (§7.16.4) : un pavé
+    /// tactile envoie des deltas partiels, et un reste vieux de cinq minutes ne doit pas
+    /// s'ajouter à une pichenette pour faire un cran.</summary>
+    private int _wheelResidu;
+    private int _wheelTimestamp;
+
+    /// <summary>Un refus de molette se journalise UNE fois par épisode d'occupation, pas
+    /// une fois par encoche — sinon le journal se remplit au rythme du poignet.</summary>
+    private bool _powerRefusalLogged;
 
     /// <summary>Texte COURANT de la bulle — c'est lui qu'insèrent, copient et déposent
     /// les trois chemins de sortie. Muté par la retouche IA (§7.12), d'où l'abandon du
@@ -57,10 +68,12 @@ public partial class NoteBubbleWindow : Window
     /// intermédiaire — une pile d'annulation serait de la sur-ingénierie ici.</summary>
     private readonly string _originalText;
 
-    private Point _dragOrigin;
-    private bool _dragArmed;
     private bool _closing;
     private bool _rewritten;
+
+    /// <summary>§7.10.13 — prise en main : réduction pendant le déplacement, repousse et
+    /// rééchantillonnage du fond au relâchement. Partagé avec le badge (§7.3).</summary>
+    private readonly DragLift _lift;
 
     /// <summary>§7.13.4, lot 21 — libellé permanent d'une bulle dont le texte ARRIVE d'un
     /// service en ligne (retouche de sélection), au lieu d'y être passé après coup par le
@@ -155,9 +168,13 @@ public partial class NoteBubbleWindow : Window
         _stageClock = null;
     }
 
+    /// <summary><paramref name="power"/> est en DERNIER, après <paramref name="aiBanner"/> :
+    /// les tests de fumée construisent en positionnel, et un paramètre inséré au milieu les
+    /// casserait sans que la compilation ne dise pourquoi.</summary>
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
         DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
-        string text, double audioSeconds = 0, string? aiBanner = null)
+        string text, double audioSeconds = 0, string? aiBanner = null,
+        AiPowerController? power = null)
     {
         InitializeComponent();
         _log = log;
@@ -166,12 +183,33 @@ public partial class NoteBubbleWindow : Window
         _broker = broker;
         _ai = ai;
         _actions = actions;
+        _power = power;
         _text = text;
         _originalText = text;
         _aiOrigin = string.IsNullOrWhiteSpace(aiBanner) ? null : aiBanner;
 
+        // §7.10.13 — `IsAlive` : une bulle ferme sur une animation d'opacité (§7.9.3),
+        // elle est donc encore VISIBLE pendant sa propre fermeture. Sans cette garde, un
+        // relâchement concomitant la ferait réapparaître à opacité 1.
+        _lift = new DragLift(this, Plane, PlaneScale, Root, Aura) { IsAlive = () => !_closing };
+
         SetText(text);
         RefreshAiButton();
+
+        // §7.9.7 (v1.8) : au repos, la carte ne montre que ce qu'elle porte — texte et
+        // provenance. Posé directement, sans passer par `ApplyActionsRevealed` : la
+        // fenêtre n'est pas encore affichée, il n'y a ni pile à faire refluer ni fond à
+        // rééchantillonner, et la mesure initiale doit déjà être celle de la carte repliée.
+        _actionsRevealed = false;
+        ActionsRow.Visibility = Visibility.Collapsed;
+
+        // §7.9.6 — la pile suit CHAQUE image d'un changement de hauteur, y compris celles
+        // d'une animation. Le reflux ne coûte qu'un `SetWindowPos` par bulle ; c'est le
+        // rééchantillonnage du fond (~14 ms, §7.10.8) qui ne peut pas être par image, et
+        // il reste événementiel. Sans ce relais, une carte qui grandit au survol
+        // dépasserait le bas de la zone de travail le temps de l'animation, puis
+        // sauterait à sa place à la dernière image.
+        SizeChanged += (_, _) => LayoutChanged?.Invoke(this);
 
         // §7.12.1 : le marqueur « ce texte est sorti de la machine » doit être posé dès
         // l'ouverture. Le XAML annonce « TRANSCRIPTION PRÊTE » par défaut, ce qu'une
@@ -258,10 +296,229 @@ public partial class NoteBubbleWindow : Window
 
     /// <summary>Le survol réveille l'énergie : la bulle indique qu'elle répond,
     /// même quand elle n'est plus la plus récente.</summary>
-    private void OnSurfaceEnter(object sender, MouseEventArgs e) => SetAura(0.78, 320);
+    private void OnSurfaceEnter(object sender, MouseEventArgs e)
+    {
+        SetAura(0.78, 320);
+        RefreshActions();
+    }
 
     private void OnSurfaceLeave(object sender, MouseEventArgs e)
-        => SetAura(IsNewest ? RestingAura : 0.16, 620);
+    {
+        SetAura(IsNewest ? RestingAura : 0.16, 620);
+        RefreshActions();
+    }
+
+    // ─── Actions révélées au survol (§7.9.7, v1.8) ───────────────────────────
+
+    /// <summary>Retard à la RETOMBÉE seulement. Un passage de souris au-dessus d'une pile
+    /// ne doit pas laisser cinq cartes grandir puis rétrécir dans son sillage ; la
+    /// révélation, elle, est immédiate — c'est une réponse à un geste.</summary>
+    private DispatcherTimer? _actionsTimer;
+
+    /// <summary>Vrai quand la rangée d'actions occupe sa place dans la mise en page.</summary>
+    private bool _actionsRevealed = true;
+
+    /// <summary>Vrai le temps d'un déplacement : le repli en jeton (§7.10.13, point 5)
+    /// l'emporte alors sur tout le reste, y compris sur les cas forcés ci-dessous.</summary>
+    private bool _movingWindow;
+
+    /// <summary>
+    /// Ce qui force l'affichage, survol ou non. Quatre cas, tous des situations où cacher
+    /// la rangée reviendrait à cacher ce que la bulle attend :
+    ///
+    /// • une **proposition d'action en attente** (§7.14.5) — « Exécuter maintenant » EST
+    ///   le message, et une confirmation invisible n'est pas une confirmation ;
+    /// • une **opération en cours** (§7.12.5) — « Fermer » doit rester atteignable pour
+    ///   l'abandonner ;
+    /// • une **édition** (§7.9.3) — l'utilisateur est dedans, ce n'est pas du repos ;
+    /// • un **toast affiché** — il partage la rangée 3 (§7.9.7). Sans cette clause il en
+    ///   deviendrait le seul occupant et redéfinirait la hauteur de la carte, ce que le
+    ///   toast avait précisément été introduit pour ne plus faire.
+    /// </summary>
+    private bool ActionsForced
+        => IsBusy || _editing || _pendingProposal is not null
+           || Toast.Visibility == Visibility.Visible;
+
+    /// <summary>Point de décision UNIQUE. À appeler à chaque bascule des états ci-dessus :
+    /// une rangée cachée qui devait rester visible ne se voit pas en relisant le code,
+    /// seulement en manquant un bouton à l'écran.</summary>
+    private void RefreshActions()
+    {
+        if (_closing || _movingWindow) return;
+
+        if (ActionsForced || Root.IsMouseOver)
+        {
+            _actionsTimer?.Stop();
+            ApplyActionsRevealed(true);
+            return;
+        }
+
+        if (!_actionsRevealed) return;
+
+        if (_actionsTimer is null)
+        {
+            _actionsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+            _actionsTimer.Tick += (_, _) =>
+            {
+                _actionsTimer!.Stop();
+                // Rejugé à l'échéance et non à l'armement : l'état a pu changer entre
+                // les deux (une retouche lancée juste après la sortie du curseur).
+                if (_closing || _movingWindow) return;
+                if (ActionsForced || Root.IsMouseOver) return;
+                ApplyActionsRevealed(false);
+            };
+        }
+        _actionsTimer.Stop();
+        _actionsTimer.Start();
+    }
+
+    /// <summary>
+    /// `Collapsed` et non `Hidden` : la carte doit vraiment **rétrécir**, sinon on
+    /// remplace des boutons par une bande vide et l'écran n'est pas moins chargé.
+    ///
+    /// Le reflux qui en découle est sûr dans les deux configurations, et ce n'est pas un
+    /// hasard : la pile ancre le bord BAS (§7.9.6) donc une bulle empilée grandit vers le
+    /// haut, une bulle détachée garde son `Top` donc elle grandit vers le bas — dans les
+    /// deux cas le nouveau rectangle CONTIENT l'ancien. Le curseur ne peut donc pas se
+    /// retrouver dehors du fait de la révélation, et il n'y a pas d'oscillation
+    /// révèle/cache. Inverser l'ancrage de la pile réintroduirait le défaut.
+    /// </summary>
+    private void ApplyActionsRevealed(bool revealed)
+    {
+        if (_actionsRevealed == revealed || _closing) return;
+        _actionsRevealed = revealed;
+
+        if (!GlassEnvironment.AllowMotion)
+        {
+            ActionsRow.BeginAnimation(HeightProperty, null);
+            ActionsRow.Height = double.NaN;
+            ActionsRow.Opacity = 1;
+            ActionsRow.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+            NotifyLayoutChanged();
+            return;
+        }
+
+        // La rangée reste VISIBLE pendant toute l'animation, des deux côtés : c'est sa
+        // hauteur qui porte le geste. `Collapsed` n'est reposé qu'à l'arrivée, sans quoi
+        // il n'y aurait rien à animer.
+        ActionsRow.Visibility = Visibility.Visible;
+        double to = revealed ? NaturalActionsHeight() : 0;
+        double from = ActionsRow.ActualHeight;
+
+        // §7.9.7 (v1.8) — un redimensionnement par image reconstruit TOUT : la fenêtre à
+        // couches, la pile optique du verre (`EnsureLayers` est indexé sur la taille) et
+        // le flou de l'aura. C'est le poste de coût nº 1 du §7.5, et il est ici
+        // incompressible : la carte change réellement de taille.
+        //
+        // Ce qui l'est, en revanche, c'est tout ce qui tourne À CÔTÉ — et le survol les
+        // réveille tous les trois en même temps : ondulation à 24 Hz (`OnMouseEnter` monte
+        // le wobble à 1,7), aura à 20 Hz avec son flou, et spéculaire à 30 Hz à chaque
+        // mouvement de souris. Trois rendus complets par image, superposés au
+        // redimensionnement, sans rien raconter pendant les 170 ms d'une ouverture.
+        int generation = ++_actionsGeneration;
+        Root.SetMotionSuspended(true);
+        Aura.SetMotionSuspended(true);
+
+        // Détente et NON ressort — la leçon du §7.5 : un ressort sur une taille dépasse la
+        // cible, et comme `SizeToContent` fait suivre la fenêtre, chaque dépassement est un
+        // redimensionnement de fenêtre pour rien. Course courte, aussi : chaque image se
+        // paie, et 170 ms suffisent à ne plus lire un saut.
+        var grow = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(revealed ? 170 : 150))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        grow.Completed += (_, _) =>
+        {
+            // Une transition plus récente a pris la main (survol nerveux) : c'est à elle
+            // de rendre les horloges, pas à celle-ci, qui les rendrait en plein vol.
+            if (generation != _actionsGeneration) return;
+            Root.SetMotionSuspended(false);
+            Aura.SetMotionSuspended(false);
+
+            if (_closing || _actionsRevealed != revealed) return;
+
+            if (revealed)
+            {
+                // La hauteur est RELÂCHÉE à l'arrivée. Laisser l'animation la tenir
+                // épinglerait la rangée à la valeur mesurée aujourd'hui : « Annuler »
+                // apparaissant après une retouche, ou le `WrapPanel` du §7.12.5 passant à
+                // deux lignes, seraient rognés par une hauteur figée hier.
+                ActionsRow.BeginAnimation(HeightProperty, null);
+                ActionsRow.Height = double.NaN;
+            }
+            else
+            {
+                ActionsRow.Visibility = Visibility.Collapsed;
+            }
+
+            // Le fond n'est rééchantillonné qu'UNE fois, à l'arrivée. Par image, il
+            // coûterait un `StretchBlt` + un `DwmFlush` — soit ~14 ms sur les 16 d'une
+            // image (§7.10.8). Le reflux de la pile, lui, doit bien suivre chaque image :
+            // il est porté par `SizeChanged`, et ne coûte qu'un `SetWindowPos`.
+            ReseatBackdrop();
+        };
+        ActionsRow.BeginAnimation(HeightProperty, grow);
+
+        // L'opacité se règle plus vite que la hauteur et démarre plus tard à la
+        // révélation : les boutons se posent dans une place déjà faite, au lieu de
+        // grandir avec elle.
+        ActionsRow.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(revealed ? 1.0 : 0.0, TimeSpan.FromMilliseconds(revealed ? 150 : 120))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(revealed ? 70 : 0),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
+    }
+
+    /// <summary>
+    /// Hauteur que la rangée réclame une fois dépliée. Mesurée à chaque fois et non mise
+    /// en cache : elle change avec les boutons offerts (« Annuler » après une retouche,
+    /// « Exécuter »/« Renoncer » pendant une confirmation), et le `WrapPanel` du §7.12.5
+    /// bascule sur deux lignes selon la largeur — une constante serait fausse la moitié
+    /// du temps.
+    ///
+    /// Par `UpdateLayout` et non par `Measure` : mesurer un élément de l'arbre hors passe
+    /// de layout laisse un état de mesure incohérent derrière soi (même raison qu'au §7.5).
+    /// Les deux passes tiennent dans la même opération du répartiteur, donc aucune image
+    /// n'est rendue entre elles — rien ne se voit sauter.
+    /// </summary>
+    private int _actionsGeneration;
+    private double _naturalActions = -1;
+    private int _naturalActionsKey = -1;
+
+    /// <summary>Signature des boutons réellement offerts. La hauteur de la rangée n'en
+    /// dépend que par eux : le `WrapPanel` du §7.12.5 bascule sur deux lignes selon leur
+    /// nombre.</summary>
+    private int ActionsKey()
+    {
+        int key = 0;
+        foreach (var button in new[] { AiButton, ActButton, ConfirmButton, CancelActionButton,
+                                       UndoButton, InsertButton, CopyButton })
+            key = (key << 1) | (button.Visibility == Visibility.Visible ? 1 : 0);
+        return key;
+    }
+
+    private double NaturalActionsHeight()
+    {
+        int key = ActionsKey();
+        if (key == _naturalActionsKey && _naturalActions > 0) return _naturalActions;
+
+        // Deux passes de layout — donc deux redimensionnements de fenêtre — pour une
+        // mesure. Acceptable une fois par CONFIGURATION de boutons ; à chaque survol ce
+        // serait le double du coût qu'on vient d'essayer de réduire, payé avant même que
+        // l'animation démarre.
+        double reprise = ActionsRow.ActualHeight;
+        ActionsRow.BeginAnimation(HeightProperty, null);
+        ActionsRow.Height = double.NaN;
+        UpdateLayout();
+        double naturelle = ActionsRow.ActualHeight;
+        ActionsRow.Height = reprise;
+        UpdateLayout();
+
+        _naturalActionsKey = key;
+        _naturalActions = naturelle;
+        return naturelle;
+    }
 
     /// <summary>Positionné par le gestionnaire : la dernière bulle créée respire.</summary>
     public bool IsNewest { get; set; } = true;
@@ -329,6 +586,64 @@ public partial class NoteBubbleWindow : Window
             : Visibility.Collapsed;
     }
 
+    /// <summary>
+    /// §7.16.4 — <b>Ctrl + molette</b> règle la puissance de l'IA. Trois décisions dans
+    /// l'ordre du code, et l'ordre EST la conception :
+    ///
+    /// 1. <b>Disponibilité d'abord</b>, avant toute consommation de l'événement : sans clé
+    ///    ni consentement, le geste est muet ET laisse passer — la note défile comme avant
+    ///    le lot 22, et rien n'annonce une fonctionnalité en ligne que l'installation n'a
+    ///    pas demandée (§7.12.1).
+    /// 2. <b>Arbitrage par MODIFICATEUR</b> (correction du 28/07, test terrain). La
+    ///    première version arbitrait dans l'espace — le texte gardait la molette, le reste
+    ///    de la carte réglait la puissance. Deux défauts à l'usage : la même molette faisait
+    ///    deux choses selon le pixel survolé, et il fallait un indicateur PERMANENT dans le
+    ///    bandeau pour que le geste soit devinable, ce qui encombrait une bulle dont le
+    ///    contenu est un texte à lire. Le modificateur rend le geste explicite, uniforme
+    ///    sur les deux fenêtres, et libère la molette nue pour le défilement partout.
+    /// 3. <b>Refus JOURNALISÉ</b> quand la bulle travaille — même motif que
+    ///    <see cref="BeginEdit"/> : un geste sans effet est indiscernable d'une panne.
+    ///
+    /// Ce chemin est le REPLI de <see cref="WheelHook"/> : quand le geste global est actif,
+    /// le hook consomme l'événement et cette méthode n'est jamais atteinte. Elle sert
+    /// l'utilisateur qui a coupé le hook — d'où la même combinaison des deux côtés, sans
+    /// quoi couper le réglage changerait le geste sans le dire.
+    /// </summary>
+    private void OnSurfaceWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_power is null || !_power.IsAvailable) return;
+        // §7.16.4 : Ctrl+Alt. Ctrl seul est le zoom dans à peu près tout, et le geste doit
+        // être LE MÊME ici et dans le hook global.
+        const ModifierKeys requis = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Keyboard.Modifiers & requis) != requis) return;   // molette nue = défilement
+        e.Handled = true;
+
+        if (IsBusy || _closing || _editing || _pendingProposal is not null)
+        {
+            if (_closing) return;
+            if (!_powerRefusalLogged)
+            {
+                _powerRefusalLogged = true;
+                _log.Info("§7.16 : réglage de puissance refusé — la bulle est occupée.");
+            }
+            ShowStatus("Opération en cours — puissance inchangée.");
+            return;
+        }
+
+        // Reprise : un nouveau geste jette le reste du précédent (§7.16.4).
+        var reprise = unchecked(e.Timestamp - _wheelTimestamp) > 500;
+        _wheelTimestamp = e.Timestamp;
+        var (crans, residu) = WheelNotch.Accumulate(_wheelResidu, e.Delta, reprise);
+        _wheelResidu = residu;
+        if (crans == 0) return;
+
+        // Tous les crans d'un coup : une rafale donne UNE incrustation et UNE écriture.
+        if (!_power.TryStep(crans, "bulle", out var rung)) return;   // butée : rien à dire
+        // §7.16.5 : la bulle DÉDIÉE, jamais le toast ni le bandeau de cette bulle-ci — le
+        // texte qu'elle porte est ce qu'on est venu lire.
+        PowerHudWindow.Display(rung);
+    }
+
     private void SetAura(GlassTheme.AuraPalette p, double energy, double milliseconds)
     {
         Aura.SetPalette(p.Colors);
@@ -343,6 +658,12 @@ public partial class NoteBubbleWindow : Window
     {
         StatusText.Text = label;
         if (TryFindResource(colorKey) is Brush brush) StatusDot.Fill = brush;
+
+        // §7.9.7 (v1.8) — point d'accrochage unique de la révélation au survol. Occupation,
+        // proposition en attente et entrée/sortie d'édition passent TOUTES par ici pour
+        // écrire leur bandeau : y brancher `RefreshActions` évite quatre appels dispersés
+        // dont le prochain état ajouté oublierait le sien.
+        RefreshActions();
     }
 
     /// <summary>Pendant une opération, tout ce qui consommerait ou modifierait le texte
@@ -351,6 +672,10 @@ public partial class NoteBubbleWindow : Window
     private void SetBusy(bool busy)
     {
         IsBusy = busy;
+        RefreshActions();   // §7.9.7 : une bulle occupée montre ses actions, survol ou non
+        // §7.16.4 : une nouvelle occupation mérite une nouvelle ligne de journal si
+        // l'utilisateur retente le geste — mais une seule.
+        if (!busy) _powerRefusalLogged = false;
         AiButton.IsEnabled = !busy;
         ActButton.IsEnabled = !busy;
         ConfirmButton.IsEnabled = !busy;
@@ -376,10 +701,12 @@ public partial class NoteBubbleWindow : Window
 
         try
         {
-            // 1) Dictée de l'instruction. Le badge s'affiche comme pour une dictée
-            //    normale ; le bandeau lève l'ambiguïté (ce texte ne sera pas inséré).
+            // 1) Dictée de l'instruction. §7.11.3 : le badge ne s'affiche PLUS « comme
+            //    pour une dictée normale » — il prend la roue des actions, comme la bulle
+            //    ici. Le bandeau reste ce qui lève l'ambiguïté (ce texte ne sera pas
+            //    inséré) ; la teinte ne fait que la doubler, du micro jusqu'au résultat.
             SetStatus("DITES LA MODIFICATION…", "Glass.State.Listening");
-            SetAura(GlassTheme.AuraListening, 0.85, 260);
+            SetAura(GlassTheme.AuraActionListening, 0.85, 260);
 
             var dictation = await _broker.DictateAsync(
                 reason: "instruction de retouche IA",
@@ -416,9 +743,9 @@ public partial class NoteBubbleWindow : Window
             }
 
             // 2) Appel API. Le halo passe en cycle rapide : c'est le vocabulaire déjà
-            //    établi pour « ça travaille » (§7.11.3).
+            //    établi pour « ça travaille » (§7.11.3), sur la roue des actions.
             SetStatus("RETOUCHE EN COURS…", "Glass.State.Processing");
-            SetAura(GlassTheme.AuraThinking, 0.9, 220);
+            SetAura(GlassTheme.AuraAction, 0.9, 220);
 
             var result = await _ai.RewriteAsync(_text, instruction, cts.Token);
             if (_closing || cts.IsCancellationRequested) return;
@@ -516,7 +843,7 @@ public partial class NoteBubbleWindow : Window
         try
         {
             SetStatus("DITES L'ACTION…", "Glass.State.Listening");
-            SetAura(GlassTheme.AuraListening, 0.85, 260);
+            SetAura(GlassTheme.AuraActionListening, 0.85, 260);
 
             var dictation = await _broker.DictateAsync(
                 reason: "instruction d'action",
@@ -553,7 +880,7 @@ public partial class NoteBubbleWindow : Window
             }
 
             SetWorkingStage("PRÉPARATION…", "Glass.State.Processing", "Préparation de l'action…");
-            SetAura(GlassTheme.AuraThinking, 0.9, 220);
+            SetAura(GlassTheme.AuraAction, 0.9, 220);
 
             // Session imposée par nous (§7.14.5) : la corrélation avec l'appel 2 reste
             // sûre même si l'appel 1 échoue tard.
@@ -611,7 +938,7 @@ public partial class NoteBubbleWindow : Window
 
         SetStage($"CONFIRMER · {ActionService.ShortName(proposal.Tool!)}", "Glass.State.Listening",
                  "En attente de confirmation");
-        SetAura(GlassTheme.AuraListening, 0.9, 240);
+        SetAura(GlassTheme.AuraActionListening, 0.9, 240);
 
         // Pendant la confirmation, « Insérer » et « Copier » disparaissent : ils
         // porteraient sur un texte de proposition, ce qui n'a aucun sens — et la règle
@@ -643,7 +970,7 @@ public partial class NoteBubbleWindow : Window
         try
         {
             SetWorkingStage("EXÉCUTION…", "Glass.State.Processing", "Exécution de l'action…");
-            SetAura(GlassTheme.AuraThinking, 0.95, 220);
+            SetAura(GlassTheme.AuraAction, 0.95, 220);
 
             var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);
             if (_closing || cts.IsCancellationRequested) return;
@@ -772,11 +1099,61 @@ public partial class NoteBubbleWindow : Window
 
     // ─── Déplacement de la bulle (§7.9.4, poignée) ───────────────────────────
 
-    private void OnGripMouseDown(object sender, MouseButtonEventArgs e)
+    /// <summary>Point d'appui, en coordonnées du plan — mémorisé au DOWN et non au
+    /// franchissement du seuil : c'est le pixel que l'utilisateur a visé, donc le seul
+    /// qui doive rester sous son curseur pendant la réduction (§7.10.13, point 2).</summary>
+    private Point _movePlaneOrigin;
+    private Point _moveOrigin;
+    private bool _moveArmed;
+
+    /// <summary>
+    /// §7.9.4 (v1.8) — toute la carte déplace la bulle, sauf le texte et les boutons.
+    ///
+    /// L'appui n'engage donc plus rien : il ARME seulement. Sans ce seuil, un simple clic
+    /// sur le verre détacherait la bulle de l'empilement (§7.9.6) et ferait clignoter le
+    /// repli en jeton — deux effets qu'on ne demande pas en cliquant. Le seuil système est
+    /// exactement l'arbitrage que le glisser-déposer du texte utilise déjà depuis le
+    /// §7.9.4 d'origine ; il n'a pas fallu l'inventer, juste l'appliquer au second geste.
+    /// </summary>
+    private void OnSurfaceMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
         Root.Illuminate(e.GetPosition(Root));   // règle 2.6
+        _moveOrigin = e.GetPosition(this);
+        _movePlaneOrigin = e.GetPosition(Plane);
+        _moveArmed = true;
+    }
+
+    private void OnSurfaceMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_moveArmed) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _moveArmed = false;
+            return;
+        }
+
+        var p = e.GetPosition(this);
+        if (Math.Abs(p.X - _moveOrigin.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(p.Y - _moveOrigin.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        _moveArmed = false;
+        BeginMove(_movePlaneOrigin);
+    }
+
+    private void BeginMove(Point grabInPlane)
+    {
         IsDetached = true;
+
+        // §7.10.13, point 5 : la bulle se réduit à sa poignée, son bandeau et son texte.
+        // Avant `Grab`, pour que l'échelle s'applique à la géométrie déjà repliée.
+        SetDragProxy(true);
+
+        // §7.10.13 : la bulle se réduit DANS la main, autour du point saisi — c'est la
+        // seule origine qui laisse ce pixel sous le curseur pendant la contraction.
+        // À poser avant `DragMove()`, qui bloque le temps de la boucle modale de Windows.
+        _lift.Grab(grabInPlane);
         try
         {
             DragMove();
@@ -785,51 +1162,88 @@ public partial class NoteBubbleWindow : Window
         {
             // bouton relâché pendant l'appel
         }
-        ReseatBackdrop();
-    }
 
-    /// <summary>Le décor a changé sous la bulle : on l'efface une image, on
-    /// rééchantillonne, on la rematérialise (§7.10.8).</summary>
-    private void ReseatBackdrop()
-    {
-        if (_closing || !GlassEnvironment.AllowMaterial || !IsVisible) return;
-
-        BeginAnimation(OpacityProperty, null);
-        Opacity = 0;
-
-        var settle = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(60) };
-        settle.Tick += (_, _) =>
-        {
-            settle.Stop();
-            if (_closing) return;
-            Root.RefreshBackdrop();
-            BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
-            Root.Materialize(320);
-        };
-        settle.Start();
-    }
-
-    // ─── Glisser-déposer du texte (§7.9.4) ───────────────────────────────────
-
-    private void OnTextMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ButtonState != MouseButtonState.Pressed) return;
-        _dragOrigin = e.GetPosition(this);
-        _dragArmed = true;
+        // Les actions reviennent AVANT le rééchantillonnage : celui-ci doit voir la
+        // géométrie finale (§7.10.13, point 4), et le retour se joue de toute façon
+        // pendant l'extinction de 60 ms, donc il ne se voit pas.
+        SetDragProxy(false);
+        // Repousse ET rééchantillonnage du fond, dans cet ordre (§7.10.13, point 4).
+        _lift.Release();
     }
 
     /// <summary>
-    /// Relâchement SANS mouvement = clic simple ⇒ édition (§7.9.3, lot 21). Le geste ne
-    /// coûte rien au glisser-déposer : `OnTextMouseMove` désarme dès le seuil système
-    /// franchi, donc `_dragArmed` encore vrai ici signifie précisément « la souris n'a
-    /// pas bougé ». C'est cette distinction, déjà présente pour le drag, qui permet de
-    /// se passer d'un bouton « Modifier ».
+    /// §7.10.13, point 5 — replie la bulle en jeton de déplacement, ou la déplie.
+    ///
+    /// Le point délicat est le MOMENT, pas le repli : `SizeToContent="Height"` fait
+    /// suivre la fenêtre, donc c'est un vrai redimensionnement. Joué pendant la boucle
+    /// modale de `DragMove()`, il ferait dériver le contenu sous le curseur (le grief du
+    /// point 1). Joué avant l'entrée dans la boucle, il n'a aucun effet sur elle : la
+    /// hauteur change par le BAS — `Top` ne bouge pas — donc la poignée reste exactement
+    /// sous la main. `UpdateLayout()` force la mesure ici et maintenant : sans lui, elle
+    /// serait différée à la première image… c'est-à-dire dans la boucle.
     /// </summary>
-    private void OnTextMouseUp(object sender, MouseButtonEventArgs e)
+    private void SetDragProxy(bool compact)
     {
-        bool clicSansMouvement = _dragArmed;
-        _dragArmed = false;
-        if (clicSansMouvement) BeginEdit(e.GetPosition(NoteText));
+        // Court-circuite volontairement `ApplyActionsRevealed` : pas de reflux de pile ni
+        // de rééchantillonnage ici, ils seraient jetés par le geste qui suit. Mais
+        // `_actionsRevealed` reste synchronisé, sinon la révélation au survol se croirait
+        // déjà faite au retour du déplacement.
+        _movingWindow = compact;
+        _actionsRevealed = !compact;
+        ActionsRow.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        UpdateLayout();
+        if (!compact) RefreshActions();
+    }
+
+    /// <summary>Le décor a changé sous la bulle : on l'efface une image, on
+    /// rééchantillonne, on la rematérialise (§7.10.8). Porté par <see cref="DragLift"/>
+    /// depuis la v1.8 — le badge en avait une copie mot pour mot.</summary>
+    private void ReseatBackdrop() => _lift.Reseat();
+
+    // ─── Glisser-déposer du texte (§7.9.4) ───────────────────────────────────
+
+    /// <summary>
+    /// §7.9.3 / §7.9.4 (v1.8) — le texte ne retient plus que le DOUBLE-clic, qui ouvre
+    /// l'édition. L'appui simple n'est pas marqué : il remonte jusqu'à `Root`, qui arme le
+    /// déplacement. C'est ce qui rend la carte déplaçable **partout**, texte compris.
+    ///
+    /// Les deux gestes ne se disputent rien : le déplacement ne démarre qu'au seuil de
+    /// glissement, et un double-clic ne franchit aucun seuil. Le premier clic arme donc
+    /// un déplacement qui ne partira jamais — d'où le désarmement explicite, sans quoi un
+    /// mouvement de souris juste après l'ouverture de l'édition ferait décoller la carte.
+    /// </summary>
+    private void OnTextMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount < 2) return;
+
+        _moveArmed = false;
+        e.Handled = true;
+        BeginEdit(e.GetPosition(NoteText));
+    }
+
+    /// <summary>Le creux de survol (§7.9.3) : la seule chose qui annonce le double-clic.
+    /// Fondu court — c'est un accompagnement du curseur, pas un événement.</summary>
+    private void OnTextEnter(object sender, MouseEventArgs e) => FadeTextHover(1.0);
+
+    private void OnTextLeave(object sender, MouseEventArgs e) => FadeTextHover(0.0);
+
+    private void FadeTextHover(double to)
+    {
+        // Pendant l'édition l'éditeur porte déjà son propre fond : un second creux
+        // par-dessus se lirait comme un champ dans un champ.
+        if (_editing || _closing) to = 0;
+
+        if (!GlassEnvironment.AllowMotion)
+        {
+            TextHover.BeginAnimation(OpacityProperty, null);
+            TextHover.Opacity = to;
+            return;
+        }
+        TextHover.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(to, TimeSpan.FromMilliseconds(to > 0 ? 130 : 200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
     }
 
     // ─── Édition directe du texte (§7.9.3, lot 21) ───────────────────────────
@@ -1001,50 +1415,15 @@ public partial class NoteBubbleWindow : Window
     private void OnEditorLostFocus(object sender, KeyboardFocusChangedEventArgs e)
         => EndEdit(commit: true);
 
-    private void OnTextMouseMove(object sender, MouseEventArgs e)
-    {
-        if (!_dragArmed) return;
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            _dragArmed = false;
-            return;
-        }
-
-        // Seuil système : un simple clic ne doit pas démarrer un glisser (§7.9.4).
-        var p = e.GetPosition(this);
-        if (Math.Abs(p.X - _dragOrigin.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(p.Y - _dragOrigin.Y) < SystemParameters.MinimumVerticalDragDistance)
-            return;
-        _dragArmed = false;
-
-        // UnicodeText ET Text : les applications anciennes ne demandent que Text.
-        var data = new DataObject();
-        data.SetData(DataFormats.UnicodeText, _text);
-        data.SetData(DataFormats.Text, _text);
-
-        DragDropEffects effect;
-        try
-        {
-            effect = DragDrop.DoDragDrop(NoteText, data, DragDropEffects.Copy);
-        }
-        catch (Exception ex)
-        {
-            _log.Warn($"Glisser-déposer impossible : {ex.Message}");
-            return;
-        }
-
-        if (effect == DragDropEffects.Copy)
-        {
-            _log.Info($"Bulle déposée par glisser-déposer ({_text.Length} caractères).");
-            if (_settings.Current.Bubble.CloseAfterUse) Dismiss();
-        }
-        else
-        {
-            // §7.9.4 : le dépôt de texte n'est pas universel — la bulle reste,
-            // « Insérer » est le chemin qui fonctionne partout.
-            ShowStatus("Dépôt refusé par l'application — essayez « Insérer ».");
-        }
-    }
+    // §7.9.4 (v1.8) — le glisser-déposer OLE du texte (`DragDrop.DoDragDrop`) vivait ici.
+    // Il occupait exactement les pixels que le déplacement de la carte réclame désormais,
+    // et deux gestes ne peuvent pas se partager les mêmes pixels : il est retiré.
+    //
+    // Ce n'est pas une perte sèche. Le §7.9.4 notait déjà que le dépôt OLE **n'est pas
+    // universel** (Windows Terminal, plusieurs applications Electron l'ignorent
+    // silencieusement) et que « Insérer » existe précisément parce que `Ctrl+V`, lui,
+    // fonctionne partout. Le geste retiré était le moins fiable des deux, et c'est celui
+    // qui, manqué, fermait la bulle (Annexe D 120).
 
     // ─── Boutons (§7.9.5) ────────────────────────────────────────────────────
 
@@ -1091,6 +1470,10 @@ public partial class NoteBubbleWindow : Window
         Toast.Visibility = Visibility.Visible;
         Toast.BeginAnimation(OpacityProperty,
             new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)));
+        // §7.9.7 : le toast partage la rangée 3. Rangée repliée, il en deviendrait le
+        // seul occupant et redéfinirait la hauteur de la carte — exactement le défaut
+        // que le toast avait été introduit pour supprimer.
+        RefreshActions();
         _statusTimer.Stop();
         _statusTimer.Start();
     }
@@ -1100,7 +1483,9 @@ public partial class NoteBubbleWindow : Window
         var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
         fade.Completed += (_, _) =>
         {
-            if (Toast.Opacity < 0.05) Toast.Visibility = Visibility.Collapsed;
+            if (Toast.Opacity >= 0.05) return;
+            Toast.Visibility = Visibility.Collapsed;
+            RefreshActions();   // le toast ne force plus rien : la rangée peut retomber
         };
         Toast.BeginAnimation(OpacityProperty, fade);
     }

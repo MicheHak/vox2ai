@@ -39,6 +39,12 @@ public partial class SettingsWindow : Window
     private readonly CredentialStore _credentials;
     private readonly AiRewriteService _ai;
     private readonly ActionService _actions;          // §7.14, lot 19
+    private readonly AiPowerController _power;        // §7.16, lot 22
+
+    /// <summary>Reste de molette du pas-à-pas de puissance, et horodatage du dernier
+    /// événement — un pavé tactile envoie des deltas partiels (§7.16.4).</summary>
+    private int _powerWheelResidu;
+    private int _powerWheelTimestamp;
     private readonly Action _hotkeyChanged;
 
     private readonly DispatcherTimer _micMeterTimer;
@@ -67,6 +73,7 @@ public partial class SettingsWindow : Window
         CredentialStore credentials,
         AiRewriteService ai,
         ActionService actions,
+        AiPowerController power,
         Action hotkeyChanged)
     {
         InitializeComponent();
@@ -84,7 +91,17 @@ public partial class SettingsWindow : Window
         _credentials = credentials;
         _ai = ai;
         _actions = actions;
+        _power = power;
         _hotkeyChanged = hotkeyChanged;
+
+        // §7.16.7 : la molette d'une bulle ou du badge peut déplacer le cran pendant que
+        // cette fenêtre est ouverte. Sans cet abonnement, le pas-à-pas afficherait une
+        // valeur périmée — le défaut exact que l'ancienne liste de modèles avait, sans
+        // que rien ne le rattrape.
+        _power.LevelChanged += OnPowerLevelChanged;
+        // L'écriture est différée : l'accusé se joue sur CE signal, jamais en rappelant
+        // Save() derrière — ce serait une seconde écriture pour rien.
+        _power.Saved += OnPowerSaved;
 
         // §5.1.7 : vumètre du test micro — mêmes contraintes que §7.5
         _micMeterTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -180,11 +197,7 @@ public partial class SettingsWindow : Window
 
             // Lot 17 (§9.8) : retouche IA
             AiEnabledBox.IsChecked = s.Ai.Enabled;
-            AiModelCombo.Items.Clear();
-            foreach (var (id, label) in AiSettings.AvailableModels)
-                AiModelCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
-            AiModelCombo.SelectedIndex = Math.Max(0,
-                Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.Model));
+            RefreshAiPowerUi();   // §7.16 : le cran remplace l'ancienne liste de modèles
             RefreshAiKeyUi();
 
             // Lot 20 (§7.15) : correction automatique de chaque dictée
@@ -201,6 +214,7 @@ public partial class SettingsWindow : Window
             SelectionRewriteBox.IsChecked = s.SelectionRewrite.Enabled;
             SelectionRecorder.Text = s.SelectionRewrite.Hotkey.Display;
             SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0");
+            AskWhenNoSelectionBox.IsChecked = s.SelectionRewrite.AskWhenNoSelection;
             RefreshSelectionRewriteUi();
 
             // Lot 19 (§7.14, §9.9) : actions déléguées à Claude Code. La liste des
@@ -228,6 +242,14 @@ public partial class SettingsWindow : Window
     private void Save()
     {
         _settings.Save();
+        AnnounceSaved();
+    }
+
+    /// <summary>L'accusé seul, sans écriture. §7.16.7 : le cran de puissance s'écrit par
+    /// le contrôleur (il doit pouvoir sauver depuis une bulle ou le badge, où cette
+    /// fenêtre n'existe pas) — ici on ne fait que le dire.</summary>
+    private void AnnounceSaved()
+    {
         SavedText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
         _savedTimer.Stop();
         _savedTimer.Start();
@@ -286,17 +308,80 @@ public partial class SettingsWindow : Window
         RefreshAutoCorrectUi();        // §7.15 : idem — même service, même clé
     }
 
-    private void OnAiModelChanged(object sender, SelectionChangedEventArgs e)
+    // ─── §7.16 : puissance de l'IA ──────────────────────────────────────────
+
+    /// <summary>Reflète le cran courant. La PAIRE réelle est nommée dans l'info-bulle et
+    /// non le libellé du cran : un settings.json bricolé peut porter une combinaison hors
+    /// échelle (opus + effort faible), légitime et servie telle quelle, dont le pas-à-pas
+    /// ne montre alors que le cran le plus PROCHE. Mentir sur ce point serait pire que
+    /// d'afficher une approximation.</summary>
+    private void RefreshAiPowerUi()
+    {
+        var ai = _settings.Current.Ai;
+        var niveau = AiPower.LevelOf(ai.Model, ai.Effort);
+        var rung = AiPower.Rung(niveau);
+        AiPowerMeter.Level = niveau;
+        AiPowerValue.Text = $"{niveau}/{AiPower.MaxLevel}";
+        AiPowerLabel.Text = $"{rung.ShortLabel} — {rung.Label}";
+        AiPowerMeter.ToolTip = $"Puissance de l'IA : {niveau}/{AiPower.MaxLevel} — "
+                             + $"{ai.Model}, effort {AiPower.EffortFor(ai.Model, ai.Effort) ?? "aucun"}. "
+                             + "Ctrl + Alt + molette pour changer.";
+        PowerWheelBox.IsChecked = ai.PowerWheelGlobal;
+    }
+
+    /// <summary>§7.16.4 : le geste global s'installe et se retire à chaud — le hook vit
+    /// dans App, mais c'est son PRÉDICAT qui décide, et il relit ce réglage à chaque
+    /// événement. Rien à réinstaller, donc.</summary>
+    private void OnPowerWheelChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
-        if (AiModelCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-
-        _settings.Current.Ai.Model = id;
+        var actif = PowerWheelBox.IsChecked == true;
+        _settings.Current.Ai.PowerWheelGlobal = actif;
         Save();
-        // Le client SDK garde son modèle par appel, mais pas sa clé : invalider ici
-        // évite de raisonner sur ce qui est mis en cache et ce qui ne l'est pas.
-        _ai.InvalidateClient();
-        _log.Info($"Modèle de retouche IA : {id}.");
+        _log.Info($"§7.16 : geste global Ctrl+Alt+molette {(actif ? "activé" : "désactivé")}.");
+    }
+
+    /// <summary>La molette a bougé ailleurs (bulle, badge). On ne réécrit rien : le
+    /// contrôleur a déjà tout fait, on ne fait que suivre. Le garde-fou `_initializing`
+    /// n'a pas d'objet ici — mais les handlers de clic, eux, en dépendent.</summary>
+    private void OnPowerLevelChanged(AiRung rung) => Dispatcher.BeginInvoke(RefreshAiPowerUi);
+
+    /// <summary>L'écriture différée a eu lieu : accuser réception SANS rappeler Save().</summary>
+    private void OnPowerSaved() => Dispatcher.BeginInvoke(new Action(AnnounceSaved));
+
+    private void OnAiPowerStep(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        if (sender is not Button { Tag: string tag } || !int.TryParse(tag, out var delta)) return;
+        StepAiPower(delta, "paramètres");
+    }
+
+    /// <summary>
+    /// La molette sur le rail du pas-à-pas. Posée là et nulle part ailleurs : le
+    /// ScrollViewer de l'onglet garde la molette partout autour, donc pas besoin du relais
+    /// de butée d'<see cref="OnInnerScroll"/>.
+    /// </summary>
+    private void OnAiPowerWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_initializing) return;
+        e.Handled = true;
+
+        // Reprise après une pause : le reste du geste précédent est périmé (§7.16.4).
+        var reprise = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
+        _powerWheelTimestamp = e.Timestamp;
+        var (crans, residu) = WheelNotch.Accumulate(_powerWheelResidu, e.Delta, reprise);
+        _powerWheelResidu = residu;
+        if (crans != 0) StepAiPower(crans, "paramètres");
+    }
+
+    /// <summary>Point de passage unique du pas-à-pas et de la molette. N'appelle PAS
+    /// <c>Save()</c> : le contrôleur écrit après son anti-rebond et rend l'accusé par son
+    /// événement <c>Saved</c> — deux écrivains pour un même geste feraient deux écritures
+    /// du fichier entier.</summary>
+    private void StepAiPower(int crans, string origine)
+    {
+        if (!_power.TryStep(crans, origine, out _)) return;   // butée : rien à dire
+        RefreshAiPowerUi();
     }
 
     private void OnAiKeyKeyDown(object sender, KeyEventArgs e)
@@ -493,6 +578,30 @@ public partial class SettingsWindow : Window
         SelectionHotkeyStatus.Text = enabled
             ? $"Actif dans toutes les applications : {_settings.Current.SelectionRewrite.Hotkey.Display}"
             : "Raccourci inactif.";
+
+        // §7.13.7 : le mode question n'existe que par ce raccourci — il suit donc son
+        // interrupteur. Grisé plutôt que masqué : une case qui disparaît laisse croire
+        // qu'on l'a rêvée.
+        AskWhenNoSelectionBox.IsEnabled = enabled;
+        AskWhenNoSelectionHint.Text = !enabled
+            ? "Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là."
+            : _settings.Current.SelectionRewrite.AskWhenNoSelection
+                ? $"Sans sélection, {_settings.Current.SelectionRewrite.Hotkey.Display} ouvre le micro : dictez votre question."
+                : "Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là.";
+    }
+
+    /// <summary>§7.13.7 — le seul réglage de cet onglet qui change ce que fait un
+    /// raccourci EXISTANT plutôt que d'en ajouter un. D'où la journalisation : une
+    /// bascule discrète qui met du réseau derrière un geste doit laisser une trace.</summary>
+    private void OnAskWhenNoSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AskWhenNoSelectionBox.IsChecked == true;
+        _settings.Current.SelectionRewrite.AskWhenNoSelection = enabled;
+        Save();
+        RefreshSelectionRewriteUi();
+        _log.Info($"Question sans sélection {(enabled ? "activée" : "désactivée")} (§7.13.7).");
     }
 
     private void OnSelectionRewriteChanged(object sender, RoutedEventArgs e)
@@ -1637,6 +1746,8 @@ public partial class SettingsWindow : Window
         SelectionRecorder.HotkeyCaptured -= OnSelectionHotkeyCaptured;
         _devices.DevicesChanged -= OnDevicesChanged;
         _state.StateChanged -= OnStateChanged;
+        _power.LevelChanged -= OnPowerLevelChanged;   // §7.16 : le contrôleur survit à la fenêtre
+        _power.Saved -= OnPowerSaved;
         GlassEnvironment.Changed -= OnAppearanceChanged;
         base.OnClosed(e);
     }

@@ -66,16 +66,43 @@ internal static class BackdropSampler
     private const int Bleed = 6;
 
     /// <summary>
-    /// Capture ce qui se trouve derrière <paramref name="surface"/>. La fenêtre doit
-    /// être affichée mais TRANSPARENTE (opacité 0) au moment de l'appel : une fenêtre
-    /// à couches entièrement transparente ne contribue pas à l'écran, la copie est
-    /// donc propre — pas de boucle de rétroaction, et aucun clignotement.
+    /// Vrai tant que Windows sait retirer une fenêtre d'une capture GDI **sans la retirer
+    /// de l'écran** (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004+). Optimiste au départ,
+    /// démenti au premier refus : c'est la seule façon de savoir, l'API n'annonce pas sa
+    /// disponibilité. Faux ⇒ l'appelant doit éteindre la fenêtre avant d'échantillonner.
+    /// </summary>
+    internal static bool SupportsLiveCapture { get; private set; } = true;
+
+    /// <summary>
+    /// Capture ce qui se trouve derrière <paramref name="surface"/>.
+    ///
+    /// La fenêtre peut être **visible** : elle est retirée de la copie GDI le temps de
+    /// celle-ci, puis rendue aux captures. Jusqu'à la v1.7 il fallait l'éteindre — une
+    /// fenêtre à couches entièrement transparente ne contribue pas à l'écran, donc la
+    /// copie était propre — mais l'extinction se voit, et c'est elle qu'on lisait comme
+    /// un clignotement au relâchement d'une bulle (Annexe D 119).
+    ///
+    /// Si l'exclusion est indisponible ET que la fenêtre est visible, rend <c>null</c>
+    /// plutôt qu'une image polluée : un échantillon où la fenêtre s'est photographiée
+    /// elle-même donne une rétroaction visible, bien pire qu'un fond périmé.
     /// </summary>
     internal static BackdropCapture? Capture(FrameworkElement surface)
     {
         if (!GlassEnvironment.AllowMaterial) return null;
         if (surface.ActualWidth < 1 || surface.ActualHeight < 1) return null;
-        if (PresentationSource.FromVisual(surface) is null) return null;
+        if (PresentationSource.FromVisual(surface) is not HwndSource source) return null;
+
+        // Sous ce seuil la fenêtre ne contribue pas assez à l'écran pour se polluer
+        // elle-même : c'est le cas de l'apparition (§7.10.8), qui échantillonne à 0.
+        var window = Window.GetWindow(surface);
+        bool visible = window is null || window.Opacity > 0.02;
+        bool excluded = false;
+
+        if (visible)
+        {
+            excluded = TryExclude(source.Handle, true);
+            if (!excluded) return null;
+        }
 
         try
         {
@@ -122,6 +149,44 @@ internal static class BackdropSampler
             // §13 : un matériau qui ne peut pas s'échantillonner retombe sur le mode
             // dégradé (fond dépoli opaque) — jamais d'exception remontée à l'UI.
             return null;
+        }
+        finally
+        {
+            // Rendue aux captures quoi qu'il arrive : une fenêtre qui resterait exclue
+            // serait invisible aux captures d'écran de l'utilisateur, donc indiagnosticable.
+            if (excluded) TryExclude(source.Handle, false);
+        }
+    }
+
+    /// <summary>Pose ou retire l'exclusion de capture. Le premier refus vaut verdict
+    /// définitif pour toute l'exécution : l'API dépend de la version de Windows, pas de
+    /// la fenêtre.</summary>
+    private static bool TryExclude(IntPtr hwnd, bool exclude)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        try
+        {
+            bool ok = Win32.SetWindowDisplayAffinity(
+                hwnd, exclude ? Win32.WDA_EXCLUDEFROMCAPTURE : Win32.WDA_NONE);
+
+            if (!ok)
+            {
+                if (exclude) SupportsLiveCapture = false;
+                return false;
+            }
+
+            // Mesuré : l'exclusion est déjà effective sans attendre. Le `DwmFlush` reste
+            // — il coûte ~13 ms une fois par échantillonnage, et il achète une garantie
+            // là où l'alternative est un pari sur l'instant de composition. Le prix se
+            // paie APRÈS le ressort de repousse (§7.10.13), donc il ne se voit pas.
+            if (exclude) Win32.DwmFlush();
+            return true;
+        }
+        catch (Exception)
+        {
+            // DLL absente ou composition désactivée : on repasse en mode extinction.
+            if (exclude) SupportsLiveCapture = false;
+            return false;
         }
     }
 

@@ -1,0 +1,117 @@
+// Services/AiPowerController.cs — le cran de puissance, partagé par toutes les surfaces (§7.16.7)
+using System.Windows.Threading;
+using VoxLocal.Models;
+
+namespace VoxLocal.Services;
+
+/// <summary>
+/// La POLITIQUE du réglage de puissance, écrite une seule fois pour les trois surfaces qui
+/// le portent : les bulles de note, le badge et la fenêtre de paramètres. Chacune n'a plus
+/// qu'à traduire son geste en un nombre de crans, puis à afficher ce qu'on lui rend.
+///
+/// Ce n'est PAS une propriété attachée, contrairement à <c>PressEffect</c> : celui-ci est
+/// sans état et sans contexte, alors qu'ici il faut les réglages, le journal, le client à
+/// invalider et un anti-rebond COMMUN. Deux anti-rebonds concurrents (un par fenêtre)
+/// donneraient une course à l'écriture de settings.json.
+///
+/// L'ordre est structurant :
+///   1. la mémoire change IMMÉDIATEMENT — un clic ✨ IA 50 ms plus tard doit déjà voir le
+///      nouveau cran ; un réglage qui n'agit qu'après un délai n'est pas un réglage ;
+///   2. le client SDK est invalidé immédiatement — le plancher de délai a pu changer ;
+///   3. le fichier n'est écrit qu'APRÈS le geste. Chaque `Save()` re-sérialise l'objet
+///      entier (une trentaine de kilo-octets avec le vocabulaire et le cache d'outils
+///      MCP) : une écriture par encoche en ferait une trentaine par seconde.
+/// </summary>
+public sealed class AiPowerController
+{
+    /// <summary>Assez long pour absorber un geste complet, assez court pour que le fichier
+    /// soit à jour avant que l'utilisateur ne songe à fermer l'application. Même forme que
+    /// l'anti-rebond de la position du badge (§7.3, 500 ms).</summary>
+    private const int SaveDebounceMs = 600;
+
+    private readonly Logger _log;
+    private readonly SettingsService _settings;
+    private readonly AiRewriteService _ai;
+    private readonly DispatcherTimer _saveTimer;
+
+    public AiPowerController(Logger log, SettingsService settings, AiRewriteService ai)
+    {
+        _log = log;
+        _settings = settings;
+        _ai = ai;
+        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(SaveDebounceMs) };
+        _saveTimer.Tick += (_, _) => Flush();
+    }
+
+    /// <summary>Origine du dernier geste, pour le journal (« bulle », « badge », « paramètres »).</summary>
+    private string _origine = "inconnue";
+
+    /// <summary>§7.12.1 — sans clé ni consentement, la puissance n'a aucun sens et le geste
+    /// doit rester MUET : une fonctionnalité en ligne ne s'annonce pas d'elle-même sur une
+    /// installation qui n'a rien demandé.</summary>
+    public bool IsAvailable => _ai.IsAvailable;
+
+    /// <summary>Le cran courant, DÉDUIT de la paire (modèle, effort) — jamais stocké
+    /// (Annexe D 120).</summary>
+    public int Level => AiPower.LevelOf(_settings.Current.Ai.Model, _settings.Current.Ai.Effort);
+
+    public AiRung Current => AiPower.Rung(Level);
+
+    /// <summary>Le cran a changé. Immédiat : c'est le signal des indicateurs.</summary>
+    public event Action<AiRung>? LevelChanged;
+
+    /// <summary>Le fichier a été écrit. Différé : c'est le signal de l'accusé
+    /// « Modifications enregistrées » de la fenêtre de paramètres, qui ne doit surtout pas
+    /// rappeler <c>Save()</c> derrière.</summary>
+    public event Action? Saved;
+
+    /// <summary>
+    /// Déplace de <paramref name="notches"/> crans. Applique tout d'un coup : une rafale de
+    /// cinq encoches donne UNE notification et UNE écriture, pas cinq.
+    /// </summary>
+    /// <returns>Faux si rien n'a bougé (butée haute ou basse) — l'appelant n'a alors ni
+    /// toast ni journal à produire.</returns>
+    public bool TryStep(int notches, string origine, out AiRung rung)
+    {
+        var cible = AiPower.Step(Level, notches);
+        rung = AiPower.Rung(cible);
+        if (!AiPower.Apply(_settings.Current.Ai, cible)) return false;
+
+        _origine = origine;
+        // Le plancher de délai est figé à la construction du client (§7.16.8) : franchir
+        // un cran qui le change exige de le reconstruire. Sans danger en plein appel —
+        // InvalidateClient ne fait que lâcher la référence, l'appel en vol garde la sienne.
+        _ai.InvalidateClient();
+        LevelChanged?.Invoke(rung);
+
+        _saveTimer.Stop();
+        _saveTimer.Start();
+        return true;
+    }
+
+    /// <summary>Pose un cran absolu (pas-à-pas de la fenêtre de paramètres).</summary>
+    public bool TrySet(int level, string origine, out AiRung rung)
+        => TryStep(Math.Clamp(level, AiPower.MinLevel, AiPower.MaxLevel) - Level, origine, out rung);
+
+    /// <summary>
+    /// Écrit maintenant si une écriture est en attente. À appeler à la fermeture : sans
+    /// cela, le dernier cran d'un geste suivi d'une fermeture rapide est perdu, et
+    /// « global et persistant » devient « global et parfois persistant ».
+    /// </summary>
+    public void Flush()
+    {
+        if (!_saveTimer.IsEnabled) return;
+        _saveTimer.Stop();
+
+        var ai = _settings.Current.Ai;
+        _settings.Save();
+        // §13 : le cran, le modèle, l'effort et l'ORIGINE du geste — des catégories, pas
+        // du contenu. Jamais le texte de la bulle, ni sa longueur, ni l'instruction : un
+        // changement de réglage n'est pas une opération sur un texte. Une ligne par valeur
+        // STABILISÉE, pas une par encoche.
+        _log.Info($"§7.16 : puissance IA → cran {AiPower.LevelOf(ai.Model, ai.Effort)} " +
+                  $"({ai.Model}, effort {AiPower.EffortFor(ai.Model, ai.Effort) ?? "omis"}), " +
+                  $"origine {_origine}.");
+        Saved?.Invoke();
+    }
+}

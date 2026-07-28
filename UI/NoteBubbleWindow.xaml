@@ -24,7 +24,14 @@
          matériau plus épais, ombre plus profonde, réfraction plus marquée
          (règle 3.1). La marge de 16 porte l'ombre et la mise à l'échelle : le
          gestionnaire d'empilement la retire de ses calculs (ShadowInset). -->
-    <Grid Focusable="False">
+    <!-- §7.10.13 : le PLAN — c'est lui que la prise en main met à l'échelle, parce qu'il
+         porte l'aura ET le verre. Réduire la seule surface laisserait le halo à sa taille
+         pleine, décollé de la carte. `RootScale` (sur la surface) reste réservé à
+         l'apparition et à la fermeture ; les deux échelles se composent. -->
+    <Grid x:Name="Plane" Focusable="False" RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="PlaneScale" ScaleX="1" ScaleY="1" />
+        </Grid.RenderTransform>
         <!-- §7.11 : aura d'ARRIVÉE. Contrairement au badge, une bulle est persistante :
              une aura entretenue tournerait à 30 Hz pendant des minutes pour rien
              (règle 12.4). Ici elle jaillit à l'apparition, se dissipe, et ne revient
@@ -39,8 +46,12 @@
                             InteractiveLight="True"
                             Focusable="False"
                             RenderTransformOrigin="0.5,0.9"
+                            Cursor="SizeAll"
                             MouseEnter="OnSurfaceEnter"
-                            MouseLeave="OnSurfaceLeave">
+                            MouseLeave="OnSurfaceLeave"
+                            MouseLeftButtonDown="OnSurfaceMouseDown"
+                            MouseMove="OnSurfaceMouseMove"
+                            PreviewMouseWheel="OnSurfaceWheel">
             <glass:GlassSurface.RenderTransform>
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
             </glass:GlassSurface.RenderTransform>
@@ -53,12 +64,14 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- §7.9.4 : poignée = déplacer la bulle (DragMove). Arbitrage SPATIAL
-                     avec le glisser-déposer du texte, jamais modal. -->
+                <!-- §7.9.4 (v1.8) : la poignée n'est plus la SEULE prise — c'est toute la
+                     carte qui déplace, sauf le texte et les boutons (le geste est armé sur
+                     `Root`). Elle reste l'AFFORDANCE : 18 px sur 376 se trompait trop
+                     facilement pour le texte, et se tromper referme la bulle. La pastille
+                     dit encore où saisir, elle ne dit plus où saisir SEULEMENT. -->
                 <Grid x:Name="GripArea" Grid.Row="0" Height="18" Background="Transparent"
-                      Cursor="SizeAll" Focusable="False"
-                      ToolTip="Glisser pour déplacer la bulle"
-                      MouseLeftButtonDown="OnGripMouseDown">
+                      Focusable="False"
+                      ToolTip="Glisser n'importe où sur la carte pour la déplacer">
                     <glass:SquircleBorder Width="38" Height="4" CornerRadius="999"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"
                                           IsHitTestVisible="False"
@@ -69,22 +82,46 @@
                      posait sans y répondre — d'où vient ce texte et de quand date-t-il.
                      Majuscules espacées + petite taille : c'est une étiquette, elle ne
                      doit jamais concurrencer le texte transcrit (règle 8.4). -->
+                <!-- §7.16.6 : des COLONNES explicites, et ce n'est pas de la coquetterie.
+                     Jusqu'au lot 21 ce Grid n'en avait aucune : ses deux enfants
+                     occupaient la même cellule et ne se croisaient que par la grâce de
+                     leurs alignements — WPF ne rogne ni n'avertit dans ce cas. Le libellé
+                     prend ce qui reste et s'ellipse ; la durée garde sa place.
+                     (L'indicateur de puissance, lui, a quitté ce bandeau : il vit dans sa
+                     propre bulle éphémère, §7.16.5.) -->
                 <Grid Grid.Row="1" Margin="0,2,0,0" Focusable="False">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Focusable="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Un Grid et non un StackPanel : dans un empilement HORIZONTAL, la
+                         largeur disponible d'un enfant est INFINIE, donc `TextTrimming`
+                         ne se déclenche jamais et le libellé déborde sous ses voisins au
+                         lieu de s'ellipser. Mesuré par le test de géométrie de la
+                         rangée 1 — 254 unités contre 241 disponibles. -->
+                    <Grid Grid.Column="0" Focusable="False">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <!-- §7.12.4 : la pastille et l'étiquette portent l'état de la
                              retouche IA (écoute → appel → retouché). C'est aussi le
                              marqueur qui dit qu'un texte est SORTI de la machine. -->
-                        <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center"
+                        <Ellipse x:Name="StatusDot" Grid.Column="0" Width="6" Height="6"
+                                 VerticalAlignment="Center"
                                  Fill="{DynamicResource Glass.State.Success}" />
-                        <TextBlock x:Name="StatusText" Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
+                        <TextBlock x:Name="StatusText" Grid.Column="1"
+                                   Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
                                    FontSize="10.5" FontWeight="SemiBold"
                                    VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource Glass.OnMaterial.Secondary}" />
-                    </StackPanel>
+                    </Grid>
                     <!-- Poussée à l'extrême droite (le `flex:1` de la maquette) : elle
                          se lit comme une métadonnée du bandeau, pas comme la suite du
                          libellé. Collée à l'étiquette, on croit lire « PRÊTE 3,4 s ». -->
-                    <TextBlock x:Name="DurationText" HorizontalAlignment="Right"
+                    <TextBlock x:Name="DurationText" Grid.Column="1" Margin="10,0,0,0"
+                               HorizontalAlignment="Right"
                                FontSize="11" VerticalAlignment="Center"
                                Foreground="{DynamicResource Glass.OnMaterial.Tertiary}" />
                 </Grid>
@@ -110,7 +147,25 @@
                          aurait changé pour tout le monde. L'éditeur n'existe donc que
                          pendant l'édition. -->
                     <Grid>
-                        <!-- §7.9.4 : le texte est la SOURCE du glisser-déposer (DoDragDrop). -->
+                        <!-- §7.9.3 (v1.8) : creux de survol. Il dit la seule chose que le
+                             texte ne peut pas dire de lui-même — qu'un double-clic y ouvre
+                             l'édition. Peint DERRIÈRE le texte et non en fond de celui-ci :
+                             animer l'opacité d'un parent ferait pâlir le texte avec lui.
+                             Marges négatives : le creux respire sans déplacer une seule
+                             ligne (la géométrie de la carte ne bouge pas au survol). -->
+                        <glass:SquircleBorder x:Name="TextHover"
+                                              CornerRadius="10"
+                                              Margin="-8,-5,-8,-5"
+                                              Opacity="0"
+                                              IsHitTestVisible="False"
+                                              Focusable="False"
+                                              Background="{DynamicResource Glass.OnMaterial.Well}" />
+
+                        <!-- §7.9.4 (v1.8) : le texte n'est plus la source d'un glisser —
+                             toute la carte se déplace, texte compris. Il ne garde que le
+                             DOUBLE-clic, qui ouvre l'édition. `Background` transparent reste
+                             indispensable : sans lui le TextBlock n'est pas testé au survol
+                             entre ses glyphes, et le creux clignoterait. -->
                         <TextBlock x:Name="NoteText"
                                    FontSize="14"
                                    FontWeight="Medium"
@@ -119,11 +174,10 @@
                                    TextWrapping="Wrap"
                                    LineHeight="20"
                                    Focusable="False"
-                                   Cursor="Hand"
                                    ToolTipService.InitialShowDelay="450"
-                                   MouseLeftButtonDown="OnTextMouseDown"
-                                   MouseMove="OnTextMouseMove"
-                                   MouseLeftButtonUp="OnTextMouseUp" />
+                                   MouseEnter="OnTextEnter"
+                                   MouseLeave="OnTextLeave"
+                                   MouseLeftButtonDown="OnTextMouseDown" />
 
                         <!-- Focusable="True" ici et NULLE PART ailleurs : c'est le seul
                              élément d'une bulle qui prend le focus clavier, et seulement
@@ -131,6 +185,7 @@
                         <TextBox x:Name="NoteEditor"
                                  Style="{StaticResource Glass.Note.Editor}"
                                  Visibility="Collapsed"
+                                 Cursor="IBeam"
                                  Focusable="True"
                                  KeyDown="OnEditorKeyDown"
                                  LostKeyboardFocus="OnEditorLostFocus" />
@@ -143,7 +198,14 @@
                      maquette). Tout aligner à droite mettait « Fermer » dans le
                      prolongement immédiat de « Copier » : trois boutons de même poids,
                      alors que fermer n'est pas une action de même nature. -->
-                <Grid Grid.Row="3" Margin="0,14,0,0" Focusable="False">
+                <!-- §7.10.13, point 5 : cette rangée disparaît le temps d'un déplacement.
+                     La bulle devient un jeton — poignée, bandeau, texte — au lieu d'une
+                     carte pleine qu'on promène. Le repli est joué AVANT `DragMove()` et
+                     défait APRÈS : jamais pendant la boucle modale. -->
+                <!-- `Cursor` est héritée : sans ce rappel, les boutons prendraient le
+                     `SizeAll` de la surface et s'annonceraient comme des prises. -->
+                <Grid x:Name="ActionsRow" Grid.Row="3" Margin="0,14,0,0" Focusable="False"
+                      Cursor="Arrow">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />

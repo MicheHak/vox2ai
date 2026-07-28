@@ -3,6 +3,7 @@
 // se relire À L'IDENTIQUE, avec la fonctionnalité éteinte — c'est le critère
 // d'acceptation n°8 du plan, et le seul qu'on puisse tenir sans micro ni réseau.
 using System.Text.Json;
+using VoxLocal.Core;
 using VoxLocal.Models;
 using Xunit;
 
@@ -33,7 +34,64 @@ public class SelectionRewriteSettingsTests
         Assert.Equal(20_000, s.SelectionRewrite.MaxCharacters);
     }
 
-    /// <summary>§7.13.7, piège n°4 : le défaut ajoute Alt à la touche de dictée. Sans
+    /// <summary>
+    /// §7.13.7 — le mode QUESTION est décoché par défaut, et un settings.json antérieur
+    /// au 28/07/2026 ne porte pas le champ : il doit donc se relire éteint.
+    ///
+    /// C'est le seul réglage du §7.13 qui change ce que fait un raccourci DÉJÀ ENREGISTRÉ.
+    /// Un défaut à `true` transformerait, sur simple mise à jour et sans que personne
+    /// n'ait rien coché, un appui par mégarde en envoi réseau.
+    /// </summary>
+    [Fact]
+    public void QuestionSansSelectionDesactiveeParDefautEtSurUnFichierAncien()
+    {
+        Assert.False(Settings.CreateDefault().SelectionRewrite.AskWhenNoSelection);
+
+        var ancien = JsonSerializer.Deserialize<Settings>(
+            """{"selectionRewrite":{"enabled":true,"maxCharacters":20000}}""", JsonOpts)!;
+
+        Assert.True(ancien.SelectionRewrite.Enabled);
+        Assert.False(ancien.SelectionRewrite.AskWhenNoSelection);
+    }
+
+    /// <summary>
+    /// §7.13.7 — la garde qui décide qu'un micro s'ouvre et qu'un texte part sur le
+    /// réseau. Un seul statut la franchit.
+    /// </summary>
+    [Theory]
+    [InlineData(SelectionCaptureStatus.NothingSelected, true, true)]
+    [InlineData(SelectionCaptureStatus.NothingSelected, false, false)]  // réglage décoché
+    [InlineData(SelectionCaptureStatus.NonTextual, true, false)]        // cf. test suivant
+    [InlineData(SelectionCaptureStatus.ConsoleRefused, true, false)]
+    [InlineData(SelectionCaptureStatus.TooLong, true, false)]
+    [InlineData(SelectionCaptureStatus.ClipboardUnavailable, true, false)]
+    [InlineData(SelectionCaptureStatus.Ok, true, false)]
+    public void LaQuestionNeSOuvreQueSurUneSelectionVide(
+        SelectionCaptureStatus status, bool reglage, bool attendu)
+        => Assert.Equal(attendu, SelectionCaptureResult.ShouldAskInstead(status, reglage));
+
+    /// <summary>
+    /// Non-régression du défaut trouvé à la relecture du 28/07 : `NonTextual` et
+    /// `NothingSelected` étaient un SEUL statut, parce qu'ils menaient au même refus.
+    /// Le mode question a rendu la distinction structurante — copier une image renvoyait
+    /// « rien n'était sélectionné », donc aurait ouvert le micro alors que l'utilisateur
+    /// venait précisément de désigner quelque chose (et que son presse-papiers, lui,
+    /// avait bel et bien été écrasé sans être restaurable, §8.4).
+    ///
+    /// Les deux restent des ÉCHECS de capture : ce test le fixe aussi, pour que séparer
+    /// les statuts n'ait pas ouvert par mégarde un chemin de retouche.
+    /// </summary>
+    [Fact]
+    public void UneCopieNonTextuelleNEstNiUneQuestionNiUneRetouche()
+    {
+        var image = new SelectionCaptureResult(SelectionCaptureStatus.NonTextual,
+            Message: "La sélection ne contient pas de texte.");
+
+        Assert.False(image.IsOk);
+        Assert.False(SelectionCaptureResult.ShouldAskInstead(image.Status, askWhenNoSelection: true));
+    }
+
+    /// <summary>§7.13.8, piège n°4 : le défaut ajoute Alt à la touche de dictée. Sans
     /// Alt, la combinaison serait celle de la dictée et le conflit interne du §6.7
     /// interdirait l'enregistrement.</summary>
     [Fact]

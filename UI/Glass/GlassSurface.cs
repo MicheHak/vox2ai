@@ -299,8 +299,32 @@ public sealed class GlassSurface : SquircleBorder
             });
     }
 
+    /// <summary>
+    /// §7.10.13, point 3 — gèle l'horloge de rendu le temps d'un déplacement de fenêtre.
+    /// La phase courante est CONSERVÉE : le contour et le balayage restent où ils en sont,
+    /// donc rien ne disparaît, mais plus rien n'est recalculé. C'est le poste le plus
+    /// lourd du matériau (huit silhouettes par image, §7.10.9) et il ne raconte rien
+    /// pendant un déplacement — la fenêtre bouge déjà.
+    /// </summary>
+    public void SetMotionSuspended(bool suspended)
+    {
+        if (_motionSuspended == suspended) return;
+        _motionSuspended = suspended;
+
+        if (suspended)
+        {
+            _pulse?.Stop();
+            return;
+        }
+        if (Wobble > 0.03 || AuraEnergy > 0.01) StartPulse();
+    }
+
+    private bool _motionSuspended;
+
     private void StartPulse()
     {
+        if (_motionSuspended) return;
+
         if (_pulse is null)
         {
             // 24 Hz. La règle 12.4 plafonne à 30, mais chaque rendu reconstruit HUIT
@@ -343,7 +367,15 @@ public sealed class GlassSurface : SquircleBorder
     /// </summary>
     public void RefreshBackdrop()
     {
-        _backdrop = BackdropSampler.Capture(this);
+        var fresh = BackdropSampler.Capture(this);
+
+        // Un refus d'échantillonnage sur une fenêtre VISIBLE (exclusion de capture
+        // indisponible, §7.10.8) ne doit pas effacer l'image précédente : un fond périmé
+        // reste du verre, un fond absent fait retomber la surface en mode dépoli opaque.
+        // Le cas « matériau désactivé » doit en revanche bien effacer.
+        if (fresh is null && _backdrop is not null && GlassEnvironment.AllowMaterial) return;
+
+        _backdrop = fresh;
         _hasLayers = false;
         UpdateShadow();
         InvalidateVisual();
@@ -390,6 +422,12 @@ public sealed class GlassSurface : SquircleBorder
     {
         base.OnMouseMove(e);
         if (!InteractiveLight || !GlassEnvironment.AllowLighting) return;
+
+        // §7.10.13, point 3 — le spéculaire est une TROISIÈME source de rendu, et la plus
+        // facile à oublier : `Specular` est `AffectsRender`, donc chaque mouvement de
+        // souris reconstruit toute la pile optique, à 30 Hz, exactement pendant que
+        // l'utilisateur survole. Il suit donc les horloges quand elles sont suspendues.
+        if (_motionSuspended) return;
 
         // Règle 12.4 : invalidation throttlée (~30 Hz), jamais à chaque frame.
         long now = Environment.TickCount64;

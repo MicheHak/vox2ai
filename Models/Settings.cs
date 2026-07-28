@@ -82,7 +82,7 @@ public sealed class HotkeySettings
     /// <summary>§7.13, §6.7 : raccourci de la retouche de sélection. Même touche que la
     /// dictée, avec Alt en plus — un seul geste à retenir, et Ctrl+Alt écarte les
     /// raccourcis d'application courants qu'un `RegisterHotKey` confisquerait
-    /// système-wide (§7.13.7, piège n°4).</summary>
+    /// système-wide (§7.13.8, piège n°4).</summary>
     public static HotkeySettings CreateSelectionDefault()
     {
         var dictation = CreateDefault();
@@ -186,6 +186,38 @@ public sealed class AiSettings
     public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
 
     /// <summary>
+    /// Effort de raisonnement de la retouche (§7.16, lot 22) — <c>low</c> | <c>medium</c> |
+    /// <c>high</c>, borné par <see cref="Services.AiPower.SanitizeEffort"/>. Avec
+    /// <see cref="Model"/>, il forme le CRAN de puissance que la molette déplace.
+    ///
+    /// Le défaut « medium » n'est pas un goût, c'est la NON-RÉGRESSION : jusqu'au lot 21
+    /// la retouche envoyait <c>Effort.Medium</c> en dur (§7.12.4). Un settings.json
+    /// d'avant ce lot n'a pas ce champ, il vaut donc « medium », et produit exactement
+    /// la même requête qu'avant. Changer ce défaut change le comportement de tout le
+    /// parc à la mise à jour.
+    ///
+    /// Ne concerne PAS la correction automatique (§7.15), qui garde son propre modèle et
+    /// son effort en dur : elle tourne à CHAQUE dictée, sa latence est un budget à part.
+    /// </summary>
+    public string Effort { get; set; } = "medium";
+
+    /// <summary>
+    /// §7.16.4 — <b>Ctrl+Alt+molette partout</b>, via un hook souris bas niveau. Sans lui,
+    /// le geste ne vaut qu'au survol d'une fenêtre de VoxLocal : la molette n'atteint que
+    /// les fenêtres de son processus, et le badge est masqué au repos.
+    ///
+    /// Réglable parce qu'un hook global CONFISQUE une combinaison à toutes les
+    /// applications. Ctrl+Alt a été retenu précisément pour que la confiscation soit
+    /// indolore — Ctrl+molette seul est le zoom dans à peu près tout —, mais un
+    /// utilisateur qui l'a lié à autre chose doit pouvoir le récupérer.
+    ///
+    /// Défaut VRAI, contrairement aux réglages réseau du §7.12 : ce geste n'envoie rien.
+    /// Le hook ne consomme d'ailleurs l'événement que lorsque la retouche IA est
+    /// réellement utilisable — sinon il repart intact vers l'application dessous.
+    /// </summary>
+    public bool PowerWheelGlobal { get; set; } = true;
+
+    /// <summary>
     /// Correction automatique de CHAQUE dictée (§7.15, lot 20). Rupture de promesse
     /// assumée : activé, ce mode envoie tout ce qui est dicté à Anthropic — là où le
     /// §7.12 n'envoie que ce que l'utilisateur désigne d'un clic. D'où un défaut FALSE
@@ -246,6 +278,17 @@ public sealed class SelectionRewriteSettings
     /// tronquée. Remplacer un courriel par sa moitié retouchée serait pire que ne
     /// rien faire. Borné 200..100 000 dans Sanitize.</summary>
     public int MaxCharacters { get; set; } = 20_000;
+
+    /// <summary>
+    /// §7.13.7 — sans sélection, le raccourci POSE une question au lieu de refuser.
+    ///
+    /// FALSE par défaut, et ce n'est pas de la timidité de principe : aujourd'hui un
+    /// appui accidentel sans sélection coûte un refus de 2,2 s sur le badge, activé il
+    /// ouvre le micro et part sur le réseau. Le consentement se demande pour le geste
+    /// qui ENVOIE, pas pour celui qui refuse — c'est la même règle qu'au §7.15, dont le
+    /// consentement est distinct de celui de la retouche pour exactement ce motif.
+    /// </summary>
+    public bool AskWhenNoSelection { get; set; }
 }
 
 /// <summary>

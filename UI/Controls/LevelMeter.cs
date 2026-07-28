@@ -45,26 +45,14 @@ public sealed class LevelMeter : FrameworkElement
         // reste le seul cas où l'utilisateur doit agir. En deçà, la barre porte le
         // dégradé violet → bleu de l'aura : le vumètre appartient visiblement à la
         // même famille que le halo, qu'il alimente (§7.11.3).
+        // Le dégradé est figé et PARTAGÉ avec l'indicateur de puissance (§7.16) : les
+        // deux décrivent la même énergie, ils ne doivent pas pouvoir diverger.
         Brush fill = level >= 0.85
             ? GlassTheme.Brush("Glass.State.Speaking")
-            : MeterFill;
+            : GlassTheme.EnergyFill;
 
         // Jamais plus court qu'un rond : une capsule tronquée est illisible.
         double filled = Math.Max(h, w * level);
         dc.DrawRoundedRectangle(fill, null, new Rect(0, 0, filled, h), radius, radius);
-    }
-
-    /// <summary>Dégradé figé — aucune allocation au rendu (§7.5). Relatif à la boîte
-    /// englobante, donc il s'étire avec le remplissage, exactement comme le
-    /// `linear-gradient(90deg, …)` de la maquette.</summary>
-    private static readonly Brush MeterFill = CreateFill();
-
-    private static Brush CreateFill()
-    {
-        var brush = new LinearGradientBrush(
-            Color.FromRgb(0x7C, 0x5C, 0xFF), Color.FromRgb(0x2E, 0xA6, 0xFF),
-            new Point(0, 0.5), new Point(1, 0.5));
-        brush.Freeze();
-        return brush;
     }
 }

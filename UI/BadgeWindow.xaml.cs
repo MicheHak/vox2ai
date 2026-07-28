@@ -29,16 +29,30 @@ public partial class BadgeWindow : Window
     private readonly DispatcherTimer _hideTimer;    // §7.6 : 800 ms de maintien après injection
     private readonly DispatcherTimer _flashTimer;   // §7.13.5 : retrait d'un message bref
 
+    /// <summary>§7.16, lot 22 — optionnel, et en DERNIER dans le constructeur : les tests
+    /// de fumée construisent le badge en positionnel.</summary>
+    private readonly AiPowerController? _power;
+
+    private int _powerWheelResidu;
+    private int _powerWheelTimestamp;
+
     private int _dotsPhase;
     private bool _positionApplied;
     private AppState _lastState = AppState.Loading;
+
+    /// <summary>§7.10.13 — prise en main : réduction pendant le déplacement, repousse et
+    /// rééchantillonnage du fond au relâchement. Partagé avec les bulles (§7.9.4). Pas de
+    /// garde `IsAlive` : le badge est masqué, jamais fermé, et `Reseat` teste déjà
+    /// `IsVisible`.</summary>
+    private readonly DragLift _lift;
 
     public BadgeWindow(
         Logger log,
         SettingsService settings,
         StateMachine state,
         AudioCapture capture,
-        TranscriptionSession session)
+        TranscriptionSession session,
+        AiPowerController? power = null)
     {
         InitializeComponent();
         _log = log;
@@ -46,6 +60,8 @@ public partial class BadgeWindow : Window
         _state = state;
         _capture = capture;
         _session = session;
+        _power = power;
+        _lift = new DragLift(this, Plane, PlaneScale, Root, Aura);
 
         ApplyAppearanceSettings();
 
@@ -175,6 +191,11 @@ public partial class BadgeWindow : Window
         if (e.ButtonState != MouseButtonState.Pressed) return;
         // Règle 2.6 : le matériau s'illumine de l'intérieur, depuis le point de contact.
         Root.Illuminate(e.GetPosition(Root));
+
+        // §7.10.13 : la capsule se réduit DANS la main, autour du point saisi. Le badge
+        // se prend n'importe où, donc l'origine varie réellement d'un geste à l'autre.
+        // À poser avant `DragMove()`, qui bloque le temps de la boucle modale de Windows.
+        _lift.Grab(e.GetPosition(Plane));
         try
         {
             DragMove();
@@ -185,13 +206,22 @@ public partial class BadgeWindow : Window
         }
         _saveTimer.Stop();
         _saveTimer.Start();
-        ReseatBackdrop();
+        // Repousse ET rééchantillonnage du fond, dans cet ordre (§7.10.13, point 4).
+        _lift.Release();
     }
 
     // ─── États visuels (§7.5) ────────────────────────────────────────────────
 
     private void OnStateChanged(object? sender, AppStateChangedEventArgs e)
         => Dispatcher.BeginInvoke(new Action(() => HandleState(e.To, e.Reason)));
+
+    /// <summary>
+    /// §7.11.3 — une dictée d'instruction le DIT, elle ne se contente pas de le colorer :
+    /// la règle 7.6 interdit à la couleur de porter seule une information. C'est le seul
+    /// moment de la séquence où le libellé ne l'annonçait pas déjà — partout ailleurs, le
+    /// bandeau de la bulle ou le libellé d'activité s'en chargent.
+    /// </summary>
+    private string ListeningLabel => _session.IsInstruction ? "Dites l'instruction…" : "À l'écoute…";
 
     private void HandleState(AppState state, string reason)
     {
@@ -235,7 +265,8 @@ public partial class BadgeWindow : Window
                 // §7.10.9 : pendant la dictée le badge est VIVANT — son contour ondule
                 // en continu. Coupé partout ailleurs (coût d'un rendu à 30 Hz).
                 Root.SetLiquid(true, 1.3);
-                SetAura(GlassTheme.AuraListening);
+                SetAura(_session.IsInstruction
+                    ? GlassTheme.AuraActionListening : GlassTheme.AuraListening);
                 StartListeningPulse();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
@@ -243,9 +274,9 @@ public partial class BadgeWindow : Window
                 DotsRun.Text = "";
                 HeadRun.Text = "";
                 AccumRun.Text = "";
-                PartialRun.Text = "À l'écoute…";
+                PartialRun.Text = ListeningLabel;
                 BeginLiveWidth();
-                UpdateTextWidth("À l'écoute…");
+                UpdateTextWidth(ListeningLabel);
                 ShowBadge();
                 break;
 
@@ -254,8 +285,9 @@ public partial class BadgeWindow : Window
                 StopListeningPulse();
                 SetDot("Glass.State.Speaking");
                 Root.SetLiquid(true, 1.8);   // la parole agite un peu plus la surface
-                SetAura(GlassTheme.AuraSpeaking);
-                if (PartialRun.Text == "À l'écoute…")
+                SetAura(_session.IsInstruction
+                    ? GlassTheme.AuraActionSpeaking : GlassTheme.AuraSpeaking);
+                if (PartialRun.Text == ListeningLabel)
                     PartialRun.Text = "";
                 // §7.5 : plus d'ouverture d'un bloc ici — la capsule suit désormais le
                 // texte par paliers (UpdateTextWidth), donc elle part étroite et grandit.
@@ -271,7 +303,8 @@ public partial class BadgeWindow : Window
                 // Cycle complet des teintes, plus vif et plus rapide — c'est là que
                 // l'emprunt à Neural Expressive est le plus littéral, et le plus utile :
                 // l'attente devient lisible sans barre de progression.
-                SetAura(GlassTheme.AuraThinking);
+                SetAura(_session.IsInstruction
+                    ? GlassTheme.AuraAction : GlassTheme.AuraThinking);
                 Aura.Level = 0;
                 _meterTimer.Stop();                        // §7.5 : arrêt immédiat du vumètre
                 Meter.Visibility = Visibility.Collapsed;
@@ -312,6 +345,60 @@ public partial class BadgeWindow : Window
         // l'utilisateur croirait l'action perdue — c'était la limite assumée du §7.13.5.
         if (state == AppState.Idle && _activityLabel is not null)
             RenderActivity();
+    }
+
+    // ─── Puissance de l'IA à la molette (§7.16.5) ────────────────────────────
+    // TROISIÈME canal, sans état, purement visuel. Passer par ShowActivity /
+    // FlashActivity aurait trois conséquences, toutes vérifiées dans ce fichier :
+    //   • RenderActivity vide HeadRun/AccumRun et écrit dans PartialRun — il EFFACERAIT
+    //     le transcript à l'écran pendant une dictée ;
+    //   • ShowActivity mémorise `_activityLabel` MÊME sous dictée, et HandleState le
+    //     restaure au retour à Idle : un « Puissance 4/5 » survivrait à la dictée et se
+    //     rallumerait après elle ;
+    //   • ClearActivity masque le badge — régler la puissance le ferait disparaître.
+    // D'où : on ne touche ni à `_activityLabel`, ni aux points animés, ni à l'aura.
+    //
+    // LIMITE ASSUMÉE (§7.16.5) : au repos le badge est `Visibility.Hidden` (HideBadge), et
+    // une fenêtre masquée ne reçoit aucune entrée souris. Le geste n'existe donc ici que
+    // lorsque le badge est DÉJÀ à l'écran. Le rallumer exigerait un hook souris global,
+    // qui intercepterait toute molette du bureau — hors de question. Le badge est une
+    // surface de bonus : la bulle et les Paramètres sont les surfaces réelles.
+
+    private void OnRootWheel(object sender, MouseWheelEventArgs e)
+    {
+        // §7.12.1 : muet ET non consommé quand l'IA n'est pas configurée.
+        if (_power is null || !_power.IsAvailable) return;
+        // §7.16.4 : Ctrl+Alt, comme sur les bulles et comme dans le hook global. Le badge
+        // n'a rien à défiler, mais le geste doit être LE MÊME partout — un modificateur qui
+        // ne vaudrait qu'à un endroit ne serait pas un modificateur, ce serait un piège.
+        const ModifierKeys requis = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Keyboard.Modifiers & requis) != requis) return;
+        e.Handled = true;
+
+        // Pendant une dictée, le badge appartient au transcript : y écrire serait le
+        // recouvrir. Le refus se journalise — un geste sans effet est indiscernable
+        // d'une panne (§13).
+        if (IsDictationLive)
+        {
+            _log.Info("§7.16 : réglage de puissance refusé — dictée en cours.");
+            return;
+        }
+
+        var reprise = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
+        _powerWheelTimestamp = e.Timestamp;
+        var (crans, residu) = WheelNotch.Accumulate(_powerWheelResidu, e.Delta, reprise);
+        _powerWheelResidu = residu;
+        if (crans == 0) return;
+
+        if (!_power.TryStep(crans, "badge", out var rung)) return;   // butée
+        // §7.16.5 : la bulle dédiée. Le badge ne change ni de contenu ni de LARGEUR —
+        // c'est ce qui rend le geste gratuit ici (§7.5).
+        PowerHudWindow.Display(rung);
+
+        // §7.6 : PROLONGER le maintien, jamais l'ARMER. `_hideTimer` n'est démarré que
+        // dans la branche Idle de HandleState ; le lancer ici masquerait le badge dans un
+        // état où il doit rester.
+        if (_hideTimer.IsEnabled) { _hideTimer.Stop(); _hideTimer.Start(); }
     }
 
     // ─── Activité hors dictée (§7.13.5, §7.14.6) ─────────────────────────────
@@ -401,8 +488,10 @@ public partial class BadgeWindow : Window
         PartialRun.Text = _activityLabel;
         SetDot(_activityColorKey);
         // §7.11.3 : même vocabulaire que le décodage — c'est la même chose du point de
-        // vue de l'utilisateur, une attente pendant que la machine travaille.
-        SetAura(GlassTheme.AuraThinking);
+        // vue de l'utilisateur, une attente pendant que la machine travaille. Sur la roue
+        // des ACTIONS, celle-là : ce canal ne sert QU'aux §7.12, §7.13 et §7.14, jamais à
+        // une dictée. La séquence garde donc une seule teinte du début à la fin.
+        SetAura(GlassTheme.AuraAction);
         Aura.Level = 0;
         _dotsPhase = 0;
         _dotsTimer.Start();
@@ -519,26 +608,10 @@ public partial class BadgeWindow : Window
         AnimateScale(0.94, 380);
     }
 
-    /// <summary>Après un déplacement, le décor derrière le badge n'est plus le même.
-    /// On efface la fenêtre le temps d'une image, on rééchantillonne, et on la
-    /// rematérialise : le verre « se repose » à son nouvel emplacement.</summary>
-    private void ReseatBackdrop()
-    {
-        if (!GlassEnvironment.AllowMaterial || !IsVisible) return;
-
-        BeginAnimation(OpacityProperty, null);
-        Opacity = 0;
-
-        var settle = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(60) };
-        settle.Tick += (_, _) =>
-        {
-            settle.Stop();
-            Root.RefreshBackdrop();
-            BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
-            Root.Materialize(320);
-        };
-        settle.Start();
-    }
+    // Le rééchantillonnage après déplacement (« le verre se repose à son nouvel
+    // emplacement ») vivait ici, mot pour mot identique à celui de la bulle. Il est
+    // porté par `DragLift.Release` depuis la v1.8 (§7.10.13), qui l'ordonnance dans la
+    // repousse au lieu de le jouer après coup — c'est ce qui supprime le clignotement.
 
     private void HideBadge()
     {
