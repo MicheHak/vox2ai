@@ -1,4 +1,4 @@
-// UI/NoteBubbleWindow.xaml.cs — bulle de note flottante (§7.9).
+﻿// UI/NoteBubbleWindow.xaml.cs — bulle de note flottante (§7.9).
 // Impératif absolu, identique au badge (§7.2) : ne jamais voler le focus.
 // Ici la contrainte rend aussi service : cliquer une bulle ne change pas la
 // fenêtre de premier plan, donc « Insérer » retrouve la cible sans rien mémoriser.
@@ -290,6 +290,7 @@ public partial class NoteBubbleWindow : Window
         var p = GlassTheme.AuraNote;
         Aura.SetPalette(p.Colors);
         Aura.Speed = p.Speed;
+        Aura.SetPulsing(false);   // §7.11.6 : au repos une bulle n'attend rien
         Aura.Glow(energy, milliseconds);
         Root.SetAura(p.Primary, p.Secondary, energy, p.Speed, milliseconds);
     }
@@ -648,6 +649,7 @@ public partial class NoteBubbleWindow : Window
     {
         Aura.SetPalette(p.Colors);
         Aura.Speed = p.Speed;
+        Aura.SetPulsing(p.Waiting);   // §7.11.6 : retouche, préparation, exécution
         Aura.Glow(energy, milliseconds);
         Root.SetAura(p.Primary, p.Secondary, energy, p.Speed, milliseconds);
     }

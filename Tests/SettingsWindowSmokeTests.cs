@@ -71,7 +71,7 @@ public class SettingsWindowSmokeTests
     /// credentials.dat (seule la présence du fichier est lue).</summary>
     private static SettingsWindow NewWindow(out SettingsService settings)
     {
-        var log = new Logger();
+        var log = TestLog.Create();
         settings = new SettingsService(log);
         settings.Load();
 

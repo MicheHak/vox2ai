@@ -886,12 +886,27 @@ public sealed class GlassSurface : SquircleBorder
         // mesuré, annulé : le halo perdait les deux tiers de sa saturation.
         // C'est désormais l'aura qui porte le décollement ; l'ombre ne fait plus que
         // poser le contact, et le liseré sombre du §2.3 détache le bord.
+        //
+        // Annexe D 138 — la moitié de ce constat était encore en place, et c'était
+        // celle qui se voyait. Le nuage n'était pas seulement large, il était DÉCENTRÉ :
+        // `Direction = 270` le décale vers le bas de ShadowDepth. À 6 unités de
+        // décalage et 22 de flou, il couvrait 28 unités SOUS la carte, c'est-à-dire
+        // exactement la portée de l'aura (Inset = 28) — le halo était intégralement
+        // effacé en pied et intact en tête. D'où le verdict d'usage « le glow ne tourne
+        // pas entièrement autour de la bulle » : la moitié du phénomène venait de la
+        // couverture de la roue (AuraLayer.Cover), l'autre moitié d'ici.
+        //
+        // Le décalage est donc réduit à un rappel de gravité et le flou resserré. La
+        // correction STRUCTURELLE serait de sortir l'ombre du verre pour la poser sous
+        // l'aura, mais une silhouette noire sous une plaque translucide traverse le
+        // givre et modifie la luminance sur laquelle repose le plancher de contraste
+        // du §7.10.10 : ce n'est pas un réglage de halo, c'est une reprise du matériau.
         Effect = new DropShadowEffect
         {
             Color = Colors.Black,
             Direction = 270,
-            ShadowDepth = thick ? 6 : 4,
-            BlurRadius = thick ? 22 : 16,
+            ShadowDepth = thick ? 3 : 2,
+            BlurRadius = thick ? 15 : 11,
             Opacity = Math.Clamp(opacity, 0.10, 0.46),
             RenderingBias = RenderingBias.Performance,
         };

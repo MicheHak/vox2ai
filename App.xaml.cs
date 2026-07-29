@@ -16,7 +16,13 @@ namespace VoxLocal;
 public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;
-    private bool _ownsMutex;
+
+    /// <summary>§2.5 : ce que la surcharge de <see cref="Mutex"/> rend réellement, c'est
+    /// <c>createdNew</c> — pas « nous détenons le mutex ». Les deux coïncident dans la
+    /// branche prise (<c>initiallyOwned: true</c> + création ⇒ possession), mais l'ancien
+    /// nom <c>_ownsMutex</c> désignait une propriété que le code ne lit jamais, et c'est
+    /// lui qui a rendu crédible le soupçon de zombies d'Annexe D 134.</summary>
+    private bool _createdMutex;
     private Logger? _log;
     private SettingsService? _settings;
     private StateMachine? _state;
@@ -86,9 +92,13 @@ public partial class App : Application
             return;
         }
 
-        // §2.5 : instance unique — la seconde instance se termine silencieusement
-        _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\VoxLocal.SingleInstance", out _ownsMutex);
-        if (!_ownsMutex)
+        // §2.5 : instance unique — la seconde instance se termine silencieusement.
+        // Les quatre modes ci-dessus (--transcribe, --selftest-*, et --mcp-stdio traité
+        // dans Program.Main) passent DÉLIBÉRÉMENT avant ce garde : ils doivent pouvoir
+        // tourner pendant que l'application est ouverte. C'est ce qui rend un
+        // « plusieurs VoxLocal.exe » parfaitement normal (§2.5, Annexe D 134).
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\VoxLocal.SingleInstance", out _createdMutex);
+        if (!_createdMutex)
         {
             Shutdown(0);
             return;
@@ -443,7 +453,14 @@ public partial class App : Application
     private void InstallExceptionHandlers()
     {
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
             _log?.Error("Exception non gérée (AppDomain)", args.ExceptionObject as Exception);
+            // §10.3 : le journal écrit sur un thread de FOND. Si le processus s'arrête,
+            // la ligne qu'on vient de mettre en file n'atteint jamais le disque — et un
+            // plantage devient indiscernable d'une disparition silencieuse. `Dispose`
+            // vide la file et attend l'écrivain : c'est la seule chance de savoir.
+            if (args.IsTerminating) { _log?.Dispose(); _log = null; }
+        };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
@@ -457,6 +474,31 @@ public partial class App : Application
             args.Handled = true;
             _state?.TryTransition(AppState.Error, args.Exception.GetType().Name);
         };
+
+        // §10.3 — TOUTE sortie doit laisser une ligne, et c'est ce qui rend l'ABSENCE de
+        // ligne informative. Sans cette garantie, « l'application a disparu sans trace »
+        // ne distingue pas un « Quitter » d'un plantage ni d'un processus tué : c'est
+        // exactement là que l'enquête du 29/07 s'est arrêtée, faute de pouvoir trancher.
+        //
+        // Table de décision, une fois les quatre chemins couverts :
+        //   « (menu Quitter) »            → l'utilisateur a quitté proprement
+        //   « (fin de session Windows) »  → arrêt ou fermeture de session
+        //   « (sortie par OnExit…) »      → arrêt déclenché ailleurs dans l'application
+        //   « Exception non gérée … »     → plantage, avec sa pile
+        //   ligne de démarrage SEULE      → TerminateProcess : Gestionnaire des tâches,
+        //                                   `Stop-Process -Force`, ou un tiers. Aucun
+        //                                   code géré ne s'exécute dans ce cas — c'est la
+        //                                   seule hypothèse qui reste, et elle devient
+        //                                   une CONCLUSION au lieu d'une supposition.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            _log?.Info("— Arrêt de VoxLocal — (sortie du processus)");
+            _log?.Dispose();
+            _log = null;
+        };
+
+        SessionEnding += (_, args) =>
+            _log?.Info($"— Arrêt de VoxLocal — (fin de session Windows : {args.ReasonSessionEnding})");
     }
 
     /// <summary>
@@ -967,7 +1009,7 @@ public partial class App : Application
 
     private void ExitApplication()
     {
-        _log?.Info("— Arrêt de VoxLocal —");
+        _log?.Info("— Arrêt de VoxLocal — (menu Quitter)");
         // §7.16.7 : le cran de puissance s'écrit après un anti-rebond. Sans ce vidage, un
         // dernier cran suivi d'une fermeture rapide serait perdu — « global et persistant »
         // deviendrait « global et parfois persistant ».
@@ -991,7 +1033,7 @@ public partial class App : Application
         _devices?.Dispose();
         _sounds?.Dispose();
         _state?.Dispose();
-        if (_ownsMutex)
+        if (_createdMutex)
         {
             try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         }
@@ -1003,9 +1045,13 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        // Filet de sécurité si l'arrêt vient d'ailleurs que du menu Quitter
+        // Filet de sécurité si l'arrêt vient d'ailleurs que du menu Quitter.
+        // `ExitApplication` a déjà mis `_log` à null après l'avoir vidé : cette ligne
+        // n'apparaît donc QUE si l'arrêt est passé à côté de lui (§10.3).
+        _log?.Info($"— Arrêt de VoxLocal — (sortie par OnExit, code {e.ApplicationExitCode})");
         _tray?.Dispose();
         _log?.Dispose();
+        _log = null;
         base.OnExit(e);
     }
 }

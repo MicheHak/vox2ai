@@ -1,4 +1,4 @@
-// UI/Glass/GlassTheme.cs — jetons de couleur du langage Liquid Glass (§7.10.2).
+﻿// UI/Glass/GlassTheme.cs — jetons de couleur du langage Liquid Glass (§7.10.2).
 // Une SEULE source de vérité pour les deux thèmes : les styles XAML ne référencent
 // que des DynamicResource « Glass.* », dont la valeur est réécrite ici quand le thème
 // système ou les réglages d'accessibilité changent (règles 3.2 et 11.8).
@@ -259,6 +259,23 @@ internal static class GlassTheme
         /// <summary>Vitesse de rotation du point chaud (1 = ~12 s le tour).</summary>
         internal double Speed { get; }
 
+        /// <summary>
+        /// §7.11.6 — cet état est une ATTENTE : la machine travaille, elle ne peut rien
+        /// dire de son avancement, et l'utilisateur a besoin de savoir qu'elle est vivante.
+        /// Le halo bat alors à ~1,1 s au lieu de respirer à 7 s.
+        ///
+        /// L'information est portée par la PALETTE et non par chaque appelant : « ça
+        /// travaille » se dit au même endroit que « voici les couleurs de ce moment-là »,
+        /// et les six sites qui allument une aura d'attente (badge en décodage, badge en
+        /// activité réseau, bulle en retouche, en préparation, en exécution) ne peuvent
+        /// pas en oublier un.
+        ///
+        /// Faux pour l'écoute et la parole : là c'est l'UTILISATEUR qui travaille, et le
+        /// halo suit déjà le niveau du micro (§7.11.3). Faux aussi pour le succès et
+        /// l'erreur, qui sont des fins, pas des attentes.
+        /// </summary>
+        internal bool Waiting { get; init; }
+
         internal Color Primary => Colors[0];
 
         internal Color Secondary => Colors[Colors.Length > 1 ? 1 : 0];
@@ -313,7 +330,7 @@ internal static class GlassTheme
 
     /// <summary>Décodage : la roue s'emballe — la transposition la plus directe du
     /// « glow qui pense » de Gemini.</summary>
-    internal static readonly AuraPalette AuraThinking = new(0.85, 2.4, Spectrum);
+    internal static readonly AuraPalette AuraThinking = new(0.85, 2.4, Spectrum) { Waiting = true };
 
     /// <summary>Texte inséré : une impulsion verte qui se dissipe (Burst).</summary>
     internal static readonly AuraPalette AuraSuccess = new(0.95, 1.6,
@@ -336,7 +353,7 @@ internal static class GlassTheme
 
     /// <summary>Le décodage de l'instruction, puis l'attente réseau — du point de vue de
     /// l'utilisateur c'est la même chose : la machine travaille pour lui, ailleurs.</summary>
-    internal static readonly AuraPalette AuraAction = new(0.85, 2.4, SpectrumAction);
+    internal static readonly AuraPalette AuraAction = new(0.85, 2.4, SpectrumAction) { Waiting = true };
 
     /// <summary>Bulle de note : la roue chaude, entretenue et LENTE — 18 s le tour
     /// dans la maquette, soit 0,5 fois la cadence du badge. Une carte persistante ne

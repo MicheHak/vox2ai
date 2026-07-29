@@ -1,4 +1,4 @@
-// UI/BadgeWindow.xaml.cs — badge flottant (§7).
+﻿// UI/BadgeWindow.xaml.cs — badge flottant (§7).
 // Impératif absolu : ne jamais voler le focus (§7.2) — WS_EX_NOACTIVATE +
 // WS_EX_TOOLWINDOW, Focusable=False partout, ShowActivated=False, et jamais
 // d'appel à Activate()/Focus().
@@ -82,8 +82,10 @@ public partial class BadgeWindow : Window
         _dotsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _dotsTimer.Tick += (_, _) =>
         {
+            // §7.11.6 : AUCUN UpdateTextWidth ici. La largeur est figée une fois pour
+            // toutes sur l'état à trois points par StartWaiting ; la recalculer à chaque
+            // battement redimensionnait la capsule trois fois par seconde.
             DotsRun.Text = " " + new string('.', (_dotsPhase++ % 3) + 1);
-            UpdateTextWidth(HeadRun.Text + AccumRun.Text + PartialRun.Text + DotsRun.Text);
         };
 
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -243,8 +245,7 @@ public partial class BadgeWindow : Window
                 if (!(state == AppState.Idle && _lastState == AppState.Injecting)) StopAura();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
-                _dotsTimer.Stop();
-                DotsRun.Text = "";
+                StopWaiting();
                 EndLiveWidth();   // §7.5 : retour à l'ajustement au contenu
                 if (state == AppState.Idle &&
                     (_lastState == AppState.Injecting || _lastState == AppState.Processing))
@@ -270,8 +271,7 @@ public partial class BadgeWindow : Window
                 StartListeningPulse();
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
-                _dotsTimer.Stop();
-                DotsRun.Text = "";
+                StopWaiting();
                 HeadRun.Text = "";
                 AccumRun.Text = "";
                 PartialRun.Text = ListeningLabel;
@@ -308,8 +308,7 @@ public partial class BadgeWindow : Window
                 Aura.Level = 0;
                 _meterTimer.Stop();                        // §7.5 : arrêt immédiat du vumètre
                 Meter.Visibility = Visibility.Collapsed;
-                _dotsPhase = 0;
-                _dotsTimer.Start();
+                StartWaiting(HeadRun.Text + AccumRun.Text + PartialRun.Text);
                 ShowBadge();
                 break;
 
@@ -318,8 +317,7 @@ public partial class BadgeWindow : Window
                 // Le texte part vers l'application cible : une impulsion verte qui se
                 // dissipe pendant le maintien de 900 ms (§7.6).
                 BurstAura(GlassTheme.AuraSuccess, 900);
-                _dotsTimer.Stop();
-                DotsRun.Text = "";
+                StopWaiting();
                 break;
 
             case AppState.Error:
@@ -328,8 +326,7 @@ public partial class BadgeWindow : Window
                 SetAura(GlassTheme.AuraError);
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
-                _dotsTimer.Stop();
-                DotsRun.Text = "";
+                StopWaiting();
                 EndLiveWidth();   // un message d'erreur a sa propre longueur
                 HeadRun.Text = "";
                 AccumRun.Text = "";
@@ -441,6 +438,10 @@ public partial class BadgeWindow : Window
         _activityLabel = label;
         if (IsDictationLive) return;          // la dictée garde le badge (§7.13.5)
         PartialRun.Text = label;
+        // §7.11.6 : en mode REPLI, la largeur a été figée sur l'ancien libellé — le
+        // nouveau (« Exécution… » après « Préparation… ») n'est pas de la même longueur.
+        // Sous battement de halo il n'y a rien à refiger : la capsule suit son contenu.
+        if (_dotsTimer.IsEnabled) UpdateTextWidth(label + DotsWidest);
     }
 
     /// <summary>
@@ -456,8 +457,10 @@ public partial class BadgeWindow : Window
     public void FlashActivity(string label, string colorKey = "Glass.State.Error", int milliseconds = 2200)
     {
         ShowActivity(label, colorKey);
-        _dotsTimer.Stop();          // un refus ne « travaille » pas : pas de points animés
-        DotsRun.Text = "";
+        // Un refus ne « travaille » pas : ni points animés, ni battement du halo.
+        // §7.11.6 — ce `StopWaiting` doit venir APRÈS `ShowActivity`, qui vient d'appeler
+        // `RenderActivity`, donc `StartWaiting` : c'est un défaire, pas une précaution.
+        StopWaiting();
         _flashTimer.Stop();
         _flashTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
         _flashTimer.Start();
@@ -469,8 +472,7 @@ public partial class BadgeWindow : Window
     {
         _activityLabel = null;
         _flashTimer.Stop();
-        _dotsTimer.Stop();
-        DotsRun.Text = "";
+        StopWaiting();
         if (IsDictationLive) return;
         HideBadge();
     }
@@ -493,8 +495,7 @@ public partial class BadgeWindow : Window
         // une dictée. La séquence garde donc une seule teinte du début à la fin.
         SetAura(GlassTheme.AuraAction);
         Aura.Level = 0;
-        _dotsPhase = 0;
-        _dotsTimer.Start();
+        StartWaiting(_activityLabel);
         ShowBadge();
     }
 
@@ -727,6 +728,7 @@ public partial class BadgeWindow : Window
     {
         Aura.SetPalette(palette.Colors);
         Aura.Speed = palette.Speed;
+        Aura.SetPulsing(palette.Waiting);   // §7.11.6
         Aura.Glow(palette.Energy);
         Root.SetAura(palette.Primary, palette.Secondary, palette.Energy, palette.Speed);
     }
@@ -745,6 +747,52 @@ public partial class BadgeWindow : Window
         Aura.Level = 0;
         Aura.Glow(0);
         Root.FadeAura();
+    }
+
+    // ─── « La machine travaille » (§7.11.6) ──────────────────────────────────
+
+    /// <summary>L'état le plus large des trois — celui sur lequel la largeur est figée.</summary>
+    private const string DotsWidest = " ...";
+
+    /// <summary>
+    /// §7.11.6 — deux façons de dire « ça travaille », une seule à la fois.
+    ///
+    /// Le halo BAT quand il le peut. Les trois points ne sont pas supprimés, ils
+    /// deviennent le REPLI : l'aura est désactivable (§7.11.5) et se coupe d'elle-même
+    /// en contraste élevé, en transparence réduite et sur GPU faible — or une action
+    /// peut durer deux minutes (§7.14.6, une opération mesurée à 112 s), et un badge
+    /// parfaitement immobile pendant deux minutes se lit « planté ». C'est la règle 7.6 :
+    /// jamais la couleur seule.
+    ///
+    /// En mouvement réduit, ni l'un ni l'autre — un badge qui clignote est exactement ce
+    /// que ce réglage demande de supprimer (règle 11.5, « un créneau est pire que rien »),
+    /// et le libellé porte déjà son propre « … ».
+    /// </summary>
+    private void StartWaiting(string baseText)
+    {
+        _dotsTimer.Stop();
+        DotsRun.Text = "";
+
+        // Le halo bat déjà : `SetAura` l'a armé depuis `AuraPalette.Waiting`, qui est
+        // vrai pour les deux palettes d'attente. Rien à ajouter ici tant qu'il est
+        // visible — et rien du tout si le mouvement est réduit.
+        if (GlassEnvironment.AllowAura || !GlassEnvironment.AllowMotion) return;
+
+        // §7.5, poste de coût nº 1 : la largeur est figée sur l'état LE PLUS LARGE, une
+        // seule fois. Sans cela la capsule se redimensionne trois fois par seconde —
+        // c'est précisément le défaut qui a motivé ce correctif.
+        _dotsPhase = 0;
+        DotsRun.Text = DotsWidest;
+        BeginLiveWidth();
+        UpdateTextWidth(baseText + DotsWidest);
+        _dotsTimer.Start();
+    }
+
+    private void StopWaiting()
+    {
+        _dotsTimer.Stop();
+        DotsRun.Text = "";
+        Aura.SetPulsing(false);
     }
 
     private void StartListeningPulse()

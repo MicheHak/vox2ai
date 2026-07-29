@@ -55,4 +55,12 @@
     <Compile Remove="Tests\**\*.cs" />
   </ItemGroup>
 
+  <!-- §7.11.4 : la suite de tests doit pouvoir figer la PHASE de rotation de l'aura
+       pour la rendre hors ligne (AuraGeometryTests). Sans phase imposée, le seul angle
+       reproductible serait 0°, précisément celui où le défaut de couverture de la roue
+       ne se manifeste PAS — le test passerait sur le code cassé. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="VoxLocal.Tests" />
+  </ItemGroup>
+
 </Project>

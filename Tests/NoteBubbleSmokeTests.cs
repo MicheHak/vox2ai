@@ -59,7 +59,7 @@ public class NoteBubbleSmokeTests
 
     private static NoteBubbleWindow NewBubble(DictationBroker? broker, AiRewriteService? ai, string text)
     {
-        var log = new Logger();
+        var log = TestLog.Create();
         var settings = new SettingsService(log);
         settings.Load();
         return new NoteBubbleWindow(log, settings, new TextInjector(log), broker, ai, null, text);
@@ -135,7 +135,7 @@ public class NoteBubbleSmokeTests
     {
         RunOnStaThread(() =>
         {
-            var log = new Logger();
+            var log = TestLog.Create();
             var settings = new SettingsService(log);
             settings.Load();
 
@@ -271,7 +271,7 @@ public class NoteBubbleSmokeTests
     {
         RunOnStaThread(() =>
         {
-            var log = new Logger();
+            var log = TestLog.Create();
             var settings = new SettingsService(log);
             settings.Load();
 

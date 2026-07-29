@@ -16,9 +16,12 @@ public sealed class Logger : IDisposable
     private readonly BlockingCollection<string> _queue = new(boundedCapacity: 10_000);
     private readonly Thread _writerThread;
 
-    public Logger()
+    /// <param name="directory">Dossier des journaux ; par défaut celui du §10.3. Il n'est
+    /// paramétrable que pour les tests : le repli sur un fichier par processus ne se
+    /// vérifie pas sans écrire réellement, et surtout pas dans le journal de l'utilisateur.</param>
+    public Logger(string? directory = null)
     {
-        _dir = Path.Combine(
+        _dir = directory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "VoxLocal", "logs");
         Directory.CreateDirectory(_dir);
@@ -29,6 +32,27 @@ public sealed class Logger : IDisposable
 
     /// <summary>Dossier des journaux — utilisé par « Ouvrir le dossier des journaux » (§9.5).</summary>
     public string LogDirectory => _dir;
+
+    /// <summary>
+    /// §10.3 : chemins candidats du journal, dans l'ordre d'essai. Le premier est le
+    /// fichier partagé du jour ; le second isole un processus surnuméraire — ceux du
+    /// §2.5 qui contournent le mutex (`--transcribe`, `--selftest-*`) et tournent donc
+    /// pendant que l'application est ouverte, sans pouvoir ouvrir le premier.
+    ///
+    /// Fonction PURE : c'est elle qui décide OÙ va le journal, et un journal qui se
+    /// trompe de fichier est indiscernable d'un journal mort (Annexe D 135).
+    /// Les deux noms suivent le motif `voxlocal-*.log` de <see cref="TryRotate"/> :
+    /// la rotation à 7 jours les couvre tous les deux.
+    /// </summary>
+    public static IReadOnlyList<string> CandidatePaths(string directory, DateTime day, int processId)
+    {
+        string jour = day.ToString("yyyy-MM-dd");
+        return new[]
+        {
+            Path.Combine(directory, $"voxlocal-{jour}.log"),
+            Path.Combine(directory, $"voxlocal-{jour}-pid{processId}.log"),
+        };
+    }
 
     public void Info(string message) => Enqueue("INFO ", message);
 
@@ -53,17 +77,35 @@ public sealed class Logger : IDisposable
         {
             foreach (var line in _queue.GetConsumingEnumerable())
             {
-                var today = DateTime.Now.ToString("yyyy-MM-dd");
-                if (writer is null || today != currentDate)
+                var now = DateTime.Now;
+                var today = now.ToString("yyyy-MM-dd");
+
+                if (writer is not null && today != currentDate)
                 {
-                    writer?.Dispose();
-                    currentDate = today;
-                    writer = new StreamWriter(
-                        Path.Combine(_dir, $"voxlocal-{today}.log"),
-                        append: true, Encoding.UTF8);
+                    Release(ref writer);   // minuit : on change de fichier
                 }
-                writer.WriteLine(line);
-                if (_queue.Count == 0) writer.Flush();
+
+                if (writer is null)
+                {
+                    // §10.3 : réessayée à CHAQUE ligne. Avant, une ouverture ratée
+                    // sortait de la boucle et le processus restait muet à vie —
+                    // exactement le sort des harnais d'auto-test (Annexe D 135).
+                    writer = TryOpen(now);
+                    currentDate = today;
+                    if (writer is null) continue;   // ligne perdue, journal vivant
+                }
+
+                try
+                {
+                    writer.WriteLine(line);
+                    if (_queue.Count == 0) writer.Flush();
+                }
+                catch
+                {
+                    // Volume retiré, disque plein : on relâche et on rouvrira à la
+                    // ligne suivante. Dégrader, jamais mourir (§10.3).
+                    Release(ref writer);
+                }
             }
         }
         catch
@@ -72,8 +114,43 @@ public sealed class Logger : IDisposable
         }
         finally
         {
-            writer?.Dispose();
+            Release(ref writer);
         }
+    }
+
+    /// <summary>
+    /// §10.3 : ouvre le premier candidat disponible, ou rien. Le partage reste
+    /// <see cref="FileShare.Read"/> — élargir à <c>ReadWrite</c> laisserait entrer un
+    /// second écrivain, et deux flux en <c>Append</c> tiennent chacun leur position :
+    /// ils s'écraseraient. C'est ce refus qui fait basculer sur le fichier suivant.
+    /// </summary>
+    private StreamWriter? TryOpen(DateTime day)
+    {
+        foreach (var path in CandidatePaths(_dir, day, Environment.ProcessId))
+        {
+            try
+            {
+                var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+                // StreamWriter n'écrit le BOM que sur un flux en position 0 : un
+                // fichier déjà commencé n'en reçoit pas un second.
+                return new StreamWriter(stream, Encoding.UTF8);
+            }
+            catch (IOException)
+            {
+                // fichier tenu par un autre processus → candidat suivant
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // droits refusés → candidat suivant
+            }
+        }
+        return null;
+    }
+
+    private static void Release(ref StreamWriter? writer)
+    {
+        try { writer?.Dispose(); } catch { /* le journal ne fait pas planter (§1.1) */ }
+        writer = null;
     }
 
     private void TryRotate()

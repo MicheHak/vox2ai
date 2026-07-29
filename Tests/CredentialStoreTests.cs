@@ -11,7 +11,7 @@ namespace VoxLocal.Tests;
 public class CredentialStoreTests : IDisposable
 {
     private readonly string _dir;
-    private readonly Logger _log = new();
+    private readonly Logger _log = TestLog.Create();
 
     public CredentialStoreTests()
     {
@@ -137,7 +137,7 @@ public class CredentialStoreTests : IDisposable
 public class AiAvailabilityTests : IDisposable
 {
     private readonly string _dir;
-    private readonly Logger _log = new();
+    private readonly Logger _log = TestLog.Create();
     private readonly SettingsService _settings;
     private readonly CredentialStore _credentials;
     private readonly AiRewriteService _ai;

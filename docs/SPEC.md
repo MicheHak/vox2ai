@@ -114,6 +114,49 @@ Le manifeste `app.manifest` doit déclarer :
 
 Au démarrage, l'application tente d'acquérir un `Mutex` nommé `Local\VoxLocal.SingleInstance`. Si le mutex est déjà détenu, la seconde instance se termine immédiatement et silencieusement (code de sortie 0). Le mutex est conservé dans un champ de `App` pour toute la durée de vie du processus et libéré à la sortie.
 
+> **Vérification du 28/07/2026 (Annexe D 134).** Le garde a été soupçonné d'engendrer
+> des processus zombies : `Application.Shutdown()` étant asynchrone, une seconde instance
+> aurait pu rester vivante en conservant son handle sur le mutex nommé — chaque lancement
+> ultérieur devenant à son tour une « seconde instance ». **Mesuré, ce n'est pas le cas** :
+> lancement unique comme trois lancements simultanés se terminent en moins d'une seconde
+> avec le code 0. Et le mutex **abandonné** n'existe pas ici : un `Stop-Process -Force`
+> du détenteur ferme ses handles, l'objet nommé est détruit avec le dernier, et la relance
+> suivante repart saine. Aucune correction n'est appliquée à ce garde.
+>
+> Le champ recevant le paramètre de sortie s'appelle désormais `_createdMutex` et non
+> `_ownsMutex` : la surcharge rend `createdNew`, pas « nous détenons le mutex ». Les deux
+> coïncident dans la branche prise (`initiallyOwned: true` + création ⇒ possession), mais
+> le nom d'origine désignait une propriété que le code ne lit jamais, et c'est lui qui
+> rendait le soupçon crédible.
+
+**Les processus qui contournent délibérément ce garde.** Quatre modes de ligne de commande
+court-circuitent le mutex avant de l'atteindre, et c'est voulu : ils doivent pouvoir
+tourner **pendant** que l'application est ouverte.
+
+| Mode | Rôle | Journal | Empreinte |
+|---|---|---|---|
+| `--mcp-stdio` | pont MCP `ask_user` (§7.14, lot 14), lancé par **Claude Code**, un par session | **aucun** — stderr uniquement, stdout est sacré | ~31 Mo, 6 threads |
+| `--transcribe` | décodage d'un WAV (§16.1) | oui | modèle chargé |
+| `--selftest-correction` | recette du §7.15.7 | oui | légère |
+| `--selftest-puissance` | mesure des crans du §7.16.10 | oui | légère |
+
+> **Conséquence de diagnostic, apprise à la dure (Annexe D 134).** Plusieurs `VoxLocal.exe`
+> vivants dont aucun ne journalise n'est pas un défaut : c'est l'aspect **normal** d'une
+> machine où Claude Code tourne, chaque session ayant son pont `--mcp-stdio`. Deux
+> indices trompent : `Process.Responding` rend `true` pour **tout** processus sans fenêtre
+> principale (donc pour l'instance saine comme pour les ponts), et le nombre de processus
+> ne dit rien puisque l'instance tray peut être absente. Le seul discriminant est la
+> **ligne de commande** :
+>
+> ```powershell
+> Get-CimInstance Win32_Process -Filter "Name='VoxLocal.exe'" |
+>   Select-Object ProcessId, ParentProcessId, CommandLine
+> ```
+>
+> Un pont a `--mcp-stdio` et `claude.exe` pour parent ; l'instance tray n'a aucun argument
+> et pèse ~1,3 Go (les deux instances Parakeet du §5.5). Aucune ligne de journal **et**
+> aucun argument = l'application n'est pas lancée du tout.
+
 ---
 
 ## 3. Modèle de reconnaissance vocale
@@ -1649,12 +1692,42 @@ d'arriver qu'on regarde. Quand la plus récente se ferme, la suivante reprend le
 couleurs qui fait le tour de l'élément et tourne** — en CSS, `conic-gradient(from 0deg,
 #ff7a3d, #f0447a, #7c5cff, #2ea6ff, #2fd9a0)` plus une rotation. WPF n'a que
 `LinearGradientBrush` et `RadialGradientBrush`, aucun équivalent conique. La roue est
-donc **peinte une fois en pixels** (`UI/Glass/ConicWheel.cs`, 128 × 128, mise en cache
+donc **peinte une fois en pixels** (`UI/Glass/ConicWheel.cs`, 256 × 256, mise en cache
 par palette) puis posée en `ImageBrush` qu'il suffit de faire tourner par
-`RelativeTransform` : le coût par image tombe à une matrice. Deux propriétés du
+`RelativeTransform` : le coût par image tombe à une matrice. Trois propriétés du
 dégradé conique rendent l'approche exacte — la teinte ne dépend **que de l'angle**
-(une roue de 128 px étirée sur une capsule de 250 × 90 garde la même distribution), et
-la singularité centrale est toujours couverte par le verre.
+(une roue étirée sur une capsule de 250 × 90 garde la même distribution), **l'agrandir
+autour de son centre ne la change pas non plus** (ce qui rend gratuite la correction de
+couverture ci-dessous), et la singularité centrale est toujours couverte par le verre.
+
+*La roue tournée doit COUVRIR sa boîte.* Une `ImageBrush` en `TileMode.None` dont la
+`RelativeTransform` porte une rotation autour du centre **ne couvre plus les coins** de
+la boîte englobante : à 45°, le carré unité tourné laisse quatre triangles de 0,293 de
+côté sans aucune peinture, donc transparents. Le trou fait le tour de la carte au
+rythme de la rotation, et il n'existe pas aux multiples de 90° — c'est ce qui le rend
+si difficile à voir sur une capture. La roue est donc agrandie de **1,45** (√2 suffit)
+dans son propre repère relatif avant d'être tournée. Épinglé par
+`Tests/AuraGeometryTests` (Annexe D 136).
+
+*Les teintes se mélangent en OKLab, pas en sRGB.* Interpolée composante par composante
+sur des valeurs encodées en gamma, la moyenne de deux teintes éloignées est plus
+**sombre** que leur moyenne perceptuelle. Mesuré sur la palette livrée, le creux de
+clarté au milieu de secteur va de 0,7 à **3,4 L\*** ; le pire, vert #2FD9A0 → orange
+#FFB03D, a exactement la même clarté à ses deux bornes et se creuse pourtant en son
+milieu, un #97C46E olive terne. En OKLab le creux est nul. Le coût est nul au rendu :
+la conversion ne tourne que sur une **table de 1024 entrées** construite une fois par
+palette. Le mélange passe en plus par un lissage cubique, qui annule la dérivée aux
+arrêts et supprime les bandes de Mach. Ce qui **ne** change **pas** : la chroma, du même
+ordre dans les deux espaces — le gain est un gain de clarté, pas de saturation.
+
+*Et la sortie de gamme doit réduire la CHROMA, pas borner les composantes.* Le triangle
+sRGB n'est pas convexe dans OKLab : le segment droit entre deux teintes affichables
+peut en sortir. Borner alors composante par composante **ruine le bénéfice d'OKLab**,
+puisque le bornage change la clarté — mesuré, la roue retombait à L = 0,778 sur un
+secteur dont les bornes valent 0,789 et 0,815, soit le creux qu'on venait de corriger,
+réintroduit par le dernier maillon. Parade de CSS Color 4 : garder L et la teinte,
+réduire la chroma jusqu'à rentrer (dichotomie ; à chroma nulle la couleur est un gris de
+clarté L, toujours affichable, donc la recherche converge toujours).
 
 *La seconde roue est une sous-couche, pas une partenaire.* Deux roues contra-rotatives
 de même poids présentent en permanence des teintes complémentaires au même endroit,
@@ -1664,24 +1737,45 @@ donc à 0,42 d'opacité et dilatée plus largement, comme l'`opacity:.3` du mod�
 *Le flou est indispensable, et c'est un vrai `BlurEffect`.* La première version
 empilait des anneaux d'alpha croissant pour éviter tout `Effect`. Elle produisait des
 **cernes concentriques nettement visibles** : c'est structurel, des anneaux sont des
-marches, les affiner ne fait que les rapprocher. `AuraLayer` porte donc son propre
-`BlurEffect` — la règle 13.3 en autorise un **par élément**, et celui du verre (son
-ombre) est sur un autre élément. Le rayon est **fixe**, dérivé de `Spread` : la
-respiration passe par l'échelle des silhouettes et l'opacité, jamais par le rayon,
-qui invaliderait le rendu en boucle. Sur un tier de rendu < 2 (RDP, VM sans GPU) le
-flou est retiré : l'aura reste nette, plus franche mais sans halo — mieux qu'un
-saccadement (règle 12.6).
+marches, les affiner ne fait que les rapprocher. Sur un tier de rendu < 2 (RDP, VM sans
+GPU) le flou est retiré et seul le contour net subsiste : un liseré franc reste juste,
+là où une brume de 20 unités sans flou serait une bande à bord dur (règle 12.6).
+
+*DEUX passes : un contour NET, une brume floue.* Poser un seul `BlurEffect` sur toute la
+couche floute **ensemble** tout ce qu'elle dessine : il ne reste aucune arête, et un
+nuage sans bord n'a pas de taille lisible — d'où le verdict d'usage « le glow est un peu
+large », qui ne disait pas *trop grand* mais *intégralement diffus*. La recette de
+référence, identique chez Apple (halo Apple Intelligence) et dans les bordures animées
+en `conic-gradient` du web, est en deux couches du **même** dégradé : une couche nette
+serrée contre la silhouette, qui porte le bord et la saturation ; une copie floutée et
+large dessous, à faible opacité, qui ne porte que l'atmosphère. Un `Effect` ne
+s'appliquant qu'à un élément entier (règle 13.3), les deux passes sont **deux enfants
+visuels** d'`AuraLayer` — la brume d'abord, le contour par-dessus. `AuraLayer` elle-même
+ne dessine plus rien et ne porte donc aucun `Effect`.
+
+*Le contour se dilate par un VRAI décalage, la brume par une mise à l'échelle.* Mettre
+la silhouette à l'échelle ne dilate pas son rayon de coin dans la même proportion : 26
+sur une carte de 320 devient 26,5 au lieu de 29, et le liseré s'amincit d'un sixième
+dans les coins. Invisible sous 13 unités de flou, très visible sur une arête. Le contour
+passe donc par `Squircle.Get(w + 2g, h + 2g, r + g)`, ce qui coûte **une** entrée de
+cache par taille de surface parce que sa dilatation est **constante** — la respiration
+passe par l'opacité et par la brume, jamais par l'épaisseur du contour. La brume, elle,
+reste une mise à l'échelle de l'unique géométrie du verre : agrandir la forme à chaque
+image ferait entrer une entrée par image dans le cache de `Squircle`, partagé par toute
+l'interface et vidé quand il déborde.
 
 *Dilater largement.* Mesuré : une dilatation courte laissait la bande visible du halo
 tomber dans la **queue** du flou, à ~0,10 d'alpha — un gris à peine teinté. C'est le
 **plateau** de couleur qui doit couvrir la bande ; le flou ne sert qu'à éteindre le
-bord extérieur. D'où 0,55 R et 0,95 R.
+bord extérieur.
 
-*Ne jamais dépasser la marge.* Portée totale = dilatation + rayon, bornée à
-`Inset − 2` : au-delà, le bord de la fenêtre tranche le halo et l'on voit une arête
-droite. Les silhouettes sont obtenues en **mettant à l'échelle une seule géométrie**,
-celle du verre — agrandir la forme ferait entrer une entrée par image dans le cache de
-`Squircle`, partagé par toute l'interface et vidé quand il déborde.
+*Ne jamais dépasser la marge — et le vérifier au gonflement MAXIMAL.* Portée totale =
+dilatation + rayon de flou, bornée par un budget `min(Spread, Inset − 1,5)` : au-delà,
+le bord de la fenêtre tranche le halo et l'on voit une arête droite. Le budget se
+répartit explicitement et se vérifie à `SwellMax` — dimensionner le halo au repos puis
+le laisser respirer, c'était le faire trancher une fois sur deux, au sommet de chaque
+inspiration. `Spread` est un vrai réglage depuis ce correctif : il valait toujours le
+maximum permis par `Inset`, donc il ne servait à rien.
 
 **Balayage intérieur** (`GlassSurface.SetAura`), une bande lumineuse qui **traverse la
 plaque**, dessinée après le givre — donc filtrée par lui, comme une source placée
@@ -1706,6 +1800,48 @@ rétablit exactement l'apparence 1.1.0.
 
 En « mouvement réduit » (§7.10.6), l'aura reste affichée mais **figée** : un halo
 statique conserve le langage sans en imposer l'animation.
+
+#### 7.11.6 Le battement d'attente — dire « ça travaille » sans changer de taille
+
+Quand la machine travaille sans pouvoir dire où elle en est — décodage local, appel
+réseau d'une retouche, action déléguée qui peut durer deux minutes (§7.14.6) — il faut
+une preuve de vie. Le badge l'assurait par **trois points animés** appendus au libellé.
+
+*Le défaut.* Chaque point ajouté allonge le texte, donc la capsule, donc la fenêtre :
+`SizeToContent="WidthAndHeight"` la redimensionnait **trois fois par seconde**. C'est le
+poste de coût nº 1 du §7.5, et surtout c'est visible — la capsule respirait
+latéralement pendant toute l'attente. Signalé à l'usage : « les trois petits points
+font bouger la taille ».
+
+*Le remplacement.* Le halo **bat** : la sinusoïde de respiration du §7.11.4 change
+d'amplitude et de cadence, de 0,82 ± 0,18 sur ~7 s à 0,72 ± 0,28 sur **1,1 s**. Rien
+d'autre ne change, et c'est le point important — ce n'est **pas** une animation de plus.
+Une `DoubleAnimation` en `RepeatBehavior.Forever` sur `Energy` ferait tourner le rappel
+de propriété à la cadence de composition, 60 Hz, et chaque passage repeindrait les deux
+passes donc referait leurs deux `BlurEffect` ; l'horloge de l'aura est à 20 Hz
+précisément parce que le flou se paie. Le battement réutilise cette horloge : **à
+l'image près, le même nombre de rendus qu'un halo au repos**, et la largeur de la
+capsule ne bouge plus du tout.
+
+*Où il s'arme.* Sur la **palette**, par `AuraPalette.Waiting` — au même endroit que les
+couleurs de ce moment-là, donc aucun des sites qui allument une aura d'attente ne peut
+l'oublier. Vrai pour `AuraThinking` (décodage) et `AuraAction` (appel réseau) ; faux
+pour l'écoute et la parole, où c'est l'**utilisateur** qui travaille et où le halo suit
+déjà le niveau du micro (§7.11.3) ; faux pour le succès et l'erreur, qui sont des fins.
+
+*Les points restent, comme REPLI.* Ils ne sont pas supprimés. L'aura est désactivable
+(§7.11.5) et se coupe d'elle-même en contraste élevé, en transparence réduite et sur
+GPU faible — or un badge parfaitement immobile pendant deux minutes se lit « planté ».
+C'est la règle 7.6 : jamais la couleur seule. Dans ce repli la largeur est figée **une
+fois** sur l'état à trois points, le plus large des trois, au lieu d'être recalculée à
+chaque battement — le défaut d'origine ne revient donc pas par la porte de service.
+
+En mouvement réduit, **ni l'un ni l'autre** : un badge qui clignote est exactement ce
+que ce réglage demande de supprimer (règle 11.5, « un créneau est pire que rien »), et
+le libellé porte déjà son propre « … ».
+
+`Tests/AuraGeometryTests` épingle les deux exigences opposées qui définissent un
+battement : assez marqué pour se voir, jamais éteint.
 
 ---
 
@@ -3615,9 +3751,37 @@ Le champ `version` permet la migration des schémas futurs.
 
 `%LOCALAPPDATA%\VoxLocal\logs\voxlocal-{yyyy-MM-dd}.log`
 
-- Rotation : suppression des fichiers de plus de 7 jours au démarrage
+- Rotation : suppression des fichiers de plus de 7 jours au démarrage (motif `voxlocal-*.log`)
 - **Aucune donnée transcrite dans les journaux** — uniquement les transitions d'état, les erreurs et les métriques de durée
 - Écriture asynchrone, non bloquante
+
+> **Correction du 28/07/2026 (Annexe D 135) — un second processus journalisait dans le
+> vide.** Le fichier du jour était ouvert en `append` avec le partage par défaut, qui
+> **refuse un second écrivain**. Or le §2.5 autorise explicitement `--transcribe` et les
+> deux auto-tests à tourner pendant que l'application est ouverte : leur `StreamWriter`
+> levait donc une `IOException`, attrapée **hors** de la boucle d'écriture — le thread
+> sortait, et le processus restait muet pour le restant de sa vie. Mesuré : le même
+> `--transcribe` écrit toutes ses lignes application arrêtée, et **zéro** application
+> lancée. Les outils qui ont le plus besoin d'un journal — les harnais d'auto-test, dont
+> celui du lot 20 qui a découvert que le lot ne fonctionnait pas (Annexe D 113) —
+> tournaient précisément à l'aveugle.
+>
+> Deux corrections, et une non-correction :
+>
+> 1. **Un fichier par écrivain, pas un partage élargi.** `FileShare.ReadWrite` aurait
+>    laissé entrer le second écrivain, pour un résultat pire : deux `FileStream` en
+>    `Append` tiennent chacun leur propre position et s'**écrasent** l'un l'autre (le
+>    mode `Append` de .NET se positionne à l'ouverture, il ne réclame pas la sémantique
+>    atomique `FILE_APPEND_DATA` du système). Le refus est donc **conservé**, et c'est
+>    lui qui sert de signal : un processus qui ne peut pas ouvrir `voxlocal-{date}.log`
+>    bascule sur `voxlocal-{date}-pid{n}.log`, dans le même dossier, couvert par la même
+>    rotation. L'ordre des candidats est une **fonction pure**, `Logger.CandidatePaths`.
+> 2. **Une ouverture ratée ne tue plus le journal.** L'ouverture est réessayée à chaque
+>    ligne et l'écriture est gardée séparément : une ligne peut être perdue, jamais le
+>    journal entier. C'est le même parti que la file bornée — dégrader, pas mourir.
+> 3. **Le pont `--mcp-stdio` reste sans journal**, délibérément (§2.5) : stderr est le
+>    canal que le client MCP capture, et un fichier par session de Claude Code n'aurait
+>    pas de lecteur.
 
 > **Lot 17** : la retouche IA (§7.12) journalise le modèle, les longueurs, la durée, les
 > tokens et le code d'erreur. **Jamais** le texte, **jamais** l'instruction dictée,
@@ -4265,6 +4429,13 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 131 | **Deux issues indiscernables cessent de l'être dès qu'une branche apparaît en aval.** `SelectionCapture` rendait `NothingSelected` dans DEUX situations : la séquence du presse-papiers n'a pas bougé (rien n'était sélectionné) et la copie a bien eu lieu mais n'est pas du texte (une image, un fichier de l'Explorateur). La confusion était sans conséquence tant que les deux menaient au même refus — elle était même documentée comme telle. Le mode question du §7.13.7 l'a rendue fausse en une ligne : sur une image copiée, le raccourci aurait ouvert le micro pour poser une question, alors que l'utilisateur venait précisément de DÉSIGNER quelque chose et que son presse-papiers, lui, avait été écrasé sans être restaurable (§8.4). Trouvé à la relecture, avant tout test terrain. Corrigé par un statut `NonTextual` distinct, une bascule devenue **fonction pure** (`ShouldAskInstead`, doctrine du §7.15) et un test qui épingle les sept statuts un par un. Enseignement : quand on ajoute une branche à un aval, relire les statuts d'amont pour ce qu'ils DISTINGUENT, pas pour ce qu'ils déclenchent aujourd'hui | §7.13.3, §7.13.7 |
 | 132 | **« Quelle est la capitale de la France » a coûté 11,0 s pour six caractères de réponse** (test terrain du 28/07). Décomposition au journal, du raccourci à la bulle : 0,65 s de sonde presse-papiers, 2,5 s de réaction humaine, 1,9 s de question, 2,0 s de silence d'arrêt, 0,9 s de décodage local — et **11,0 s d'appel réseau**, soit 85 % de tout ce qui suit la fin de la parole. Trois comparaisons ont désigné le coupable sans l'ouvrir : deux appels identiques au jeton près (953→10 et 955→12) ont donné **4,1 s et 11,0 s** ; la correction automatique, mêmes ~1 000 jetons d'entrée mais **raisonnement coupé**, tient une médiane de **1,9 s** sur une vingtaine d'appels ; et une vraie rédaction de 456 caractères au cran 5 n'a pris que **8,8 s** — la latence ne suivait pas le travail. Cause supposée alors : `AskAsync` armait le raisonnement adaptatif dès qu'un effort existait, par recopie de `RewriteAsync` (§7.12.4). **⚠ CETTE CAUSE EST FAUSSE — voir 133**, qui l'a mesurée à 0 jeton de pensée au cran 3. L'indice était pourtant dans cette ligne même : 12 jetons de sortie, or le raisonnement en est un sous-ensemble, donc il valait au plus 12 — il ne pouvait pas porter onze secondes. Une hypothèse plausible a été retenue *contre* une donnée déjà présente. `AiPower.ThinksAt` reste en place et reste juste (le bas de l'échelle ne doit pas payer une pensée), mais comme **garde-fou**, jamais comme correctif de latence. **Second défaut, révélé par l'enquête** : le journal ne portait qu'entrée/sortie, or les jetons de raisonnement n'entrent pas dans `OutputTokens` — un appel de 11 s à douze jetons de sortie était donc indiagnostiquable, « le modèle a pensé » et « le service a mis longtemps » étant indiscernables. `Usage.OutputTokensDetails.ThinkingTokens` est désormais journalisé sur les deux chemins : c'est l'angle mort de l'Annexe D 113 transposé du statut à la durée. **Ce second correctif-là était le bon** : c'est lui qui a permis au 133 de trancher une heure plus tard | §7.13.7, §7.16.3 |
 | 133 | **Le cran ne rend pas la réponse plus lente : il la rend plus LONGUE.** Trois questions identiques passées aux crans 1, 3 et 5 (test terrain du 28/07, mesure demandée pour valider le 132) : **2,4 s / 107 jetons / 355 car.**, **7,1 s / 381 / 920 car.**, **12,1 s / 616 / 1422 car.** Le rapport qui compte n'est pas dans le tableau, il est dans la division : **45, 54 et 51 jetons par seconde** — en retirant ~0,3 s de coût fixe, 51, 56, 52. Les trois modèles produisent au même débit. La durée est donc entièrement prédite par le nombre de jetons écrits, et rien d'autre. Deux conséquences. (a) **Le raisonnement ne joue AUCUN rôle sur une question** : 0 jeton au cran 3, 30 au cran 5, alors que l'adaptatif était demandé — le modèle a le droit de penser et décline, ce qui invalide la cause du 132 et réduit `ThinksAt` à un garde-fou. Sur la RETOUCHE le même jour, à l'inverse, il pense pour de bon (73 jetons au cran 4, 185 au cran 5) : l'asymétrie prompt-question / prompt-retouche est donc réelle et mesurée, pas supposée. (b) **Le vrai levier est le PROMPT**, pas le modèle : sa règle de longueur (« proportionnée », « pas un exposé ») rendait 1422 caractères pour une question de 85, et tenait de moins en moins à mesure que le modèle est capable. Une consigne qualitative ne borne rien ; remplacée par un budget chiffré — une à trois phrases, deux échappatoires nommées. Enseignement de méthode : sur une chaîne à débit constant, **toute question de latence est une question de volume**, et se traite là où le volume est décidé | §7.13.7, §7.16.3 |
+| 134 | **« Plusieurs VoxLocal.exe vivants, muets et inutiles » — aucun des deux suspects n'était coupable, et la mesure qui tranchait ne figurait dans aucune des deux hypothèses.** Deux pistes étaient instruites : un garde d'instance unique laissant des zombies (`Application.Shutdown()` est asynchrone, et un zombie gardant son handle ferait de tout lancement suivant une « seconde instance » — panne auto-entretenue), et un journal à écrivain unique tuant son thread d'écriture. Les deux sont plausibles, aucune n'explique le symptôme. La mesure décisive était la **ligne de commande** : les processus surnuméraires portaient `--mcp-stdio` et avaient `claude.exe` pour parent — ce sont les ponts MCP du lot 14, un par session de Claude Code, enregistrés globalement dans `~/.claude.json`. Ils ne journalisent pas (stderr seulement, stdout sacré), n'enregistrent aucun raccourci et ne chargent aucun modèle : **par construction**, 31 Mo et 6 threads contre 1,3 Go et 58. Deux indices avaient égaré : `Process.Responding` rend `true` pour **tout** processus sans fenêtre principale — l'instance saine et les ponts sont indiscernables sur ce critère — et le journal du 28/07 montre un trou de **17:49:50 à 22:44:52**, c'est-à-dire que pendant l'épisode « trois processus muets » l'application n'était pas lancée *du tout* : un `Stop-Process` d'avant compilation avait tué la seule vraie instance, et les trois ponts survivants donnaient l'illusion du contraire. Le garde du §2.5 a été soumis au protocole quand même : lancement unique et trois lancements simultanés se terminent en < 1 s avec le code 0, et un mutex « abandonné » n'existe pas (tuer le détenteur ferme ses handles, l'objet nommé meurt avec le dernier). **Aucune correction au garde** — seul le champ est renommé `_createdMutex`, parce que `_ownsMutex` nommait une propriété que le code ne lit jamais et que c'est ce nom qui rendait le soupçon crédible. Enseignement : un symptôme énoncé en termes de *processus* se diagnostique d'abord sur ce qui distingue un processus d'un autre — sa ligne de commande et son parent — avant toute hypothèse sur ce que le code fait à l'intérieur | §2.5 |
+| 135 | **Un second processus journalisait dans le vide, et c'étaient précisément les harnais de diagnostic.** Instruite comme seconde piste du 134, cette cause s'est révélée **réelle et reproductible, mais étrangère au symptôme**. `Logger.WriterLoop` ouvrait le fichier du jour par `new StreamWriter(chemin, append: true)`, dont le partage par défaut refuse un second écrivain — et le `catch` était **hors** de la boucle `foreach` : une `IOException` à la première ligne faisait sortir la boucle, mourir le thread, et le processus restait muet à vie. Or le §2.5 autorise explicitement `--transcribe` et les deux auto-tests à tourner *pendant* que l'application est ouverte. A/B mesuré, même commande, même WAV : application arrêtée → toutes les lignes ; application lancée → **zéro**. Les outils qui ont le plus besoin d'un journal tournaient à l'aveugle, dont le harnais du lot 20 qui avait découvert que ce lot ne fonctionnait pas du tout (113). La correction évidente — élargir à `FileShare.ReadWrite` — est la mauvaise : elle laisserait entrer le second écrivain pour un résultat **pire**, deux `FileStream` en `Append` tenant chacun leur position et s'écrasant mutuellement (le mode `Append` de .NET se positionne à l'ouverture, il ne réclame pas la sémantique atomique `FILE_APPEND_DATA` du système ; le partage, lui, est symétrique — c'est aussi pourquoi un `StreamReader` nu échoue sur un journal vivant alors que `Get-Content` réussit, celui-ci demandant `ReadWrite`). Le refus est donc **conservé et utilisé comme signal** : qui ne peut pas ouvrir `voxlocal-{date}.log` bascule sur `voxlocal-{date}-pid{n}.log`, même dossier, même rotation. L'ordre des candidats est extrait en fonction **pure** (`Logger.CandidatePaths`, testée) et l'ouverture est réessayée à chaque ligne, l'écriture étant gardée à part : une ligne peut être perdue, plus jamais le journal entier — même parti que la file bornée, dégrader et non mourir | §10.3, §2.5 |
+| 136 | **« Le glow ne tourne pas entièrement autour de la bulle » (test terrain du 29/07) — et le trou tournait, ce qui est précisément pourquoi il avait survécu à deux passes de finition.** Une `ImageBrush` en `TileMode.None` dont la `RelativeTransform` porte une rotation autour du centre **ne couvre plus les coins de sa boîte englobante** : le carré unité tourné de 45° laisse quatre triangles de 0,293 de côté sans aucune peinture, donc transparents. Sur la silhouette d'une bulle, cela fait une zone morte d'environ 94 × 73 unités qui **fait le tour de la carte** au rythme de la roue. Le défaut est nul aux multiples de 90° — donc une capture d'écran sur quatre le dément, et la première version du test de non-régression, qui ne pouvait atteindre que la phase 0 (l'horloge est un `DispatcherTimer`, absent hors application), **serait passée sur le code cassé**. D'où `AuraLayer.SetPhaseForTest` et un `InternalsVisibleTo` assumé : un test qui ne peut pas atteindre l'état fautif ne teste rien. La correction est gratuite — un dégradé conique ne dépend que de l'angle, donc l'agrandir de √2 autour de son centre ne change pas une teinte. Enseignement : quand un artefact visuel **se déplace avec l'animation**, il faut le chercher dans la géométrie du pinceau, pas dans les couleurs ; et un test de rendu doit balayer la phase, jamais l'échantillonner à l'origine | §7.11.4 |
+| 137 | **« Je le trouve un peu large » ne voulait pas dire trop grand, mais intégralement diffus.** `AuraLayer` posait **un seul** `BlurEffect` de 13 unités sur toute la couche : les deux silhouettes qu'elle dessinait étaient donc floutées ensemble, et il ne restait aucune arête nulle part. Or un nuage sans bord n'a pas de taille lisible — l'œil ne peut pas juger « large » ce dont il ne voit pas la limite. La recette de référence, identique chez Apple (halo Apple Intelligence, deux couches `Effect`/`EffectNoBlur`) et dans les bordures animées en `conic-gradient` du web (un `::before` net, un `::after` flouté en `z-index:-2`), est en **deux couches du même dégradé** : une nette et serrée, une floue et large à faible opacité. Un `Effect` ne s'appliquant qu'à un élément entier (règle 13.3), les deux passes deviennent deux **enfants visuels** d'`AuraLayer`, qui ne dessine plus rien elle-même. Deux corollaires trouvés en l'écrivant. (a) Le contour net doit se dilater par un **vrai décalage** (`Squircle.Get(w+2g, h+2g, r+g)`) et non par une mise à l'échelle, qui n'agrandit pas le rayon de coin dans la même proportion — 26 devient 26,5 au lieu de 29, et le liseré s'amincit d'un sixième dans les coins ; invisible sous 13 unités de flou, très visible sur une arête. Le coût en cache reste d'une géométrie par taille parce que la dilatation du contour est **constante** : la respiration passe par l'opacité, jamais par l'épaisseur. (b) La portée était bornée à `Inset − 2` **au repos**, alors que la respiration la gonfle jusqu'à 1,3× : au sommet de chaque inspiration le halo était donc tranché par le bord de la fenêtre. Le budget se vérifie désormais à `SwellMax`. Au passage, `Spread` **ne servait à rien** — `min(Spread, (Inset−2)/1,95)` valait toujours le second terme ; c'est devenu un vrai réglage | §7.11.4 |
+| 138 | **La moitié du « il ne fait pas le tour » ne venait pas de l'aura mais de l'ombre du verre, et le constat était déjà écrit à moitié.** L'Annexe D 50 avait noté que l'ombre portée se compose **par-dessus** le halo (le verre est au-dessus de l'aura dans l'arbre visuel) et avait renoncé à l'élargir pour cette raison. Ce qui n'avait pas été vu, c'est qu'elle était surtout **décentrée** : `Direction = 270` la décale vers le bas de `ShadowDepth`. À 6 unités de décalage et 22 de flou, elle couvrait 28 unités sous la carte — c'est-à-dire **exactement** la portée de l'aura, `Inset` valant 28. Le halo était donc intégralement effacé en pied et intact en tête, ce qui se lit comme un halo qui ne fait pas le tour. Décalage et flou resserrés (3/15 en densité épaisse, 2/11 en fine) : l'ombre redevient un contact, le décollement est porté par l'aura comme le §7.10.4 l'affirmait déjà. La correction **structurelle** — sortir l'ombre du verre pour la poser sous l'aura — est écartée et non oubliée : une silhouette noire sous une plaque translucide traverse le givre et modifie la luminance sur laquelle repose le plancher de contraste du §7.10.10 ; ce n'est pas un réglage de halo, c'est une reprise du matériau. Enseignement : un défaut visuel attribué à une couche peut être **produit par la couche voisine**, et l'ordre de composition est le premier endroit à regarder | §7.10.4, §7.11.4 |
+| 139 | **Interpoler des couleurs en sRGB creuse les dégradés — et le correctif s'est fait annuler par son propre dernier maillon.** La roue conique mélangeait ses teintes composante par composante sur des valeurs encodées en gamma : la moyenne y est plus sombre que la moyenne perceptuelle. Mesuré sur les cinq secteurs de la palette livrée, le creux de clarté au milieu va de 0,7 à **3,4 L\***, le pire étant vert #2FD9A0 → orange #FFB03D, dont les deux bornes ont *exactement* la même clarté et dont le milieu tombe pourtant à un #97C46E olive terne. Passé en OKLab, le creux est nul. Mais le triangle sRGB **n'est pas convexe dans OKLab** : le segment droit entre deux teintes affichables en sort, et le réflexe — borner composante par composante, « ce que font tous les navigateurs » — change la clarté, donc **réintroduit exactement le creux qu'on venait de corriger**. Mesuré par le test : L retombait à 0,778 sur un secteur dont les bornes valent 0,789 et 0,815. Parade de CSS Color 4 : garder L et la teinte, réduire la **chroma** par dichotomie jusqu'à rentrer dans la gamme (à chroma nulle la couleur est un gris de clarté L, toujours affichable, donc la recherche converge). Deux enseignements de méthode. (a) Les chiffres de cette entrée ont d'abord été **écrits au jugé** dans un commentaire, puis mesurés : la paire citée était fausse et l'ordre de grandeur aussi. (b) La première version du test mesurait la clarté en **CIE L\***, et échouait sur du code correct — à L d'OKLab constant, L\* varie légitimement avec la teinte, c'est précisément ce qu'OKLab corrige de CIELab. Le test avait tort, pas la roue ; l'invariant juste est « L d'OKLab reste entre les deux bornes », exact par construction pour une interpolation linéaire | §7.11.4 |
+| 140 | **« Les trois petits points font bouger la taille — une pulsation de l'aura, ce ne serait pas mieux ? » (demande utilisateur du 29/07).** Oui, et l'échange vaut d'être noté pour la raison qui l'a rendu payable : la preuve de vie du badge et le halo d'énergie résolvaient **le même problème** depuis le §7.11, sans que personne ne l'ait remarqué, parce qu'ils avaient été écrits à des lots différents. Les points animés dataient d'avant l'aura ; ils sont restés par inertie, et leur coût était réel — chaque point allonge le libellé, donc la capsule, donc la fenêtre en `SizeToContent`, soit **trois redimensionnements par seconde** pendant toute l'attente, le poste de coût nº 1 du §7.5. Trois décisions à ne pas défaire. (a) Le battement **réutilise l'horloge à 20 Hz de l'aura** au lieu d'animer `Energy` : une `DoubleAnimation` en `RepeatBehavior.Forever` ferait tourner le rappel de propriété à 60 Hz et referait les deux `BlurEffect` à chaque passage — l'horloge est à 20 Hz *parce que* le flou se paie (§7.11.4), l'y contourner par une animation aurait triplé le coût du correctif censé en retirer. Changer l'amplitude et la cadence d'une sinusoïde déjà calculée coûte zéro. (b) L'attente est déclarée sur la **palette** (`AuraPalette.Waiting`), pas dans les six appelants : « ça travaille » se dit au même endroit que « voici les couleurs de ce moment-là ». (c) Les points **restent en repli** et ne sont pas supprimés — l'aura est désactivable, coupée en contraste élevé, en transparence réduite et sur GPU faible, or une action peut durer 112 s (§7.14.6) et un badge immobile deux minutes se lit « planté » (règle 7.6). Dans ce repli la largeur est figée **une fois** sur l'état à trois points : le défaut d'origine ne revient pas par la porte de service. Enseignement : quand deux mécanismes disent la même chose, ce n'est pas forcément une redondance à arbitrer — c'est souvent un vestige, et le plus récent a déjà gagné | §7.11.6, §7.5 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
