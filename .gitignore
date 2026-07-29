@@ -20,5 +20,8 @@ installer/velopack-releases/
 Thumbs.db
 desktop.ini
 
-# Harness de correction (audit du 29/07/2026) — les logs sont couverts par *.log
+# Harness de correction (audit du 29/07/2026). Tout le dossier logs/, pas
+# seulement *.log : les traces brutes sont des .jsonl et turns.tsv un .tsv —
+# sans cette ligne, le « git add -A » de l'agent les commiterait.
 harness/.lock/
+harness/logs/

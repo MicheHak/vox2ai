@@ -10,7 +10,7 @@ Tu pilotes le lancement de la campagne du harness (`harness/loop.sh`). Arguments
 - Si `harness/.lock` existe : une boucle tourne peut-être déjà. STOP — le signaler. Seulement si l'utilisateur confirme qu'aucune boucle ne tourne : `rmdir harness/.lock` puis continuer.
 - Lis `harness/status.txt`, compte les cases de `harness/TODO.md` (cochées vs non cochées) et les dernières lignes de `harness/PROGRESS.md`. Résume à l'utilisateur où en est la campagne : jamais démarrée / en cours (n tâches restantes) / revendiquée COMPLETE.
 - Si tout est coché et le statut COMPLETE : rien à lancer — passe directement au bilan (§4).
-- `git status --porcelain` : la boucle commite en `git add -A`, donc tout fichier modifié non commité partirait dans le prochain commit de l'agent. S'il y en a, propose de les commiter ou remiser d'abord.
+- `git status --porcelain` : la boucle commite en `git add -A`. S'il y a des fichiers modifiés, distingue deux cas — **du travail d'agent orphelin** (session précédente coupée) : `./harness/loop.sh --rescue` le vérifie et le commite sans consommer de quota, à jouer avant de relancer ; **tes propres modifications en cours** : les commiter ou les remiser, sinon elles partiraient dans le commit d'une tâche.
 - `git branch --show-current` : annonce TOUJOURS la branche courante avant de lancer — la boucle commite dessus. Si c'est `main`, propose une branche dédiée (`git checkout -b campagne-<nom>`) : l'abandon devient gratuit et `main` reste propre. Si une campagne a déjà des tours joués sur une autre branche, il faut être SUR cette branche pour reprendre (les fichiers de pilotage voyagent avec elle).
 
 ## 2. Avertir et confirmer
@@ -41,7 +41,13 @@ Interprète le code de sortie de `loop.sh` :
 | 4 | des tâches effacées de TODO.md | idem, restaurer |
 | 5 | 3 tours sans commit | lire le dernier log : tâche bloquée ou ambiguë |
 | 6 | limite de tours atteinte | normal si campagne longue — proposer de relancer |
-| 7 | l'agent plante en boucle | quota / réseau / auth — voir le log |
+| 7 | l'agent plante en boucle, ou API indisponible après 4 tentatives | quota / réseau / auth — voir `turn-*.debug.log` |
 | 8 | BOM perdu sur ps1/iss | restaurer le BOM (UTF-8 avec BOM + CRLF) avant tout commit |
+| 9 | tour coupé, travail non commité **et tests rouges** | le sauvetage a refusé de commiter : `git status` / `git diff`, corriger à la main ou `git checkout -- .`, puis relancer |
 
 Puis rends le bilan : nombre de commits produits (`git log --oneline` depuis le sha de départ), tâches cochées avant/après, dernières lignes de `PROGRESS.md`, contenu nouveau de `BUGS.md` (défauts découverts + reste-à-faire humain). Rappelle systématiquement : **relancer VoxLocal** (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`) et relire les commits lot par lot.
+
+Signale toujours ces deux cas, qui ne sont pas des erreurs mais demandent une relecture humaine :
+
+- un **commit « sauvetage »** dans le journal : la boucle a commité elle-même le travail d'un tour coupé (tests verts, mais personne n'a relu la tâche — la case peut être cochée à tort) ;
+- `harness/logs/turns.tsv` : une ligne par tentative (durée, `rc`, motif d'arrêt, tours d'outils consommés). Un `subtype=error_max_turns` ⇒ relancer avec `AGENT_MAX_TURNS` plus haut ; des `essai2`/`essai3` ⇒ l'API était en surcharge, aucun tour n'a été perdu.

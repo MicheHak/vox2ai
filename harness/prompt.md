@@ -10,11 +10,17 @@ Structure (tu démarres à la racine du dépôt) :
 
 Procédure :
 
-0. `git status --porcelain`. Si des fichiers sont modifiés, un tour précédent a
-   été coupé en plein travail. Avant tout autre chose, tranche :
-   - les tests passent → termine la tâche en cours, coche-la, commite ;
-   - les tests échouent ou tu ne comprends pas l'état → `git checkout -- .`
-     pour repartir propre.
+0. `git status --porcelain` puis `git log -1 --oneline`. L'arbre est normalement
+   propre : quand un tour est coupé avant son commit, la boucle joue les tests
+   et commite elle-même le travail orphelin (message « sauvetage … »). Deux cas
+   à trancher avant toute autre chose :
+   - le dernier commit est un **sauvetage** → la tâche qu'il porte est peut-être
+     cochée sans être finie (personne ne l'a relue). Vérifie-la sur pièces —
+     code ET test présents, test réellement discriminant — avant de passer à la
+     suivante ; si elle est incomplète, décoche-la et reprends-la.
+   - des fichiers sont malgré tout modifiés → les tests passent : termine la
+     tâche, coche, commite ; les tests échouent ou l'état est incompréhensible :
+     `git checkout -- .` pour repartir propre.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
 1. Lis dans cet ordre : `harness/CLAUDE.md`, `harness/SPEC.md`,
    `harness/PROGRESS.md`, `harness/TODO.md` — puis le `CLAUDE.md` de la racine
@@ -30,8 +36,9 @@ Procédure :
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
    l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Correction v1.x
    (audit du 29/07/2026) » avec justification) + une entrée d'Annexe D au
-   **prochain numéro libre** (dernier connu : 140 ; les numéros indiqués au §6
-   sont indicatifs, note le numéro réellement pris dans `PROGRESS.md`).
+   **prochain numéro libre** (dernier réellement pris : **143**, par le lot A ;
+   les numéros indiqués au §6 sont indicatifs et se sont déjà révélés faux —
+   vérifie dans l'Annexe D et note le numéro pris dans `PROGRESS.md`).
    Jamais de correction silencieuse.
 4. Implémente la tâche, une seule. Ne touche aucun fichier qu'elle n'exige
    pas : pas de refactor opportuniste, pas de nettoyage du code voisin.
@@ -46,8 +53,11 @@ Procédure :
    - Un test qui passait avant et qui échoue maintenant est une régression :
      tu la corriges dans ce tour, tu ne passes pas à la suite.
    - Le build doit rester à 0 avertissement.
-6. Mets `harness/` à jour : coche la tâche, une ligne dans `PROGRESS.md` (ce
-   que tu as fait + résultat des tests + numéro d'Annexe D consommé le cas
+6. Mets `harness/` à jour — **au même moment que le commit, jamais avant** :
+   une case cochée sans commit qui la porte fait croire au harness (et au tour
+   suivant) que la tâche est finie. C'est arrivé au tour 3 du 29/07. Coche la
+   tâche, une ligne dans `PROGRESS.md` (ce que tu as fait + résultat des tests
+   + numéro d'Annexe D consommé le cas
    échéant), une décision d'archi dans `DECISIONS.md`, un défaut hors tâche
    dans `BUGS.md` sans le corriger. Ne coche que ce que tu as vérifié toi-même
    dans CE tour. Si `PROGRESS.md` dépasse 40 lignes, résume les plus anciennes.
@@ -56,6 +66,9 @@ Procédure :
    Commite dès que la tâche est verte — n'enchaîne pas sur autre chose, tu te
    ferais couper avant d'avoir rien commité. Trois tours sans commit et le
    harness arrête la boucle.
+   Ton tour est borné à ~50 appels d'outils : c'est large pour UNE tâche, pas
+   pour deux. Si tu approches de la fin sans avoir commité, arrête d'améliorer
+   et commite ce qui est vert — le reste ira dans une sous-tâche de `TODO.md`.
 8. Fin — seulement si tout est coché, que les tests passent à 100 % dans une
    exécution que tu as lancée dans CE tour (pas d'après `PROGRESS.md`), et que
    les critères de `harness/SPEC.md` sont remplis : écris `COMPLETE` dans
