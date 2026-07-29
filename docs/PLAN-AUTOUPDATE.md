@@ -1,5 +1,7 @@
 # PLAN — Installeur léger, modèle téléchargé au 1ᵉʳ lancement, et mises à jour automatiques
 
+> **⚠️ STATUT AU 29/07/2026 — L'AUTO-UPDATE EST HORS SERVICE. La décision D2 ci-dessous (§3) est CADUQUE.** Le dépôt est passé **privé** le 26/07 ; le flux `.../releases/latest/download` répond **404** en anonyme, et `UpdateManager` interroge le flux sans jeton **par construction**. Tout ce qui est décrit plus bas comme « prouvé » l'a été alors que le dépôt était public : c'est exact **historiquement**, et inopérant aujourd'hui. Diagnostic complet, mesures, options d'hébergement chiffrées et recette de bascule : **[`PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`](PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md)**. Ne pas dérouler le « Point de reprise » ci-dessous sans avoir tranché D-A de ce document.
+
 > **Statut (23/07/2026, soir) : AUTO-UPDATE RÉEL — FAIT et PROUVÉ de bout en bout.** Flux Velopack publié sur GitHub Releases (`v1.0.0` + `v1.0.1`) ; l'app installée détecte, télécharge (delta ~160 Ko) et applique la mise à jour toute seule. Reste (non bloquant) : retirer l'ancienne install **Inno** (son uninstaller est devenu **dangereux**, voir plus bas), migrer « démarrer avec Windows » / VC++ vers Velopack, **signer**. Signature **reportée** (utilisateur unique).
 > Objectif utilisateur : *« que ce soit simple, que l'utilisateur n'ait rien à faire »* — installeur léger, le modèle se télécharge tout seul, le logiciel se met à jour tout seul. **Atteint** (hors signature).
 
@@ -61,7 +63,7 @@
 | # | Décision | Options | Ma recommandation |
 |---|---|---|---|
 | **D1** | Outil d'installation & de mise à jour | Velopack (remplace Inno Setup) / rester sur Inno (pas d'auto-update) | **Velopack.** C'est le seul moyen d'avoir l'auto-update silencieux voulu. |
-| **D2** | Où publier les mises à jour du logiciel (le « flux ») | **GitHub Releases** (gratuit) / serveur perso / S3 / R2 | **GitHub Releases.** Gratuit, supporté nativement par Velopack. ⚠️ **Prérequis : avoir un dépôt GitHub** (le projet est aujourd'hui local — il faudra créer un remote, public ou privé). |
+| **D2** | ~~Où publier les mises à jour du logiciel (le « flux »)~~ **CADUQUE — voir [`PLAN-23`](PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md) D-A** | **GitHub Releases** (gratuit) / serveur perso / S3 / R2 | ~~**GitHub Releases.**~~ La recommandation disait « public **ou privé** » : **c'est faux**, et ça a mis l'auto-update à terre le 26/07. Un flux Velopack est lu **sans authentification** ⇒ le dépôt qui l'héberge doit être **public**. Arbitrage rouvert : dépôt public dédié aux binaires / Cloudflare R2 / Azure Blob. |
 | **D3** | Où héberger le **modèle** (Phase 3 seulement) | Rester sur k2-fsa GitHub / Hugging Face / Cloudflare R2 | Phases 1-2 : on **reste sur k2-fsa** (déjà codé, zéro coût). Phase 3 : **Hugging Face** si vous voulez le contrôle + les MAJ de modèle à distance. |
 
 > Tant que D1/D2 ne sont pas tranchées, on peut déjà faire la **Phase 1** (elle ne dépend d'aucune des trois).
