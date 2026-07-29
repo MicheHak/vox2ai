@@ -59,7 +59,9 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
   dans `loop.sh`) — la denylist est la seule barrière (§7.14.4 du dépôt).
 - **Aucun travail n'est jamais laissé non commité** : un arbre sale, en fin de
   tour comme au démarrage, déclenche le *sauvetage* (tests joués ; verts → la
-  boucle commite elle-même, message « sauvetage … » ; rouges → arrêt, code 9).
+  boucle commite elle-même, message « sauvetage … »). Rouges : le tour suivant
+  a le droit de reprendre le chantier ; c'est au **deuxième** échec d'affilée
+  que la campagne s'arrête (code 9).
 - Une erreur transitoire de l'API (529, 429, réseau) **ne consomme pas de tour** :
   le même tour est rejoué avec backoff (30 s, 60 s, 120 s), 3 tentatives.
 
@@ -80,6 +82,29 @@ Le moteur a été durci sur ces quatre points — ne pas les défaire :
    + `digest.py`. La ligne `HARNESS_RESULT` du digest donne le motif d'arrêt
    (`error_max_turns`…), les tours consommés et la durée : de quoi régler
    `AGENT_MAX_TURNS` sur des mesures plutôt qu'au doigt mouillé.
+
+## Leçons de la session 2 (30/07/2026, 1 tour de validation sur A3)
+
+Le tour a réussi (A3 commitée, 277/277) mais a mis au jour trois choses :
+
+1. **`AGENT_MAX_TURNS` : les mesures, pas l'intuition.** A2 coupée à 30, A3
+   coupée à **51** — la valeur de 50, pourtant relevée exprès, était encore
+   trop basse. Défaut porté à 80. Un tour qui *reprend* un chantier déjà
+   défriché tient, lui, en 24 tours. `turns.tsv` donne `num_turns` : s'y fier.
+2. **Un motif de détection large est un piège.** `rate.?limit` dans
+   `TRANSIENT_RE` matchait l'événement `rate_limit_event` que le flux émet en
+   fonctionnement NORMAL : tout échec devenait « transitoire » et était rejoué
+   jusqu'à 4 fois (5 $ perdus en un essai). Le `subtype` du résultat tranche
+   désormais avant tout grep, et le motif est étroit. Le vérifier contre la
+   trace d'un tour réussi avant de l'élargir.
+3. **Rouge ≠ perdu, et l'agent reprend mieux que la boucle.** Le tour coupé
+   l'a été *en pleine preuve de test* (appel commenté exprès pour vérifier que
+   l'assertion était discriminante) : la suite était donc rouge, et le
+   sauvetage seul aurait arrêté la campagne en code 9. Le tour suivant a repris
+   le chantier via l'étape 0 de `prompt.md` et l'a terminé — il avait même
+   trouvé le défaut réel (appel branché sur une seule des deux surcharges de
+   `SetAura`, donc gel jamais armé). D'où la règle actuelle : un chantier rouge
+   est laissé au tour suivant, et seul un **deuxième** échec d'affilée arrête.
 
 ## À la fin de la campagne
 

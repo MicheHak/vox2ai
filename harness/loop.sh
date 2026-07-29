@@ -53,7 +53,10 @@ API_RETRY_MAX="${API_RETRY_MAX:-3}"  # tentatives SUPPLÉMENTAIRES d'un même to
 API_RETRY_WAIT="${API_RETRY_WAIT:-30}"   # base du backoff : 30 s, 60 s, 120 s
 TURN_TIMEOUT="${TURN_TIMEOUT:-1800}"
 AGENT_BIN="${AGENT_BIN:-claude}"
-AGENT_MAX_TURNS="${AGENT_MAX_TURNS:-50}"
+# Mesures réelles (turns.tsv) : A2 coupée à 30, A3 coupée à 51 ; un tour qui
+# REPREND un chantier déjà défriché tient en 24. Une tâche de code neuve lit
+# beaucoup avant d'écrire — 80 laisse la marge que 30 puis 50 n'avaient pas.
+AGENT_MAX_TURNS="${AGENT_MAX_TURNS:-80}"
 PYTHON="${PYTHON:-python}"           # sert au digest des traces ; repli si absent
 MODEL="${MODEL:-}"                   # vide = modèle par défaut du CLI ; ex. MODEL=opus
 TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --nologo -v q}"
@@ -64,7 +67,14 @@ COLLECT_CMD="${COLLECT_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csp
 # sans rebuild ferait croire à des tests supprimés.
 COLLECT_PATTERN="${COLLECT_PATTERN:-^    VoxLocal\\.Tests\\.}"
 # Erreurs qui ne sont PAS la faute de l'agent : le tour est rejoué, pas compté.
-TRANSIENT_RE="${TRANSIENT_RE:-API Error: (429|5[0-9][0-9])|Overloaded|overloaded_error|rate.?limit|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed|network error|Internal server error|service unavailable}"
+# Motif VOLONTAIREMENT étroit. Mesuré le 30/07 : avec `rate.?limit` dedans, la
+# détection matchait à TOUS les coups — chaque session émet un événement
+# `rate_limit_event` (et sa clé `rateLimitType`) dans le flux, même quand tout
+# va bien. Un `error_max_turns` a ainsi été pris pour un incident réseau et
+# rejoué : 5 $ d'essai perdu. Ne JAMAIS élargir ce motif sans le confronter à
+# la trace d'un tour RÉUSSI : grep -iE "$TRANSIENT_RE" harness/logs/*.jsonl
+# ne doit rien rendre.
+TRANSIENT_RE="${TRANSIENT_RE:-API Error: (429|5[0-9][0-9])|Overloaded|overloaded_error|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed}"
 # Refus nominal (la denylist est la barrière, pas l'allowlist — §7.14.4) :
 DISALLOWED="${DISALLOWED:-WebFetch WebSearch Artifact CronCreate CronList CronDelete Workflow SendMessage PushNotification RemoteTrigger ToolSearch mcp__voxlocal mcp__claude_ai_Linear mcp__claude_ai_Sentry mcp__claude_ai_higgsfield mcp__claude_ai_Gmail mcp__keyword-planner mcp__google-ads}"
 # Fichiers gelés (sha) et fichiers à BOM obligatoire :
@@ -183,12 +193,16 @@ SESSION="$(date '+%m%d-%H%M')"
 check_boms
 if dirty; then
   echo "▶ session précédente coupée — sauvetage avant démarrage"
-  rescue "reprise de session" || die "arbre sale et tests rouges : inspecter avant de relancer (git status ; git diff) — « ./harness/loop.sh --rescue » réessaie, « git checkout -- . » repart propre" 9
+  # Rouge ne veut pas dire perdu : un chantier interrompu en pleine preuve de
+  # test l'est forcément, et le premier tour sait le reprendre (étape 0 de
+  # prompt.md). On l'annonce et on le laisse faire ; s'il échoue à son tour,
+  # le garde-fou `dirty_red` arrêtera la campagne.
+  rescue "reprise de session" || echo "⚠ chantier rouge conservé — le premier tour tentera de le reprendre (git status pour voir quoi)"
 fi
 
 PROT="$(prot_sha)"; TESTS="$(test_count)"; TODOS="$(todo_count)"; DONE0="$(todo_done)"
 START_SHA="$(head_sha)"
-stall=0; fails=0; turn=0
+stall=0; fails=0; turn=0; dirty_red=0
 echo "▶ harness VoxLocal — $(pwd) — $TODOS tâche(s) dont $DONE0 cochée(s), $TESTS test(s)"
 echo "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS tours · $MAX_TURNS tour(s) max"
 
@@ -234,7 +248,16 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
     fi
 
     # Transitoire : on rejoue sans consommer de tour ni de compteur d'échec.
-    if [ "$rc" -ne 0 ] && grep -qiE "$TRANSIENT_RE" "$base.jsonl" "$base.err" "$base.debug.log" 2>/dev/null; then
+    # Le `subtype` tranche d'abord : s'il est renseigné, le CLI a terminé de
+    # lui-même et le motif d'arrêt est dans le résultat, pas dans le réseau.
+    # `debug.log` est EXCLU de la recherche : 57 Ko de couche API par tour, où
+    # tout motif large finit par matcher quelque chose (cf. TRANSIENT_RE).
+    transient=0
+    case "$res" in
+      *subtype=success*|*error_max_turns*) ;;
+      *) grep -qiE "$TRANSIENT_RE" "$base.jsonl" "$base.err" 2>/dev/null && transient=1 ;;
+    esac
+    if [ "$rc" -ne 0 ] && [ "$transient" -eq 1 ]; then
       if [ "$attempt" -gt "$API_RETRY_MAX" ]; then
         die "API indisponible après $attempt tentatives (surcharge, quota ou réseau) → $base.err et $base.debug.log" 7
       fi
@@ -280,10 +303,25 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
     [ "$n" -lt "$TODOS" ] && die "des tâches ont disparu de TODO.md ($TODOS → $n) — une tâche se coche" 4
     TODOS="$n"
 
-    # Travail laissé non commité : on le sauve ou on s'arrête. Plus jamais un
-    # simple avertissement — sinon il finit dans le commit de la tâche suivante.
+    # Travail laissé non commité : on le sauve, ou on laisse le tour suivant le
+    # reprendre. Plus jamais un simple avertissement — sinon il finit dans le
+    # commit de la tâche suivante.
     if dirty; then
-      rescue "tour $turn" || die "tour coupé, travail non commité ET tests rouges → inspecter (git status ; git diff), corriger à la main ou « git checkout -- . », puis relancer" 9
+      if rescue "tour $turn"; then
+        dirty_red=0
+      else
+        dirty_red=$((dirty_red + 1))
+        # Mesuré le 30/07 : un tour coupé EN PLEINE PREUVE DE TEST (appel
+        # commenté exprès pour vérifier que l'assertion est discriminante)
+        # laisse forcément la suite rouge. Le tour suivant, lui, sait reprendre
+        # ce chantier (étape 0 de prompt.md) et l'a effectivement terminé —
+        # là où la boucle, qui ne sait que commiter du vert, aurait arrêté la
+        # campagne. On ne s'arrête donc qu'au DEUXIÈME échec d'affilée.
+        [ "$dirty_red" -ge 2 ] && die "deux tours de suite laissent un chantier rouge non commité → inspecter (git status ; git diff), corriger à la main ou « git checkout -- . », puis relancer" 9
+        echo "⚠ chantier rouge laissé en place ($dirty_red/2) — le tour suivant tentera de le reprendre"
+      fi
+    else
+      dirty_red=0
     fi
   fi
 
