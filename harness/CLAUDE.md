@@ -29,6 +29,18 @@ MODEL=opus ./harness/loop.sh   # avec Opus
 MAX_TURNS=6 ./harness/loop.sh  # une session courte
 ```
 
+Six commandes Claude Code pilotent ce dossier (`.claude/commands/`), dans
+l'ordre du cycle de vie :
+
+| Commande | Rôle |
+|---|---|
+| `/prepare-plan-to-harness-loop <plan>` | convertit un `docs/PLAN-*.md` en lot compatible (décisions tranchées d'abord, étapes humaines dans `BUGS.md`, lot ajouté en fin de `TODO.md`) |
+| `/start-harness-loop` | état des lieux, avertissements, préflight, lancement en arrière-plan, bilan de fin |
+| `/harness-status` | tableau de bord en lecture seule + diagnostic d'arrêt |
+| `/stop-harness-loop` | arrêt propre (processus + verrou) — au pire le tour en cours est perdu |
+| `/finish-harness-campaign` | clôture : vérification du fini, relecture des commits par lot, reste-à-faire humain |
+| `/new-harness-campaign` | réamorce le harness pour un nouvel objectif (archive git, SPEC/TODO neufs, `PROTECTED` et `prompt.md` ajustés) |
+
 ⚠ Chaque tour **tue VoxLocal.exe** pour compiler (instance unique + verrous).
 Lancer quand on ne dicte pas ; relancer l'app à la fin
 (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`).

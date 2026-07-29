@@ -1,0 +1,46 @@
+---
+description: Lance la boucle autonome du harness (état des lieux, préflight, lancement en arrière-plan, bilan)
+argument-hint: [MAX_TURNS=n] [MODEL=opus] [--check]
+---
+
+Tu pilotes le lancement de la campagne du harness (`harness/loop.sh`). Arguments reçus : `$ARGUMENTS` — options reconnues : `MAX_TURNS=n`, `MODEL=<nom>`, `--check` (préflight seul, ne lance rien).
+
+## 1. État des lieux — avant tout lancement
+
+- Si `harness/.lock` existe : une boucle tourne peut-être déjà. STOP — le signaler. Seulement si l'utilisateur confirme qu'aucune boucle ne tourne : `rmdir harness/.lock` puis continuer.
+- Lis `harness/status.txt`, compte les cases de `harness/TODO.md` (cochées vs non cochées) et les dernières lignes de `harness/PROGRESS.md`. Résume à l'utilisateur où en est la campagne : jamais démarrée / en cours (n tâches restantes) / revendiquée COMPLETE.
+- Si tout est coché et le statut COMPLETE : rien à lancer — passe directement au bilan (§4).
+- `git status --porcelain` : la boucle commite en `git add -A`, donc tout fichier modifié non commité partirait dans le prochain commit de l'agent. S'il y en a, propose de les commiter ou remiser d'abord.
+
+## 2. Avertir et confirmer
+
+Avant de lancer (sauf en mode `--check`), rappelle ces trois points et demande une confirmation explicite (AskUserQuestion) :
+
+1. **Chaque tour tue VoxLocal.exe** pour compiler — ne pas dicter pendant la campagne ; l'app sera à relancer à la fin.
+2. La boucle lance le CLI `claude` en `--dangerously-skip-permissions` (avec la denylist réseau de `loop.sh`) et **consomme du quota** à chaque tour.
+3. Durée : jusqu'à 30 min par tour, 40 tours par défaut — proposer `MAX_TURNS=3` pour une première session courte si l'utilisateur hésite (la boucle reprend ensuite exactement où elle s'était arrêtée).
+
+## 3. Préflight puis lancement
+
+- Préflight (outil Bash — c'est un script Git Bash) : `./harness/loop.sh --check`. S'il échoue, diagnostique avant tout : VoxLocal encore lancé ? build cassé ? outil manquant ? Ne lance jamais la campagne sur un préflight rouge.
+- Si `$ARGUMENTS` contient `--check` : rends le verdict du préflight et arrête-toi là.
+- Lancement, en arrière-plan (`run_in_background`), en préfixant les variables reçues :
+  `MAX_TURNS=… MODEL=… ./harness/loop.sh`
+- Dis à l'utilisateur que la boucle tourne en tâche de fond et qu'il sera prévenu à la fin. Entre-temps, s'il demande où ça en est : lis `harness/PROGRESS.md`, `git log --oneline` et le dernier `harness/logs/turn-*.log` — ne relance jamais une deuxième boucle.
+
+## 4. À la fin (notification du processus en arrière-plan)
+
+Interprète le code de sortie de `loop.sh` :
+
+| Code | Sens | Réaction |
+|---|---|---|
+| 0 | COMPLETE vérifié (tests relancés par la boucle) | bilan, féliciter |
+| 2 | fichier protégé réécrit (`harness/SPEC.md` ou audit) | `git checkout -- <fichier>` puis relancer |
+| 3 | des tests ont disparu | inspecter le dernier commit — triche probable de l'agent |
+| 4 | des tâches effacées de TODO.md | idem, restaurer |
+| 5 | 3 tours sans commit | lire le dernier log : tâche bloquée ou ambiguë |
+| 6 | limite de tours atteinte | normal si campagne longue — proposer de relancer |
+| 7 | l'agent plante en boucle | quota / réseau / auth — voir le log |
+| 8 | BOM perdu sur ps1/iss | restaurer le BOM (UTF-8 avec BOM + CRLF) avant tout commit |
+
+Puis rends le bilan : nombre de commits produits (`git log --oneline` depuis le sha de départ), tâches cochées avant/après, dernières lignes de `PROGRESS.md`, contenu nouveau de `BUGS.md` (défauts découverts + reste-à-faire humain). Rappelle systématiquement : **relancer VoxLocal** (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`) et relire les commits lot par lot.
