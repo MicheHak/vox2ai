@@ -239,6 +239,11 @@ public sealed class AuraLayer : FrameworkElement
     /// <see cref="GlassEnvironment.AllowAura"/> — donc il est vérifiable partout.</summary>
     internal bool IsPulsing => _pulsing;
 
+    /// <summary>§7.11.3 (P1) — l'horloge 20 Hz du halo tourne-t-elle ? Sonde de test :
+    /// une bulle non-récente au repos doit l'avoir arrêtée (ses deux <c>BlurEffect</c> ne
+    /// se recalculent plus). Pendant du <see cref="GlassSurface.IsPulseRunning"/>.</summary>
+    internal bool IsClockRunning => _clock is { IsEnabled: true };
+
     /// <summary>Impulsion : l'énergie jaillit puis se dissipe. Transposition directe
     /// du « concentrating energy into a sharp point before allowing it to blossom
     /// outwards » — front franc, traîne longue.</summary>

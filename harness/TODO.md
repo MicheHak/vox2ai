@@ -14,12 +14,17 @@
       test `!AllowMotion` ; test si praticable (mouvement réduit simulé).
       (Sonde `IsPulseRunning` + `GlassSurfacePulseTests`, mouvement réduit forcé
       par réflexion sur le setter privé d'`AllowMotion` ; §7.11.5, Annexe D 143.)
-- [ ] A3 — P1 : suspension des deux horloges sur `SetLiving(false)` après la
+- [x] A3 — P1 : suspension des deux horloges sur `SetLiving(false)` après la
       transition (~600 ms) ; dégel au survol, sur `SetLiving(true)` et au début
       d'une retouche/action ; RÉ-ARMEMENT après `DragLift.Release()` sur une
       bulle non-récente ; test via `InternalsVisibleTo` : horloges arrêtées
       après repos, reparties au survol. Ne JAMAIS geler la bulle la plus
       récente (§7.11.3).
+      (Point de décision UNIQUE `UpdateRestMotion(energy)` branché sur les DEUX
+      surcharges de `SetAura` — seuil 0,30 sépare le repos figé 0,16 des états
+      vivants ; `_restTimer` 600 ms ; ré-armement dans `OnDragCompleted` ;
+      `IsClockRunning`/`IsPulseRunning` sondées par `NoteBubbleRestTests`
+      (2 tests, dont le témoin « la plus récente jamais gelée »). §7.11.3, P1.)
 
 ## Lot B — un arrêt qui n'invente rien (C1, C2, C3, C5, C7)
 

@@ -287,12 +287,68 @@ public partial class NoteBubbleWindow : Window
 
     private void SetAura(double energy, double milliseconds)
     {
+        UpdateRestMotion(energy);   // §7.11.3 (P1) : repos/survol/SetLiving passent par ici — arme ou dégèle le gel
         var p = GlassTheme.AuraNote;
         Aura.SetPalette(p.Colors);
         Aura.Speed = p.Speed;
         Aura.SetPulsing(false);   // §7.11.6 : au repos une bulle n'attend rien
         Aura.Glow(energy, milliseconds);
         Root.SetAura(p.Primary, p.Secondary, energy, p.Speed, milliseconds);
+    }
+
+    // ─── Repos des bulles (§7.11.3, P1, Annexe D 143) ────────────────────────
+
+    /// <summary>Au-dessus de ce seuil d'énergie une bulle est ACTIVE — survol (0,78),
+    /// retouche/action (0,85+), ou bulle la plus récente qui respire (0,44) — et ses
+    /// deux horloges de rendu tournent. En dessous, une bulle NON-récente est posée à sa
+    /// lueur figée (0,16) : ses horloges se gèlent après la transition. Le seuil sépare
+    /// 0,16 de 0,44/0,78, jamais entre les deux repos.</summary>
+    private const double MotionRestThreshold = 0.30;
+
+    /// <summary>§7.11.3 (P1) — gel armé une fois la transition d'énergie retombée.</summary>
+    private DispatcherTimer? _restTimer;
+
+    /// <summary>§7.11.3 (P1) — le point de décision UNIQUE du repos : toute pose d'aura
+    /// passe par ici. Une bulle non-récente redescendue à sa lueur de repos arme le gel ;
+    /// toute énergie supérieure (et la bulle la plus récente, qui respire) le relâche. La
+    /// garde « jamais la plus récente » vit donc en un seul endroit.</summary>
+    private void UpdateRestMotion(double energy)
+    {
+        if (!IsNewest && energy < MotionRestThreshold) ArmMotionRest();
+        else WakeMotion();
+    }
+
+    /// <summary>§7.11.3 (P1) — dégèle les deux horloges (verre + aura) et annule tout gel
+    /// en attente. Appelé dès qu'une bulle redevient active : survol (avant le réveil à
+    /// 0,78, qui existait déjà), retour au premier plan, début d'une retouche/action.</summary>
+    private void WakeMotion()
+    {
+        _restTimer?.Stop();
+        Root.SetMotionSuspended(false);
+        Aura.SetMotionSuspended(false);
+    }
+
+    /// <summary>§7.11.3 (P1) — arme le gel des deux couches d'une bulle NON-récente. La
+    /// transition d'énergie dure 520 ms : on laisse ~600 ms pour figer un halo POSÉ,
+    /// jamais à mi-course. <c>SetMotionSuspended</c> conserve la phase (§7.10.13) — le halo
+    /// reste visible, figé, jamais éteint. La bulle la plus récente (0,44) n'est JAMAIS
+    /// gelée : « seule la plus récente respire » (§7.11.3).</summary>
+    private void ArmMotionRest()
+    {
+        if (_closing || IsNewest) return;
+        if (_restTimer is null)
+        {
+            _restTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            _restTimer.Tick += (_, _) =>
+            {
+                _restTimer!.Stop();
+                if (_closing || IsNewest) return;
+                Root.SetMotionSuspended(true);
+                Aura.SetMotionSuspended(true);
+            };
+        }
+        _restTimer.Stop();
+        _restTimer.Start();
     }
 
     /// <summary>Le survol réveille l'énergie : la bulle indique qu'elle répond,
@@ -534,6 +590,7 @@ public partial class NoteBubbleWindow : Window
         // dans le vide. Avant `_closing`, que `EndEdit` respecte.
         if (_editing) EndEdit(commit: true);
         _closing = true;
+        _restTimer?.Stop();   // §7.11.3 (P1) : pas de réveil de gel sur une bulle qui s'efface
         // §7.12.5, piège n°9 : une retouche peut être en vol. L'abandonner ici évite
         // qu'elle tente d'écrire dans une fenêtre en train de disparaître.
         _aiCts?.Cancel();
@@ -647,6 +704,7 @@ public partial class NoteBubbleWindow : Window
 
     private void SetAura(GlassTheme.AuraPalette p, double energy, double milliseconds)
     {
+        UpdateRestMotion(energy);   // §7.11.3 (P1) : une retouche/action réveille, un retour au repos ré-arme
         Aura.SetPalette(p.Colors);
         Aura.Speed = p.Speed;
         Aura.SetPulsing(p.Waiting);   // §7.11.6 : retouche, préparation, exécution
@@ -1171,6 +1229,10 @@ public partial class NoteBubbleWindow : Window
         SetDragProxy(false);
         // Repousse ET rééchantillonnage du fond, dans cet ordre (§7.10.13, point 4).
         _lift.Release();
+        // §7.11.3 (P1) : DragLift.Release() relâche SetMotionSuspended pour TOUT le monde
+        // (§7.10.13, point 3). Une bulle non-récente doit re-geler ses horloges après le
+        // geste, sinon le déplacement les dégèlerait pour toujours.
+        if (!IsNewest) ArmMotionRest();
     }
 
     /// <summary>

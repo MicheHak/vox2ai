@@ -20,3 +20,31 @@ privé) et son état est statique/partagé. Pour prouver P2 il faut pourtant for
   sensible qui a déjà `SetMode/SetAura/SetTheme` publics — un quatrième mutateur
   brouillerait la frontière. La réflexion reste confinée au projet de tests.
 - **À réutiliser** au lot A3 (mêmes fichiers, mêmes horloges à observer).
+
+## T3 (A3) — Un point de décision UNIQUE du repos plutôt qu'un branchement sur `SetLiving`
+
+L'audit (§6, lot A, étape 3) prescrit littéralement d'armer/relâcher la
+suspension « sur `SetLiving(false)` / `SetLiving(true)` / survol / retouche ».
+
+- **Choix** : une seule fonction `UpdateRestMotion(energy)` appelée en tête des
+  DEUX surcharges de `SetAura` (la simple `AuraNote` et celle à palette). Elle
+  arme le gel si `!IsNewest && energy < 0,30`, le relâche sinon. Comme *toute*
+  pose d'aura passe par une `SetAura`, tous les chemins visés par l'audit
+  (`SetLiving`, `OnSurfaceEnter/Leave`, retouche/action) sont couverts sans
+  disperser des appels d'arm/wake. La garde « jamais la plus récente » vit alors
+  en un seul endroit. `OnDragCompleted` ré-arme explicitement (ce chemin ne
+  repose pas d'aura — `DragLift.Release()` relâche la suspension pour tout le
+  monde, §7.10.13-3).
+- **Alternative écartée** : brancher arm/wake directement dans `SetLiving`,
+  `OnSurfaceEnter`, `OnSurfaceLeave` et chaque flux IA. Refusé : quatre points de
+  décision à garder synchrones, et le prochain état d'aura ajouté oublierait le
+  sien — exactement le défaut que `RefreshActions`/`SetStatus` évitent déjà par
+  un point unique dans ce fichier.
+- **Le seuil 0,30** sépare le seul repos figé (0,16) des états vivants (0,44 de
+  la plus récente, 0,78 du survol, 0,85+ des actions) ; il ne tombe jamais entre
+  deux repos.
+- **Piège rencontré** : le tour coupé avait branché l'appel sur la surcharge
+  palette seulement et laissé la surcharge simple en commentaire
+  (`// DISCRIMINATION TEMPORAIRE`). Or `SetLiving` et le survol empruntent la
+  surcharge simple : le gel n'était jamais armé. La soudure manquante était
+  cette seconde ligne.
