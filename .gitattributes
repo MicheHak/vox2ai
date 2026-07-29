@@ -1,0 +1,3 @@
+# Fins de ligne : un script bash en CRLF casse (« '\r': command not found »).
+# Le harness (harness/loop.sh) doit rester en LF quel que soit core.autocrlf.
+*.sh text eol=lf
