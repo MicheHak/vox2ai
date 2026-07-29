@@ -10,8 +10,10 @@
 
 - [x] A1 — Spec : encadré de correction au §7.11.3 (divergence D116 levée) +
       note au §7.10.1 + entrée Annexe D. (Annexe D **143** — 141/142 déjà pris.)
-- [ ] A2 — P2 : dans `GlassSurface.SetAura`, déplacer `StartPulse()` APRÈS le
+- [x] A2 — P2 : dans `GlassSurface.SetAura`, déplacer `StartPulse()` APRÈS le
       test `!AllowMotion` ; test si praticable (mouvement réduit simulé).
+      (Sonde `IsPulseRunning` + `GlassSurfacePulseTests`, mouvement réduit forcé
+      par réflexion sur le setter privé d'`AllowMotion` ; §7.11.5, Annexe D 143.)
 - [ ] A3 — P1 : suspension des deux horloges sur `SetLiving(false)` après la
       transition (~600 ms) ; dégel au survol, sur `SetLiving(true)` et au début
       d'une retouche/action ; RÉ-ARMEMENT après `DragLift.Release()` sur une

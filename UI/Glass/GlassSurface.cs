@@ -216,14 +216,21 @@ public sealed class GlassSurface : SquircleBorder
         _auraSpeed = speed;
 
         energy = GlassEnvironment.AllowAura ? Math.Clamp(energy, 0, 1) : 0;
-        if (energy > 0.01) StartPulse();
 
         if (!GlassEnvironment.AllowMotion)
         {
+            // §7.11.5 (P2, Annexe D 143) — en « mouvement réduit », « aura figée » veut
+            // dire SANS horloge : on pose l'énergie une fois et l'on sort AVANT
+            // StartPulse(). L'ordre inverse laissait tourner l'impulsion 24 Hz en
+            // permanence sur un halo qui, lui, ne bougeait pas — précisément
+            // l'utilisateur que la règle 11.5 protège. AuraLayer.StartClock testait déjà
+            // AllowMotion en première ligne : l'asymétrie était l'oubli.
             BeginAnimation(AuraEnergyProperty, null);
             AuraEnergy = energy;
             return;
         }
+
+        if (energy > 0.01) StartPulse();
 
         BeginAnimation(AuraEnergyProperty,
             new DoubleAnimation(energy, TimeSpan.FromMilliseconds(milliseconds))
@@ -320,6 +327,10 @@ public sealed class GlassSurface : SquircleBorder
     }
 
     private bool _motionSuspended;
+
+    /// <summary>L'horloge de rendu 24 Hz tourne-t-elle ? Sonde de test (§7.11.5, P2) :
+    /// en « mouvement réduit » elle doit rester à l'arrêt après <see cref="SetAura"/>.</summary>
+    internal bool IsPulseRunning => _pulse is { IsEnabled: true };
 
     private void StartPulse()
     {
