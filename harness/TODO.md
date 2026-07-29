@@ -1,0 +1,138 @@
+# TODO — campagne audit 29/07/2026
+
+> L'ORDRE EST CONTRACTUEL : il encode les dépendances (J après A ; K après
+> F et J ; L après B et G). On coche, on ne supprime jamais une ligne. Une
+> tâche trop grosse pour un tour se découpe en sous-tâches ajoutées SOUS elle.
+> Chaque tâche renvoie au §6 (mode d'emploi du lot) et au §2 (constats) de
+> `docs/AUDIT-2026-07-29.md`. Numéros d'Annexe D : prendre le prochain libre.
+
+## Lot A — le repos des bulles (P1, P2)
+
+- [ ] A1 — Spec : encadré de correction au §7.11.3 (divergence D116 levée) +
+      note au §7.10.1 + entrée Annexe D.
+- [ ] A2 — P2 : dans `GlassSurface.SetAura`, déplacer `StartPulse()` APRÈS le
+      test `!AllowMotion` ; test si praticable (mouvement réduit simulé).
+- [ ] A3 — P1 : suspension des deux horloges sur `SetLiving(false)` après la
+      transition (~600 ms) ; dégel au survol, sur `SetLiving(true)` et au début
+      d'une retouche/action ; RÉ-ARMEMENT après `DragLift.Release()` sur une
+      bulle non-récente ; test via `InternalsVisibleTo` : horloges arrêtées
+      après repos, reparties au survol. Ne JAMAIS geler la bulle la plus
+      récente (§7.11.3).
+
+## Lot B — un arrêt qui n'invente rien (C1, C2, C3, C5, C7)
+
+- [ ] B1 — Spec : amendements §12.5, §10.3, §7.14.4 + entrée Annexe D.
+- [ ] B2 — C7 : `Logger.Enqueue` tolérant après `Dispose` (`IsAddingCompleted`
+      + try/catch) ; test « journaliser après Dispose ne lève pas ».
+- [ ] B3 — C1 : `SpeechEngine.Dispose` sous `_finalGate`/`_partialGate` ;
+      `TranscriptionSession.Dispose` attend la fin de `FinalizeSession`
+      (`ManualResetEventSlim`, borné ~2 s, HORS de tout verrou).
+- [ ] B4 — C3 : extraire `TeardownOnce()` (corps d'`ExitApplication` sans le
+      `Shutdown`), gardé par un booléen ; appelé aussi depuis `OnExit` et sur
+      `SessionEnding`. Garder tous les `?.`.
+- [ ] B5 — C2 : `OnRedownloadClick` — re-tester `_session.IsActive` APRÈS le
+      `MessageBox` et abandonner si `TryTransition(Loading)` rend faux.
+- [ ] B6 — C5 : `ClaudeCodeAgent.RunProcessAsync` — try/finally avec
+      `Kill(entireProcessTree)` sur les chemins d'exception/annulation
+      seulement (jamais avant le flush stdout du chemin nominal) ; registre
+      des processus vivants, vidé par `TeardownOnce`.
+- [ ] B7 — `BadgeWindow.OnClosed` : arrêter `_flashTimer`.
+
+## Lot C — le consentement du §7.12 (S4)
+
+- [ ] C1 — Spec : §7.12.1 (règle du consentement), §9.8 + entrée Annexe D.
+- [ ] C2 — Dialogue à l'activation (motif exact d'`OnAutoCorrectChanged` :
+      3 informations, refus = ni écriture ni journal) ; migration dans
+      `Sanitize` (`Enabled` déjà vrai ⇒ `ConsentGiven` posé) ; tests.
+
+## Lot D — un journal qui tient sa promesse (S2, S3)
+
+- [ ] D1 — Spec : §10.3, §13 + entrée Annexe D.
+- [ ] D2 — `Logger.Error` : message d'exception réservé à une liste close de
+      familles sûres (IO, COM, Win32, UnauthorizedAccess) ; type + pile pour le
+      reste ; tests (message piégé absent, IOException présente).
+- [ ] D3 — Les 6 surfaces UI (§2-S3) : messages français fixes, détail au
+      journal ; le champ `Error` de fin de session n'embarque plus
+      `ex.Message`.
+
+## Lot E — la frontière des prompts (S1)
+
+- [ ] E1 — Spec : §7.12.2, §7.15.3 + entrée Annexe D.
+- [ ] E2 — Délimiteurs à nonce pour `{text}`/`{instruction}` (retouche,
+      question, correction) ; construction extraite en fonctions pures
+      (`BuildRewriteMessage`, `BuildCorrectorMessage` adapté) ; tests avec un
+      texte contenant `</texte>`. NE PAS altérer le texte lui-même.
+- [ ] E3 — `WritableCatalogue` : descriptions d'outils assainies façon
+      `SanitizeTerm` ; test.
+
+## Lot F — les verdicts se testent (O2, T1)
+
+- [ ] F1 — Spec : §7.13.4 (nommer la fonction de décision) + entrée Annexe D.
+- [ ] F2 — `SelectionDelivery.Decide(kind, hasInput, stillForeground)` pure ;
+      `DeliverSelectionRewrite` l'appelle ; tests des trois régressions du
+      lot 21 (l'ordre des gardes EST le comportement).
+- [ ] F3 — `VerifyOutcome` + `DivergingFields` + `JsonEquivalent` en
+      `internal` ; tests (jamais appelé, tous en erreur, un succès suffit,
+      champ réordonné ≠ divergence, valeur changée ⇒ nom du champ).
+- [ ] F4 — `TryReadJson` en `internal` + tests (bloc de code, accolades dans
+      chaînes, échappements, non équilibré ⇒ refus).
+- [ ] F5 — `FocusProbe.IsTextEntry` : surcharge pure sur 4 paramètres ; la
+      table du §7.9.2 en `[InlineData]` (8 cas mesurés).
+- [ ] F6 — `ClaudeCodeAgent.LocateCandidates` pure (modèle :
+      `Logger.CandidatePaths`) + tests.
+
+## Lot G — le chemin chaud (P3, P4, C6)
+
+- [ ] G1 — Spec : §5.5.1, §7.8 + entrée Annexe D.
+- [ ] G2 — P4 : copie du partiel HORS de `_vadGate` (bornes lues sous verrou,
+      copie dehors) ; drain des segments hors de la boucle par bloc de 512
+      (`AcceptWaveform` reste sérialisé — §5.4 intouchable).
+- [ ] G3 — P3 : compaction LOH bornée en fin de session (`CompactOnce` +
+      `GC.Collect` après `Array.Clear`). ⚠ Le « buffer réutilisé » est une
+      impasse : `AcceptWaveform` consomme le tableau entier (§6, lot G).
+- [ ] G4 — C6 : sons marshalés (`Dispatcher.BeginInvoke`) ; commentaire dans
+      `AppState.cs` : `StateChanged` est levé sous verrou, parfois sous
+      `_vadGate` — toute souscription synchrone est un interblocage en
+      puissance.
+
+## Lot J — micro-duplications (O1, O3, H2) — APRÈS le lot A
+
+- [ ] J1 — Helper d'échelle unique dans `UI/Glass` (une seule signature) ;
+      badge, bulle et `DragLift` l'appellent ; la garde `_held` RESTE chez
+      `DragLift`.
+- [ ] J2 — `Win32.MakeNoActivateToolWindow(hwnd)` remplace les 3
+      `OnSourceInitialized` identiques ; `SetWindowActivatable` ne bouge pas.
+- [ ] J3 — `Models/SettingsBounds.cs` : uniquement les doublons du §2-O3
+      (jamais les divergences voulues : opacité badge, `MaxCharacters`,
+      `MaxEntries`) ; H2 : miroir `StartWithWindows` commenté/retiré,
+      en-tête de `Tests/VoxLocal.Tests.csproj` rafraîchi, les deux « 1.2.0 »
+      non-produit commentés ; entrée Annexe D.
+
+## Lot K — les gros fichiers (O4) — APRÈS F et J
+
+- [ ] K1 — `SettingsWindow.Ai.cs` + `SettingsWindow.Actions.cs` (partial,
+      déplacement pur par régions `// ───`, constructeur INTACT).
+- [ ] K2 — `NoteBubbleWindow.Actions.cs` + `.Edit.cs` + `.Reveal.cs` (idem ;
+      commentaires Annexe D transportés ; rien qui touche
+      `WS_EX_NOACTIVATE`/`Focusable`).
+- [ ] K3 — Spec : note §4.1 + entrée Annexe D.
+
+## Lot L — l'hygiène opposable (H1) — APRÈS B et G
+
+- [ ] L1 — `VoxLocal.sln` (2 projets), `global.json` (SDK installé),
+      `Directory.Build.props` (props communes + `AnalysisLevel=
+      latest-recommended` + `EnforceCodeStyleInBuild`), `.editorconfig`
+      minimal.
+- [ ] L2 — Traiter les 54 sites d'analyseurs (commencer par les 5 CA1001 ;
+      CA1305 : `InvariantCulture` sur les interpolations de journal). Ne pas
+      « corriger » mécaniquement les `!` de champs.
+- [ ] L3 — `TreatWarningsAsErrors=true` ; spec §2.3 + entrée Annexe D.
+
+## Lot M — la barrière, version honnête (S5)
+
+- [ ] M1 — Spec : §7.14.4 (règle 6 complétée), §7.14.7 + entrée Annexe D.
+- [ ] M2 — Message post-mortem exact (garde d'invocation seulement — le reçu
+      `init` garde son libellé) ; découverte durcie (refus nominal des outils
+      d'écriture déjà en cache ; ne JAMAIS refuser le serveur cible — Annexe
+      D 93) ; `ActionsBarrierTests` verts + tests neufs. Aucun appel réel au
+      CLI.

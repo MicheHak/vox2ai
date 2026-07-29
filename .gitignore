@@ -19,3 +19,6 @@ installer/velopack-releases/
 *.log
 Thumbs.db
 desktop.ini
+
+# Harness de correction (audit du 29/07/2026) — les logs sont couverts par *.log
+harness/.lock/
