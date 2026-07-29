@@ -1202,6 +1202,12 @@ de verre dans une zone qui défile**, **au plus une surface de matériau par fen
 > Écart assumé à la règle 12.1 (« 3 à 4 surfaces de verre par écran ») : le plafond de
 > bulles est de 5 (§7.9.6). Ces surfaces sont statiques et n'invalident rien au repos ;
 > le budget visé par la règle concerne des backdrops recalculés en continu.
+>
+> **Correction v1.2 (audit du 29/07/2026).** « N'invalident rien au repos » redevient
+> **exact**. La divergence de l'Annexe D 116 — deux horloges par bulle qui ne
+> s'arrêtaient jamais — est corrigée au §7.11.3 (lot A) : une bulle non-récente
+> suspend ses deux horloges après la fin de sa transition d'énergie ; seule la plus
+> récente respire encore. Annexe D 143.
 
 #### 7.10.2 Jetons de couleur
 
@@ -1673,16 +1679,26 @@ la plus récente respire**. Les précédentes gardent leur halo, figé à 0,16, 
 réveillent au survol (0,78). C'est aussi juste visuellement — c'est celle qui vient
 d'arriver qu'on regarde. Quand la plus récente se ferme, la suivante reprend le relais.
 
-> **Divergence relevée le 28/07/2026, non corrigée** (Annexe D 116). « Figé à 0,16 » est
-> tenu pour l'**intensité**, pas pour le **mouvement** : les deux horloges d'une bulle ne
-> s'arrêtent jamais au repos. `GlassSurface.OnPulse` ne se coupe que si `Wobble < 0,03`
-> **et** `AuraEnergy < 0,01` ; `AuraLayer.OnTick`, que si `Energy < 0,005`. Une bulle au
-> repos vaut 0,44 ou 0,16 : les deux seuils restent hors d'atteinte, et cinq bulles
-> ouvertes font tourner dix horloges en continu (20 Hz + 24 Hz chacune). L'écart assumé du
-> §7.10.1 — « ces surfaces sont statiques et n'invalident rien au repos » — décrit
-> l'intention, pas le code. La primitive du correctif existe (`SetMotionSuspended`,
-> §7.10.13) ; reste à la brancher sur `SetLiving(false)` **après** la fin de la transition
-> d'énergie, et à la relâcher au survol.
+> **Correction v1.2 (audit du 29/07/2026, P1 et P2).** La divergence relevée le
+> 28/07 (Annexe D 116) est **levée** : « figé à 0,16 » vaut désormais pour
+> l'**intensité comme pour le mouvement**. Les deux horloges d'une bulle
+> (`GlassSurface.OnPulse`, `AuraLayer.OnTick`) ne se coupent que sous des seuils
+> (`Wobble < 0,03` **et** `AuraEnergy < 0,01` ; `Energy < 0,005`) hors d'atteinte
+> pour une bulle posée à 0,44 ou 0,16 — laisser faire, c'est dix horloges pour
+> cinq bulles. Le correctif branche la suspension sur le repos : `SetLiving(false)`
+> arme un `DispatcherTimer` one-shot d'environ 600 ms (la transition d'énergie dure
+> 520 ms), à l'échéance duquel une bulle **non-récente** suspend ses deux couches
+> (`SetMotionSuspended(true)` sur le verre et sur l'aura). La suspension est
+> relâchée au survol (avant le réveil à 0,78, qui existait déjà), sur
+> `SetLiving(true)` et au début d'une retouche/action ; elle est **ré-armée** après
+> un déplacement, `DragLift.Release()` relâchant `SetMotionSuspended` pour tout le
+> monde. `SetMotionSuspended` **conserve la phase** (§7.10.13) : le halo reste
+> visible, figé, jamais éteint — on ne met surtout pas l'énergie à 0. La bulle la
+> plus récente (0,44) n'est **jamais** gelée : « seule la plus récente respire »
+> reste le choix d'interface décrit ci-dessus. Corollaire **P2** : dans
+> `GlassSurface.SetAura`, `StartPulse()` passe **après** la garde `!AllowMotion`,
+> si bien qu'en « mouvement réduit » (§7.11.5) « figée » veut enfin dire *sans
+> horloge* et non simplement sans rotation. Détail : Annexe D 143.
 
 #### 7.11.4 Rendu — deux couches, toujours pilotées ensemble
 
@@ -4440,6 +4456,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 140 | **« Les trois petits points font bouger la taille — une pulsation de l'aura, ce ne serait pas mieux ? » (demande utilisateur du 29/07).** Oui, et l'échange vaut d'être noté pour la raison qui l'a rendu payable : la preuve de vie du badge et le halo d'énergie résolvaient **le même problème** depuis le §7.11, sans que personne ne l'ait remarqué, parce qu'ils avaient été écrits à des lots différents. Les points animés dataient d'avant l'aura ; ils sont restés par inertie, et leur coût était réel — chaque point allonge le libellé, donc la capsule, donc la fenêtre en `SizeToContent`, soit **trois redimensionnements par seconde** pendant toute l'attente, le poste de coût nº 1 du §7.5. Trois décisions à ne pas défaire. (a) Le battement **réutilise l'horloge à 20 Hz de l'aura** au lieu d'animer `Energy` : une `DoubleAnimation` en `RepeatBehavior.Forever` ferait tourner le rappel de propriété à 60 Hz et referait les deux `BlurEffect` à chaque passage — l'horloge est à 20 Hz *parce que* le flou se paie (§7.11.4), l'y contourner par une animation aurait triplé le coût du correctif censé en retirer. Changer l'amplitude et la cadence d'une sinusoïde déjà calculée coûte zéro. (b) L'attente est déclarée sur la **palette** (`AuraPalette.Waiting`), pas dans les six appelants : « ça travaille » se dit au même endroit que « voici les couleurs de ce moment-là ». (c) Les points **restent en repli** et ne sont pas supprimés — l'aura est désactivable, coupée en contraste élevé, en transparence réduite et sur GPU faible, or une action peut durer 112 s (§7.14.6) et un badge immobile deux minutes se lit « planté » (règle 7.6). Dans ce repli la largeur est figée **une fois** sur l'état à trois points : le défaut d'origine ne revient pas par la porte de service. Enseignement : quand deux mécanismes disent la même chose, ce n'est pas forcément une redondance à arbitrer — c'est souvent un vestige, et le plus récent a déjà gagné | §7.11.6, §7.5 |
 | 141 | **Passer le dépôt en privé a tué l'auto-update, silencieusement, et aucune ligne de code n'a changé.** Le 26/07 `MicheHak/SpeachToText` est passé public → privé. `App.UpdateFeedUrl` vise `https://github.com/…/releases/latest/download` et `new UpdateManager(string)` émet une requête HTTP **anonyme** — ce n'est pas un oubli mais une propriété structurelle : le flux doit être lisible par des machines qui n'ont aucune identité GitHub. Mesuré le 29/07 en anonyme : `releases.win.json` → **404**, `api.github.com/repos/…/releases/latest` → **404**. Toute install déployée (1.0.0 → 1.1.0) cesse donc de voir les mises à jour. Et la panne est **muette** : `UpdateService` avale l'exception au nom du §13 (« une MAJ ne bloque jamais l'app ») et ne laisse qu'un « Mises à jour indisponibles » dans le journal — le fail-open, parfaitement correct, est **encore** ce qui rend la panne invisible, exactement comme à l'entrée 113 où onze appels en 400 n'avaient produit aucun signal. Trois choses vérifiées comme **non** touchées : le téléchargement du modèle au 1ᵉʳ lancement (`ModelDownloader` tape le dépôt **tiers public** k2-fsa), `git push` (authentifié) et `vpk upload github` (jeton `gh`) — on peut donc toujours publier dans un flux que personne ne peut lire, ce qui est le pire des états. Le piège à ne pas rater est celui de la **migration** : une install existante ne peut *jamais* apprendre une nouvelle URL de flux, puisqu'elle ne peut plus rien télécharger ; changer d'hébergement exige en toute rigueur de repasser le dépôt public le temps d'une release portant la nouvelle URL. Sans effet ici, l'utilisateur étant le seul installé. Vérifié aussi, contre l'intuition qui a motivé la privatisation : `vpk upload github` n'a **aucune option capable d'envoyer du code** (API de release, jamais de `git push`), et un fork GitHub **ne copie ni les releases ni leurs assets** — un dépôt public dédié au flux ne contient donc rien d'autre qu'un README et des binaires déjà distribués à chaque utilisateur. Enseignement : la **visibilité d'un dépôt est une dépendance de production**, au même titre qu'une URL ou un certificat, et c'est la seule qui ne soit déclarée nulle part dans le code | §12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md` |
 | 142 | **`VoxLocal.pdb` est livré à tous les utilisateurs depuis la 1.0.0 — constat NON corrigé.** `scripts/build-velopack.ps1` publie en dossier sans `DebugType` explicite : le dossier empaqueté par `vpk pack` contient `VoxLocal.dll` (544 768 octets) **et** `VoxLocal.pdb` (90 644 octets), tous deux embarqués dans chaque `.nupkg` et donc dans chaque installation. Or les symboles portables rendent à un décompilateur les **noms des variables locales** et la correspondance fichier/ligne ; sans eux le code décompilé retombe sur `num`, `str2`, `flag`. C'est le plus grand écart de lisibilité disponible pour une ligne de build et zéro risque de régression — sans commune mesure avec l'obfuscation, évaluée le même jour et reportée (coût récurrent de validation manuelle, gain défait par `de4dot`). Contrepartie à ne pas escamoter : sans PDB à l'exécution, les traces d'exception perdent fichier et ligne, les noms de méthodes subsistant ; l'app journalisant ses exceptions (§13), c'est un arbitrage et non une évidence. Enseignement plus général : ce qui fuit d'un logiciel fermé ne fuit pas par le dépôt, il fuit par le **paquet** — et personne n'avait regardé le contenu du paquet depuis dix publications | §12.5, §13, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md` |
+| 143 | **Le repos des bulles : la primitive existait, il ne restait qu'à la brancher — et le mouvement réduit la contournait par l'ordre des gardes.** L'Annexe D 116 avait constaté que les deux horloges d'une bulle (ondulation de silhouette de `GlassSurface` à 24 Hz, halo d'`AuraLayer` à 20 Hz) ne s'arrêtent jamais au repos : leurs prédicats d'arrêt (`Wobble < 0,03 && AuraEnergy < 0,01` d'un côté, `Energy < 0,005` de l'autre) sont hors d'atteinte pour une bulle posée à 0,44 ou 0,16, soit dix horloges pour cinq bulles ouvertes. La primitive du correctif existait déjà — `SetMotionSuspended`, qui **conserve la phase** au lieu d'éteindre (§7.10.13) — mais n'avait que des appelants transitoires (le déplacement du lot 18). Le correctif la branche sur le repos : `SetLiving(false)` arme un `DispatcherTimer` one-shot de ~600 ms (la transition d'énergie dure 520 ms), à l'échéance duquel les deux couches d'une bulle **non-récente** sont suspendues ; le timer est annulé et la suspension relâchée au survol (avant le réveil à 0,78 préexistant), sur `SetLiving(true)` et au début d'une retouche/action. Deux pièges tenus. (a) `DragLift.Release()` relâche la suspension pour tout le monde à la fin d'un déplacement : sur une bulle non-récente il faut **ré-armer** le timer, sinon un simple glissement la dégèle pour toujours. (b) La bulle la plus récente (0,44) n'est **jamais** gelée — « seule la plus récente respire » est un choix d'interface (§7.11.3), pas un défaut ; ne pas mettre l'énergie à 0 pour geler, le halo doit rester visible. Constat jumeau **P2**, corrigé au passage : `GlassSurface.SetAura` appelait `StartPulse()` **avant** la garde `!AllowMotion`, si bien qu'un utilisateur en « mouvement réduit » — précisément celui que la règle 11.5 protège — faisait tourner l'horloge 24 Hz en permanence sur un halo qui, lui, ne bougeait pas ; une ligne déplacée et « figée » veut enfin dire *sans horloge* (§7.11.5). Enseignement : quand une primitive de correction existe déjà mais n'a que des appelants transitoires, le défaut n'est pas l'absence d'outil mais un branchement jamais posé — et l'asymétrie entre `AuraLayer.StartClock` (qui teste `AllowMotion` en première ligne) et `GlassSurface.SetAura` (qui ne le testait pas) désignait l'oubli | §7.11.3, §7.10.1, §7.11.5 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

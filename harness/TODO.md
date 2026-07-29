@@ -8,8 +8,8 @@
 
 ## Lot A — le repos des bulles (P1, P2)
 
-- [ ] A1 — Spec : encadré de correction au §7.11.3 (divergence D116 levée) +
-      note au §7.10.1 + entrée Annexe D.
+- [x] A1 — Spec : encadré de correction au §7.11.3 (divergence D116 levée) +
+      note au §7.10.1 + entrée Annexe D. (Annexe D **143** — 141/142 déjà pris.)
 - [ ] A2 — P2 : dans `GlassSurface.SetAura`, déplacer `StartPulse()` APRÈS le
       test `!AllowMotion` ; test si praticable (mouvement réduit simulé).
 - [ ] A3 — P1 : suspension des deux horloges sur `SetLiving(false)` après la
