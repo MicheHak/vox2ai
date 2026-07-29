@@ -170,6 +170,12 @@ if [ -n "$MODEL" ]; then MODEL_ARG=(--model "$MODEL"); fi
 mkdir "$H/.lock" 2>/dev/null || die "boucle déjà en cours (sinon : rmdir $H/.lock)"
 trap 'rmdir "$H/.lock" 2>/dev/null' EXIT INT TERM
 mkdir -p "$H/logs"
+# Le compteur de tours repart à 1 à chaque session : sans horodatage, la
+# session suivante écraserait les traces de la précédente — or ce sont des
+# pièces à conviction (c'est `turn-1.log` du 29/07 qui a servi à régler la
+# détection des erreurs transitoires). Suffixe, pas préfixe : `turn-*.log`
+# doit continuer à correspondre (c'est ce que lit /harness-status).
+SESSION="$(date '+%m%d-%H%M')"
 
 # Un arbre sale AU DÉMARRAGE = la session précédente a été coupée. On tranche
 # avant de lancer le moindre agent, sinon le travail orphelin part dans le
@@ -195,7 +201,7 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
   # Boucle interne : une erreur transitoire de l'API rejoue le MÊME tour.
   while :; do
     attempt=$((attempt + 1))
-    base="$H/logs/turn-$turn"
+    base="$H/logs/turn-$turn-$SESSION"
     [ "$attempt" -gt 1 ] && base="$base-r$attempt"
     started="$(date +%s)"
     if [ "$attempt" -gt 1 ]; then
