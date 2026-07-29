@@ -11,6 +11,7 @@ Tu pilotes le lancement de la campagne du harness (`harness/loop.sh`). Arguments
 - Lis `harness/status.txt`, compte les cases de `harness/TODO.md` (cochées vs non cochées) et les dernières lignes de `harness/PROGRESS.md`. Résume à l'utilisateur où en est la campagne : jamais démarrée / en cours (n tâches restantes) / revendiquée COMPLETE.
 - Si tout est coché et le statut COMPLETE : rien à lancer — passe directement au bilan (§4).
 - `git status --porcelain` : la boucle commite en `git add -A`, donc tout fichier modifié non commité partirait dans le prochain commit de l'agent. S'il y en a, propose de les commiter ou remiser d'abord.
+- `git branch --show-current` : annonce TOUJOURS la branche courante avant de lancer — la boucle commite dessus. Si c'est `main`, propose une branche dédiée (`git checkout -b campagne-<nom>`) : l'abandon devient gratuit et `main` reste propre. Si une campagne a déjà des tours joués sur une autre branche, il faut être SUR cette branche pour reprendre (les fichiers de pilotage voyagent avec elle).
 
 ## 2. Avertir et confirmer
 
