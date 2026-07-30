@@ -353,3 +353,41 @@ choix d'écriture non triviaux.
   (code) n'en consommera pas (précédent B1/D1/E1/F1/G1 : la spec porte le numéro,
   le code s'y adosse). Numéro **153** et non 152 : le §6 lot M l'annonçait à 152,
   déjà pris par L3 — le prochain libre vérifié dans la table est 153.
+
+## T41 (M2) — Refermer le trou de découverte SANS rouvrir la panne D93 : réinjecter les écritures masquées
+
+Le §6 lot M point 3 demande de refuser nommément les écritures déjà connues de la
+cible « même pendant la découverte ». Implémenté tel quel, ce refus a une
+conséquence que l'audit ne mentionne pas et qui, seule, aurait été une régression.
+
+- **La chaîne à laquelle personne ne pense.** Le refus nominal fait DISPARAÎTRE
+  l'outil de `ToolSearch` (Annexe D 95, mesuré). Or l'appelant de la découverte
+  (`SettingsWindow.Actions.cs:378`) REMPLACE le cache du serveur par ce que la
+  découverte rend, puis élague `KnownTools`/`ReadTools`/`WriteTools` sur les seuls
+  noms rendus. Donc : refuser l'écriture pendant la découverte ⇒ elle n'est plus
+  rendue ⇒ elle est retirée du cache ET du droit d'écriture. À chaque redécouverte,
+  l'utilisateur PERDRAIT le droit qu'il a accordé — c'est-à-dire exactement la
+  panne totale d'Annexe D 93 (« la découverte casse la fonctionnalité »), rouverte
+  par l'autre bout. Le lot M referme un trou de sécurité ; il ne doit pas rouvrir
+  celui-là.
+- **Décision** : la fonction pure `CachedWriteTools(servers, server)` est LE point
+  de vérité (les écritures connues de la cible), utilisée pour DEUX choses — (1) le
+  refus nominal (`KnownMcpTools` de l'appel de découverte), (2) la réinjection de
+  ces mêmes écritures dans le résultat rendu, via la 2ᵉ fonction pure
+  `PreserveKnownWrites(discovered, cachedWrites)` (additive, dédupliquée par nom).
+  Les deux vivent dans `DiscoverToolsAsync` ; l'appelant n'est PAS touché.
+- **Pourquoi c'est licite, pas du hors-périmètre** : la réinjection est ORTHOGONALE
+  à la sécurité. Le refus nominal a déjà empêché l'EXÉCUTION (un `permissions.allow`
+  ne peut plus lancer l'écriture) ; `PreserveKnownWrites` ne touche que la
+  MÉTADONNÉE rendue (le nom + la description), jamais un droit d'exécution. On
+  ferme le trou sans rien rouvrir.
+- **`BuildInvocation` NON touché.** Le durcissement se fait entièrement côté
+  appelant (la découverte passe désormais des `KnownMcpTools`) ; la logique de refus
+  par nom de `BuildInvocation` (règle 2 bis) la traitait déjà correctement, cible
+  exemptée du refus par serveur comprise. Conséquence voulue : les 22
+  `ActionsBarrierTests` restent verts sans modification.
+- **Message post-mortem** : `BlockOrigin` discrimine reçu (règle 5, préventif,
+  « annulée ») et garde d'invocation (règle 6, *a posteriori*, « a pu avoir lieu »)
+  dans `StreamResult` ; le libellé rendu passe par la fonction pure `BlockedMessage`.
+  Alternative écartée : deviner l'origine en analysant la chaîne `Blocked` — fragile
+  (couplage au texte). Un discriminant explicite est testable directement.

@@ -290,6 +290,14 @@
     <div class="board" id="board"></div>
   </section>
 
+  <section class="panel">
+    <div class="phead">
+      <span class="pname">revue humaine</span>
+      <span class="pmeta" id="review-meta"></span>
+    </div>
+    <div class="stream" id="review"></div>
+  </section>
+
   <div style="display:grid;gap:14px">
     <section class="panel">
       <div class="phead">
@@ -319,6 +327,9 @@ const CONFIG = {
   todoFile:    'TODO.md',
   turnsFile:   'logs/turns.tsv',
   logsDir:     'logs/',
+  bugsFile:    'BUGS.md',       // file d'action humaine : dettes + défauts trouvés
+  progressFile:'PROGRESS.md',   // récit tour par tour écrit par l'agent
+  lockPath:    '.lock/',        // présent ⇔ une boucle tourne (loop.sh : mkdir/trap)
   forceTurnBase: null,     // ex. 'turn-3-0730-1629' pour figer le tour suivi
   pollMs:      3000,
   budgetAlert: 150,        // $ cumulés → bandeau
@@ -330,7 +341,10 @@ const CONFIG = {
    ÉTAT — le dashboard ne fait que lire, tout son état tient ici
    ========================================================================= */
 const S = {
-  status: '', todo: '', turnsRaw: '',
+  status: '', todo: '', turnsRaw: '', bugs: '', progress: '',
+  locked: null,            // true/false/null — une boucle tourne-t-elle vraiment ?
+  err: '',                 // stderr du tour en cours : une panne dure y atterrit
+                           // AVANT que le .jsonl ait pu écrire sa ligne `result`
   mtimes: {},              // fichier → Last-Modified (pour If-Modified-Since)
   base: null,              // nom du .jsonl du tour en cours, sans extension
   offset: 0, tail: '',     // lecture incrémentale du .jsonl (header Range)
@@ -413,6 +427,14 @@ async function pollLive(){
   if (r.status === 416){ S.offset = 0; S.tail = ''; S.live = []; return true; }
   if (!r.ok && r.status !== 206) return false;
 
+  // stderr du tour : vide en fonctionnement normal. Non vide = le CLI est mort
+  // sans écrire sa ligne `result` (529 dur, auth, réseau) et le .jsonl s'arrête
+  // net sans rien expliquer. C'est le seul endroit où la raison est écrite.
+  try {
+    const e = await fetch(CONFIG.logsDir + base + '.err', {cache: 'no-store'});
+    S.err = e.ok ? (await e.text()).trim() : '';
+  } catch { S.err = ''; }
+
   const chunk = await r.text();
   // Serveur qui ignore Range (200 au lieu de 206) : on rejoue tout proprement.
   if (S.offset && r.status === 200){ S.offset = 0; S.tail = ''; S.live = []; }
@@ -460,7 +482,13 @@ function parseTurns(raw){
         cost: parseFloat(kv.cost_usd || 0) || 0,
       });
     } else if (c.length >= 4){
-      out.push({kind: 'note', ts: c[0], turn: +(c[1] || '').replace(/^T/, ''), note: c[3]});
+      // Une seule forme de note existe aujourd'hui (loop.sh l.433) : SANS-TEST,
+      // écrite quand un tour commite sans que le compte de tests bouge. C'est
+      // donc la file de relecture prioritaire, pas la liste des commits.
+      const m = (c[3] || '').match(/^([0-9a-f]{7,40})\s+(.*)$/);
+      out.push({kind: 'note', ts: c[0], turn: +(c[1] || '').replace(/^T/, ''),
+                tag: (c[2] || '').trim(), sha: m ? m[1] : '',
+                note: m ? m[2] : (c[3] || '')});
     }
   }
   return out;
@@ -496,6 +524,29 @@ function parseTodo(raw){
     if (!line.trim()) task = null;
   }
   return {title, lots: lots.filter(l => l.tasks.length)};
+}
+
+/* ============================================================================
+   PARSING DE BUGS.md — la file d'action HUMAINE
+   Deux natures de ligne, volontairement distinguées :
+     "- [ ] …"  reste-à-faire humain, posé au lancement (la boucle n'y touche pas)
+     "- **…"    défaut découvert EN ROUTE par l'agent, hors de sa tâche, non corrigé
+   Le second groupe est le plus précieux : ce sont les choses que l'audit
+   lui-même avait manquées, et personne ne les voit si on ne lit pas ce fichier.
+   ========================================================================= */
+function parseBugs(raw){
+  const todo = [], found = [];
+  let cur = null, bucket = null;
+  for (const line of (raw || '').split('\n')){
+    const box = line.match(/^\s*-\s+\[( |x|X)\]\s+(.*)$/);
+    const bul = line.match(/^\s*-\s+(\*\*.*)$/);
+    if (box){ cur = {done: box[1].toLowerCase()==='x', text: box[2]}; bucket = todo; todo.push(cur); continue; }
+    if (bul){ cur = {done:false, text: bul[1]}; bucket = found; found.push(cur); continue; }
+    if (cur && /^\s{2,}\S/.test(line)) { cur.text += ' ' + line.trim(); continue; }
+    if (!line.trim()) cur = null;
+  }
+  const clean = t => t.replace(/\*\*/g,'').replace(/`/g,'').replace(/\s+/g,' ').trim();
+  return {todo: todo.filter(t=>!t.done).map(t=>clean(t.text)), found: found.map(t=>clean(t.text))};
 }
 
 /* ============================================================================
@@ -653,9 +704,13 @@ function render(){
   const doneTasks= allTasks.filter(t => t.done).length;
 
   /* --- statut ------------------------------------------------------------ */
+  // Le verrou tranche AVANT l'heuristique d'inactivité : sans lui, « l'agent
+  // réfléchit depuis 10 min » et « la campagne est arrêtée depuis 1 h » sont
+  // indiscernables — les deux se traduisaient par « silencieux ».
   let cls = 'run', label = 'en cours';
   if (!S.ok){ cls=''; label='hors ligne'; }
   else if (done){ cls='done'; label='terminé'; }
+  else if (S.locked === false){ cls=''; label='arrêtée'; }
   else if (S.lastLineAt && (Date.now()-S.lastLineAt)/60000 > CONFIG.stallMin && !finished){ cls='stall'; label='silencieux'; }
   else if (finished){ cls='stall'; label='entre deux tours'; }
   $('dot').className = 'dot ' + cls;
@@ -677,6 +732,11 @@ function render(){
   if (spent >= CONFIG.budgetAlert) B.push(['err', `Budget : ${spent.toFixed(2)} $ cumulés, seuil à ${CONFIG.budgetAlert} $.`]);
   if (L.rateLimit) B.push(['warn', `Limite de débit API atteinte ${L.rateLimit} fois pendant ce tour.`]);
   if (L.apiErr) B.push(['err', 'Erreur API rapportée par le tour : <code>' + esc(L.apiErr) + '</code>']);
+  // Panne dure : le CLI meurt sans écrire sa ligne `result`, le flux s'arrête
+  // sans rien dire. Le .err est le seul endroit où la cause est écrite.
+  if (S.err) B.push(['err', 'Le tour a écrit sur <code>stderr</code> — le flux s\'est peut-être arrêté sans ligne <code>result</code> :<br><code>' + esc(S.err.slice(0,300)) + '</code>']);
+  if (S.locked === false && !done && S.turnsRaw)
+    B.push(['warn', 'Aucun verrou <code>.lock</code> : plus aucune boucle ne tourne. La campagne est arrêtée — relire le code de sortie côté terminal.']);
   if (maxTurns) B.push(['warn', `${maxTurns} tour(s) coupé(s) par <code>--max-turns</code> — travail probablement non commité, voir le sauvetage de loop.sh.`]);
   const last3 = turns.slice(-3);
   if (medCost && last3.length === 3 && last3.every(t => t.cost > medCost * CONFIG.driftFactor))
@@ -718,6 +778,24 @@ function render(){
           <div class="tt">${esc(t.text.slice(0,150))}${t.text.length>150?'…':''}</div>
         </div>`).join('')}</div></div>`;
   }).join('') || '<p class="pmeta" style="padding:6px 2px 10px">TODO.md non lu.</p>';
+
+  /* --- revue humaine ------------------------------------------------------
+     Trois choses que rien d'autre ne remonte, et qui demandent un humain :
+     les commits livrés SANS test neuf (turns.tsv), les défauts que l'agent a
+     trouvés hors de sa tâche et n'a pas corrigés, et le reste-à-faire manuel.
+  --------------------------------------------------------------------- */
+  const bugs = parseBugs(S.bugs);
+  const noTest = notes.filter(n => n.tag === 'SANS-TEST').slice(-12).reverse();
+  const rev = [];
+  for (const n of noTest)
+    rev.push(`<div class="ev"><span class="g">✎</span><span class="d"><b>${esc(n.sha||'commit')}</b> ${esc(n.note.slice(0,150))}</span><span class="r">T${n.turn}</span></div>`);
+  for (const d of bugs.found)
+    rev.push(`<div class="ev rl"><span class="g">!</span><span class="d">${esc(d.slice(0,220))}</span><span class="r">défaut</span></div>`);
+  for (const t of bugs.todo)
+    rev.push(`<div class="ev sys"><span class="g">☐</span><span class="d">${esc(t.slice(0,180))}</span><span class="r">humain</span></div>`);
+  $('review').innerHTML = rev.join('') || '<p class="pmeta" style="padding:9px 12px">Rien à relire.</p>';
+  $('review-meta').textContent =
+    `${noTest.length} sans test · ${bugs.found.length} défaut(s) · ${bugs.todo.length} à faire`;
 
   /* --- verdict build / tests -------------------------------------------- */
   $('k-verdict').textContent = L.verdict ? L.verdict.label : '—';
@@ -786,11 +864,25 @@ function render(){
 /* ============================================================================
    BOUCLE
    ========================================================================= */
+/* Le verrou est un DOSSIER créé par loop.sh au démarrage et retiré par son trap.
+   C'est la seule vérité sur « une boucle tourne-t-elle ? » : sans lui, un tour
+   qui réfléchit dix minutes et une campagne arrêtée depuis une heure se
+   ressemblent exactement. 404 = pas de verrou, pas d'erreur. */
+async function pollLock(){
+  try {
+    const r = await fetch(CONFIG.lockPath, {cache: 'no-store'});
+    S.locked = r.ok;
+  } catch { S.locked = null; }
+}
+
 async function tick(){
   const r = await Promise.allSettled([
     conditionalGet(CONFIG.statusFile).then(v => { if (v != null) S.status = v; }),
     conditionalGet(CONFIG.todoFile).then(v   => { if (v != null) S.todo = v; }),
     conditionalGet(CONFIG.turnsFile).then(v  => { if (v != null) S.turnsRaw = v; }),
+    conditionalGet(CONFIG.bugsFile).then(v   => { if (v != null) S.bugs = v; }).catch(()=>{}),
+    conditionalGet(CONFIG.progressFile).then(v => { if (v != null) S.progress = v; }).catch(()=>{}),
+    pollLock(),
     pollLive(),
   ]);
   S.ok = r.some(x => x.status === 'fulfilled');

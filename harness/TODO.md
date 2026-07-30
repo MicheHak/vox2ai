@@ -582,8 +582,29 @@
       pas tout). Entrée **Annexe D 153** (§6 disait 152, CADUC — pris par L3 ; dernier
       réel 152, prochain libre 153). Spec seulement, aucune ligne de code — le code =
       M2. Version d'encadré alignée sur l'era de la section, pas du document.)
-- [ ] M2 — Message post-mortem exact (garde d'invocation seulement — le reçu
+- [x] M2 — Message post-mortem exact (garde d'invocation seulement — le reçu
       `init` garde son libellé) ; découverte durcie (refus nominal des outils
       d'écriture déjà en cache ; ne JAMAIS refuser le serveur cible — Annexe
       D 93) ; `ActionsBarrierTests` verts + tests neufs. Aucun appel réel au
       CLI.
+      (**(a) message** : `StreamResult` gagne le discriminant `BlockOrigin
+      {None,Receipt,Invocation}` posé par `ReadStream` (reçu `init` règle 5 →
+      `Receipt`, garde d'invocation règle 6 → `Invocation`) ; `RunAsync` rend le
+      libellé via la fonction pure `BlockedMessage(origin)` — règle 6 (a
+      posteriori) « Un outil inattendu a été appelé — le résultat est écarté ;
+      l'opération a pu avoir lieu », règle 5 (préventif) garde « annulée »
+      (§7.14.7 piège 16). **(b) découverte durcie** : `DiscoverToolsAsync` passe
+      `KnownMcpTools` = les écritures DÉJÀ connues de la cible (fonction pure
+      `CachedWriteTools(servers, server)`) → `BuildInvocation` INCHANGÉ les refuse
+      nommément, JAMAIS le serveur cible (exempté par `DiscoveryServer`, Annexe
+      D 93). **Régression évitée** : le refus nominal masque l'outil de ToolSearch
+      (Annexe D 95) et l'appelant remplace le cache par ce que rend la découverte
+      en élaguant les droits sur les noms rendus → sans garde, chaque redécouverte
+      effacerait le droit d'écriture (rouvrant la panne D93) ; d'où la 2ᵉ fonction
+      pure `PreserveKnownWrites(discovered, cachedWrites)` (additive, dédupliquée)
+      qui réinjecte les écritures connues dans le résultat rendu. 3 tests neufs
+      `ActionsBarrierTests` (aucun CLI), discrimination CS0117 sur les 4 symboles
+      neufs + logique. `BuildInvocation` non touché → les 22 tests existants verts.
+      M2 = code seul (spec en M1) → aucune amende spec, aucun numéro consommé.
+      build 0 avertissement, tests 358/358. **LOT M TERMINÉ** (M1→M2). §7.14.4,
+      §7.14.7, Annexe D 153.)

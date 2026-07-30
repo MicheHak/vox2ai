@@ -59,6 +59,68 @@ public class ActionsBarrierTests
         Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, autorises);
     }
 
+    // ─── S5(b) : la découverte durcie refuse les écritures connues de sa cible ──
+
+    [Fact]
+    public void La_decouverte_durcie_refuse_les_ecritures_connues_de_la_cible_pas_le_serveur()
+    {
+        var s = Settings.CreateDefault();
+        s.Actions.Servers.Add(new McpServerPermissions
+        {
+            Name = "claude.ai Linear",
+            KnownTools =
+            {
+                new McpKnownTool { Name = LinearLire },
+                new McpKnownTool { Name = LinearEcrire },
+            },
+            ReadTools = { LinearLire },
+            WriteTools = { LinearEcrire },
+        });
+        s.Actions.Servers.Add(new McpServerPermissions
+        {
+            Name = "claude.ai Sentry",
+            KnownTools = { new McpKnownTool { Name = "mcp__claude_ai_Sentry__update_issue" } },
+            WriteTools = { "mcp__claude_ai_Sentry__update_issue" },   // un AUTRE serveur
+        });
+
+        // Le point de vérité : SEULES les écritures connues de la cible — jamais ses
+        // lectures, jamais les écritures d'un autre serveur.
+        var ecritures = ActionService.CachedWriteTools(s.Actions.Servers, "claude.ai Linear");
+        Assert.Equal(new[] { LinearEcrire }, ecritures.Select(t => t.Name).ToArray());
+
+        // Passées en refus nominal pendant la découverte, la barrière les retire — sans
+        // jamais refuser le serveur cible en bloc (Annexe D 93 : la panne totale du lot).
+        var plan = ClaudeCodeAgent.BuildInvocation(
+            new AgentCall("p", Array.Empty<string>(), 120,
+                KnownMcpTools: ecritures.Select(t => t.Name).ToList(),
+                DiscoveryServer: "claude.ai Linear"),
+            Releve);
+        var (autorises, refuses) = Listes(plan);
+        Assert.Contains(LinearEcrire, refuses);
+        Assert.DoesNotContain("mcp__claude_ai_Linear", refuses);
+        Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, autorises);
+    }
+
+    [Fact]
+    public void Une_redecouverte_ne_perd_pas_l_ecriture_deja_connue()
+    {
+        // Le refus nominal masque l'écriture de ToolSearch (Annexe D 95) : la découverte
+        // ne la rend plus. Sans réinjection, l'appelant l'effacerait du cache ET du droit.
+        var frais = new List<McpKnownTool> { new() { Name = LinearLire, Description = "Lister" } };
+        var connues = new List<McpKnownTool> { new() { Name = LinearEcrire, Description = "Écrire" } };
+
+        var rendus = ActionService.PreserveKnownWrites(frais, connues);
+
+        Assert.Contains(rendus, t => t.Name == LinearLire);
+        Assert.Contains(rendus, t => t.Name == LinearEcrire);   // survit à la redécouverte
+
+        // Additif et dédupliqué : une écriture déjà rendue par la découverte n'est pas
+        // doublée.
+        var sansDouble = ActionService.PreserveKnownWrites(
+            new List<McpKnownTool> { new() { Name = LinearEcrire } }, connues);
+        Assert.Single(sansDouble);
+    }
+
     // ─── Annexe D 92 : un serveur stdio sans rapport bloquait tout ───────────
 
     [Fact]
@@ -360,6 +422,33 @@ public class ActionsBarrierTests
         var lu = ClaudeCodeAgent.ReadStream(flux, Attendus());
         Assert.NotNull(lu.Blocked);
         Assert.Contains("Bash", lu.Blocked);
+    }
+
+    // ─── S5(a) : le message dépend du contrôle qui a déclenché (§7.14.7, piège 16) ──
+
+    [Fact]
+    public void La_garde_d_invocation_ne_promet_pas_l_annulation_que_le_recu_garantit()
+    {
+        // Règle 6, *a posteriori* : le flux est relu APRÈS la fin du processus, l'effet a
+        // pu avoir lieu — le message ne doit plus dire « annulée ».
+        var apposteriori = Flux(Init, Usage("t1", LinearAutre, "{}"), Retour("t1", echec: false), Fin);
+        var invocation = ClaudeCodeAgent.ReadStream(apposteriori, Attendus(LinearLire));
+        Assert.NotNull(invocation.Blocked);
+        Assert.Equal(ClaudeCodeAgent.BlockOrigin.Invocation, invocation.BlockedBy);
+
+        // Règle 5, préventif : le reçu `init` agit AVANT le premier jeton — « annulée »
+        // reste vrai.
+        var recu = Flux("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Fin);
+        var receipt = ClaudeCodeAgent.ReadStream(recu, Attendus());
+        Assert.NotNull(receipt.Blocked);
+        Assert.Equal(ClaudeCodeAgent.BlockOrigin.Receipt, receipt.BlockedBy);
+
+        // Les deux libellés rendus à l'utilisateur DIVERGENT — c'est tout l'objet de S5.
+        var msgInvocation = ClaudeCodeAgent.BlockedMessage(invocation.BlockedBy);
+        var msgReceipt = ClaudeCodeAgent.BlockedMessage(receipt.BlockedBy);
+        Assert.Contains("a pu avoir lieu", msgInvocation);
+        Assert.DoesNotContain("annulée", msgInvocation);
+        Assert.Contains("annulée", msgReceipt);
     }
 
     // ─── §7.14.8 : le modèle est LE facteur de latence ──────────────────────

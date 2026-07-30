@@ -412,8 +412,10 @@ public sealed class ClaudeCodeAgent
             if (parsed.Blocked is not null)
             {
                 _log.Warn($"Actions : appel ABANDONNÉ — {parsed.Blocked} (§7.14.4).");
-                return AgentRunResult.Fail(AgentStatus.Blocked,
-                    "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.");
+                // §7.14.7, piège 16 : le libellé dépend du contrôle qui a déclenché — la
+                // garde d'invocation (règle 6) est *a posteriori*, elle ne peut pas
+                // promettre l'annulation que le reçu `init` (règle 5), lui, garantit.
+                return AgentRunResult.Fail(AgentStatus.Blocked, BlockedMessage(parsed.BlockedBy));
             }
 
             if (parsed.Text.Length > 0)
@@ -547,11 +549,35 @@ public sealed class ClaudeCodeAgent
         return new AgentInvocation(args, expected, allowed.Count, deniedServers.Count, deniedTools.Count);
     }
 
+    /// <summary>Lequel des deux contrôles du §7.14.4 a abandonné l'appel — le message rendu
+    /// à l'utilisateur en dépend (§7.14.7, piège 16, Annexe D 153). Le reçu `init` (règle 5)
+    /// agit AVANT le premier jeton : « annulée » reste vrai. La garde d'invocation (règle 6)
+    /// relit le flux APRÈS la fin du processus : *a posteriori*, l'effet est potentiellement
+    /// acquis.</summary>
+    public enum BlockOrigin { None, Receipt, Invocation }
+
     /// <summary>Ce qu'un flux `stream-json` a produit. PUBLIC parce que testable : ce
     /// parseur porte desormais le verdict de succes ou d'echec d'une operation reelle
-    /// (§7.14.9), et la garde d'invocation (§7.14.4, regle 6).</summary>
+    /// (§7.14.9), et la garde d'invocation (§7.14.4, regle 6). <see cref="BlockedBy"/> dit
+    /// LEQUEL des deux contrôles a abandonné, quand <see cref="Blocked"/> est renseigné.</summary>
     public sealed record StreamResult(
-        string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls);
+        string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls,
+        BlockOrigin BlockedBy = BlockOrigin.None);
+
+    /// <summary>§7.14.4 règles 5/6, §7.14.7 piège 16 — le message d'abandon rendu à
+    /// l'utilisateur dépend du contrôle qui a déclenché. Le reçu `init` (règle 5, préventif)
+    /// garde « annulée » : il agit avant le premier jeton, rien n'a eu lieu. La garde
+    /// d'invocation (règle 6, *a posteriori*) relit le flux après la fin du processus :
+    /// l'effet est potentiellement acquis, et le message le DIT plutôt que d'affirmer une
+    /// annulation qu'on n'a pas obtenue (Annexe D 103, prise en défaut sur son propre
+    /// terrain — Annexe D 153). Le nom de l'outil, lui, ne part qu'au journal (§13).
+    /// Fonction pure : testée sans CLI.</summary>
+    internal static string BlockedMessage(BlockOrigin origin) => origin switch
+    {
+        BlockOrigin.Invocation =>
+            "Un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu.",
+        _ => "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.",
+    };
 
     /// <summary>
     /// Deux contrôles en une passe (§7.14.4, règles 5 et 6) :
@@ -593,7 +619,8 @@ public sealed class ClaudeCodeAgent
                 var unexpected = VerifyReceipt(root, expected);
                 if (unexpected is not null)
                     return new StreamResult("", 0,
-                        $"le reçu init exposait « {unexpected} »", Array.Empty<AgentToolCall>());
+                        $"le reçu init exposait « {unexpected} »", Array.Empty<AgentToolCall>(),
+                        BlockOrigin.Receipt);
             }
             else if (type == "assistant")
             {
@@ -606,7 +633,7 @@ public sealed class ClaudeCodeAgent
                     if (!expected.Contains(call.Name))
                         return new StreamResult("", 0,
                             $"l'agent a appelé « {call.Name} », hors de l'allowlist du tour",
-                            Array.Empty<AgentToolCall>());
+                            Array.Empty<AgentToolCall>(), BlockOrigin.Invocation);
                     if (id is not null) parId[id] = calls.Count;
                     calls.Add(call);
                 }

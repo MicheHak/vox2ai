@@ -179,6 +179,51 @@ public sealed class ActionService
     private const string ProposalSchema =
         """{"type":"object","properties":{"resume":{"type":"string"},"outil":{"type":["string","null"]},"cible":{"type":["string","null"]},"arguments":{"type":["object","null"]}},"required":["resume","outil","cible","arguments"],"additionalProperties":false}""";
 
+    /// <summary>
+    /// §7.14.4 règle 2 bis, S5(b) — les outils d'ÉCRITURE déjà connus (dans le cache) du
+    /// serveur que l'on s'apprête à REdécouvrir. UN seul point de vérité, deux usages :
+    ///
+    /// 1. leurs NOMS sont refusés nommément MÊME pendant la découverte (via
+    ///    <see cref="AgentCall.KnownMcpTools"/> → <c>--disallowedTools</c>) : un
+    ///    `permissions.allow` personnel ne peut alors pas faire exécuter une écriture du
+    ///    serveur cible sous couvert de découverte (Annexe D 94/95) ;
+    /// 2. comme le refus nominal fait DISPARAÎTRE l'outil de <c>ToolSearch</c> (Annexe D 95),
+    ///    la découverte ne les rendra plus — or l'appelant remplace le cache par ce qu'elle
+    ///    rend et élague les droits sur les noms rendus. On les réinjecte donc
+    ///    (<see cref="PreserveKnownWrites"/>), sinon une redécouverte EFFACERAIT le droit
+    ///    d'écriture accordé : le durcissement fermerait un trou en rouvrant celui d'Annexe
+    ///    D 93 (la panne totale du lot).
+    ///
+    /// Le serveur cible lui-même n'est JAMAIS refusé en bloc (Annexe D 93) — c'est
+    /// <see cref="AgentCall.DiscoveryServer"/> qui l'exempte, seuls ses outils d'écriture
+    /// connus sont refusés. Le trou résiduel — une écriture pas encore en cache — est
+    /// structurel (§7.14.4). Fonction pure : testée sans CLI.
+    /// </summary>
+    internal static List<McpKnownTool> CachedWriteTools(
+        IReadOnlyList<McpServerPermissions> servers, string server)
+        => servers
+            .Where(s => string.Equals(s.Name, server, StringComparison.Ordinal))
+            .SelectMany(s => s.KnownTools.Where(t => s.WriteTools.Contains(t.Name, StringComparer.Ordinal)))
+            .Where(t => ClaudeCodeAgent.IsAllowableMcpTool(t.Name))
+            .GroupBy(t => t.Name, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+
+    /// <summary>§S5(b) — le résultat d'une découverte, augmenté des écritures connues que le
+    /// refus nominal a masquées (Annexe D 95). Additif et dédupliqué par nom : ce que la
+    /// découverte a réellement rendu prime, on n'ajoute que les écritures absentes. Sans ça,
+    /// l'élagage de l'appelant retirerait un droit d'écriture à chaque redécouverte. Fonction
+    /// pure : testée sans CLI.</summary>
+    internal static List<McpKnownTool> PreserveKnownWrites(
+        IReadOnlyList<McpKnownTool> discovered, IReadOnlyList<McpKnownTool> cachedWrites)
+    {
+        var merged = discovered.ToList();
+        var present = merged.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var w in cachedWrites)
+            if (present.Add(w.Name)) merged.Add(w);
+        return merged;
+    }
+
     // ------------------------------------------------------------------ découverte
 
     /// <summary>
@@ -220,12 +265,18 @@ public sealed class ActionService
         // La découverte reste sans effet de bord par la GARDE D'INVOCATION (§7.14.4,
         // règle 6) : son allowlist ne peut pas être close — c'est son objet même
         // d'apprendre les noms — donc c'est le flux qui est relu.
+        // S5(b) — durcissement : les écritures DÉJÀ connues de la cible sont refusées
+        // nommément même ici. Le serveur cible, lui, reste exempté du refus par serveur
+        // (DiscoveryServer, Annexe D 93) : on ferme un trou sans rouvrir la panne totale.
+        var knownWrites = CachedWriteTools(_settings.Current.Actions.Servers, server);
+
         var run = await _agent.RunAsync(new AgentCall(
             Prompt: prompt,
             AllowedMcpTools: Array.Empty<string>(),
             TimeoutSeconds: _settings.Current.Actions.TimeoutSeconds,
             Model: _settings.Current.Actions.Model,
             Effort: _settings.Current.Actions.Effort,
+            KnownMcpTools: knownWrites.Select(t => t.Name).ToList(),
             DiscoveryServer: server), ct).ConfigureAwait(false);
 
         if (!run.IsOk)
@@ -258,8 +309,12 @@ public sealed class ActionService
             tools.Add(new McpKnownTool { Name = name, Description = description });
         }
 
-        _log.Info($"Actions : découverte terminée pour « {server} » — {tools.Count} outil(s).");
-        return (AgentStatus.Ok, tools, null);
+        // S5(b) — les écritures connues, masquées de ToolSearch par leur refus nominal,
+        // sont réinjectées : sinon l'appelant, qui remplace le cache par ce résultat et
+        // élague les droits sur les noms rendus, effacerait le droit d'écriture accordé.
+        var rendus = PreserveKnownWrites(tools, knownWrites);
+        _log.Info($"Actions : découverte terminée pour « {server} » — {rendus.Count} outil(s).");
+        return (AgentStatus.Ok, rendus, null);
     }
 
     // ------------------------------------------------------------------ appel 1
