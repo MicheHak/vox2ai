@@ -1,0 +1,504 @@
+<Window x:Class="VoxLocal.UI.FavoritesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
+        xmlns:ui="clr-namespace:VoxLocal.UI"
+        Title="VoxLocal — Favoris"
+        Width="1280" Height="800"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        FontFamily="{StaticResource Glass.Font}"
+        FontSize="{StaticResource Glass.Size.Body}">
+    <!-- §7.17.3 — LE PLATEAU, d'après la maquette « Notes Board ».
+
+         PAS d'`AllowsTransparency`, et c'est un retour en arrière assumé : il transforme
+         la fenêtre en fenêtre À COUCHES, et sur la machine de test cette composition
+         donnait un VOILE BLANC sur tout l'écran — invisible dans une capture GDI, donc
+         indétectable autrement qu'en le regardant. Le fond passe donc par le backdrop DWM
+         (§7.10.7) : le bureau reste visible, flouté, sans fenêtre à couches. Si DWM refuse
+         (Windows 10, RDP, transparence coupée), repli sur le dégradé opaque de la maquette
+         — règle 11.7, le mode dégradé doit rester beau.
+
+         La fenêtre PEUT prendre le focus, contrairement au badge et aux bulles (§7.2,
+         §7.9.3) : une barre de recherche sans focus clavier n'en est pas une. Elle l'obtient
+         par la ruse du §8.6 (`ClaimForeground`), sans quoi un geste venu d'un hook global
+         n'a pas le droit au premier plan. -->
+    <Window.Resources>
+
+        <ui:FavoriteAccentConverter x:Key="Accent" />
+        <BooleanToVisibilityConverter x:Key="Visible" />
+
+        <!-- ─── Champ de recherche (la pilule de la maquette) ─────────────────── -->
+        <Style x:Key="Board.Search" TargetType="TextBox">
+            <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#E7E9EE" />
+            <Setter Property="CaretBrush" Value="#E7E9EE" />
+            <Setter Property="SelectionBrush" Value="#7C5CFF" />
+            <Setter Property="SelectionOpacity" Value="0.45" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0,0,6,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                      Margin="{TemplateBinding Padding}"
+                                      VerticalAlignment="Center"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Disabled" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ─── Bouton d'en-tête / de pied ────────────────────────────────────── -->
+        <Style x:Key="Board.Button" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="#E7E9EE" />
+            <Setter Property="Padding" Value="13,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <glass:SquircleBorder x:Name="Surface" CornerRadius="11"
+                                              Padding="{TemplateBinding Padding}"
+                                              Background="#12FFFFFF"
+                                              BorderBrush="#1CFFFFFF" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#24FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#33FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ─── Bouton rond posé SUR une carte claire ─────────────────────────── -->
+        <Style x:Key="Board.CardIcon" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Foreground" Value="#8015171C" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <glass:SquircleBorder x:Name="Surface" CornerRadius="999"
+                                              Background="#57FFFFFF"
+                                              BorderBrush="#8CFFFFFF" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#B8FFFFFF" />
+                                <Setter Property="Foreground" Value="#15171C" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Board.CardIcon.Danger" TargetType="Button" BasedOn="{StaticResource Board.CardIcon}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <glass:SquircleBorder x:Name="Surface" CornerRadius="999"
+                                              Background="#57FFFFFF"
+                                              BorderBrush="#8CFFFFFF" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#33FF5A5A" />
+                                <Setter Property="Foreground" Value="#B3261E" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ─── UNE CASE DU PLATEAU ───────────────────────────────────────────────
+             Vide, c'est un rectangle en pointillés — une place où déposer (maquette).
+             Occupée, c'est une carte de verre CLAIR (§7.10.11), lisible sur n'importe
+             quel fond. Le halo coloré est une ombre portée de la teinte de la carte : un
+             seul effet, accéléré, et rien qui tourne au repos (§7.11.3).
+             Le survol passe par un Trigger de DataTemplate, jamais par une animation : dans
+             un template les Freezable sont figés (§7.10.5). -->
+        <DataTemplate x:Key="Board.SlotTemplate">
+            <Grid x:Name="Slot" Height="158" Margin="{Binding SlotMargin}" Background="Transparent">
+
+                <!-- L'ANNEAU de la maquette : le halo coloré qui s'allume sous la case
+                     qu'on survole en glissant (`ringOpacity`). Là-bas c'est un dégradé
+                     conique en rotation ; ici un dégradé fixe aux mêmes cinq teintes,
+                     posé en trait et doublé d'une lueur — rien ne tourne au repos
+                     (§7.11.3), et il n'existe que pendant le geste. -->
+                <Rectangle x:Name="Ring" RadiusX="27" RadiusY="27" Margin="-5"
+                           IsHitTestVisible="False" StrokeThickness="2"
+                           Opacity="{Binding RingOpacity}">
+                    <Rectangle.Stroke>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#7C5CFF" Offset="0" />
+                            <GradientStop Color="#2EA6FF" Offset="0.28" />
+                            <GradientStop Color="#2FD9A0" Offset="0.52" />
+                            <GradientStop Color="#FFB03D" Offset="0.76" />
+                            <GradientStop Color="#F0447A" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Stroke>
+                    <Rectangle.Effect>
+                        <DropShadowEffect ShadowDepth="0" BlurRadius="22" Opacity="0.85"
+                                          Color="#7C5CFF" RenderingBias="Performance" />
+                    </Rectangle.Effect>
+                </Rectangle>
+
+                <!-- Case vide. Un `Rectangle` et non un SquircleBorder : lui seul sait
+                     faire un trait POINTILLÉ, et c'est le pointillé qui dit « place
+                     libre » dans la maquette. Son opacité SUIT le geste : discrète au
+                     repos, franche dès qu'un glisser commence. -->
+                <Grid Visibility="{Binding IsEmpty, Converter={StaticResource Visible}}">
+                    <Rectangle RadiusX="24" RadiusY="24" Fill="#0AFFFFFF"
+                               Stroke="#40FFFFFF" StrokeThickness="1.5"
+                               StrokeDashArray="5 4"
+                               Opacity="{Binding EmptyOpacity}" />
+                    <TextBlock x:Name="EmptyHint" Text="Déposer ici"
+                               Opacity="{Binding HintOpacity}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11.5" Foreground="#8CE7E9EE" />
+                </Grid>
+
+                <!-- Case occupée -->
+                <glass:SquircleBorder x:Name="Card" CornerRadius="24" Padding="0"
+                                      Visibility="{Binding IsFilled, Converter={StaticResource Visible}}"
+                                      Opacity="{Binding CardOpacity}"
+                                      BorderBrush="#CCFFFFFF" BorderThickness="1">
+                    <glass:SquircleBorder.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FAFFFFFF" Offset="0" />
+                            <GradientStop Color="#F2F1F5FB" Offset="0.46" />
+                            <GradientStop Color="#EBD3DCEB" Offset="1" />
+                        </LinearGradientBrush>
+                    </glass:SquircleBorder.Background>
+                    <glass:SquircleBorder.Effect>
+                        <DropShadowEffect ShadowDepth="7" BlurRadius="30" Opacity="0.3"
+                                          RenderingBias="Performance"
+                                          Color="{Binding Entry.Id, Converter={StaticResource Accent}, ConverterParameter=color}" />
+                    </glass:SquircleBorder.Effect>
+                    <Grid>
+                        <Grid Margin="15,13">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Grid.Column="0" Width="7" Height="7" Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         Fill="{Binding Entry.Id, Converter={StaticResource Accent}}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Entry.CardTitle}"
+                                           FontSize="12.5" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" Foreground="#15171C" />
+                                <TextBlock Grid.Column="2" Text="{Binding Entry.Uses}" Margin="8,0,0,0"
+                                           FontSize="10" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="#6615171C" />
+                            </Grid>
+
+                            <TextBlock Grid.Row="1" Text="{Binding Entry.CardBody}" Margin="0,8,0,0"
+                                       MaxHeight="72" TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="12.5" LineHeight="18"
+                                       LineStackingStrategy="BlockLineHeight"
+                                       Foreground="#B815171C" />
+
+                            <Grid Grid.Row="2" Margin="0,8,0,0">
+                                <glass:SquircleBorder CornerRadius="999" Padding="8,3"
+                                                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                      Background="#6BFFFFFF" BorderBrush="#99FFFFFF"
+                                                      BorderThickness="1">
+                                    <TextBlock Text="{Binding Entry.Tag}" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="#8C15171C" />
+                                </glass:SquircleBorder>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="⧉" Style="{StaticResource Board.CardIcon}"
+                                            Tag="{Binding Entry.Id}" ToolTip="Copier dans le presse-papiers"
+                                            Click="OnCopyClick" />
+                                    <Button Content="✕" Style="{StaticResource Board.CardIcon.Danger}"
+                                            Margin="6,0,0,0" Tag="{Binding Entry.Id}"
+                                            ToolTip="Retirer des favoris" Click="OnUnpinClick" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+
+                        <!-- Brillance de la maquette, posée FIXE : vingt balayages en
+                             boucle coûteraient le prix que le §7.11.3 refuse de payer. -->
+                        <Rectangle IsHitTestVisible="False" RadiusX="23" RadiusY="23">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#00FFFFFF" Offset="0" />
+                                    <GradientStop Color="#2EFFFFFF" Offset="0.34" />
+                                    <GradientStop Color="#00FFFFFF" Offset="0.62" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
+                        <!-- `0 1px 0 rgba(255,255,255,.9) inset` : la tranche du verre. -->
+                        <Rectangle Height="1" VerticalAlignment="Top" Margin="18,1,18,0"
+                                   IsHitTestVisible="False" Fill="#D9FFFFFF" />
+                    </Grid>
+                </glass:SquircleBorder>
+            </Grid>
+            <DataTemplate.Triggers>
+                <!-- Survol SIMPLE (hors glisser) : la carte se soulève de 3. -->
+                <Trigger SourceName="Slot" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Card" Property="Margin" Value="0,-3,0,3" />
+                    <Setter TargetName="Card" Property="BorderBrush" Value="#F0FFFFFF" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+    </Window.Resources>
+
+    <!-- `Background` posé en code (le dégradé radial de la maquette) : peindre le fond est
+         non négociable, cf. `OnSourceInitialized`. -->
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Les trois lueurs de la maquette, par-dessus le fond et sous tout le reste.
+             C'est ce qui empêche un aplat sombre de paraître mort. -->
+        <Grid Grid.Row="0" Grid.RowSpan="3" IsHitTestVisible="False" Panel.ZIndex="-1">
+            <Rectangle>
+                <Rectangle.Fill>
+                    <RadialGradientBrush Center="0.78,0.12" GradientOrigin="0.78,0.12"
+                                         RadiusX="0.58" RadiusY="0.48">
+                        <GradientStop Color="#217C5CFF" Offset="0" />
+                        <GradientStop Color="#007C5CFF" Offset="1" />
+                    </RadialGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Rectangle>
+                <Rectangle.Fill>
+                    <RadialGradientBrush Center="0.12,0.88" GradientOrigin="0.12,0.88"
+                                         RadiusX="0.52" RadiusY="0.44">
+                        <GradientStop Color="#172EA6FF" Offset="0" />
+                        <GradientStop Color="#002EA6FF" Offset="1" />
+                    </RadialGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Rectangle>
+                <Rectangle.Fill>
+                    <RadialGradientBrush Center="0.62,0.96" GradientOrigin="0.62,0.96"
+                                         RadiusX="0.40" RadiusY="0.34">
+                        <GradientStop Color="#0FFF7A3D" Offset="0" />
+                        <GradientStop Color="#00FF7A3D" Offset="1" />
+                    </RadialGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+        </Grid>
+
+        <!-- ═══ EN-TÊTE ═══════════════════════════════════════════════════════ -->
+        <Grid Grid.Row="0" x:Name="Header" Margin="52,30,52,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="BUREAU · VOXLOCAL" FontSize="11" FontWeight="SemiBold"
+                           Foreground="#8CFFFFFF" />
+                <TextBlock Text="Bibliothèque de favoris" FontSize="27" FontWeight="SemiBold"
+                           Margin="0,5,0,0" Foreground="#FFFFFF" />
+            </StackPanel>
+
+            <!-- Recherche -->
+            <glass:SquircleBorder Grid.Column="2" x:Name="SearchPill" CornerRadius="999"
+                                  Width="340" Height="40" Padding="15,0,10,0"
+                                  VerticalAlignment="Center" Margin="24,0,14,0"
+                                  BorderBrush="#26FFFFFF" BorderThickness="1">
+                <glass:SquircleBorder.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#1AFFFFFF" Offset="0" />
+                        <GradientStop Color="#0AFFFFFF" Offset="1" />
+                    </LinearGradientBrush>
+                </glass:SquircleBorder.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="⌕" FontSize="15" Margin="0,0,9,0"
+                               VerticalAlignment="Center" Foreground="#6BE7E9EE" />
+                    <Grid Grid.Column="1">
+                        <TextBox x:Name="SearchBox" Style="{StaticResource Board.Search}"
+                                 AutomationProperties.Name="Rechercher dans les favoris"
+                                 TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown" />
+                        <TextBlock x:Name="SearchHint" IsHitTestVisible="False"
+                                   VerticalAlignment="Center" FontSize="14"
+                                   Foreground="#6BE7E9EE" Text="Rechercher un favori…" />
+                    </Grid>
+                    <Button Grid.Column="2" x:Name="SearchClear" Content="✕"
+                            Style="{StaticResource Board.Button}" Padding="7,3"
+                            FontSize="10" Visibility="Collapsed"
+                            ToolTip="Effacer la recherche" Click="OnClearSearchClick" />
+                </Grid>
+            </glass:SquircleBorder>
+
+            <glass:SquircleBorder Grid.Column="3" CornerRadius="16" Padding="6"
+                                  VerticalAlignment="Center"
+                                  BorderBrush="#26FFFFFF" BorderThickness="1"
+                                  Background="#14FFFFFF">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="CountText" VerticalAlignment="Center"
+                               Margin="8,0,10,0" FontSize="12" Foreground="#A6E7E9EE" />
+                    <Button Content="Fermer" Style="{StaticResource Board.Button}"
+                            ToolTip="Échap" Click="OnCloseClick" />
+                </StackPanel>
+            </glass:SquircleBorder>
+        </Grid>
+
+        <!-- ═══ LES COULOIRS ══════════════════════════════════════════════════
+             AUCUN ListBox ici, et c'est un correctif, pas un goût : le style implicite
+             `ListBox` du dépôt (Theme.xaml) peint `Glass.Fill.Subtle` EN DUR dans son
+             template — il n'honore pas le `Background` de l'instance. En thème clair, le
+             plateau se couvrait donc d'un aplat gris, invisible dans un rendu hors écran
+             (les jetons de couleur n'y sont pas initialisés) et bien visible à l'écran.
+             Deux tours de recette. Un `ItemsControl` n'a pas de chrome, donc pas de
+             surprise. -->
+        <Grid Grid.Row="1" Margin="52,0,36,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="Board"
+                      Background="Transparent"
+                      AutomationProperties.Name="Plateau des favoris"
+                      MouseLeftButtonUp="OnCardsClick"
+                      PreviewMouseLeftButtonDown="OnCardsMouseDown"
+                      PreviewMouseMove="OnCardsMouseMove"
+                      Drop="OnSlotDrop"
+                      DragOver="OnSlotDragOver"
+                      AllowDrop="True">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <!-- Un couloir : l'étiquette à gauche, quatre cases à droite. -->
+                    <Grid Margin="0,0,0,22">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="138" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Margin="0,6,22,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="7" Height="7" Margin="0,0,8,0"
+                                         VerticalAlignment="Center" Fill="{Binding DotBrush}">
+                                    <Ellipse.Effect>
+                                        <DropShadowEffect ShadowDepth="0" BlurRadius="9" Opacity="0.85"
+                                                          Color="{Binding DotGlow}"
+                                                          RenderingBias="Performance" />
+                                    </Ellipse.Effect>
+                                </Ellipse>
+                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="#E7E9EE" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Hint}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       FontSize="11.5" LineHeight="16"
+                                       LineStackingStrategy="BlockLineHeight"
+                                       Foreground="#57E7E9EE" />
+                            <TextBlock Text="{Binding Count}" Margin="0,10,0,0"
+                                       FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#42E7E9EE" />
+                        </StackPanel>
+
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Slots}"
+                                      ItemTemplate="{StaticResource Board.SlotTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </ScrollViewer>
+
+            <!-- État vide : il ENSEIGNE le geste. Un plateau vide et muet passerait pour
+                 une fonction en panne. -->
+            <glass:SquircleBorder x:Name="EmptyCard" Visibility="Collapsed"
+                                  CornerRadius="24" Padding="34,28" MaxWidth="600"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Background="#D90C0E12" BorderBrush="#26FFFFFF" BorderThickness="1">
+                <TextBlock x:Name="EmptyText" TextAlignment="Center" TextWrapping="Wrap"
+                           FontSize="13.5" LineHeight="21"
+                           LineStackingStrategy="BlockLineHeight" Foreground="#D9E7E9EE" />
+            </glass:SquircleBorder>
+        </Grid>
+
+        <!-- ═══ PIED ══════════════════════════════════════════════════════════ -->
+        <Grid Grid.Row="2" Height="42" Background="#40000000">
+            <Rectangle Height="1" VerticalAlignment="Top" Fill="#14FFFFFF" />
+            <TextBlock Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       FontSize="11.5" Foreground="#8CE7E9EE"
+                       Text="Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer" />
+            <Button x:Name="PinClipboardButton" Content="★  Épingler le presse-papiers"
+                    Style="{StaticResource Board.Button}" Padding="12,5"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
+                    ToolTip="Ajouter le texte actuellement copié à vos favoris"
+                    Click="OnPinClipboardClick" />
+        </Grid>
+
+        <!-- ═══ LA CARTE FANTÔME ══════════════════════════════════════════════
+             WPF ne dessine RIEN pendant un `DoDragDrop` : il ne change que le curseur.
+             Sans ce calque, on glisse une carte invisible — le geste n'a plus de sujet.
+             Un simple Canvas hors flux : le fantôme est un `VisualBrush` de la carte
+             saisie, donc son portrait exact, sans la recomposer. -->
+        <Canvas x:Name="GhostLayer" Grid.Row="0" Grid.RowSpan="3"
+                IsHitTestVisible="False" Panel.ZIndex="10">
+            <Rectangle x:Name="Ghost" Visibility="Collapsed"
+                       RadiusX="24" RadiusY="24" Opacity="0.92">
+                <Rectangle.RenderTransform>
+                    <RotateTransform x:Name="GhostTilt" Angle="-2.5" CenterX="149" CenterY="79" />
+                </Rectangle.RenderTransform>
+                <Rectangle.Effect>
+                    <DropShadowEffect ShadowDepth="14" BlurRadius="34" Opacity="0.7"
+                                      Color="#000000" RenderingBias="Performance" />
+                </Rectangle.Effect>
+            </Rectangle>
+        </Canvas>
+
+        <!-- ═══ ACCUSÉ DE RÉCEPTION ═══════════════════════════════════════════ -->
+        <glass:SquircleBorder x:Name="Toast" Grid.Row="1" Visibility="Collapsed"
+                              CornerRadius="999" Padding="17,8"
+                              HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                              Margin="0,0,0,22" IsHitTestVisible="False"
+                              Background="#EB12141A">
+            <glass:SquircleBorder.Effect>
+                <DropShadowEffect ShadowDepth="8" BlurRadius="26" Opacity="0.6" Color="#000000"
+                                  RenderingBias="Performance" />
+            </glass:SquircleBorder.Effect>
+            <TextBlock x:Name="ToastText" FontSize="12.5" FontWeight="Medium" Foreground="#FFFFFF" />
+        </glass:SquircleBorder>
+    </Grid>
+</Window>

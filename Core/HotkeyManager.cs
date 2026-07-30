@@ -82,6 +82,11 @@ public sealed class HotkeyManager : IDisposable
     /// sur un pavé tactile de précision.</summary>
     public event Action<int>? WheelNotched;
 
+    /// <summary>Double-appui sur Ctrl capté par <see cref="CtrlTapHook"/> (§7.17.1), sur le
+    /// thread UI. Passe par cette fenêtre message-only comme les trois autres signaux de
+    /// hook : c'est le seul HWND « système » de l'application.</summary>
+    public event Action? CtrlTapped;
+
     /// <summary>Reprise du système après veille (§5.1.8), sur le thread UI.</summary>
     public event EventHandler? SystemResumed;
 
@@ -185,6 +190,11 @@ public sealed class HotkeyManager : IDisposable
         {
             handled = true;
             WheelNotched?.Invoke(wParam.ToInt32());
+        }
+        else if (msg == Win32.WM_APP_CTRLTAP)
+        {
+            handled = true;
+            CtrlTapped?.Invoke();
         }
         else if (msg == Win32.WM_POWERBROADCAST)
         {

@@ -8,7 +8,8 @@ Où chercher le reste :
 
 - **Détail d'une fonctionnalité** : SPEC `§x.y` + `docs/PLAN-*.md` / `docs/LOT*-JOURNAL.md`. ⚠ `PLAN-19` : décision D1 **caduque** (lire l'encadré de tête) ; `PLAN-LOT14` : **déjà livré**, ne pas re-suivre.
 - **Reste à faire** : `docs/TODO.md`. ⚠ **Auto-update HORS SERVICE** (dépôt privé → 404 muet, §12.5) — seul point bloquant, voir `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`.
-- **Campagne d'audit en cours** : `harness/CLAUDE.md`.
+- **Campagne d'audit en cours** : `harness/CLAUDE.md` ; le moteur de la boucle
+  autonome (générique, portable sur un autre projet) : `harness/README.md`.
 - **Confidentialité** : seule la **transcription** est 100 % locale ; trois options réseau, désactivées par défaut (MAJ §12.5, retouche IA §7.12/§7.13, correction auto §7.15) — toujours du texte déjà transcrit, jamais l'audio.
 - **Version** : `<Version>` du csproj fait foi ; bumper de pair avec `installer/VoxLocal.iss` et `scripts/build-velopack.ps1` (BOM UTF-8 !).
 
@@ -83,7 +84,11 @@ Build et système :
 - Modèle résolu **par motif, y compris le nom du dossier** ; micro par défaut = rôle **`Console`**, pas `Communications`.
 - VAD : blocs de 512 exactement, dernier complété de zéros avant `Flush()` ; jamais `_capture.Stop()` depuis le thread audio (interblocage WASAPI).
 - `File.Replace` échoue si la destination n'existe pas → `File.Move` à la première écriture.
-- Hooks : référence forte au délégué, `CallNextHookEx` systématique, uniquement `PostMessage` dans le callback ; `WheelHook` voit **chaque** mouvement de souris → test le moins cher en premier (§7.16).
+- Hooks : référence forte au délégué, `CallNextHookEx` systématique, uniquement `PostMessage` dans le callback ; `WheelHook` voit **chaque** mouvement de souris → test le moins cher en premier (§7.16). `CtrlTapHook` (§7.17) ne **consomme jamais** — avaler Ctrl casserait Ctrl+C partout.
+- Fenêtre activable qui se ferme sur `Deactivated` : `Close()` désactive → drapeau `_closing` obligatoire, sinon `InvalidOperationException` à chaque fermeture (§7.17.6).
+- Le style implicite **`ListBox`** de `Theme.xaml` peint `Glass.Fill.Subtle` **en dur** (pas de `TemplateBinding Background`) : poser `Background="Transparent"` sur l'instance ne sert à rien. Sur une surface sombre, ça donne un aplat gris (§7.17.3).
+- Un **rendu hors écran** (`RenderTargetBitmap`) sans `GlassTheme.Initialize()` ne prouve rien : tous les `DynamicResource` y sont vides, donc les fonds à jetons n'apparaissent pas.
+- Fenêtre ouverte par un **hook global** : `Show()`+`Activate()` ne donnent PAS le premier plan (Windows l'accorde au processus ayant reçu la dernière entrée). Sans entrée synthétique préalable (ruse du §8.6), la fenêtre s'affiche **sans focus clavier** et Échap ne la ferme pas — invisible en test de fumée (§7.17.6, piège 6).
 - Injection : cible réactivée si elle a perdu le premier plan ; injection **toujours** effectuée même si le presse-papiers contenait du non-texte.
 
 Produit — la justification est au § cité, ne pas « simplifier » sans le lire :

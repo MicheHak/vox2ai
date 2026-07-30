@@ -47,6 +47,9 @@ public partial class SettingsWindow : Window
     private readonly AiRewriteService _ai;
     private readonly ActionService _actions;          // §7.14, lot 19
     private readonly AiPowerController _power;        // §7.16, lot 22
+    /// <summary>§7.17 — nullable : les tests de fumée construisent la fenêtre sans stock de
+    /// favoris, et la section n'a alors qu'un interrupteur à afficher.</summary>
+    private readonly FavoritesService? _favorites;
 
     /// <summary>Reste de molette du pas-à-pas de puissance, et horodatage du dernier
     /// événement — un pavé tactile envoie des deltas partiels (§7.16.4).</summary>
@@ -81,7 +84,8 @@ public partial class SettingsWindow : Window
         AiRewriteService ai,
         ActionService actions,
         AiPowerController power,
-        Action hotkeyChanged)
+        Action hotkeyChanged,
+        FavoritesService? favorites = null)
     {
         InitializeComponent();
         _log = log;
@@ -99,6 +103,7 @@ public partial class SettingsWindow : Window
         _ai = ai;
         _actions = actions;
         _power = power;
+        _favorites = favorites;
         _hotkeyChanged = hotkeyChanged;
 
         // §7.16.7 : la molette d'une bulle ou du badge peut déplacer le cran pendant que
@@ -191,6 +196,10 @@ public partial class SettingsWindow : Window
 
             PreserveClipboardBox.IsChecked = s.Behavior.PreserveClipboard;
             HistoryMaxText.Text = s.History.MaxEntries.ToString(CultureInfo.CurrentCulture);
+
+            // §7.17 : palette des favoris
+            FavoritesPaletteBox.IsChecked = s.Favorites.PaletteEnabled;
+            RefreshFavoritesCount();
             RefreshModelInfo();
 
             // Lot 16 (§3) : mode de post-traitement
@@ -767,6 +776,27 @@ public partial class SettingsWindow : Window
         if (_initializing) return;
         _settings.Current.Behavior.PreserveClipboard = PreserveClipboardBox.IsChecked == true;
         Save();
+    }
+
+    /// <summary>§7.17.5 : l'interrupteur du geste. Rien d'autre à faire que sauver — le
+    /// hook relit le réglage à chaque frappe, décocher le coupe donc immédiatement, sans
+    /// désinstallation ni redémarrage.</summary>
+    private void OnFavoritesPaletteChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _settings.Current.Favorites.PaletteEnabled = FavoritesPaletteBox.IsChecked == true;
+        Save();
+    }
+
+    private void RefreshFavoritesCount()
+    {
+        int count = _favorites?.Count ?? 0;
+        FavoritesCountText.Text = count switch
+        {
+            0 => "Aucun message épinglé pour l'instant — le bouton ★ d'une bulle de note en ajoute un.",
+            1 => "1 message épinglé.",
+            _ => $"{count.ToString(CultureInfo.CurrentCulture)} messages épinglés.",
+        };
     }
 
     private void OnHistoryMaxStep(object sender, RoutedEventArgs e)

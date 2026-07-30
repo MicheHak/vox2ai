@@ -63,6 +63,24 @@ internal static class Win32
     /// <summary>Message applicatif posté par le hook vers la fenêtre message-only.</summary>
     internal const int WM_APP_ESCAPE = 0x8001;   // WM_APP + 1
 
+    // ─── Double-appui sur Ctrl — palette de favoris (§7.17.1) ────────────────
+    // Le relâchement et les variantes SYSTÈME sont indispensables ici, là où le hook
+    // d'Échap n'a jamais eu besoin que du WM_KEYDOWN : c'est le RELÂCHEMENT qui fait le
+    // tapotement, et AltGr (Ctrl gauche + Alt droit sur un clavier français) passe par
+    // les messages système.
+
+    internal const int WM_KEYUP_MSG = 0x0101;
+    internal const int WM_SYSKEYDOWN_MSG = 0x0104;
+    internal const int WM_SYSKEYUP_MSG = 0x0105;
+
+    /// <summary>Un hook bas niveau rapporte le CÔTÉ de la touche, jamais le
+    /// <see cref="VK_CONTROL"/> générique.</summary>
+    internal const int VK_LCONTROL = 0xA2;
+    internal const int VK_RCONTROL = 0xA3;
+
+    /// <summary>Message applicatif posté par le hook Ctrl vers la fenêtre message-only.</summary>
+    internal const int WM_APP_CTRLTAP = 0x8003;   // WM_APP + 3
+
     internal delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -174,6 +192,13 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    /// <summary>§7.17.3 : poser le plateau sur l'écran QUI PORTE LE CURSEUR, en pixels
+    /// physiques. Les <c>Left</c>/<c>Top</c> de WPF sont en unités indépendantes du
+    /// périphérique, donc faux dès que deux écrans n'ont pas la même mise à l'échelle —
+    /// ici on travaille dans les coordonnées d'`EnumDisplayMonitors`, sans conversion.</summary>
+    [DllImport("user32.dll")]
+    internal static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
 
     internal const int SW_RESTORE = 9;
 

@@ -313,6 +313,8 @@ VoxLocal/
 │   ├── TextInjector.cs          // presse-papiers + SendInput
 │   ├── HotkeyManager.cs         // RegisterHotKey + boucle de messages
 │   ├── EscapeHook.cs            // WH_KEYBOARD_LL temporaire
+│   ├── CtrlTap.cs               // double-appui sur Ctrl : la décision, PURE (§7.17.1)
+│   ├── CtrlTapHook.cs           // WH_KEYBOARD_LL permanent, ne consomme rien (§7.17.1)
 │   ├── PowerMonitor.cs          // reprise après veille
 │   ├── FocusProbe.cs            // UIA : y a-t-il un champ de saisie ? (§7.9.2)
 │   ├── SelectionCapture.cs      // Ctrl+C simulé + sentinelle de séquence (§7.13.3)
@@ -320,10 +322,12 @@ VoxLocal/
 ├── Models/
 │   ├── Settings.cs
 │   ├── AudioDeviceInfo.cs
-│   └── HistoryEntry.cs
+│   ├── HistoryEntry.cs
+│   └── FavoriteEntry.cs         // un message épinglé (§7.17.2)
 ├── Services/
 │   ├── SettingsService.cs       // persistance JSON atomique
 │   ├── HistoryService.cs
+│   ├── FavoritesService.cs      // favorites.json + classement/recherche PURS (§7.17.2)
 │   ├── ModelDownloader.cs       // secours uniquement
 │   └── Logger.cs
 ├── UI/
@@ -333,6 +337,8 @@ VoxLocal/
 │   ├── NoteBubbleWindow.Edit.cs     // partial : édition directe (§7.9.3)
 │   ├── NoteBubbleWindow.Reveal.cs   // partial : actions au survol (§7.9.7)
 │   ├── NoteBubbleManager.cs     // empilement, plafond, reflux (§7.9.6)
+│   ├── FavoritesWindow.xaml     // le plateau : plein écran, sans fond (§7.17.3)
+│   ├── FavoriteAccent.cs        // teinte d'une carte, hachage STABLE (§7.17.3)
 │   ├── SettingsWindow.xaml
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
 │   ├── SettingsWindow.Actions.cs    // partial : actions dictées (§7.14, §9.9)
@@ -3661,6 +3667,288 @@ un redémarrage.
 
 ---
 
+### 7.17 Palette de favoris au double-appui sur Ctrl (lot 23)
+
+Une bulle de note (§7.9) meurt avec sa session : on l'insère, on la copie, on la ferme, et
+son texte finit dans l'historique (§10.2) — un tampon tournant que « Effacer l'historique »
+vide. Or certaines formules servent **tous les jours** : une signature, une relance, une
+réponse type, un bloc de code. Les redicter à chaque fois est un travail que la machine
+devrait faire.
+
+Le lot 23 leur donne un endroit : on **épingle** un texte d'un clic sur ★, et **deux appuis
+brefs sur Contrôle** rappellent, depuis n'importe quelle application, une grille de tout ce
+qui a été épinglé — cherchable, et où un clic **insère** dans la fenêtre qu'on venait de
+quitter.
+
+#### 7.17.1 Le geste : pourquoi un DOUBLE-appui, et pourquoi un hook
+
+`RegisterHotKey` ne sait pas enregistrer un raccourci qui n'est **qu'un modificateur** :
+Windows n'émet de `WM_HOTKEY` que pour une combinaison modificateur + touche. Le §6.2 ne
+peut donc rien pour ce geste — il vient d'un **hook clavier bas niveau** (`WH_KEYBOARD_LL`,
+`CtrlTapHook`), le troisième du projet après celui d'Échap (§6.6) et celui de la molette
+(§7.16.4).
+
+**Ce hook ne consomme RIEN, jamais.** C'est la différence essentielle avec `WheelHook`, qui
+avale délibérément la molette pendant un réglage : ici, avaler quoi que ce soit reviendrait
+à casser `Ctrl+C` dans toutes les applications de la machine. `CallNextHookEx` est appelé
+sur tous les chemins, et le Ctrl part intact vers l'application dessous, où il ne fait rien
+de son côté. C'est ce qui rend le geste **sans effet de bord**.
+
+**Un appui SIMPLE est exclu**, et ce n'est pas de la prudence de principe : Ctrl relâché
+seul arrive à longueur de journée — un `Ctrl+C` abandonné, un Ctrl tenu pour un clic, un
+raccourci commencé puis annulé. Une palette qui s'ouvrirait là-dessus serait insupportable
+au bout de dix minutes.
+
+La décision est une **fonction pure**, `CtrlTap.Feed` (même règle que `WheelNotch`, §7.16.4)
+— un tapotement est un appui **relâché en moins de 250 ms sans qu'aucune autre touche ne
+soit tombée entre-temps**, et deux tapotements comptent s'ils sont séparés de **400 ms au
+plus**. Chacune de ces trois conditions écarte un faux positif réel, et chacune a son test :
+
+| Ce qui passe | Ce qui ne passe pas | Pourquoi |
+|---|---|---|
+| Ctrl, Ctrl (bref, bref) | Ctrl seul | l'appui simple est le bruit de fond du clavier |
+| Ctrl gauche puis Ctrl droit | Ctrl tenu 1 s ×2 | sélection multiple à la souris — le hook ne voit pas les clics, seule la durée tranche |
+| — | Ctrl+C, Ctrl+C | une autre touche est tombée entre les deux |
+| — | AltGr, AltGr | sur clavier français, AltGr = Ctrl gauche synthétique + **Alt droit**, qui salit l'appui |
+
+**Limite assumée** : le hook ne voit pas la souris. « Ctrl enfoncé, clic, relâché » deux
+fois en moins de 400 ms est indiscernable d'un double tapotement. Le cas est rare (une
+sélection multiple garde Ctrl **enfoncé**, ce que la durée écarte déjà), la conséquence est
+une fenêtre qu'Échap referme, et l'interrupteur du §7.17.5 reste la porte de sortie.
+
+#### 7.17.2 Le stock : `favorites.json`, distinct de l'historique
+
+Les messages épinglés vivent dans `%APPDATA%\VoxLocal\favorites.json`, **pas** dans
+`history.json` et **pas** dans `settings.json`. Trois durées de vie différentes :
+
+- l'**historique** est un tampon tournant (`History.MaxEntries`, 25 à 1 000) que
+  l'utilisateur vide d'un bouton (§9.5) ;
+- les **réglages** peuvent être réinitialisés sans que l'utilisateur s'attende à perdre ses
+  textes ;
+- un **favori** est choisi à la main pour être réemployé : il doit survivre aux deux.
+
+Une entrée porte un identifiant stable, le texte **intégral et jamais retouché**, un titre
+dérivé, la date de création, le compteur d'usages et la date du dernier emploi. Écriture
+atomique (`.tmp` + `File.Replace`, avec le repli `File.Move` de la première écriture) ; un
+fichier illisible est mis de côté en `.bak` et le service repart vide (§13) — jamais
+d'exception au démarrage à cause d'un fichier de données. Plafond **200 entrées** : une
+palette est un lanceur, pas une archive.
+
+L'engagement du §10.2 vaut ici aussi : **seul du texte est écrit, jamais d'audio.**
+
+#### 7.17.3 Le plateau : des cartes posées sur le bureau
+
+Le plateau est une fenêtre **plein écran, sans cadre**, qui peint **entièrement son fond** :
+le dégradé radial de la maquette de référence **« Notes Board »**, plus ses trois lueurs
+colorées. Et c'est un aller-retour instructif — les deux premiers jets ont cherché à
+laisser voir le bureau, et les deux ont produit le même défaut.
+
+> **Le « film blanc », et pourquoi il a coûté deux tours de recette.** Une fenêtre WPF dont
+> personne ne peint le fond garde celui du **système : blanc**. Tant que le plateau posait
+> un voile SEMI-transparent par-dessus — fenêtre à couches (`AllowsTransparency`) au
+> premier jet, voile sombre sur backdrop DWM au second — ce blanc transparaissait, et
+> l'écran entier virait au **gris uniforme**.
+>
+> Ce qui a fait perdre les deux tours n'est pas le défaut, c'est l'**outil de diagnostic** :
+> aucune capture GDI (`BitBlt` de l'écran, `RenderTargetBitmap` du visuel) ne le montrait —
+> elles ne composent pas ce que le système compose. Seul le plateau réel, à l'écran, le
+> rendait visible. Enseignement transposable : **quand la mesure et l'œil se contredisent,
+> c'est la mesure qu'il faut changer**, pas l'œil qu'il faut convaincre.
+>
+> Conclusion tenue : le plateau ne dépend plus de ce que le système veut bien composer
+> derrière lui. Il peint son fond, comme la maquette.
+
+**C'est une GRILLE DE COULOIRS, pas une liste** — et c'est la distinction qui fait tout
+l'objet. Cinq **couloirs nommés** (étiquette, pastille de couleur, sous-titre, compteur
+`n / 4`), quatre cases chacun, exactement comme la maquette. Chaque favori porte un `slot`,
+index dans cette grille ; les cases libres sont dessinées en **pointillés**, et on **range**
+une carte en la faisant glisser sur l'une d'elles.
+
+Les noms de couloirs sont ceux de la maquette (*Écriture, Développement, Réunions, Perso,
+Brouillons*) et ce sont des **étiquettes, pas un classement** : rien dans VoxLocal ne sait
+de quoi parle un favori, et deviner produirait des rangements faux. L'utilisateur les
+remplit en y déposant ce qu'il veut. Au-delà du cinquième, les couloirs supplémentaires
+sont numérotés.
+
+> **Le plateau n'emploie AUCUN `ListBox`, et c'est un correctif.** Le style implicite
+> `ListBox` du dépôt (`Theme.xaml`) peint `Glass.Fill.Subtle` **en dur** dans son template :
+> il n'honore pas le `Background` de l'instance. En thème clair, le plateau se couvrait donc
+> d'un **aplat gris** — le « film blanc » signalé deux fois en recette. Et le piège dans le
+> piège : un rendu hors écran ne le montrait PAS, parce qu'un harnais de test ne fait pas
+> `GlassTheme.Initialize()` et que tout `DynamicResource` y reste vide. **Un rendu qui n'a
+> pas les jetons de couleur de la production ne prouve rien** — il faut les initialiser, ou
+> regarder l'application. Déposer sur une case occupée **échange** les deux cartes :
+jamais d'écrasement, jamais de décalage en cascade — on doit pouvoir défaire son geste en
+refaisant l'inverse. Le nombre de colonnes est **fixe et non déduit de la largeur** : sinon
+tout le plateau se réorganiserait au moindre changement d'écran, et la promesse « ma carte
+est là où je l'ai posée » tomberait.
+
+Le plateau garde **toujours un couloir libre après la dernière carte**, et au moins les
+cinq de la maquette : un plateau sans place libre n'est plus un plateau.
+
+**Le geste se voit**, et ce n'est pas de la décoration — sans cela on glisse une carte
+invisible vers une destination qui ne se signale pas. Trois états, repris de la maquette
+(`bubbleOpacity`, `emptyOpacity`/`hintOpacity`, `ringOpacity`) :
+
+| Pendant un glisser | Ce qui se passe | Pourquoi |
+|---|---|---|
+| **Une carte suit le curseur** | portrait de la carte saisie, incliné, avec son ombre | WPF ne dessine **rien** pendant un `DoDragDrop` — il ne change que le curseur |
+| **La carte d'origine s'efface** (0,32) | elle reste à sa place, pâle | c'est ce qui fait comprendre que ce qui suit le curseur est bien elle |
+| **Toutes les places libres se dessinent** (0,45 → 0,75) et affichent « Déposer ici » | pointillés plus francs | montrer où l'on PEUT déposer, pas seulement où l'on est |
+| **La case visée s'allume** : anneau dégradé aux cinq teintes + lueur, et elle grossit | halo + `SlotMargin` négative | la destination doit être sans ambiguïté |
+
+Le portrait du fantôme est une **image figée**, jamais un `VisualBrush` de la carte : un
+VisualBrush est vivant, il refléterait l'effacement à 32 % posé juste après sur la carte
+d'origine — le fantôme s'effacerait avec elle et le geste redeviendrait aveugle. Il est
+rendu à l'échelle réelle de l'écran, sinon il est flou en forte densité.
+
+Ces états vivent sur la case (`BoardSlot`, observable) et **non** dans une reconstruction du
+plateau : redessiner cinq couloirs à chaque mouvement de souris serait hors de question.
+Le nettoyage passe par un `finally` — un glisser peut aussi finir par Échap ou hors de la
+fenêtre, et le plateau resterait sinon figé en « geste en cours ».
+
+Deux portes de sortie, la fenêtre étant plein écran et devant tout : **Échap** et le bouton
+**Fermer**. Elle se ferme aussi en perdant le premier plan.
+
+Elle **prend le focus**, contrairement au badge et aux bulles (`WS_EX_NOACTIVATE` +
+`Focusable=False`, §7.2, §7.9.3) : une barre de recherche sans focus clavier n'en est pas
+une — c'est ce qui avait imposé au §7.9.3 de faire **dicter** l'instruction IA au lieu de
+la saisir. Conséquence directe, et c'est tout l'ordre des opérations : le plateau **vole le
+premier plan**. La cible d'insertion est donc lue **avant** son ouverture (§8.6 — une fois
+le plateau au premier plan, la fenêtre de l'utilisateur est irrécupérable), et l'insertion
+a lieu **après `Close()`**, quand Windows a rendu le premier plan à qui l'avait.
+`TextInjector` sait de toute façon réactiver une cible qui l'aurait perdu.
+
+Le plateau s'ouvre sur l'écran **qui porte le curseur**, positionné en pixels physiques
+(`MoveWindow` sur le rectangle rendu par `EnumDisplayMonitors`) : ni `Maximized`, qui
+dépend de l'écran où WPF a posé la fenêtre avant qu'elle n'existe, ni `Left`/`Top`, faux
+dès que deux écrans n'ont pas la même mise à l'échelle.
+
+**Les cartes** sont du verre **clair** (§7.10.11) — c'est ce qui les rend lisibles sur
+n'importe quel fond d'écran — avec, de la maquette : une pastille de teinte, le titre, le
+compteur d'usages, trois lignes de texte, une étiquette et deux boutons ronds (copier,
+retirer), plus le filet clair du haut et la brillance en biais (**fixe** : les seize
+balayages en boucle de la maquette coûteraient le prix que le §7.11.3 refuse de payer).
+
+Le titre d'une carte est la **première ligne** du texte, et il **disparaît** quand le
+favori tient sur une seule ligne : l'afficher au-dessus du texte en répétait mot pour mot
+les soixante premiers caractères (vu au rendu). Le corps porte alors tout le texte, et la
+rangée du haut ne garde que la pastille et le compteur. La **teinte** est l'une des cinq de la maquette, dérivée de l'identifiant par un
+hachage **FNV explicite** : `string.GetHashCode()` est randomisé par processus depuis .NET
+Core, l'employer ici donnerait des couleurs différentes à chaque lancement — le repère
+visuel qu'on vient de créer serait détruit par le premier redémarrage, sans que rien ne
+casse ni ne se voie en développement. VoxLocal n'ayant pas de catégories, l'étiquette porte
+la **date d'épinglage** : inventer une taxonomie serait une fonctionnalité entière déguisée
+en décoration.
+
+- **Aucun classement automatique** : sur un plateau, c'est l'utilisateur qui range. Un
+  nouveau favori prend la **première case libre** ; ensuite il ne bouge plus que si on le
+  déplace. (`FavoritesService.Rank` reste, pure et testée, pour les usages qui ont besoin
+  d'un ordre — pas pour le plateau.)
+- **Recherche** insensible à la casse **et aux accents** (`IgnoreNonSpace`) : on tape
+  « reponse », on trouve « réponse ». Sans cela, la barre punirait exactement les textes
+  français qu'elle sert à retrouver. Tous les mots doivent correspondre, dans n'importe
+  quel ordre. Elle **estompe** les cartes non trouvées **au lieu de les retirer** (maquette) :
+  sur un plateau, filtrer déplacerait tout le reste — on perdrait la place où l'on avait
+  rangé, c'est-à-dire précisément ce qu'on est venu chercher.
+- **Clavier** : la frappe va à la recherche, la sélection retombe sur le premier résultat à
+  chaque frappe (donc **Entrée insère le meilleur candidat** sans toucher aux flèches),
+  ↓ passe la main à la grille, **Échap ferme**.
+- **Souris** : un clic sur une carte insère ; « Copier » et « ✕ » ne consomment pas la
+  carte et laissent le plateau ouvert (même règle qu'au §7.9.5).
+- Le plateau **se ferme quand il perd le premier plan** — comportement de calque, et
+  garantie qu'aucune fenêtre orpheline ne garde une cible mémorisée devenue fausse.
+- **État vide** : il **enseigne le geste** (« épinglez avec ★ »). Une grille vide et muette
+  passerait pour une fonction en panne.
+
+#### 7.17.4 Épingler : deux portes, et pourquoi il en faut deux
+
+**Depuis la palette** — « ★ Épingler le presse-papiers ». C'est la porte **principale** à
+l'usage, et l'oublier rendrait la fonctionnalité à moitié inutilisable : une bulle de note
+n'apparaît que lorsque la dictée n'a trouvé **aucun champ de saisie** (§7.9.1) ; une dictée
+ordinaire s'insère au curseur et ne laisse rien derrière elle. Sans cette porte, une
+formule dictée dans un traitement de texte ne serait épinglable par aucun geste. Lecture
+directe du presse-papiers (le fil d'interface WPF est déjà STA), avec la boucle de réessai
+du §8.3 — c'est une ressource partagée.
+
+**Depuis une bulle** — le bouton ★, là où le texte est déjà sous les yeux (§7.9.5), à
+gauche de l'action primaire comme « IA » et « Agir », en style neutre (règle 7.3 : un seul
+élément teinté par bulle, et c'est « Insérer »).
+
+Le bouton ne dépend d'**aucun** réglage : couper le geste du §7.17.5 ne le retire pas —
+l'entrée de menu ouvre toujours la palette, donc épingler garde son sens.
+
+Il épingle le texte **courant** de la bulle, donc la version **retouchée** si une retouche a
+eu lieu (§7.12) : c'est celle qu'on voit et celle qu'insèrent les autres boutons. Épingler
+n'est pas consommer — la bulle reste ouverte, comme après « Copier ». Un doublon exact est
+**refusé** avec un message plutôt qu'ajouté : épingler deux fois la même formule est le
+geste de quelqu'un qui croit que le premier clic n'a pas pris.
+
+#### 7.17.5 Réglage, découverte
+
+Un seul réglage, `favorites.paletteEnabled`, dans l'onglet **Avancé** à côté de
+l'historique. Défaut **vrai**, comme le geste du §7.16.4 et contrairement aux réglages
+réseau du §7.12 : rien ne sort de la machine, et le hook n'intercepte aucune frappe. Il
+reste réglable pour une raison qui suffit : un hook global s'installe sur **toutes** les
+frappes du bureau, et qui n'en veut pas doit pouvoir le retirer. Le réglage est relu **à
+chaque frappe** — le décocher coupe le geste immédiatement, sans redémarrage.
+
+L'entrée **« Favoris… »** du menu de la zone de notification (annotée « Ctrl Ctrl ») reste
+disponible même geste coupé : c'est aussi ce qui fait **découvrir** la fonctionnalité. Elle
+est différée de 300 ms comme le déclenchement de dictée par le menu (§11.2), sans quoi la
+cible mémorisée serait la barre des tâches.
+
+#### 7.17.6 Pièges vérifiés
+
+1. **`Close()` désactive la fenêtre.** Sans drapeau de fermeture, la fermeture sur
+   `Deactivated` rappelle `Close()` et WPF lève « objet Window en cours de fermeture » —
+   c'est-à-dire un **plantage à chaque insertion**. Relevé par le test de fumée avant toute
+   recette humaine.
+2. **La cible se lit avant l'ouverture**, jamais après (§7.9.3, §8.6).
+3. **La répétition automatique** du clavier envoie des `WM_KEYDOWN` en rafale : seul le
+   premier date l'appui, sinon un maintien de deux secondes passerait pour un tapotement.
+4. **`WM_SYSKEYDOWN` / `WM_SYSKEYUP` comptent** : sans eux, l'Alt droit d'AltGr serait
+   invisible au reconnaisseur et le geste partirait sur un `@`.
+5. **Le geste est ignoré hors état `Idle`** : pendant une dictée, ouvrir une fenêtre
+   activable volerait le premier plan à la cible mémorisée (§8.6), et Échap servirait à
+   deux choses à la fois (§6.6).
+6. **`Show()` + `Activate()` ne donnent PAS le premier plan à une fenêtre ouverte par un
+   hook global.** Windows ne l'accorde qu'au processus ayant reçu la **dernière entrée
+   utilisateur** — et cette entrée est allée à l'application que regarde l'utilisateur, pas
+   à nous. Le plateau s'affichait donc (il est `Topmost`) **sans focus clavier** : la
+   recherche n'écrivait nulle part, **Échap ne fermait rien**, et il restait planté à
+   l'écran jusqu'au premier clic ; chaque nouveau double-appui ne faisait que ré-activer en
+   vain la même fenêtre. Corrigé par la ruse du §8.6, déjà employée par `TextInjector` :
+   une entrée **synthétique** émise par notre processus (un relâchement d'Alt) fait de nous
+   le dernier émetteur d'entrée, la restriction tombe, `SetForegroundWindow` aboutit — puis
+   le focus clavier est posé explicitement sur la recherche, l'activation ne le donnant pas
+   d'office. **Invisible en test de fumée** : une fenêtre montrée par un test n'a de toute
+   façon jamais le premier plan. Ne se voit qu'en pilotant l'application réelle (vérifié en
+   lisant `GetForegroundWindow` après un double-appui simulé).
+
+#### 7.17.7 Recette
+
+Automatisée (37 tests) : le reconnaisseur cas par cas (les quatre lignes du tableau
+ci-dessus), le classement, la recherche accentuée, le stock (doublon, retrait, compteur
+survivant au rechargement, fichier corrompu), la **stabilité des teintes** entre deux
+exécutions, et le chargement réel du XAML du plateau.
+
+À la main, au clavier réel :
+
+1. Épingler deux textes, l'un depuis une bulle (★), l'autre depuis le presse-papiers, dont
+   un multi-lignes → titre = première ligne.
+2. Depuis un traitement de texte, double-appui sur Ctrl → la palette s'ouvre ; cliquer une
+   carte → le texte se colle **au curseur**, dans la bonne fenêtre.
+3. Taper une recherche sans accent → la bonne carte reste.
+4. `Ctrl+C` deux fois de suite, AltGr deux fois de suite, Ctrl tenu → **rien ne s'ouvre**.
+5. Décocher le réglage → le geste ne fait plus rien, l'entrée de menu marche toujours.
+6. Plateau ouvert, cliquer dans une autre application → il se referme sans rien insérer ;
+   un clic dans le vide du bureau le referme aussi.
+7. Sur un fond d'écran clair **et** sur un fond sombre : les cartes et les deux bandeaux
+   restent lisibles (c'est la contrepartie du fond transparent).
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -4019,6 +4307,7 @@ processus tiers est lancé sur la machine.
   },
   "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
   "history": { "maxEntries": 100 },
+  "favorites": { "paletteEnabled": true },
   "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
 }
 ```
@@ -4032,6 +4321,11 @@ Le champ `version` permet la migration des schémas futurs.
 `%APPDATA%\VoxLocal\history.json` — N dernières transcriptions avec horodatage, texte et durée. Accessible via le menu de l'icône (« Historique récent » → 10 dernières, clic pour recopier).
 
 **L'audio n'est jamais écrit sur disque.** Il reste exclusivement en mémoire et est libéré à la fin de chaque session. Engagement de confidentialité sans exception.
+
+**`%APPDATA%\VoxLocal\favorites.json`** (§7.17.2) est un fichier **distinct**, et
+délibérément : l'historique tourne et s'efface d'un bouton, un message épinglé doit
+survivre aux deux. Mêmes règles d'écriture atomique et de repli sur fichier corrompu,
+même engagement — du texte, jamais d'audio.
 
 ### 10.3 Journalisation
 

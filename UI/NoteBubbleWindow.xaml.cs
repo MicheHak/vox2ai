@@ -45,6 +45,7 @@ public partial class NoteBubbleWindow : Window
     private readonly AiRewriteService? _ai;
     private readonly ActionService? _actions;      // lot 19 : actions déléguées (§7.14)
     private readonly AiPowerController? _power;    // lot 22 : puissance à la molette (§7.16)
+    private readonly FavoritesService? _favorites; // §7.17 : épinglage dans la palette
     private readonly DispatcherTimer _statusTimer;
 
     /// <summary>Reste de molette et horodatage du dernier événement (§7.16.4) : un pavé
@@ -168,13 +169,14 @@ public partial class NoteBubbleWindow : Window
         _stageClock = null;
     }
 
-    /// <summary><paramref name="power"/> est en DERNIER, après <paramref name="aiBanner"/> :
-    /// les tests de fumée construisent en positionnel, et un paramètre inséré au milieu les
-    /// casserait sans que la compilation ne dise pourquoi.</summary>
+    /// <summary><paramref name="power"/> puis <paramref name="favorites"/> sont en DERNIER,
+    /// après <paramref name="aiBanner"/> : les tests de fumée construisent en positionnel,
+    /// et un paramètre inséré au milieu les casserait sans que la compilation ne dise
+    /// pourquoi. Tout nouveau paramètre s'ajoute donc à la FIN.</summary>
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
         DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
         string text, double audioSeconds = 0, string? aiBanner = null,
-        AiPowerController? power = null)
+        AiPowerController? power = null, FavoritesService? favorites = null)
     {
         InitializeComponent();
         _log = log;
@@ -184,6 +186,7 @@ public partial class NoteBubbleWindow : Window
         _ai = ai;
         _actions = actions;
         _power = power;
+        _favorites = favorites;
         _text = text;
         _originalText = text;
         _aiOrigin = string.IsNullOrWhiteSpace(aiBanner) ? null : aiBanner;
@@ -386,6 +389,11 @@ public partial class NoteBubbleWindow : Window
         ActButton.Visibility = _actions?.IsAvailable == true && _broker is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
+        // §7.17.4 : l'épinglage ne dépend d'aucun service en ligne ni d'aucun réglage —
+        // App passe toujours le stock, et couper le GESTE (§7.17.5) ne retire pas le
+        // bouton : l'entrée « Favoris… » du menu ouvre toujours la palette. Le test de
+        // nullité ne sert donc qu'aux constructions sans stock (tests de fumée).
+        PinButton.Visibility = _favorites is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -803,6 +811,22 @@ public partial class NoteBubbleWindow : Window
         ShowStatus(_injector.CopyToClipboard(_text)
             ? "Texte copié dans le presse-papiers."
             : "Presse-papiers inaccessible.");
+    }
+
+    /// <summary>§7.17.4 : épingler le texte COURANT de la bulle — donc la version
+    /// retouchée si une retouche a eu lieu (§7.12), qui est celle qu'on voit et celle
+    /// qu'insèrent les autres boutons. La bulle reste ouverte : épingler n'est pas
+    /// consommer, pas plus que copier.</summary>
+    private void OnPinClick(object sender, RoutedEventArgs e)
+    {
+        if (_favorites is null) return;
+        ShowStatus(_favorites.Pin(_text) switch
+        {
+            PinOutcome.Pinned => "Épinglé — double-appui sur Ctrl pour le retrouver.",
+            PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
+            PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
+            _ => "Rien à épingler.",
+        });
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Dismiss();

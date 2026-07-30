@@ -946,6 +946,28 @@
 
                         <Rectangle Height="1" Margin="0,22" Fill="{DynamicResource Glass.Divider}" />
 
+                        <!-- §7.17 : palette des favoris. Voisine de l'historique parce que
+                             la question se pose ici (« où retrouve-t-on un texte ? »), mais
+                             les deux stocks sont bien distincts : effacer l'historique ne
+                             touche pas aux favoris. -->
+                        <TextBlock Text="Favoris" Style="{StaticResource Glass.SectionTitle}" />
+                        <StackPanel Margin="-12,4,-12,0">
+                            <CheckBox x:Name="FavoritesPaletteBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Ouvrir les favoris par un double-appui sur Ctrl"
+                                      Checked="OnFavoritesPaletteChanged" Unchecked="OnFavoritesPaletteChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Ouvrir les favoris par un double-appui sur Ctrl" />
+                                    <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="Deux appuis brefs sur Contrôle affichent vos messages épinglés ; un clic les insère dans la fenêtre précédente. Aucune frappe n'est interceptée — Ctrl continue de fonctionner partout." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                        <TextBlock x:Name="FavoritesCountText" Style="{StaticResource Glass.Caption}"
+                                   Margin="0,6,0,0" />
+
+                        <Rectangle Height="1" Margin="0,22" Fill="{DynamicResource Glass.Divider}" />
+
                         <TextBlock Text="Modèle de reconnaissance" Style="{StaticResource Glass.SectionTitle}" />
                         <TextBlock x:Name="ModelInfoText" Style="{StaticResource Glass.Caption}" Margin="0,0,0,12" />
                         <StackPanel Orientation="Horizontal">

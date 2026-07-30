@@ -1,0 +1,636 @@
+// UI/FavoritesWindow.xaml.cs — le plateau des favoris (§7.17.3).
+//
+// Ouvert par le double-appui sur Ctrl (§7.17.1), il pose les messages épinglés en cartes
+// SUR LE BUREAU — fenêtre plein écran sans cadre et sans fond, reprise de la maquette
+// « Notes Board ». On cherche à la frappe, et un clic INSÈRE la carte choisie dans la
+// fenêtre qui avait le premier plan avant lui.
+//
+// L'ordre des opérations est tout le sujet, et c'est le même qu'au §8.6 : la cible est
+// mémorisée par App AVANT que cette fenêtre n'existe (une fois le plateau au premier plan,
+// la cible est irrécupérable), et l'injection a lieu APRÈS `Close()`, quand Windows a
+// rendu le premier plan à qui l'avait. `TextInjector` sait de toute façon réactiver une
+// cible qui l'aurait perdu.
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using VoxLocal.Core;
+using VoxLocal.Models;
+using VoxLocal.Native;
+using VoxLocal.Services;
+using VoxLocal.UI.Glass;
+
+namespace VoxLocal.UI;
+
+public partial class FavoritesWindow : Window
+{
+    private readonly Logger _log;
+    private readonly SettingsService _settings;
+    private readonly FavoritesService _favorites;
+    private readonly TextInjector _injector;
+    private readonly IntPtr _target;
+    private readonly Action<string>? _notify;
+    private readonly DispatcherTimer _toastTimer;
+
+    /// <summary>Cases par couloir. FIXE, et c'est structurant : c'est ce qui rend un
+    /// emplacement reproductible d'une session à l'autre. Un nombre déduit de la largeur
+    /// déplacerait toutes les cartes au moindre changement d'écran — et la promesse « ma
+    /// carte est là où je l'ai posée » tomberait.</summary>
+    private const int PerLane = 4;
+
+    /// <summary>Les couloirs de la maquette. Ce sont des ÉTIQUETTES, pas un classement :
+    /// rien dans VoxLocal ne sait de quoi parle un favori, et deviner produirait des
+    /// rangements faux. L'utilisateur les remplit en y déposant ce qu'il veut.</summary>
+    private static readonly (string Name, string Hint, Color Dot)[] Lanes =
+    {
+        ("Écriture",      "Rédaction, ton, reformulation", Color.FromRgb(0x7C, 0x5C, 0xFF)),
+        ("Développement", "Revue, refacto, debug",         Color.FromRgb(0x2E, 0xA6, 0xFF)),
+        ("Réunions",      "Comptes rendus et suivis",      Color.FromRgb(0x2F, 0xD9, 0xA0)),
+        ("Perso",         "Usage quotidien",               Color.FromRgb(0xFF, 0xB0, 0x3D)),
+        ("Brouillons",    "Non classés, en cours",         Color.FromRgb(0xF0, 0x44, 0x7A)),
+    };
+
+    /// <summary>La carte qu'« Entrée » insère : le premier favori qui répond à la
+    /// recherche. Sans liste sélectionnable, c'est le plateau qui la désigne.</summary>
+    private BoardSlot? _best;
+
+    /// <summary>Toutes les cases à plat — le glisser leur parle directement (allumer la
+    /// case visée, effacer la carte saisie) sans reconstruire le plateau à chaque
+    /// mouvement de souris.</summary>
+    private List<BoardSlot> _slots = new();
+
+    /// <summary>§7.17.3 : le plateau se ferme quand il perd le premier plan — c'est le
+    /// comportement d'un calque posé sur le bureau, et ça évite une fenêtre orpheline dont
+    /// la cible mémorisée n'a plus rien à voir avec ce que regarde l'utilisateur. Le
+    /// drapeau évite de se fermer sur le <c>Deactivated</c> qui précède la toute première
+    /// activation.</summary>
+    private bool _activated;
+
+    /// <summary>Fermer une fenêtre la DÉSACTIVE — sans ce drapeau, <c>Close()</c> rappelle
+    /// <c>Close()</c> depuis <see cref="OnDeactivated"/> et WPF lève un
+    /// <see cref="InvalidOperationException"/> (« objet Window en cours de fermeture »),
+    /// c'est-à-dire un plantage à CHAQUE insertion. Même garde que <c>_closing</c> dans la
+    /// bulle de note (§7.10.13).</summary>
+    private bool _closing;
+
+    public FavoritesWindow(Logger log, SettingsService settings, FavoritesService favorites,
+                           TextInjector injector, IntPtr target, Action<string>? notify = null)
+    {
+        InitializeComponent();
+        _log = log;
+        _settings = settings;
+        _favorites = favorites;
+        _injector = injector;
+        _target = target;
+        _notify = notify;
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            Toast.Visibility = Visibility.Collapsed;
+        };
+
+        _favorites.Changed += OnFavoritesChanged;
+        Refresh();
+
+        // Le focus va à la recherche, jamais aux cartes : on ouvre le plateau pour
+        // TROUVER quelque chose, et les flèches restent accessibles d'une touche.
+        Loaded += (_, _) => SearchBox.Focus();
+    }
+
+    /// <summary>
+    /// §7.17.3 — le plateau couvre l'écran QUI PORTE LE CURSEUR, en pixels physiques.
+    /// Ni <c>WindowState.Maximized</c> (qui dépend de l'écran où WPF a posé la fenêtre
+    /// avant qu'elle n'existe) ni <c>Left</c>/<c>Top</c> (unités WPF, faux dès que deux
+    /// écrans n'ont pas la même mise à l'échelle) : on travaille dans les coordonnées
+    /// d'<c>EnumDisplayMonitors</c>, sans conversion.
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        // L'écran qui porte le curseur, en pixels PHYSIQUES.
+        if (Win32.GetCursorPos(out var cursor))
+        {
+            foreach (var m in MonitorInfo.GetMonitorRects())
+            {
+                if (cursor.X < m.Left || cursor.X >= m.Right ||
+                    cursor.Y < m.Top || cursor.Y >= m.Bottom) continue;
+                Win32.MoveWindow(hwnd, m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top, true);
+                break;
+            }
+        }
+
+        // §7.17.3 — le fond du plateau est OPAQUE, et ce n'est pas un renoncement : c'est
+        // le diagnostic du « film blanc » qui a coûté deux tours de recette.
+        //
+        // Une fenêtre WPF dont personne ne peint le fond garde celui du système : BLANC.
+        // Tant que le plateau posait un voile SEMI-transparent par-dessus — fenêtre à
+        // couches (`AllowsTransparency`) au premier jet, puis voile sombre au second — ce
+        // blanc transparaissait et l'écran entier virait au gris uniforme. Aucune capture
+        // GDI ne le montrait ; seul un rendu du plateau réel, à l'écran, l'a rendu visible.
+        //
+        // Le plateau peint donc son fond, entièrement, comme la maquette. Plus rien ne
+        // dépend de ce que le système veut bien composer derrière nous.
+        Root.Background = OpaqueBoard();
+    }
+
+    /// <summary>Le fond de la maquette, mot pour mot :
+    /// <c>radial-gradient(120% 90% at 18% 8%, #16181d 0%, #0b0c0f 55%, #07080a 100%)</c>.</summary>
+    private static RadialGradientBrush OpaqueBoard() => new()
+    {
+        Center = new Point(0.18, 0.08),
+        GradientOrigin = new Point(0.18, 0.08),
+        RadiusX = 1.2,
+        RadiusY = 0.9,
+        GradientStops = new GradientStopCollection
+        {
+            new(Color.FromRgb(0x16, 0x18, 0x1D), 0),
+            new(Color.FromRgb(0x0B, 0x0C, 0x0F), 0.55),
+            new(Color.FromRgb(0x07, 0x08, 0x0A), 1),
+        },
+    };
+
+    /// <summary>
+    /// §7.17.1 — PRENDRE le premier plan, ce que <c>Show()</c> + <c>Activate()</c> ne
+    /// suffisent pas à faire ici.
+    ///
+    /// Windows n'accorde le premier plan qu'au processus ayant reçu la DERNIÈRE entrée
+    /// utilisateur. Or le geste est capté par un hook global : l'entrée, elle, est allée à
+    /// l'application que regarde l'utilisateur, pas à nous. Sans ce coup de pouce, le
+    /// plateau s'affiche — il est <c>Topmost</c> — mais SANS focus clavier : la recherche
+    /// n'écrit nulle part, Échap ne ferme rien, et il reste planté à l'écran jusqu'au
+    /// premier clic. Défaut mesuré au test terrain du 30/07, invisible en test de fumée
+    /// (une fenêtre montrée par un test n'a de toute façon jamais le premier plan).
+    ///
+    /// La ruse est celle du §8.6, déjà employée par <see cref="TextInjector"/> : une entrée
+    /// SYNTHÉTIQUE émise par notre processus fait de nous le dernier émetteur d'entrée, et
+    /// la restriction tombe. Un relâchement d'Alt est le geste le plus inoffensif qui soit.
+    /// </summary>
+    public void ClaimForeground()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        var altUp = new[] { Win32.KeyUp((ushort)Win32.VK_MENU) };
+        _ = Win32.SendInput(1, altUp, Marshal.SizeOf<Win32.INPUT>());
+        _ = Win32.SetForegroundWindow(hwnd);
+
+        Activate();
+        // Le focus CLAVIER ne suit pas l'activation d'office quand la fenêtre vient
+        // d'être arrachée au premier plan : il faut le poser explicitement.
+        SearchBox.Focus();
+        Keyboard.Focus(SearchBox);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        _activated = true;
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        if (_activated && !_closing) Close();
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        _closing = true;
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _toastTimer.Stop();
+        _favorites.Changed -= OnFavoritesChanged;
+        base.OnClosed(e);
+    }
+
+    /// <summary>Échap ferme, d'où qu'il vienne — y compris depuis le champ de recherche,
+    /// qui autrement l'avalerait. Le plateau n'a pas de barre de titre : c'est, avec le
+    /// bouton « Fermer » et le clic dans le vide, l'une des trois sorties.</summary>
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+            return;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    // ─── Contenu ─────────────────────────────────────────────────────────────
+
+    /// <summary>Le service lève <c>Changed</c> sur le fil de l'appelant. Tous les chemins
+    /// d'écriture actuels partent du fil d'interface — on rafraîchit alors TOUT DE SUITE,
+    /// sans passer par la file du Dispatcher : après un retrait, la carte doit disparaître
+    /// dans le même geste, pas à la trame suivante. Le repli marshalé reste pour un
+    /// appelant futur venu d'ailleurs.</summary>
+    private void OnFavoritesChanged()
+    {
+        if (Dispatcher.CheckAccess()) Refresh();
+        else Dispatcher.BeginInvoke(new Action(Refresh));
+    }
+
+    /// <summary>
+    /// §7.17.3 — construit le PLATEAU : une grille d'emplacements fixes, cases vides
+    /// comprises. C'est ce qui le distingue d'une liste — une carte reste là où on l'a
+    /// rangée, et les trous sont des places où déposer.
+    ///
+    /// La recherche ESTOMPE au lieu de filtrer (maquette) : retirer les cartes non
+    /// trouvées ferait bouger toutes les autres, et on perdrait précisément ce qu'on est
+    /// venu chercher — la place où l'on avait rangé.
+    /// </summary>
+    private void Refresh()
+    {
+        var all = _favorites.All;
+        string query = SearchBox.Text;
+        bool searching = query.Trim().Length > 0;
+
+        var parSlot = new Dictionary<int, FavoriteEntry>();
+        foreach (var entry in all.Where(e => e.Slot >= 0)) parSlot[entry.Slot] = entry;
+
+        // Toujours les cinq couloirs de la maquette, et toujours un couloir libre APRÈS la
+        // dernière carte : un plateau sans place libre n'est plus un plateau.
+        int derniere = parSlot.Count == 0 ? 0 : parSlot.Keys.Max() + 1;
+        int couloirs = Math.Max(Lanes.Length, ((derniere + PerLane - 1) / PerLane) + 1);
+
+        var vue = new List<BoardLane>(couloirs);
+        int trouves = 0;
+        _best = null;
+        _slots = new List<BoardSlot>(couloirs * PerLane);
+
+        for (int lane = 0; lane < couloirs; lane++)
+        {
+            var cases = new List<BoardSlot>(PerLane);
+            int occupees = 0;
+            for (int col = 0; col < PerLane; col++)
+            {
+                int index = lane * PerLane + col;
+                parSlot.TryGetValue(index, out var entry);
+                if (entry is not null) occupees++;
+                bool correspond = entry is not null && (!searching || FavoritesService.Matches(entry, query));
+                if (correspond) trouves++;
+
+                var slot = new BoardSlot
+                {
+                    Index = index,
+                    Entry = entry,
+                    SearchOpacity = !searching || correspond ? 1.0 : 0.24,
+                };
+                if (correspond) _best ??= slot;
+                cases.Add(slot);
+                _slots.Add(slot);
+            }
+
+            var (nom, indice, teinte) = lane < Lanes.Length
+                ? Lanes[lane]
+                : ($"Rangée {(lane + 1).ToString(CultureInfo.CurrentCulture)}", "", Lanes[lane % Lanes.Length].Dot);
+
+            vue.Add(new BoardLane
+            {
+                Name = nom,
+                Hint = indice,
+                Dot = teinte,
+                Count = $"{occupees.ToString(CultureInfo.CurrentCulture)} / {PerLane.ToString(CultureInfo.CurrentCulture)}",
+                Slots = cases,
+            });
+        }
+
+        Board.ItemsSource = vue;
+
+        SearchHint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchClear.Visibility = query.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        CountText.Text = searching
+            ? trouves switch
+            {
+                0 => "aucun résultat",
+                1 => "1 résultat",
+                _ => $"{trouves} résultats",
+            }
+            : all.Count switch
+            {
+                0 => "",
+                1 => "1 favori",
+                _ => $"{all.Count} favoris",
+            };
+
+        // Le carton d'aide ne s'affiche que sur un plateau VRAIMENT vide : pendant une
+        // recherche infructueuse, les cartes estompées restent à l'écran (elles sont la
+        // réponse : « rien ici ne correspond »), le masquer serait doublement muet.
+        EmptyCard.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Text =
+            "Aucun favori pour l'instant.\n\nCopiez un texte puis cliquez « ★ Épingler le presse-papiers » " +
+            "en bas à droite — ou utilisez le bouton ★ d'une bulle de note. " +
+            "Le double-appui sur Ctrl vous rendra ensuite ce texte depuis n'importe quelle application.";
+    }
+
+    private void OnSearchChanged(object sender, TextChangedEventArgs e) => Refresh();
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+
+    /// <summary>Le focus clavier reste dans la recherche : « Entrée » insère le premier
+    /// favori qui répond. Le plateau, lui, se pilote à la souris — comme la maquette.</summary>
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        InsertSelected();
+    }
+
+    /// <summary>Remonte le long de l'arbre visuel jusqu'à l'élément qui porte une case.
+    /// Remplace le <c>ContainerFromElement</c> d'un ListBox — le plateau n'en a plus
+    /// (cf. l'en-tête du XAML).</summary>
+    private static FrameworkElement? SlotElementFrom(object? source)
+    {
+        var node = source as DependencyObject;
+        while (node is not null)
+        {
+            if (node is FrameworkElement { DataContext: BoardSlot } element) return element;
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+        return null;
+    }
+
+    private static BoardSlot? SlotFrom(object? source)
+        => SlotElementFrom(source)?.DataContext as BoardSlot;
+
+    /// <summary>Clic sur une carte = insertion — mais PAS si le clic terminait un
+    /// glisser : on vient de ranger la carte, l'insérer par-dessus serait une action que
+    /// personne n'a demandée. Un clic dans une case vide ne fait rien.</summary>
+    private void OnCardsClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragged is not null) { _dragged = null; return; }
+        if (SlotFrom(e.OriginalSource) is { Entry: { } entry }) Insert(entry);
+    }
+
+    // ─── Ranger : glisser-déposer (§7.17.3) ──────────────────────────────────
+
+    /// <summary>La carte saisie, et le point de saisie. Un glisser ne commence qu'au-delà
+    /// du seuil système : sans ce seuil, le moindre frémissement de souris pendant un clic
+    /// transformerait une insertion en déplacement.</summary>
+    private BoardSlot? _pressed;
+    private Point _pressedAt;
+    private BoardSlot? _dragged;
+
+    /// <summary>Décalage entre le coin de la carte et le point où on l'a saisie : le
+    /// fantôme doit rester sous le doigt, pas sauter pour se centrer sur le curseur.</summary>
+    private Vector _grabOffset;
+
+    private void OnCardsMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressed = null;
+        _dragged = null;
+        if (SlotElementFrom(e.OriginalSource) is not { } element) return;
+        if (element.DataContext is not BoardSlot { IsFilled: true } slot) return;
+
+        _pressed = slot;
+        _pressedAt = e.GetPosition(this);
+        _grabOffset = _pressedAt - element.TranslatePoint(new Point(0, 0), this);
+    }
+
+    private void OnCardsMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressed is null || e.LeftButton != MouseButtonState.Pressed) return;
+
+        var now = e.GetPosition(this);
+        if (Math.Abs(now.X - _pressedAt.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(now.Y - _pressedAt.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        var slot = _pressed;
+        _pressed = null;
+        _dragged = slot;
+
+        ShowGhost(slot, now);
+        foreach (var s in _slots) s.DragActive = true;
+        slot.IsSource = true;
+
+        try
+        {
+            // DoDragDrop est BLOQUANT : il tient sa propre boucle de messages jusqu'au
+            // relâchement. Tout ce qui suit s'exécute une fois le dépôt terminé.
+            DragDrop.DoDragDrop(Board, slot.Entry!.Id, DragDropEffects.Move);
+        }
+        finally
+        {
+            // `finally` : un glisser peut aussi finir par Échap ou par un dépôt hors
+            // fenêtre. Sans cela, le plateau resterait figé en « geste en cours ».
+            EndDrag();
+        }
+    }
+
+    /// <summary>
+    /// Le portrait de la carte saisie, qui suivra le curseur.
+    ///
+    /// Une IMAGE figée, pas un <see cref="VisualBrush"/> de la carte : un VisualBrush est
+    /// VIVANT, il refléterait l'effacement à 32 % qu'on pose juste après sur la carte
+    /// d'origine — le fantôme s'effacerait avec elle, et le geste redeviendrait aveugle.
+    /// Le rendu se fait à l'échelle réelle de l'écran, sans quoi il serait flou sur un
+    /// affichage à forte densité.
+    /// </summary>
+    private void ShowGhost(BoardSlot slot, Point at)
+    {
+        var carte = CardElementOf(slot);
+        if (carte is null || carte.ActualWidth <= 0 || carte.ActualHeight <= 0) return;
+
+        double echelle = VisualTreeHelper.GetDpi(carte).DpiScaleX;
+        var portrait = new RenderTargetBitmap(
+            (int)Math.Ceiling(carte.ActualWidth * echelle),
+            (int)Math.Ceiling(carte.ActualHeight * echelle),
+            96 * echelle, 96 * echelle, PixelFormats.Pbgra32);
+        portrait.Render(carte);
+        portrait.Freeze();
+
+        Ghost.Width = carte.ActualWidth;
+        Ghost.Height = carte.ActualHeight;
+        GhostTilt.CenterX = carte.ActualWidth / 2;
+        GhostTilt.CenterY = carte.ActualHeight / 2;
+        Ghost.Fill = new ImageBrush(portrait) { Stretch = Stretch.Fill };
+        Ghost.Visibility = Visibility.Visible;
+        MoveGhost(at);
+    }
+
+    private void MoveGhost(Point at)
+    {
+        Canvas.SetLeft(Ghost, at.X - _grabOffset.X);
+        Canvas.SetTop(Ghost, at.Y - _grabOffset.Y);
+    }
+
+    private void EndDrag()
+    {
+        Ghost.Visibility = Visibility.Collapsed;
+        Ghost.Fill = null;
+        foreach (var s in _slots)
+        {
+            s.DragActive = false;
+            s.IsOver = false;
+            s.IsSource = false;
+        }
+    }
+
+    /// <summary>L'élément visuel de la carte d'une case — sert au portrait du fantôme.</summary>
+    private FrameworkElement? CardElementOf(BoardSlot slot)
+    {
+        foreach (var element in Descendants(Board))
+            if (ReferenceEquals(element.DataContext, slot) && element.Name == "Card")
+                return element;
+        return null;
+    }
+
+    private static IEnumerable<FrameworkElement> Descendants(DependencyObject racine)
+    {
+        int n = VisualTreeHelper.GetChildrenCount(racine);
+        for (int i = 0; i < n; i++)
+        {
+            var enfant = VisualTreeHelper.GetChild(racine, i);
+            if (enfant is FrameworkElement fe) yield return fe;
+            foreach (var petit in Descendants(enfant)) yield return petit;
+        }
+    }
+
+    private void OnSlotDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.StringFormat)
+            ? DragDropEffects.Move
+            : DragDropEffects.None;
+        e.Handled = true;
+
+        MoveGhost(e.GetPosition(this));
+
+        // La case survolée s'allume, une seule à la fois.
+        var vise = SlotFrom(e.OriginalSource);
+        foreach (var s in _slots) s.IsOver = ReferenceEquals(s, vise);
+    }
+
+    private void OnSlotDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.StringFormat) is not string id) return;
+        if (SlotFrom(e.OriginalSource) is not { } slot) return;
+
+        e.Handled = true;
+        EndDrag();                         // avant le Move : Refresh reconstruit les cases
+        _favorites.Move(id, slot.Index);   // Changed → Refresh
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    // ─── Actions ─────────────────────────────────────────────────────────────
+
+    private void InsertSelected()
+    {
+        if (_best is { Entry: { } entry }) Insert(entry);
+    }
+
+    private void Insert(FavoriteEntry entry)
+    {
+        _favorites.MarkUsed(entry.Id);
+        _log.Info($"§7.17 : favori inséré ({entry.Text.Length} caractères).");
+
+        // Le plateau part AVANT l'injection : Windows rend le premier plan à la cible,
+        // et l'injecteur n'a plus qu'à coller.
+        Close();
+
+        if (_target == IntPtr.Zero)
+        {
+            _injector.CopyToClipboard(entry.Text);
+            _notify?.Invoke("Aucune fenêtre cible — texte copié dans le presse-papiers.");
+            return;
+        }
+
+        var report = _injector.Inject(entry.Text, _target,
+            _settings.Current.Behavior.PreserveClipboard);
+        if (report.UserNotice is not null) _notify?.Invoke(report.UserNotice);
+    }
+
+    private void OnCopyClick(object sender, RoutedEventArgs e)
+    {
+        // Copier n'est pas consommer : le plateau reste ouvert (même règle qu'au §7.9.5).
+        if (Find(sender) is not { } entry) return;
+        ShowToast(_injector.CopyToClipboard(entry.Text)
+            ? "Texte copié dans le presse-papiers."
+            : "Presse-papiers inaccessible — réessayez.");
+    }
+
+    private void OnUnpinClick(object sender, RoutedEventArgs e)
+    {
+        if (Find(sender) is not { } entry) return;
+        _favorites.Remove(entry.Id);   // Changed → Refresh
+        ShowToast("Favori retiré.");
+    }
+
+    /// <summary>
+    /// §7.17.4 — épingler ce qui est dans le presse-papiers. C'est la porte d'entrée
+    /// PRINCIPALE : le bouton ★ d'une bulle ne sert que les dictées qui n'ont trouvé aucun
+    /// champ de saisie (§7.9.1), alors qu'une dictée ordinaire s'insère et ne laisse
+    /// aucune bulle derrière elle. Ici, tout ce qui se copie devient un favori.
+    ///
+    /// Lecture directe : le fil d'interface de WPF est déjà STA, pas besoin du thread
+    /// dédié de <see cref="TextInjector"/>. La boucle de réessai, elle, reste nécessaire —
+    /// le presse-papiers est une ressource partagée que n'importe quelle application peut
+    /// tenir verrouillée (§8.3).
+    /// </summary>
+    private void OnPinClipboardClick(object sender, RoutedEventArgs e)
+    {
+        string? texte = null;
+        for (int essai = 0; essai < 3 && texte is null; essai++)
+        {
+            try
+            {
+                texte = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                Thread.Sleep(20);   // COMException en dérive
+            }
+        }
+
+        if (texte is null)
+        {
+            ShowToast("Presse-papiers inaccessible — réessayez.");
+            return;
+        }
+
+        ShowToast(_favorites.Pin(texte) switch
+        {
+            PinOutcome.Pinned => "Épinglé.",
+            PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
+            PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
+            _ => "Le presse-papiers ne contient aucun texte.",
+        });
+    }
+
+    /// <summary>Le bouton porte l'identifiant dans son <c>Tag</c> : le retrouver dans le
+    /// service plutôt que de se fier au <c>DataContext</c> garantit qu'on agit sur
+    /// l'entrée réellement stockée, même si la grille vient d'être reclassée.</summary>
+    private FavoriteEntry? Find(object sender)
+    {
+        if (sender is not FrameworkElement { Tag: string id }) return null;
+        return _favorites.All.FirstOrDefault(f => string.Equals(f.Id, id, StringComparison.Ordinal));
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastText.Text = message;
+        Toast.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+}

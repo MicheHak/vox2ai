@@ -18,6 +18,7 @@ public sealed class Settings
     public ActionsSettings Actions { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public HistorySettings History { get; set; } = new();
+    public FavoritesSettings Favorites { get; set; } = new();
     public VocabularySettings Vocabulary { get; set; } = new();
 
     public static Settings CreateDefault()
@@ -401,6 +402,23 @@ public sealed class BehaviorSettings
 public sealed class HistorySettings
 {
     public int MaxEntries { get; set; } = 100;
+}
+
+/// <summary>
+/// Palette des favoris (§7.17). Le stock lui-même n'est PAS ici : les messages épinglés
+/// vivent dans <c>favorites.json</c> (§7.17.2), pas dans les réglages — ce sont des
+/// données de l'utilisateur, pas une préférence, et elles ne doivent pas être emportées
+/// par une réinitialisation des paramètres.
+///
+/// Défaut VRAI, comme le geste du §7.16.4 et contrairement aux réglages réseau du §7.12 :
+/// rien ne sort de la machine ici, et le hook clavier n'intercepte AUCUNE frappe — il
+/// observe et laisse tout passer (§7.17.1). Reste réglable pour une seule raison, mais
+/// elle suffit : un hook global s'installe sur toutes les frappes du bureau, et
+/// l'utilisateur qui n'en veut pas doit pouvoir le retirer.
+/// </summary>
+public sealed class FavoritesSettings
+{
+    public bool PaletteEnabled { get; set; } = true;
 }
 
 /// <summary>Vocabulaire personnel (§9.6) : corrections déterministes du texte final,

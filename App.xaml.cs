@@ -51,6 +51,7 @@ public partial class App : Application
     private HotkeyManager? _hotkeys;
     private EscapeHook? _escapeHook;
     private WheelHook? _wheelHook;              // §7.16.4, lot 22
+    private CtrlTapHook? _ctrlTapHook;          // §7.17.1 : double-appui sur Ctrl
     private PowerMonitor? _powerMonitor;
 
     /// <summary>Reste de molette du geste global et horodatage du dernier cran (§7.16.4) :
@@ -69,6 +70,8 @@ public partial class App : Application
     private AiPowerController? _aiPower;
     private ClaudeCodeAgent? _agent;
     private ActionService? _actions;
+    private FavoritesService? _favorites;        // §7.17.2 : messages épinglés
+    private FavoritesWindow? _favoritesWindow;
     private SettingsWindow? _settingsWindow;
     private MenuItem? _dictateMenuItem;
 
@@ -181,8 +184,14 @@ public partial class App : Application
         _agent = new ClaudeCodeAgent(_log);
         _actions = new ActionService(_log, _settings, _agent);
 
+        // §7.17 : messages épinglés. Créé sans condition — le stock doit être lisible même
+        // si le geste d'ouverture est décoché (l'entrée de menu reste, §7.17.5), et le
+        // service ne coûte qu'une lecture de fichier au démarrage.
+        _favorites = new FavoritesService(_log);
+
         // §7.9 : bulles de notes — remise du texte quand il n'a pas pu être inséré.
-        _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite, _actions, _aiPower);
+        _bubbles = new NoteBubbleManager(_log, _settings, _injector, _broker, _aiRewrite, _actions,
+            _aiPower, _favorites);
 
         // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
         // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
@@ -269,6 +278,14 @@ public partial class App : Application
             () => _settings!.Current.Ai.PowerWheelGlobal && _aiPower?.IsAvailable == true);
         _hotkeys.WheelNotched += OnGlobalWheelNotch;
         _wheelHook.Install();
+
+        // §7.17.1 : double-appui sur Ctrl → palette des favoris. Comme le hook molette, il
+        // vit toute la session ; contrairement à lui, il ne CONSOMME jamais rien — Ctrl
+        // continue de partir intact vers l'application dessous, quoi qu'il arrive.
+        _ctrlTapHook = new CtrlTapHook(_log, _hotkeys.Handle,
+            () => _settings!.Current.Favorites.PaletteEnabled);
+        _hotkeys.CtrlTapped += OpenFavoritesPalette;
+        _ctrlTapHook.Install();
 
         // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture
         _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
@@ -604,6 +621,17 @@ public partial class App : Application
         history.Items.Add(new MenuItem { Header = "(vide)", IsEnabled = false });
         history.SubmenuOpened += (_, _) => PopulateHistoryMenu(history);
         menu.Items.Add(history);
+
+        // §7.17.5 : la palette au menu, et pas seulement au geste. Le double-appui peut
+        // être décoché ; la fonction, elle, doit rester atteignable — et c'est aussi ce
+        // qui la fait DÉCOUVRIR.
+        var favorites = new MenuItem
+        {
+            Header = "Favoris…",
+            InputGestureText = "Ctrl Ctrl",
+        };
+        favorites.Click += (_, _) => OpenFavoritesPaletteDeferred();
+        menu.Items.Add(favorites);
 
         var settingsItem = new MenuItem { Header = "Paramètres…" };
         settingsItem.Click += (_, _) => OpenSettingsWindow();
@@ -965,6 +993,14 @@ public partial class App : Application
         => Task.Delay(300).ContinueWith(_ =>
             Dispatcher.BeginInvoke(new Action(ToggleDictation)));
 
+    /// <summary>§7.17.1, même raison que ci-dessus : laisser le menu se fermer et le focus
+    /// revenir à l'application de l'utilisateur AVANT de mémoriser la fenêtre cible —
+    /// sinon la cible serait la barre des tâches, et l'insertion n'aurait nulle part où
+    /// aller.</summary>
+    private void OpenFavoritesPaletteDeferred()
+        => Task.Delay(300).ContinueWith(_ =>
+            Dispatcher.BeginInvoke(new Action(OpenFavoritesPalette)));
+
     /// <summary>§10.2, §11.2 : les 10 dernières transcriptions, clic pour recopier.</summary>
     private void PopulateHistoryMenu(MenuItem parent)
     {
@@ -1041,6 +1077,44 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// §7.17.1 — le double-appui sur Ctrl ouvre la palette des favoris.
+    ///
+    /// Deux gardes, et chacune répare un vrai défaut :
+    ///
+    /// 1. <b>Hors repos, on ne fait rien.</b> Pendant une dictée, ouvrir une fenêtre
+    ///    activable volerait le premier plan à la cible d'injection mémorisée au
+    ///    déclenchement (§8.6) — et Échap, capté par <see cref="EscapeHook"/>, servirait
+    ///    alors à deux choses à la fois.
+    /// 2. <b>La cible est lue AVANT l'ouverture.</b> Une fois la palette au premier plan,
+    ///    la fenêtre de l'utilisateur est irrécupérable — même règle qu'au §7.9.3.
+    /// </summary>
+    private void OpenFavoritesPalette()
+    {
+        if (_favoritesWindow is { IsLoaded: true })
+        {
+            _favoritesWindow.ClaimForeground();   // §7.17.1 : Activate() seul ne suffit pas
+            return;
+        }
+        if (_state!.State != AppState.Idle)
+        {
+            _log!.Info($"§7.17 : double-appui sur Ctrl ignoré — état {_state.State}.");
+            return;
+        }
+
+        var target = Win32.GetForegroundWindow();
+        if (Win32.IsShellWindow(target)) target = IntPtr.Zero;
+
+        _favoritesWindow = new FavoritesWindow(_log!, _settings!, _favorites!, _injector!,
+            target, ShowTrayNotification);
+        _favoritesWindow.Closed += (_, _) => _favoritesWindow = null;
+        _favoritesWindow.Show();
+        // §7.17.1 : le geste vient d'un hook global, donc la dernière entrée est allée à
+        // l'application de l'utilisateur — sans ce rappel, le plateau s'affiche sans focus
+        // clavier et Échap ne le ferme pas.
+        _favoritesWindow.ClaimForeground();
+    }
+
     private void OpenSettingsWindow()
     {
         if (_settingsWindow is { IsLoaded: true })
@@ -1056,7 +1130,8 @@ public partial class App : Application
             {
                 if (_dictateMenuItem is not null)
                     _dictateMenuItem.InputGestureText = _settings!.Current.Hotkey.Display;
-            });
+            },
+            favorites: _favorites);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
     }
@@ -1091,11 +1166,13 @@ public partial class App : Application
         // connecteurs MCP orphelins. Statique, donc sans `?.` : aucune instance à sonder.
         ClaudeCodeAgent.KillLiveProcesses();
         _settingsWindow?.Close();
+        _favoritesWindow?.Close();      // §7.17.3 : palette éventuellement ouverte
         PowerHudWindow.CloseShared();   // §7.16.5 : instance partagée, créée à la demande
         _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle
         _badge?.Close();
         _escapeHook?.Dispose();
         _wheelHook?.Dispose();
+        _ctrlTapHook?.Dispose();   // §7.17.1 : hook clavier permanent
         _powerMonitor?.Dispose();
         _pipeServer?.Dispose();
         _hotkeys?.Dispose();

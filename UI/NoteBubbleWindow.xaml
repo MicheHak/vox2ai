@@ -256,6 +256,15 @@
                                 Margin="0,0,9,9" Visibility="Collapsed"
                                 ToolTip="Annuler la retouche — revenir au texte dicté d'origine"
                                 Click="OnUndoClick" />
+                        <!-- §7.17.4 : épingler. À GAUCHE de l'action primaire comme « IA »
+                             et « Agir », pour ne pas déplacer « Insérer » sous le curseur.
+                             Style neutre : la règle 7.3 n'autorise qu'un seul élément
+                             teinté par bulle, et c'est « Insérer ». -->
+                        <Button x:Name="PinButton" Content="★"
+                                Style="{StaticResource Glass.Button.Material}" Focusable="False"
+                                Margin="0,0,9,9" Visibility="Collapsed"
+                                ToolTip="Épingler dans les favoris (double-appui sur Ctrl pour les rouvrir)"
+                                Click="OnPinClick" />
                         <Button x:Name="InsertButton" Content="Insérer" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
                                 Margin="0,0,9,9"
                                 ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
