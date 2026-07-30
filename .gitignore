@@ -20,6 +20,11 @@ installer/velopack-releases/
 Thumbs.db
 desktop.ini
 
+# Vidages de plantage des outils msys (grep, sed…) lancés depuis un shell POSIX :
+# une trace de pile et une liste d'adresses de DLL, valables une seconde sur une
+# machine. Ça atterrit à la racine du dépôt et ça n'a rien à y faire.
+*.stackdump
+
 # Harness de correction (audit du 29/07/2026). Tout le dossier logs/, pas
 # seulement *.log : les traces brutes sont des .jsonl et turns.tsv un .tsv —
 # sans cette ligne, le « git add -A » de l'agent les commiterait.
