@@ -549,7 +549,22 @@
         test pur pourrait discriminer ; P/Invoke non testable) → garde = build
         VoxLocal.csproj **0 avertissement** (CA1859/CA1806/CA1725/CA1838/CA1822/CA1826
         tous à 0) + suite **355/355** verte. DECISIONS T38.
-- [ ] L3 — `TreatWarningsAsErrors=true` ; spec §2.3 + entrée Annexe D.
+- [x] L3 — `TreatWarningsAsErrors=true` ; spec §2.3 + entrée Annexe D.
+      (`Directory.Build.props` pose `TreatWarningsAsErrors=true` (verrou final, les
+      54 sites du §2-H1 traités en L2). Amende spec : encadré « Correction v1.2
+      (audit 29/07, H1) » au §2.3 synthétisant la chaîne d'hygiène du lot L (sln/
+      global.json/Directory.Build.props/.editorconfig + les 54 sites + le verrou) ;
+      Annexe D **152**. TWAE **scopé à la production** : la compilation sous TWAE a
+      révélé 22 sites de STYLE hors CA1707 dans le projet de tests (CA1861 ×12,
+      CA1310 ×4, CA1816 ×4, CA1305 ×2 — idiomes xUnit, hors des 54 sites produit),
+      non prévus par le heads-up L1. Réécrire du code de test non livré = hors
+      périmètre (règle 4) → `Tests/VoxLocal.Tests.csproj` pose
+      `TreatWarningsAsErrors=false` + `NoWarn CA1707` (convention permanente) ; la
+      dette de style restante est laissée visible et signalée dans BUGS. Tour
+      SANS-TEST assumé (prop de build sans comportement d'exécution ; précédents
+      L1/L2a/L2c) : garde = build production **0 avertissement sous TWAE** + preuve
+      que TWAE mord (les CA du projet de tests SONT devenues des erreurs avant
+      l'opt-out) + suite **355/355**. DECISIONS T39. **LOT L TERMINÉ** (L1→L3).)
 
 ## Lot M — la barrière, version honnête (S5)
 

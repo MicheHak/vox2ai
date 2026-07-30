@@ -101,3 +101,24 @@
   ne visait que `Logger.Error` et le « grep final » du §6 lot D n'est donc pas
   littéralement propre. Exceptions IO/COM/système à ces sites (peu de risque de
   texte), mais un `Logger.Warn(msg, ex)` filtré fermerait la porte pour de bon.
+
+- **Dette de style du projet de tests, révélée par TWAE (L3) — laissée VISIBLE
+  hors périmètre** : le heads-up L1 ne prévoyait que CA1707 (noms de tests à
+  underscores) comme obstacle à `TreatWarningsAsErrors`. En réalité, une fois TWAE
+  actif, `Tests/VoxLocal.Tests.csproj` déclenche **22 sites de plus**, hors des 54
+  sites de PRODUCTION du §2-H1 : **CA1861 ×12** (arguments de tableau constant dans
+  les `[InlineData]`/`[MemberData]` → préférer un `static readonly`), **CA1310 ×4**
+  (`string.StartsWith(string)` sans `StringComparison` — ActionsBarrierTests:38,
+  AutoCorrectTests:224…), **CA1816 ×4** (`Dispose()` de fixture sans
+  `GC.SuppressFinalize` — CredentialStoreTests:22/155…), **CA1305 ×2**
+  (`int.ToString(format)` sans `IFormatProvider` — SettingsWindowSmokeTests:136…).
+  L3 a SCOPÉ TWAE à la production (le projet de tests pose `TreatWarningsAsErrors=false`
+  + `NoWarn CA1707`), donc ces avertissements restent VISIBLES et non bloquants dans
+  la sortie de `dotnet test`. C'est de la vraie dette de style (contrairement à
+  CA1707 qui est la convention de nommage voulue), mais côté code NON livré : la
+  corriger est un choix humain, pas un correctif de sécurité. Un humain pourra, s'il
+  le souhaite, faire une passe « hygiène des tests » (les fixes sont mécaniques et
+  behavior-preserving pour CA1861/CA1816 ; CA1305/CA1310 demandent de choisir une
+  culture/comparaison — `Ordinal` et `InvariantCulture` conviennent partout ici) puis
+  réactiver TWAE sur le projet de tests. Non traité en L3 (règle 4 : hors périmètre
+  de la tâche « TreatWarningsAsErrors + spec + Annexe D »).

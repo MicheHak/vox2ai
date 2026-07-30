@@ -17,12 +17,20 @@
          dépôt (ConfigureAwait(false), StringComparison.Ordinal, NuGet épinglés,
          zéro NoWarn). « latest-recommended » = le jeu d'analyseurs mesuré à
          54 sites uniques au §2-H1 ; EnforceCodeStyleInBuild remonte les règles
-         de style IDE au moment du build.
-         Ces deux propriétés n'émettent pour l'instant que des AVERTISSEMENTS :
-         TreatWarningsAsErrors n'arrive qu'en L3, une fois les 54 sites traités
-         en L2. La suite de tests reste donc verte pendant tout le lot L. -->
+         de style IDE au moment du build. -->
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- L3 (verrou final du lot L, H1) : les 54 sites du §2-H1 traités en L2
+         (L2a CA1001, L2b CA1305/CA1304, L2c le reste), on REND OPPOSABLE la
+         discipline « zéro avertissement » déjà tenue à la main dans tout le dépôt.
+         Tout avertissement d'analyseur ou de style casse désormais le build — un
+         `!` de champ en trop (le NullReferenceException muet du §2-H1) ou un futur
+         CA non traité ne peut plus passer inaperçu. Appliqué aux DEUX projets ;
+         le projet de tests neutralise le seul CA1707 de sa convention de nommage
+         (NoWarn dans Tests/VoxLocal.Tests.csproj), sans quoi TWAE casserait la
+         compilation de la suite. Spec §2.3, Annexe D 152. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
 </Project>

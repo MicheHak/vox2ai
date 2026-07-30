@@ -296,3 +296,37 @@ appartiennent au même travail « ramener ces rules à 0 ») :
    *signatures* P/Invoke ; mais `GetClassName` a **3** appelants (`IsShellWindow`,
    `IsConsoleWindow`, + la déclaration). Changer la signature force les 3 → le 3ᵉ
    (`IsConsoleWindow`, non listé) a suivi le même fix char[]. Aucun site laissé au `StringBuilder`.
+
+## T39 (L3) — `TreatWarningsAsErrors` scopé à la PRODUCTION, le projet de tests s'en désolidarise
+
+L'audit (§6 lot L, étape 3) prescrit « Enfin `TreatWarningsAsErrors=true` », sans
+qualifier son périmètre, dans le contexte de `Directory.Build.props` (importé par
+les DEUX projets). Le heads-up L1 (BUGS) ne prévoyait qu'un obstacle côté tests :
+CA1707 (noms à underscores). La compilation réelle sous TWAE en a révélé **22 de
+plus** — CA1861 ×12, CA1310 ×4, CA1816 ×4, CA1305 ×2 — tous des idiomes xUnit/style
+du projet de tests, hors des 54 sites de PRODUCTION que l'audit a mesurés et que L2
+a nettoyés.
+
+- **Choix** : TWAE=true dans `Directory.Build.props` (donc actif pour le produit
+  livré), et `Tests/VoxLocal.Tests.csproj` le DÉSACTIVE localement
+  (`<TreatWarningsAsErrors>false</TreatWarningsAsErrors>` — la prop du csproj écrase
+  celle de `Directory.Build.props`, importé avant). Le seul CA1707 y est en prime
+  neutralisé par `NoWarn` (convention de nommage PERMANENTE, jamais « à corriger »),
+  pour garder la sortie de `dotnet test` lisible ; CA1861/1310/1816/1305 restent
+  VISIBLES en avertissements (dette réelle mais non bloquante) et sont signalés dans
+  BUGS pour une passe humaine.
+- **Justification** : la raison d'être de TWAE au §2-H1 (« un `!` de champ en trop
+  est un `NullReferenceException` sans avertissement ») ne concerne que le code
+  LIVRÉ. Le projet de tests n'expédie rien ; forcer ses idiomes (tableaux
+  `[InlineData]` constants, `Dispose` de fixture, noms français) à l'erreur taxerait
+  chaque futur test sans bénéfice produit.
+- **Alternatives écartées** : (a) **tout fixer** (réécrire les 22+ sites côté tests)
+  — hors périmètre L3 (règle 4 : pas de refactor que la tâche n'exige pas), touche
+  6+ fichiers de test, et un fix CA1305/CA1310 mal posé pourrait changer une
+  assertion sensible à la culture ; (b) **NoWarn des 5 règles** côté tests en gardant
+  TWAE actif — fragile (une 6ᵉ règle future casserait le build sans raison produit)
+  et masque la dette derrière une liste de suppressions. L'opt-out est
+  behavior-preserving (aucune ligne de code de test touchée), minimal et robuste.
+- **Correction du modèle mental de l'audit** (comme L2a a réfuté « CA1001 recoupe
+  le lot B ») : le heads-up « avant L3, neutraliser CA1707 » était partiel — le
+  projet de tests portait 5 familles de règles, pas une. Notée pour la relecture.
