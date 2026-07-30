@@ -185,3 +185,37 @@ la plus simple », notés pour le prochain relecteur :
   141 A1 → 150 J3, sans trou). Le « 143 » annoncé par la boucle en fin de consigne est
   CADUC (il datait du lot A) — le prompt prévient que ces numéros « se sont déjà révélés
   faux, vérifie dans l'Annexe D ». Numéro pris : 151.
+
+## T36 (L2a) — CA1001 : `[SuppressMessage]` justifié, PAS `IDisposable` (cascade + faux positifs de cycle de vie)
+
+L'audit (§2-H1) présente les 5 CA1001 comme « types à champ disposable **non disposés** …
+recoupe l'axe 3 (lot B) » — laissant entendre que le fix est « implémenter `IDisposable` et
+disposer les champs », et que le lot B en aurait fait tomber plusieurs. Les deux prémisses
+sont fausses sur pièces, ce qui commande le traitement retenu.
+
+- **CA1001 vérifie l'implémentation d'`IDisposable`, pas le fait de disposer.** Les cinq
+  types disposent déjà leurs champs au bon point de cycle de vie (App → `TeardownOnce`,
+  lot B ; les deux fenêtres → fin de flux de téléchargement) ; CA1001 tire quand même parce
+  que le TYPE n'est pas `IDisposable`. Le lot B ne pouvait donc rien y faire tomber.
+- **`IDisposable` sur les deux services CASCADERAIT.** `DictationBroker` et
+  `AiRewriteService` sont des **singletons partagés** : le broker est référencé par
+  `McpPipeServer`, `NoteBubbleManager`, `NoteBubbleWindow` ; le service par six types. Les
+  rendre `IDisposable` ferait tirer CA1001 sur chacun de ces porteurs (l'analyseur ne
+  distingue pas possession et partage) — on **ajouterait** des sites au lieu d'en retirer.
+  `_gate`/`_client` vivent le temps du processus ; les disposer n'apporte rien.
+- **Disposer les CTS des fenêtres dans `OnClosed` serait un `ObjectDisposedException` en
+  puissance.** `_downloadCts`/`_cts` sont disposés en fin de flux LINÉAIRE (pas dans un
+  `finally`) — l.895 / l.99 ; un `Dispose()` dans `OnClosed` frapperait un token encore
+  capturé par le téléchargement en vol. Les fenêtres sont à vie courte (dialogues).
+- **App est un `Application`** : son cycle de vie est `OnExit`, pas `Dispose`. Un
+  `IDisposable` ajouterait un `Dispose()` que le framework n'appelle jamais.
+
+**Décision.** Traitement uniforme : un `[SuppressMessage("Design", "CA1001…")]` **par type**,
+qualifié en dur (`System.Diagnostics.CodeAnalysis.…`, aucun `using` ajouté — précédent D2/G3),
+avec une `Justification` PRÉCISE par type (cascade / cycle de vie / hazard). Alternative
+écartée : `.editorconfig` global `CA1001 = none` — il éteindrait AUSSI les futurs CA1001
+légitimes ; l'attribut par membre reste opposable et survit à `TreatWarningsAsErrors` (L3).
+Une suppression justifiée EST un traitement standard d'un faux positif structurel — ce n'est
+pas neutraliser un test. Catégorie « Design » vérifiée par la recompilation (54→49, CA1001=0,
+aucun avertissement neuf). Tour SANS-TEST assumé : un attribut n'a aucun comportement
+d'exécution ; la garde discriminante est le décompte d'avertissements + la suite verte (353).

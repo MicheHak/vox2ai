@@ -13,6 +13,12 @@ using VoxLocal.UI.Glass;   // §7.16.4 : WheelNotch, l'accumulation des crans
 
 namespace VoxLocal;
 
+// CA1001 (audit 29/07, H1 / lot L2) : un Application se libère à OnExit, pas via
+// Dispose. Ses champs supprimables sont relâchés par TeardownOnce() (lot B/C3),
+// appelé depuis OnExit/SessionEnding — implémenter IDisposable ajouterait un
+// Dispose() que le framework n'appelle jamais. Faux positif structurel, justifié.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Champs libérés par TeardownOnce() à OnExit/SessionEnding (lot B) ; un Application ne se Dispose pas.")]
 public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;

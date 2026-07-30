@@ -488,6 +488,28 @@
 - [ ] L2 — Traiter les 54 sites d'analyseurs (commencer par les 5 CA1001 ;
       CA1305 : `InvariantCulture` sur les interpolations de journal). Ne pas
       « corriger » mécaniquement les `!` de champs.
+      (Trop gros pour un tour → découpé en L2a/L2b/L2c. Décompte mesuré au L2a :
+      CA1305 ×23, CA1859 ×8, CA1806 ×8, CA1001 ×5, CA1725 ×4, CA1838 ×2,
+      CA1822 ×2, CA1826 ×1, CA1304 ×1. Cocher L2 quand L2a+L2b+L2c sont faits.)
+  - [x] L2a — les 5 CA1001 (App, DictationBroker, AiRewriteService,
+        ModelDownloadWindow, SettingsWindow). Traités par `[SuppressMessage]`
+        justifié PAR TYPE, PAS par `IDisposable` : les deux services sont des
+        singletons partagés (`IDisposable` cascaderait CA1001 sur tous leurs
+        porteurs) ; App est un `Application` (libéré par `TeardownOnce` à
+        OnExit) ; les deux fenêtres disposent déjà leur CTS en fin de flux
+        linéaire (l.895 / l.99) et le re-disposer dans `OnClosed` risquerait un
+        `ObjectDisposedException` sur un téléchargement en vol. Attribut qualifié
+        en dur (aucun `using`, précédent D2/G3), catégorie « Design » vérifiée
+        par recompilation : 54→49 sites, CA1001=0, aucun avertissement neuf,
+        353/353. Tour SANS-TEST assumé (un attribut n'a aucun comportement
+        d'exécution ; garde = décompte d'avertissements + suite verte). DECISIONS
+        T36 ; prémisse « recoupe le lot B » de l'audit réfutée (voir BUGS).
+  - [ ] L2b — CA1305 ×23 + CA1304 ×1 : `CultureInfo.InvariantCulture` sur les
+        interpolations (surtout de journal). Vérifier chaque site — certaines
+        `$"…"` ne portent aucune valeur culture-sensible.
+  - [ ] L2c — le reste : CA1859 ×8, CA1806 ×8 (résultats de P/Invoke ignorés —
+        `SendInput`/`DwmSetWindowAttribute`…), CA1725 ×4, CA1838 ×2, CA1822 ×2,
+        CA1826 ×1. Au cas par cas (fixer, ou supprimer avec justification).
 - [ ] L3 — `TreatWarningsAsErrors=true` ; spec §2.3 + entrée Annexe D.
 
 ## Lot M — la barrière, version honnête (S5)

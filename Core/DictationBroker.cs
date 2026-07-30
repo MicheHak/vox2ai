@@ -26,6 +26,12 @@ public sealed record DictationOutcome(DictationOutcomeKind Kind, string? Text = 
 /// arrêt sur silence forcé (piège n°3). Jamais d'injection ni de presse-papiers :
 /// le transcript est renvoyé à l'appelant.
 /// </summary>
+// CA1001 (audit 29/07, H1 / lot L2) : singleton PARTAGÉ — créé par App, référencé
+// sans possession par McpPipeServer, NoteBubbleManager et NoteBubbleWindow. Le rendre
+// IDisposable propagerait CA1001 à chacun de ces porteurs (aucun ne possède l'instance).
+// _gate (SemaphoreSlim) vit le temps du processus. Faux positif de partage, justifié.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Singleton partagé (App le crée, plusieurs types le référencent) : IDisposable cascaderait CA1001 sur ses porteurs. _gate vit le temps du processus.")]
 public sealed class DictationBroker
 {
     // Sessions MCP : 45 s de silence initial avant abandon (§4.4, lot 14 piège n°2).

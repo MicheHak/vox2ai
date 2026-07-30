@@ -58,6 +58,26 @@
   un bloc `[**/Tests/**.cs]` de l'`.editorconfig`) — sans quoi
   `TreatWarningsAsErrors=true` casserait la compilation des tests. Noté ici, non
   traité (hors périmètre L1/L2).
+- **Prémisse « CA1001 recoupe le lot B » de l'audit RÉFUTÉE (L2a)** : le §2-H1
+  décrit les 5 CA1001 comme « champs non disposés … recoupe l'axe 3 » et le §6
+  lot L attend que « si B est passé, plusieurs tombent d'eux-mêmes ». Faux sur
+  pièces : CA1001 tire sur l'ABSENCE d'`IDisposable` sur le TYPE, pas sur le fait
+  de disposer les champs — or App (`TeardownOnce`, lot B) et les deux fenêtres
+  (fin de flux de téléchargement) disposent DÉJÀ leurs champs. Le lot B ne
+  pouvait donc rien y faire tomber ; les 5 étaient toujours là au L2a. Traités
+  par suppression justifiée (DECISIONS T36). Aucune action humaine requise —
+  simple correction du modèle mental de l'audit, notée pour la relecture.
+- **Petites fuites réelles laissées hors périmètre L2a (règle 4)** : deux fuites
+  mineures, distinctes de CA1001, non corrigées ce tour (L2a ne traite que
+  l'avertissement) : (a) `AiRewriteService.GetClient` (`:278-308`) remplace
+  `_client` sans disposer l'ancien quand la clé change (`InvalidateClient` pose
+  aussi `_client = null` sans `Dispose`) — fuite d'un `AnthropicClient`/pool HTTP
+  à chaque changement de clé (rare) ; (b) fenêtres fermées PENDANT un
+  téléchargement : si le dispatcher meurt avant la ligne de `Dispose()` linéaire
+  (l.895 / l.99), le CTS n'est pas disposé (cas étroit). Disposer dans `OnClosed`
+  frapperait un token en vol → écarté. Un humain décidera si ça vaut un correctif
+  (p. ex. `try/finally` autour du flux de téléchargement pour (b), dispose de
+  l'ancien client pour (a)). Faible enjeu (durée de vie processus, cas rares).
 - **Journaux pré-formatés avec `ex.Message`, hors filtre S2** (constaté en D3,
   non flaggé par l'audit) : ~7 appels `_log.Warn($"…{ex.Message}")` / `LogErr(…
   + ex.Message)` (App.xaml.cs:959/988/1000, SpeechEngine.cs:94,

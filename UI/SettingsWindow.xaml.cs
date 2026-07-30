@@ -20,6 +20,12 @@ using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
+// CA1001 (audit 29/07, H1 / lot L2) : fenêtre à vie courte. _downloadCts est disposé en
+// fin de OnRedownloadClick (chemin linéaire, l.895). Le disposer aussi dans OnClosed
+// risquerait un ObjectDisposedException sur le retéléchargement encore en vol (son Token
+// est capturé par DownloadAndInstallAsync). Faux positif structurel d'un Window, justifié.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "_downloadCts disposé en fin de OnRedownloadClick ; le disposer dans OnClosed risquerait un ObjectDisposedException sur le retéléchargement en vol. Fenêtre à vie courte.")]
 public partial class SettingsWindow : Window
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";

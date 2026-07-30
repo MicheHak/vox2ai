@@ -49,6 +49,12 @@ public sealed record AiRewriteResult(AiRewriteStatus Status, string? Text = null
 /// Un appel, un aller-retour. Pas de conversation : chaque retouche repart du texte
 /// affiché dans la bulle, ce qui rend l'opération idempotente et sans état à purger.
 /// </summary>
+// CA1001 (audit 29/07, H1 / lot L2) : singleton PARTAGÉ, référencé sans possession
+// par six types (App, TranscriptionSession, AiPowerController, NoteBubbleManager,
+// NoteBubbleWindow, SettingsWindow). Le rendre IDisposable propagerait CA1001 à chacun.
+// _client vit le temps du processus (reconstruit à chaque changement de clé, GetClient).
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Singleton partagé (six porteurs sans possession) : IDisposable cascaderait CA1001 sur chacun. _client vit le temps du processus.")]
 public sealed class AiRewriteService
 {
     /// <summary>

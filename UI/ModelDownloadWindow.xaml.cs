@@ -9,6 +9,12 @@ using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
+// CA1001 (audit 29/07, H1 / lot L2) : dialogue à vie courte. _cts est disposé en fin
+// de RunAsync (chemin linéaire, l.99). Le disposer aussi dans OnClosed risquerait un
+// ObjectDisposedException sur le téléchargement encore en vol (le Token est capturé par
+// DownloadAndInstallAsync). Faux positif structurel d'un Window, justifié.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "_cts disposé en fin de RunAsync ; le disposer dans OnClosed risquerait un ObjectDisposedException sur le téléchargement en vol. Dialogue à vie courte.")]
 public partial class ModelDownloadWindow : Window
 {
     private readonly Logger _log;
