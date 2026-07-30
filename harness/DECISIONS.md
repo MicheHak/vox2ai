@@ -330,3 +330,26 @@ a nettoyés.
 - **Correction du modèle mental de l'audit** (comme L2a a réfuté « CA1001 recoupe
   le lot B ») : le heads-up « avant L3, neutraliser CA1707 » était partiel — le
   projet de tests portait 5 familles de règles, pas une. Notée pour la relecture.
+
+## T40 (M1) — Règle 6 complétée EN PLACE + encadré ; era v1.7 (section), pas v1.8 (document)
+
+Le §6 lot M dit « §7.14.4 (règle 6 **complétée**) », pas « nouvelle règle ». Deux
+choix d'écriture non triviaux.
+
+- **Complétion en place vs nouvelle règle** : la substance normative (message
+  honnête + résidu de découverte) est ajoutée DANS le texte de la règle 6
+  existante, doublée d'un encadré « Correction v1.7 (audit du 29/07/2026, S5) » qui
+  porte le « pourquoi » (le défaut : message trompeur + trou non documenté) et le
+  renvoi à l'Annexe D — c'est le patron du dépôt (l'encadré 27/07 avait de même
+  introduit les règles 2 bis et 6, la liste des règles portant le « quoi »).
+  Alternative écartée : une « règle 8 » — la garde d'invocation EST la règle 6, en
+  faire une 8ᵉ dupliquerait et fragmenterait la barrière.
+- **Version de l'encadré = era de la SECTION (v1.7), pas du document (v1.8)** :
+  toutes les corrections de §7.14 sont « v1.7 » (précédent B1/C5). Même règle que
+  G1 (v1.2 pour §5.5.1/§7.8) et à l'inverse K3 (v1.8 pour §4.1, transverse) : on
+  s'aligne sur l'era de la section amendée, jamais sur la version courante du
+  document. Noté pour éviter qu'une relecture croie à une incohérence.
+- **Une seule entrée d'Annexe D pour tout le lot M** (153), posée par M1 ; M2
+  (code) n'en consommera pas (précédent B1/D1/E1/F1/G1 : la spec porte le numéro,
+  le code s'y adosse). Numéro **153** et non 152 : le §6 lot M l'annonçait à 152,
+  déjà pris par L3 — le prochain libre vérifié dans la table est 153.

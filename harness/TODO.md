@@ -568,7 +568,20 @@
 
 ## Lot M — la barrière, version honnête (S5)
 
-- [ ] M1 — Spec : §7.14.4 (règle 6 complétée), §7.14.7 + entrée Annexe D.
+- [x] M1 — Spec : §7.14.4 (règle 6 complétée), §7.14.7 + entrée Annexe D.
+      (Étape spec du lot M « la barrière honnête » (S5). §7.14.4 : règle 6 COMPLÉTÉE
+      « ce qu'elle ne peut pas empêcher, et quand » — (a) *a posteriori* ⇒ effet
+      potentiellement acquis, message honnête « un outil inattendu a été appelé — le
+      résultat est écarté ; l'opération a pu avoir lieu » quand c'est la garde
+      d'invocation (règle 6) qui déclenche, distinct du reçu `init` (règle 5) qui garde
+      « annulée » ; (b) trou de découverte RÉTRÉCI par la règle 2 bis quand un cache
+      existe, mais STRUCTUREL sinon — on ne clôt pas une allowlist dont l'objet est
+      d'apprendre les noms. Encadré « Correction v1.7 (audit du 29/07/2026, S5) » posé
+      (era v1.7 = celle de la section §7.14, précédent B1/C5). §7.14.7 : pièges **16**
+      (message nomme le contrôle) + **17** (découverte = seul endroit où 2 bis ne ferme
+      pas tout). Entrée **Annexe D 153** (§6 disait 152, CADUC — pris par L3 ; dernier
+      réel 152, prochain libre 153). Spec seulement, aucune ligne de code — le code =
+      M2. Version d'encadré alignée sur l'era de la section, pas du document.)
 - [ ] M2 — Message post-mortem exact (garde d'invocation seulement — le reçu
       `init` garde son libellé) ; découverte durcie (refus nominal des outils
       d'écriture déjà en cache ; ne JAMAIS refuser le serveur cible — Annexe
