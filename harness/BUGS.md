@@ -122,3 +122,7 @@
   culture/comparaison — `Ordinal` et `InvariantCulture` conviennent partout ici) puis
   réactiver TWAE sur le projet de tests. Non traité en L3 (règle 4 : hors périmètre
   de la tâche « TreatWarningsAsErrors + spec + Annexe D »).
+
+- [ ] **Relire le commit de sauvetage `0a35324`** (tour 2) : commité par la
+      boucle, tests verts mais tâche non relue — vérifier que la case cochée
+      correspond à un travail réellement fini.

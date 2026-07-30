@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>harness · monitor</title>
+
+<!--
+================================================================================
+  HARNESS MONITOR — v2, câblé sur TON harness
+================================================================================
+
+  AUCUNE MODIFICATION DE loop.sh N'EST NÉCESSAIRE.
+  Ton harness écrit déjà tout ce dont ce dashboard a besoin. Il ne fait que lire.
+
+  LES QUATRE SOURCES
+  ------------------
+  1. status.txt          IN_PROGRESS | COMPLETE        (loop.sh l.222, l.495)
+  2. TODO.md             les lots et les cases cochées → le board
+  3. logs/turns.tsv      une ligne par tour terminé     (loop.sh l.337, l.433)
+  4. logs/turn-N-TAG.jsonl  le flux stream-json du tour EN COURS → le direct
+
+  Pourquoi la 4e compte : tes tours durent de 200 s à 1200 s. Entre deux lignes
+  de turns.tsv il ne se passe rien pendant un quart d'heure. Le seul endroit où
+  l'on voit vivre le tour courant, c'est le .jsonl brut — celui que digest.py ne
+  lit qu'à la fin.
+
+  DÉMARRAGE
+  ---------
+      # sur le VPS (ou en local), DEPUIS le dossier harness/
+      cd .../harness
+      cp /chemin/dashboard.html .
+      python3 -m http.server 8080 --bind 127.0.0.1
+
+      # depuis ta machine
+      ssh -L 8080:localhost:8080 user@ton-vps
+      # puis http://localhost:8080/dashboard.html
+
+  ⚠️  http.server sert tout le dossier courant. harness/ ne contient que des logs
+      et des .md, donc c'est sans risque ici — mais ne le lance jamais depuis la
+      racine du projet SpeachToText (il exposerait .claude/, le code, etc.).
+
+  ⚠️  Le dashboard a besoin de l'index de répertoire de logs/ pour trouver le
+      tour en cours (voir findCurrentTurn). http.server le fournit par défaut.
+      Si tu passes un jour derrière nginx, active l'autoindex ou renseigne
+      CONFIG.forceTurnBase à la main.
+
+  CE QU'IL SURVEILLE, ET POURQUOI
+  -------------------------------
+  · Coût cumulé. C'est ton garde-fou déclaré dans loop.sh (« une nuit à 300 $ »).
+    Sur les 37 tours mesurés de turns.tsv : 126,94 $. Le dashboard le somme en
+    direct et t'alerte au seuil CONFIG.budgetAlert.
+  · Dérive coût/durée. Tes 5 derniers tours : 545s/4,48$ → 1198s/10,04$, avec
+    num_turns qui passe de 35 à 109. C'est exactement le sur-place dont on a
+    parlé, et le ruban le rend visible d'un coup d'œil.
+  · error_max_turns. Le tour T1 du 30/07 00:36 a fini comme ça (51 tours d'agent
+    brûlés, 5,02 $ pour rien). Détecté et signalé à part d'une vraie erreur.
+  · rate_limit_event. Présent dans le flux stream-json et invisible dans
+    turns.tsv. Remonté en bandeau.
+  · Les tentatives (essai2, essai3…) et les tours SANS-TEST, qui n'ont pas la
+    même forme de ligne dans turns.tsv (4 colonnes au lieu de 6).
+
+  FORMAT DE turns.tsv — les deux formes gérées
+  --------------------------------------------
+  6 colonnes, tour mesuré (loop.sh l.337) :
+    2026-07-30 15:14:00 ⇥ T28 ⇥ essai1 ⇥ 1198s ⇥ rc=0 ⇥ subtype=success is_error=False
+                                                        num_turns=109 duration_ms=… cost_usd=… session=…
+  4 colonnes, annotation de commit (loop.sh l.433) :
+    2026-07-30 15:14:23 ⇥ T28 ⇥ SANS-TEST ⇥ f570dad audit : L2c — …
+
+  RÉGLAGES : objet CONFIG en haut du <script>.
+  THÈME    : les 12 variables de :root en haut du <style>. Le fond est un
+             bleu-nuit (#0B0E14) et non un noir pur — les hairlines et le texte
+             secondaire restent lisibles sans halo. Les couleurs sont
+             SÉMANTIQUES : vert = ok, ambre = attention, corail = échec,
+             bleuet = coût et messages. Ne les recycle pas pour décorer.
+================================================================================
+-->
+
+<style>
+  /* ── jetons ─────────────────────────────────────────────────────────────
+     Fond bleu-nuit plutôt que noir : les hairlines et le texte dim restent
+     lisibles sans halo. Palette SÉMANTIQUE (4 teintes), pas un accent unique :
+     sur un tableau de bord la couleur doit porter du sens, pas de la marque. */
+  :root{
+    --bg:#0B0E14; --surface:#11151E; --raised:#161B26;
+    --line:#212837; --line-soft:#191F2B;
+    --fg:#E6EAF2; --dim:#8A93A6; --faint:#525B6E;
+    --ok:#4FB286; --warn:#D9A441; --err:#E0645C; --info:#7A8CE0;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg)}
+  body{
+    color:var(--fg);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+    padding-bottom:calc(20px + env(safe-area-inset-bottom));
+  }
+  /* chiffres à chasse fixe : sinon les KPI tremblent à chaque poll */
+  .m,.pmeta,.kpi,.lbl,.colname,.ev,.tool,.pname,.state-label,footer,.tid,.vd{
+    font-family:var(--mono);font-variant-numeric:tabular-nums;
+  }
+  ::selection{background:rgba(122,140,224,.3)}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ── en-tête ──────────────────────────────────────────────────────────── */
+  header{
+    position:sticky;top:0;z-index:10;padding:16px 22px 13px;
+    background:rgba(11,14,20,.82);backdrop-filter:blur(14px) saturate(1.3);
+    border-bottom:1px solid var(--line);
+  }
+  .hrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:0 0 auto}
+  .dot.run{background:var(--ok);box-shadow:0 0 0 3px rgba(79,178,134,.15),0 0 12px rgba(79,178,134,.5);animation:pulse 2.4s ease-in-out infinite}
+  .dot.stall{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.14)}
+  .dot.done{background:var(--info);box-shadow:0 0 0 3px rgba(122,140,224,.14)}
+  @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(79,178,134,0),0 0 16px rgba(79,178,134,.7)}}
+  h1{font-family:var(--mono);font-size:14px;font-weight:500;margin:0;letter-spacing:-.005em;color:var(--fg)}
+  .state-label{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  .spacer{flex:1 1 auto}
+
+  .kpis{display:flex;flex-wrap:wrap;margin-top:14px;gap:0}
+  .kpi{padding:0 20px 0 0;margin-right:20px;border-right:1px solid var(--line-soft);line-height:1}
+  .kpi:last-child{border-right:0;margin-right:0;padding-right:0}
+  .kpi b{display:block;font-size:19px;font-weight:500;letter-spacing:-.02em;color:var(--fg)}
+  .kpi span{display:block;margin-top:6px;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  .kpi.bad b{color:var(--err)} .kpi.warn b{color:var(--warn)} .kpi.cost b{color:var(--info)}
+
+  .banners{margin-top:13px;display:flex;flex-direction:column;gap:6px}
+  .banner{
+    padding:9px 12px;border-radius:4px;font-family:var(--sans);font-size:12.5px;line-height:1.5;
+    background:var(--raised);border:1px solid var(--line);border-left:2px solid var(--faint);color:var(--dim);
+  }
+  .banner.warn{border-left-color:var(--warn);color:#E8C177;background:rgba(217,164,65,.06)}
+  .banner.err{border-left-color:var(--err);color:#EE9089;background:rgba(224,100,92,.07)}
+  .banner code{font-family:var(--mono);font-size:11.5px;color:inherit;
+               background:rgba(255,255,255,.05);padding:1px 4px;border-radius:3px}
+
+  /* ── rubans + timeline ────────────────────────────────────────────────── */
+  .ribbons{padding:20px 22px 0}
+  .lbl{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);
+       display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 9px}
+  .ribbon{display:flex;align-items:flex-end;gap:2px;overflow-x:auto;overflow-y:hidden;
+          border-bottom:1px solid var(--line);scrollbar-width:thin}
+  .ribbon.dur{height:54px} .ribbon.cost{height:24px}
+  .bar{flex:0 0 8px;min-height:2px;border-radius:2px 2px 0 0;background:var(--ok);
+       transition:opacity .15s}
+  .ribbon:hover .bar{opacity:.4} .ribbon .bar:hover{opacity:1}
+  .bar.err{background:var(--err)} .bar.maxturns{background:var(--warn)}
+  .bar.c{background:var(--info);opacity:.75}
+  .bar.retry{background-image:repeating-linear-gradient(45deg,rgba(11,14,20,.55) 0 2px,transparent 2px 4px)}
+  .bar.live{background:var(--warn);animation:breathe 2s ease-in-out infinite}
+  @keyframes breathe{50%{opacity:.45}}
+
+  .flow-wrap{padding:22px 22px 0}
+  .flow{display:flex;gap:1px;height:26px;align-items:stretch;border-radius:4px;
+        overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+  .step{flex:1 1 auto;min-width:2px;background:var(--ok);opacity:.72;transition:opacity .12s}
+  .flow:hover .step{opacity:.3} .flow .step:hover{opacity:1}
+  .step.ko{background:var(--err);opacity:.95}
+  .step.think{background:var(--faint);opacity:.4}
+  .step.say{background:var(--info);opacity:.5}
+  .step.now{background:var(--warn);opacity:1;animation:breathe 1.5s ease-in-out infinite}
+  .flow-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:9px;font-family:var(--mono);
+               font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint)}
+  .flow-legend i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;vertical-align:0}
+
+  /* ── grille ───────────────────────────────────────────────────────────── */
+  main{padding:22px;display:grid;gap:18px;grid-template-columns:1fr}
+  @media (min-width:1000px){main{grid-template-columns:1fr 1fr;align-items:start}}
+  section.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .phead{display:flex;justify-content:space-between;align-items:center;gap:10px;
+         padding:11px 14px;border-bottom:1px solid var(--line-soft);background:var(--raised)}
+  .pname{font-size:10px;font-weight:500;letter-spacing:.15em;text-transform:uppercase;color:var(--dim)}
+  .pmeta{font-size:10px;color:var(--faint)}
+  button.ghost{font-family:var(--mono);font-size:10px;letter-spacing:.08em;background:none;
+               border:1px solid var(--line);border-radius:4px;color:var(--dim);cursor:pointer;padding:3px 8px}
+  button.ghost:hover{color:var(--fg);border-color:var(--faint);background:rgba(255,255,255,.03)}
+
+  /* ── board ────────────────────────────────────────────────────────────── */
+  .board{display:flex;gap:14px;overflow-x:auto;padding:14px;align-items:flex-start}
+  .col{flex:0 0 238px;min-width:238px}
+  .col.shut{flex:0 0 auto;min-width:0}
+  .colname{font-size:9.5px;font-weight:500;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);
+           display:flex;justify-content:space-between;gap:10px;padding:0 1px 9px;
+           border-bottom:1px solid var(--line-soft);margin-bottom:11px}
+  .col.shut .colname{border-bottom:0;white-space:nowrap;padding:5px 10px;
+                     border:1px solid var(--line-soft);border-radius:4px;margin-bottom:0}
+  .col.shut .colname .n{color:var(--ok)}
+  .cards{display:flex;flex-direction:column;gap:8px}
+  .task{background:var(--raised);border:1px solid var(--line-soft);border-left:2px solid var(--line);
+        border-radius:4px;padding:9px 11px}
+  .task.cur{border-left-color:var(--warn);background:rgba(217,164,65,.05)}
+  .task.done{opacity:.4}
+  .task.done .tt{text-decoration:line-through;text-decoration-thickness:1px;color:var(--dim)}
+  .tid{font-size:9.5px;font-weight:600;color:var(--faint);letter-spacing:.1em}
+  .tt{font-size:12.5px;line-height:1.5;margin-top:4px;color:var(--fg)}
+
+  /* ── flux ─────────────────────────────────────────────────────────────── */
+  .stream{max-height:46vh;overflow-y:auto}
+  .ev{display:grid;grid-template-columns:14px 1fr auto;gap:9px;align-items:baseline;
+      padding:6px 14px;border-bottom:1px solid var(--line-soft);font-size:11.5px;line-height:1.5}
+  .ev:last-child{border-bottom:0}
+  .ev .g{color:var(--faint);text-align:center}
+  .ev .d{color:var(--dim);overflow-wrap:anywhere}
+  .ev .d b{font-weight:500;color:var(--fg)}
+  .ev .r{color:var(--faint);white-space:nowrap;font-size:10px}
+  .ev.ok .g{color:var(--ok)}
+  .ev.ko{background:rgba(224,100,92,.07)} .ev.ko .d,.ev.ko .d b,.ev.ko .g{color:var(--err)}
+  .ev.sys .d{color:var(--faint)}
+  .ev.rl{background:rgba(217,164,65,.08)} .ev.rl .d,.ev.rl .g{color:var(--warn)}
+  .ev.say{background:rgba(122,140,224,.05)}
+  .ev.say .d{color:var(--fg);font-family:var(--sans);font-size:12.5px;line-height:1.55}
+  .ev.say .g{color:var(--info)}
+  .ev.think .d{color:var(--faint);font-style:italic}
+  .vd{font-size:9.5px;padding:1px 5px;margin-left:7px;border:1px solid var(--ok);
+      color:var(--ok);border-radius:3px;white-space:nowrap}
+  .vd.ko{border-color:var(--err);color:var(--err)}
+  @media (max-width:620px){.ev{grid-template-columns:14px 1fr}.ev .r{grid-column:2}}
+
+  /* ── outils ───────────────────────────────────────────────────────────── */
+  .tools{padding:14px;display:flex;flex-direction:column;gap:9px}
+  .tool{display:grid;grid-template-columns:1fr 32px;gap:8px;align-items:center;font-size:11.5px;color:var(--dim)}
+  .tool .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+  .tool .c{text-align:right;color:var(--faint)}
+  .tool .track{grid-column:1/-1;height:2px;background:var(--line);border-radius:2px;overflow:hidden}
+  .tool .fill{height:100%;background:var(--info);opacity:.8}
+
+  footer{padding:0 22px;font-size:9.5px;color:var(--faint);display:flex;gap:14px;flex-wrap:wrap}
+  :focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:2px}
+  @media (max-width:620px){
+    header{padding:14px 16px 11px} .ribbons,.flow-wrap{padding-left:16px;padding-right:16px}
+    main{padding:16px;gap:14px} footer{padding:0 16px}
+    .kpi{padding-right:14px;margin-right:14px} .kpi b{font-size:17px}
+    .col{flex:0 0 80vw;min-width:80vw}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hrow">
+    <span class="dot" id="dot"></span>
+    <h1 id="runname">harness</h1>
+    <span class="state-label" id="statelabel">connexion…</span>
+    <span class="spacer"></span>
+    <span class="pmeta" id="clock"></span>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b id="k-turn">—</b><span>tour</span></div>
+    <div class="kpi cost"><b id="k-spent">—</b><span>coût cumulé</span></div>
+    <div class="kpi"><b id="k-live">—</b><span>tour en cours</span></div>
+    <div class="kpi"><b id="k-todo">—</b><span>tâches</span></div>
+    <div class="kpi"><b id="k-med">—</b><span>durée médiane</span></div>
+    <div class="kpi" id="w-fail"><b id="k-fail">—</b><span>échecs</span></div>
+    <div class="kpi" id="w-verdict"><b id="k-verdict">—</b><span>build / tests</span></div>
+  </div>
+  <div class="banners" id="banners"></div>
+</header>
+
+<div class="ribbons">
+  <div class="lbl"><span>durée par tour · rayé = reprise · ambre = max_turns</span><span id="rib-note"></span></div>
+  <div class="ribbon dur" id="rib-dur"></div>
+  <div class="lbl" style="margin-top:6px"><span>coût par tour ($)</span><span id="rib-cost-note"></span></div>
+  <div class="ribbon cost" id="rib-cost"></div>
+</div>
+
+<div class="flow-wrap">
+  <div class="lbl"><span>flux du tour en cours · largeur = temps passé</span><span id="flow-note"></span></div>
+  <div class="flow" id="flow"></div>
+  <div class="flow-legend">
+    <span><i style="background:var(--ok)"></i>étape ok</span>
+    <span><i style="background:var(--err)"></i>échec</span>
+    <span><i style="background:var(--info);opacity:.5"></i>message</span>
+    <span><i style="background:var(--faint);opacity:.4"></i>réflexion</span>
+    <span><i style="background:var(--warn)"></i>en cours</span>
+  </div>
+</div>
+
+<main>
+  <section class="panel">
+    <div class="phead">
+      <span class="pname">lots · TODO.md</span>
+      <span class="pmeta"><button class="ghost" id="toggle-done" type="button">déplier les lots finis</button></span>
+    </div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <div style="display:grid;gap:14px">
+    <section class="panel">
+      <div class="phead">
+        <span class="pname">direct · tour en cours</span>
+        <span class="pmeta" id="live-meta"></span>
+      </div>
+      <div class="stream" id="stream"></div>
+    </section>
+    <section class="panel">
+      <div class="phead">
+        <span class="pname">outils du tour</span>
+        <span class="pmeta" id="tools-meta"></span>
+      </div>
+      <div class="tools" id="tools"></div>
+    </section>
+  </div>
+</main>
+
+<footer><span id="src-info"></span></footer>
+
+<script>
+/* ============================================================================
+   CONFIG
+   ========================================================================= */
+const CONFIG = {
+  statusFile:  'status.txt',
+  todoFile:    'TODO.md',
+  turnsFile:   'logs/turns.tsv',
+  logsDir:     'logs/',
+  forceTurnBase: null,     // ex. 'turn-3-0730-1629' pour figer le tour suivi
+  pollMs:      3000,
+  budgetAlert: 150,        // $ cumulés → bandeau
+  stallMin:    6,          // minutes sans nouvelle ligne dans le .jsonl → alerte
+  driftFactor: 1.8,        // coût du dernier tour > N × médiane → alerte dérive
+};
+
+/* ============================================================================
+   ÉTAT — le dashboard ne fait que lire, tout son état tient ici
+   ========================================================================= */
+const S = {
+  status: '', todo: '', turnsRaw: '',
+  mtimes: {},              // fichier → Last-Modified (pour If-Modified-Since)
+  base: null,              // nom du .jsonl du tour en cours, sans extension
+  offset: 0, tail: '',     // lecture incrémentale du .jsonl (header Range)
+  live: [],                // événements stream-json du tour en cours
+  turnStart: null,         // Last-Modified de turn-N.prompt.md = début du tour
+  lastLineAt: null,        // quand on a vu la dernière ligne arriver
+  showDone: false,
+  ok: false,
+};
+
+/* ---------- helpers HTTP ---------------------------------------------------
+   conditionalGet : renvoie null si le serveur répond 304 (fichier inchangé).
+   C'est ce qui rend un poll à 3 s indolore, même sur un TODO.md de 42 Ko.
+--------------------------------------------------------------------------- */
+async function conditionalGet(path){
+  const h = {};
+  if (S.mtimes[path]) h['If-Modified-Since'] = S.mtimes[path];
+  const r = await fetch(path, {headers: h, cache: 'no-store'});
+  if (r.status === 304) return null;
+  if (!r.ok) throw new Error(path + ' → ' + r.status);
+  const lm = r.headers.get('Last-Modified');
+  if (lm) S.mtimes[path] = lm;
+  return await r.text();
+}
+
+/* Date de dernière modification sans télécharger le corps. Sert à connaître
+   l'heure de début du tour via turn-N.prompt.md, écrit juste avant le lancement
+   de l'agent (loop.sh : build_prompt puis timeout … $AGENT_BIN). */
+async function headMtime(path){
+  try {
+    const r = await fetch(path, {method: 'HEAD', cache: 'no-store'});
+    const lm = r.headers.get('Last-Modified');
+    return lm ? Date.parse(lm) : null;
+  } catch { return null; }
+}
+
+/* ============================================================================
+   TROUVER LE TOUR EN COURS
+   loop.sh nomme ses fichiers turn-<N>-<TAG>.jsonl avec TAG = MMDD-HHMM de
+   démarrage de la session. On lit l'index de répertoire que sert http.server,
+   on prend le TAG le plus grand (l'ordre lexicographique de MMDD-HHMM suit
+   l'ordre chronologique), puis le plus grand N dans ce TAG.
+   Limite connue : à cheval sur un changement d'année (1231 → 0101) l'ordre
+   lexicographique se trompe. Dans ce cas, renseigne CONFIG.forceTurnBase.
+   ========================================================================= */
+async function findCurrentTurn(){
+  if (CONFIG.forceTurnBase) return CONFIG.forceTurnBase;
+  const r = await fetch(CONFIG.logsDir, {cache: 'no-store'});
+  if (!r.ok) return null;
+  const html = await r.text();
+  const found = [...html.matchAll(/turn-(\d+)-(\d{4}-\d{4})\.jsonl/g)]
+    .map(m => ({n: +m[1], tag: m[2], base: `turn-${m[1]}-${m[2]}`}));
+  if (!found.length) return null;
+  const tag = found.map(f => f.tag).sort().pop();
+  const inTag = found.filter(f => f.tag === tag).sort((a,b) => a.n - b.n);
+  return inTag[inTag.length - 1].base;
+}
+
+/* ============================================================================
+   LECTURE INCRÉMENTALE DU .jsonl DU TOUR EN COURS
+   Le fichier grossit en direct (jusqu'à 2 Mo chez toi) et n'est jamais réécrit :
+   on ne redemande donc que les octets nouveaux, via un header Range.
+   ========================================================================= */
+async function pollLive(){
+  const base = await findCurrentTurn();
+  if (!base) return false;
+
+  // Changement de tour : on repart de zéro et on relit l'heure de début.
+  if (base !== S.base){
+    S.base = base; S.offset = 0; S.tail = ''; S.live = [];
+    S.turnStart = await headMtime(CONFIG.logsDir + base + '.prompt.md');
+    S.lastLineAt = Date.now();
+  }
+
+  const url = CONFIG.logsDir + base + '.jsonl';
+  const r = await fetch(url, {
+    headers: S.offset ? {'Range': `bytes=${S.offset}-`} : {},
+    cache: 'no-store'
+  });
+  if (r.status === 416){ S.offset = 0; S.tail = ''; S.live = []; return true; }
+  if (!r.ok && r.status !== 206) return false;
+
+  const chunk = await r.text();
+  // Serveur qui ignore Range (200 au lieu de 206) : on rejoue tout proprement.
+  if (S.offset && r.status === 200){ S.offset = 0; S.tail = ''; S.live = []; }
+  if (!chunk) return false;
+  S.offset += new TextEncoder().encode(chunk).length;
+
+  // La dernière ligne peut être tronquée (l'agent écrivait pendant qu'on lisait) :
+  // on la garde pour la recoller au tour suivant.
+  const parts = (S.tail + chunk).split('\n');
+  S.tail = parts.pop();
+
+  let n = 0;
+  for (const line of parts){
+    const t = line.trim();
+    if (!t) continue;
+    try { S.live.push(JSON.parse(t)); n++; } catch { /* ligne partielle : ignorée */ }
+  }
+  if (n){ S.lastLineAt = Date.now(); }
+  if (S.live.length > 3000) S.live = S.live.slice(-3000);
+  return n > 0;
+}
+
+/* ============================================================================
+   PARSING DE turns.tsv
+   Deux formes de ligne, cf. commentaire d'en-tête.
+   ========================================================================= */
+function parseTurns(raw){
+  const out = [];
+  for (const line of raw.split('\n')){
+    if (!line.trim()) continue;
+    const c = line.split('\t');
+    if (c.length >= 6){
+      const kv = {};
+      for (const m of c[5].matchAll(/(\w+)=([^\s]+)/g)) kv[m[1]] = m[2];
+      out.push({
+        kind: 'turn',
+        ts: c[0],
+        turn: +(c[1] || '').replace(/^T/, ''),
+        attempt: +((c[2] || '').match(/\d+/) || [1])[0],
+        sec: +(c[3] || '').replace(/s$/, ''),
+        rc: +(c[4] || '').replace(/^rc=/, ''),
+        subtype: kv.subtype || '',
+        isError: kv.is_error === 'True',
+        agentTurns: +kv.num_turns || 0,
+        cost: parseFloat(kv.cost_usd || 0) || 0,
+      });
+    } else if (c.length >= 4){
+      out.push({kind: 'note', ts: c[0], turn: +(c[1] || '').replace(/^T/, ''), note: c[3]});
+    }
+  }
+  return out;
+}
+
+/* ============================================================================
+   PARSING DE TODO.md
+   "## Lot X — titre" = colonne. "- [ ] ID — texte" = tâche, avec ses lignes
+   de continuation indentées repliées dans le même libellé.
+   ========================================================================= */
+function parseTodo(raw){
+  const lots = [];
+  let lot = null, task = null, title = null;
+  for (const line of raw.split('\n')){
+    const h1 = line.match(/^#\s+(.*\S)\s*$/);
+    if (h1 && !title){ title = h1[1]; continue; }
+
+    const h2 = line.match(/^##\s+(.*\S)\s*$/);
+    if (h2){ lot = {name: h2[1], tasks: []}; lots.push(lot); task = null; continue; }
+
+    const t = line.match(/^\s*-\s+\[( |x|X)\]\s+(.*)$/);
+    if (t){
+      if (!lot){ lot = {name: 'Sans lot', tasks: []}; lots.push(lot); }
+      const body = t[2];
+      const id = (body.match(/^([A-Z]\d+[a-z]?)\s*[—–-]/) || [])[1] || '';
+      task = {done: t[1].toLowerCase() === 'x', id,
+              text: id ? body.slice(body.indexOf('—') + 1).trim() : body};
+      lot.tasks.push(task);
+      continue;
+    }
+    // continuation d'une tâche : on complète le libellé
+    if (task && /^\s{4,}\S/.test(line)) task.text += ' ' + line.trim();
+    if (!line.trim()) task = null;
+  }
+  return {title, lots: lots.filter(l => l.tasks.length)};
+}
+
+/* ============================================================================
+   LECTURE DU FLUX stream-json → lignes affichables
+   Schéma observé dans tes logs :
+     system/init            démarrage de session
+     assistant              message, avec des blocs tool_use
+     user                   contient les tool_result
+     system/task_started    sous-agent lancé
+     system/thinking_tokens bruit (45 par tour) → ignoré
+     rate_limit_event       limite d'API atteinte → remonté en bandeau
+     system/vcs_state_changed  git a bougé
+     result                 fin de tour : cost, duration, num_turns, stop_reason
+   ARG_KEYS reprend la liste de digest.py pour afficher l'argument parlant.
+   ========================================================================= */
+const ARG_KEYS = ['command','file_path','pattern','path','prompt','skill','url'];
+
+/* Le verdict « ça passe ou pas » ne vit pas dans un champ dédié : il est dans la
+   SORTIE des commandes que l'agent lance (dotnet build / dotnet test via Bash ou
+   PowerShell). On le pêche par motif dans les tool_result. Ajoute tes propres
+   motifs ici si ta suite en imprime d'autres. */
+const VERDICTS = [
+  {re: /(\d+)\s*\/\s*(\d+)\s*(?:tests?|réussis?)/i,      pick: m => ({label: m[1]+'/'+m[2]+' tests', ok: m[1] === m[2]})},
+  {re: /Passed!.*?Passed:\s*(\d+).*?Failed:\s*(\d+)/is,  pick: m => ({label: m[1]+' ok, '+m[2]+' ko', ok: m[2] === '0'})},
+  {re: /Failed!\s*-?\s*Failed:\s*(\d+)/i,                pick: m => ({label: m[1]+' tests en échec', ok: false})},
+  {re: /(\d+)\s+avertissement/i,                         pick: m => ({label: m[1]+' avertissement(s)', ok: m[1] === '0'})},
+  {re: /\berror\s+(CS\d+|CA\d+|MSB\d+)/i,                pick: m => ({label: 'erreur '+m[1], ok: false})},
+];
+function sniffVerdict(text){
+  if (!text || text.length > 200000) return null;
+  for (const v of VERDICTS){ const m = text.match(v.re); if (m) return v.pick(m); }
+  return null;
+}
+
+function readLive(events){
+  const rows = [], tools = new Map();
+  let result = null, rateLimit = 0, apiErr = null, assistantMsgs = 0;
+  let thinkTokens = 0, thinkBlocks = 0, thinkVisible = 0, verdict = null;
+  const pending = new Map();   // tool_use_id → nom de l'outil, pour rattacher le résultat
+
+  for (const e of events){
+    const ts = e.timestamp ? Date.parse(e.timestamp) : null;
+    const type = e.type;
+
+    if (type === 'assistant'){
+      assistantMsgs++;
+      for (const b of (e.message && e.message.content) || []){
+
+        /* Narration en clair : c'est ce qui se rapproche le plus du raisonnement,
+           et c'est ce que digest.py imprime déjà dans turn-N.log. */
+        if (b.type === 'text' && (b.text || '').trim()){
+          rows.push({g:'“', kind:'say', ts, arg: b.text.replace(/\s+/g,' ').slice(0,400)});
+          continue;
+        }
+
+        /* Bloc de réflexion : présent, mais son contenu est vide dans le flux
+           (seule la signature est transmise). On marque donc QU'IL a réfléchi,
+           pas à quoi — voir la note dans l'en-tête du fichier. */
+        if (b.type === 'thinking'){
+          thinkBlocks++;
+          if ((b.thinking || '').trim()){
+            thinkVisible++;
+            rows.push({g:'~', kind:'think', ts, arg: b.thinking.replace(/\s+/g,' ').slice(0,400)});
+          } else {
+            rows.push({g:'~', kind:'think', ts, arg:'réflexion (contenu non transmis par le CLI)'});
+          }
+          continue;
+        }
+
+        if (b.type === 'tool_use'){
+          const name = b.name || '?';
+          tools.set(name, (tools.get(name) || 0) + 1);
+          if (b.id) pending.set(b.id, name);
+          let arg = '';
+          for (const k of ARG_KEYS) if (b.input && b.input[k] != null){ arg = String(b.input[k]); break; }
+          rows.push({g:'→', kind:'tool', ts, name, arg: arg.replace(/\s+/g,' ').slice(0,120), id: b.id});
+        }
+      }
+      continue;
+    }
+
+    if (type === 'user'){
+      for (const b of (e.message && e.message.content) || []){
+        if (b.type !== 'tool_result') continue;
+        const body = typeof b.content === 'string' ? b.content
+                   : Array.isArray(b.content) ? (b.content.filter(x => x && x.type === 'text').map(x => x.text).join('\n')) : '';
+        const ko = b.is_error === true || /^\s*(error|erreur)\b/i.test(body || '');
+        const from = pending.get(b.tool_use_id) || '';
+        // Le verdict ne se cherche que dans les sorties de commandes, pas dans
+        // les lectures de fichiers (sinon les numéros de ligne « 1/2 » matchent).
+        let v = null;
+        if (/bash|powershell|shell/i.test(from)) { v = sniffVerdict(body); if (v) verdict = v; }
+        rows.push({g:'←', kind:'res', ts, ko, from, verdict: v,
+                   arg: String(body).replace(/\s+/g,' ').slice(0,110)});
+      }
+      continue;
+    }
+
+    if (type === 'rate_limit_event'){ rateLimit++; rows.push({g:'!', kind:'rl', ts, arg:'limite de débit API atteinte'}); continue; }
+
+    if (type === 'system'){
+      // estimated_tokens repart de zéro à chaque salve de réflexion : c'est le
+      // cumul des deltas qui donne le total du tour.
+      if (e.subtype === 'thinking_tokens'){ thinkTokens += (e.estimated_tokens_delta || 0); continue; }
+      if (e.subtype === 'init'){ rows.push({g:'·', kind:'sys', ts, arg:'session ' + String(e.session_id||'').slice(0,8) + ' · ' + (e.model||'')}); continue; }
+      rows.push({g:'·', kind:'sys', ts, arg: String(e.subtype||'système')});
+      continue;
+    }
+
+    if (type === 'result'){
+      result = e;
+      if (e.api_error_status) apiErr = e.api_error_status;
+      const v = sniffVerdict(e.result || ''); if (v) verdict = v;
+      rows.push({g:'✓', kind: e.is_error ? 'ko' : 'sys', ts,
+                 arg:'fin de tour · ' + (e.subtype||'') + ' · ' + (e.num_turns||'?') + ' tours agent'});
+      if ((e.result || '').trim())
+        rows.push({g:'“', kind:'say', ts, arg: String(e.result).replace(/\s+/g,' ').slice(0,600)});
+      continue;
+    }
+  }
+
+  return {rows, tools: [...tools.entries()].map(([n,c]) => ({n,c})).sort((a,b)=>b.c-a.c),
+          result, rateLimit, apiErr, assistantMsgs, thinkTokens, thinkBlocks, thinkVisible, verdict};
+}
+
+/* ============================================================================
+   RENDU
+   ========================================================================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hms = t => t ? new Date(t).toLocaleTimeString('fr-FR',{hour12:false}) : '';
+const secs = s => s == null ? '—' : s < 60 ? s + 's' : Math.floor(s/60) + 'm' + String(s%60).padStart(2,'0');
+const ago = t => { const s = Math.round((Date.now()-t)/1000);
+  return s < 60 ? s+'s' : s < 3600 ? Math.round(s/60)+'min' : Math.round(s/3600)+'h'; };
+const med = a => { if (!a.length) return null; const b=[...a].sort((x,y)=>x-y); return b[Math.floor(b.length/2)]; };
+
+function render(){
+  const turns = parseTurns(S.turnsRaw).filter(r => r.kind === 'turn');
+  const notes = parseTurns(S.turnsRaw).filter(r => r.kind === 'note');
+  const todo  = parseTodo(S.todo);
+  const L     = readLive(S.live);
+  const done  = S.status.trim().toUpperCase().startsWith('COMPLETE');
+
+  const spent    = turns.reduce((s,t) => s + t.cost, 0) + ((L.result && L.result.total_cost_usd) || 0);
+  const durations= turns.map(t => t.sec);
+  const medDur   = med(durations);
+  const medCost  = med(turns.map(t => t.cost).filter(c => c > 0)) || 0;
+  const fails    = turns.filter(t => t.isError || t.rc !== 0).length;
+  const maxTurns = turns.filter(t => t.subtype === 'error_max_turns').length;
+  const liveSec  = S.turnStart ? Math.round((Date.now() - S.turnStart)/1000) : null;
+  const turnNo   = S.base ? +(S.base.match(/^turn-(\d+)/)||[])[1] : (turns.length ? turns[turns.length-1].turn : null);
+  const finished = !!L.result;
+
+  const allTasks = todo.lots.flatMap(l => l.tasks);
+  const doneTasks= allTasks.filter(t => t.done).length;
+
+  /* --- statut ------------------------------------------------------------ */
+  let cls = 'run', label = 'en cours';
+  if (!S.ok){ cls=''; label='hors ligne'; }
+  else if (done){ cls='done'; label='terminé'; }
+  else if (S.lastLineAt && (Date.now()-S.lastLineAt)/60000 > CONFIG.stallMin && !finished){ cls='stall'; label='silencieux'; }
+  else if (finished){ cls='stall'; label='entre deux tours'; }
+  $('dot').className = 'dot ' + cls;
+  $('statelabel').textContent = label;
+  $('runname').textContent = todo.title ? todo.title.replace(/^TODO\s*[—–-]\s*/,'') : 'harness';
+  $('clock').textContent = hms(Date.now());
+
+  $('k-turn').textContent  = turnNo ? 'T' + turnNo : '—';
+  $('k-spent').textContent = spent ? spent.toFixed(2) + ' $' : '—';
+  $('k-live').textContent  = finished ? 'fini' : (liveSec != null ? secs(liveSec) : '—');
+  $('k-todo').textContent  = allTasks.length ? doneTasks + '/' + allTasks.length : '—';
+  $('k-med').textContent   = medDur != null ? secs(medDur) : '—';
+  $('k-fail').textContent  = turns.length ? String(fails) : '—';
+  $('w-fail').className    = 'kpi' + (fails ? ' bad' : '');
+
+  /* --- bandeaux : uniquement ce qui demande une action ------------------- */
+  const B = [];
+  if (!S.ok) B.push(['err', 'Fichiers injoignables. Vérifie que <code>http.server</code> tourne depuis le dossier <code>harness/</code> et que le tunnel SSH est ouvert.']);
+  if (spent >= CONFIG.budgetAlert) B.push(['err', `Budget : ${spent.toFixed(2)} $ cumulés, seuil à ${CONFIG.budgetAlert} $.`]);
+  if (L.rateLimit) B.push(['warn', `Limite de débit API atteinte ${L.rateLimit} fois pendant ce tour.`]);
+  if (L.apiErr) B.push(['err', 'Erreur API rapportée par le tour : <code>' + esc(L.apiErr) + '</code>']);
+  if (maxTurns) B.push(['warn', `${maxTurns} tour(s) coupé(s) par <code>--max-turns</code> — travail probablement non commité, voir le sauvetage de loop.sh.`]);
+  const last3 = turns.slice(-3);
+  if (medCost && last3.length === 3 && last3.every(t => t.cost > medCost * CONFIG.driftFactor))
+    B.push(['warn', `Dérive : les 3 derniers tours coûtent plus de ${CONFIG.driftFactor}× la médiane (${medCost.toFixed(2)} $). Tâches trop grosses, ou l'agent tourne en rond.`]);
+  if (S.ok && S.lastLineAt && (Date.now()-S.lastLineAt)/60000 > CONFIG.stallMin && !finished)
+    B.push(['warn', `Aucune ligne nouvelle depuis ${ago(S.lastLineAt)} dans <code>${esc(S.base||'')}.jsonl</code>.`]);
+  $('banners').innerHTML = B.map(([k,t]) => `<div class="banner ${k}">${t}</div>`).join('');
+
+  /* --- rubans ----------------------------------------------------------- */
+  const maxSec = Math.max(1, ...durations, liveSec || 0);
+  const maxCost= Math.max(0.01, ...turns.map(t => t.cost));
+  const bars = turns.map(t => {
+    const k = t.isError ? (t.subtype === 'error_max_turns' ? 'maxturns' : 'err') : '';
+    return `<div class="bar ${k}${t.attempt > 1 ? ' retry' : ''}" style="height:${4+Math.round(46*t.sec/maxSec)}px"
+      title="T${t.turn} essai${t.attempt} · ${secs(t.sec)} · ${t.cost.toFixed(2)}$ · ${t.agentTurns} tours agent · ${t.subtype}"></div>`;
+  });
+  if (!finished && liveSec != null)
+    bars.push(`<div class="bar live" style="height:${4+Math.round(46*liveSec/maxSec)}px" title="T${turnNo} en cours · ${secs(liveSec)}"></div>`);
+  $('rib-dur').innerHTML = bars.join('') || '<span class="pmeta" style="align-self:center">aucun tour</span>';
+  $('rib-cost').innerHTML = turns.map(t =>
+    `<div class="bar c" style="height:${2+Math.round(22*t.cost/maxCost)}px" title="T${t.turn} · ${t.cost.toFixed(2)}$"></div>`).join('');
+  $('rib-note').textContent = turns.length ? turns.length + ' tours' : '';
+  $('rib-cost-note').textContent = maxCost ? 'max ' + maxCost.toFixed(2) + ' $' : '';
+  [$('rib-dur'), $('rib-cost')].forEach(r => r.scrollLeft = r.scrollWidth);
+
+  /* --- board des lots : les lots finis sont repliés ---------------------- */
+  $('board').innerHTML = todo.lots.map(l => {
+    const d = l.tasks.filter(t => t.done).length;
+    const shut = d === l.tasks.length && !S.showDone;
+    const short = l.name.replace(/^Lot\s+/,'').split('—')[0].trim();
+    if (shut) return `<div class="col shut"><div class="colname"><span>${esc(short)}</span><span class="n">✓${d}</span></div></div>`;
+    // première tâche non cochée du lot = la tâche courante probable
+    const curIdx = l.tasks.findIndex(t => !t.done);
+    return `<div class="col">
+      <div class="colname"><span>${esc(l.name.replace(/^Lot\s+/,''))}</span><span>${d}/${l.tasks.length}</span></div>
+      <div class="cards">${l.tasks.map((t,i) => `
+        <div class="task${t.done?' done':''}${i===curIdx?' cur':''}">
+          ${t.id ? `<div class="tid">${esc(t.id)}</div>` : ''}
+          <div class="tt">${esc(t.text.slice(0,150))}${t.text.length>150?'…':''}</div>
+        </div>`).join('')}</div></div>`;
+  }).join('') || '<p class="pmeta" style="padding:6px 2px 10px">TODO.md non lu.</p>';
+
+  /* --- verdict build / tests -------------------------------------------- */
+  $('k-verdict').textContent = L.verdict ? L.verdict.label : '—';
+  $('w-verdict').className = 'kpi' + (L.verdict ? (L.verdict.ok ? '' : ' bad') : '');
+
+  /* --- TIMELINE DE FLUX --------------------------------------------------
+     Une étape = un appel d'outil, fusionné avec son résultat (même tool_use_id).
+     La largeur est proportionnelle au temps écoulé jusqu'à l'étape suivante,
+     d'où les longues plages sur un dotnet test et les traits fins sur un Read.
+     Le dernier segment clignote tant que le tour n'est pas fini.
+  --------------------------------------------------------------------- */
+  const steps = [];
+  for (const r of L.rows){
+    if (r.kind === 'tool') steps.push({label: r.name + ' ' + r.arg, ts: r.ts, k: '', id: r.id});
+    else if (r.kind === 'res'){
+      const last = steps.length ? steps[steps.length - 1] : null;
+      if (last){ if (r.ko) last.k = 'ko'; if (r.verdict) last.label += ' → ' + r.verdict.label; }
+    }
+    else if (r.kind === 'say')   steps.push({label: r.arg.slice(0,90), ts: r.ts, k: 'say'});
+    else if (r.kind === 'think') steps.push({label: 'réflexion', ts: r.ts, k: 'think'});
+    else if (r.kind === 'rl')    steps.push({label: 'limite de débit', ts: r.ts, k: 'ko'});
+  }
+  const end = finished ? null : Date.now();
+  const spans = steps.map((s, i) => {
+    const next = steps[i+1] ? steps[i+1].ts : end;
+    return (s.ts && next) ? Math.max(1, next - s.ts) : 1000;   // 1 s par défaut si pas d'horodatage
+  });
+  const totalSpan = spans.reduce((a,b) => a+b, 0) || 1;
+  $('flow').innerHTML = steps.map((s,i) => {
+    const now = !finished && i === steps.length - 1;
+    return `<div class="step ${now ? 'now' : s.k}" style="flex-grow:${(spans[i]/totalSpan*1000).toFixed(2)}"
+      title="${esc(s.label)}${s.ts ? ' · ' + hms(s.ts) : ''} · ${secs(Math.round(spans[i]/1000))}"></div>`;
+  }).join('') || '';
+  $('flow-note').textContent = steps.length
+    ? steps.length + ' étapes · ' + steps.filter(s => s.k === 'ko').length + ' en échec'
+    : 'aucune étape';
+
+  /* --- flux du tour en cours -------------------------------------------- */
+  const stream = $('stream');
+  const atBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
+  stream.innerHTML = L.rows.slice(-150).map(r => {
+    const cls = r.kind === 'rl' ? 'rl' : r.ko ? 'ko'
+              : r.kind === 'say' ? 'say' : r.kind === 'think' ? 'think'
+              : r.kind === 'sys' ? 'sys' : (r.kind === 'res' ? 'ok' : '');
+    const vd = r.verdict ? `<span class="vd${r.verdict.ok ? '' : ' ko'}">${esc(r.verdict.label)}</span>` : '';
+    const label = r.kind === 'tool' ? `<b>${esc(r.name)}</b> ${esc(r.arg)}`
+                : r.kind === 'res'  ? `${esc(r.arg)}${vd}`
+                : esc(r.arg);
+    return `<div class="ev ${cls}"><span class="g">${r.g}</span><span class="d">${label}</span><span class="r">${hms(r.ts)}</span></div>`;
+  }).join('') || '<p class="pmeta" style="padding:9px 12px">Pas encore de ligne pour ce tour.</p>';
+  if (atBottom) stream.scrollTop = stream.scrollHeight;
+  $('live-meta').textContent = (S.base || '—') + (L.assistantMsgs ? ' · ' + L.assistantMsgs + ' msg' : '')
+    + (L.thinkTokens ? ' · ' + L.thinkTokens + ' tok. de réflexion' : '');
+
+  /* --- outils du tour --------------------------------------------------- */
+  const maxN = Math.max(1, ...L.tools.map(t => t.c));
+  $('tools').innerHTML = L.tools.slice(0,10).map(t => `
+    <div class="tool"><span class="n">${esc(t.n)}</span><span class="c">${t.c}</span>
+      <span class="track"><span class="fill" style="width:${Math.round(100*t.c/maxN)}%"></span></span></div>`).join('')
+    || '<span class="pmeta">Aucun appel d\'outil lu.</span>';
+  $('tools-meta').textContent = L.tools.reduce((s,t)=>s+t.c,0) + ' appels';
+
+  $('src-info').textContent = `turns.tsv ${turns.length} tours · ${notes.length} commits · ${S.base||'—'}.jsonl ${(S.offset/1024).toFixed(0)} Ko lus · poll ${CONFIG.pollMs/1000}s`;
+}
+
+/* ============================================================================
+   BOUCLE
+   ========================================================================= */
+async function tick(){
+  const r = await Promise.allSettled([
+    conditionalGet(CONFIG.statusFile).then(v => { if (v != null) S.status = v; }),
+    conditionalGet(CONFIG.todoFile).then(v   => { if (v != null) S.todo = v; }),
+    conditionalGet(CONFIG.turnsFile).then(v  => { if (v != null) S.turnsRaw = v; }),
+    pollLive(),
+  ]);
+  S.ok = r.some(x => x.status === 'fulfilled');
+  render();
+}
+
+$('toggle-done').addEventListener('click', () => {
+  S.showDone = !S.showDone;
+  $('toggle-done').textContent = S.showDone ? 'replier les lots finis' : 'déplier les lots finis';
+  render();
+});
+
+tick();
+setInterval(tick, CONFIG.pollMs);
+</script>
+</body>
+</html>
