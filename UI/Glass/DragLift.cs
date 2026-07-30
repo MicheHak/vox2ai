@@ -89,7 +89,7 @@ public sealed class DragLift
 
         Cache(true);
         _plane.RenderTransformOrigin = OriginFor(grabInPlane, new Size(_plane.ActualWidth, _plane.ActualHeight));
-        Animate(GrabScale, GrabMs);
+        GlassScale.Animate(_scale, null, GrabScale, GrabMs);
     }
 
     /// <summary>
@@ -148,8 +148,14 @@ public sealed class DragLift
         // rien n'est éteint. Donc après le ressort, sur une fenêtre posée et immobile.
         // Le fond est de toute façon périmé depuis le début du déplacement : le corriger
         // 460 ms plus tard ne se voit pas, alors qu'une extinction, si.
-        Animate(1.0, ReleaseMs, onCompleted: () =>
+        GlassScale.Animate(_scale, null, 1.0, ReleaseMs, onCompleted: () =>
         {
+            // §7.10.13, point 6 : le cache ne tombe qu'À LA FIN du ressort — le lâcher plus
+            // tôt rendrait au flou de l'aura le droit de se recalculer par image, c'est-à-dire
+            // exactement la saccade qu'on vient d'enlever. Une reprise de geste avant la fin
+            // (`_held` redevenu vrai) le remet en place : cette garde RESTE ici, le helper
+            // partagé (§2-O1) ne connaît pas le geste.
+            if (_held) return;
             Cache(false);
             if (reseats) Reseat();
         });
@@ -200,24 +206,6 @@ public sealed class DragLift
             _surface.Materialize(320);
         };
         settle.Start();
-    }
-
-    private void Animate(double to, double milliseconds, Action? onCompleted = null)
-    {
-        var animation = new DoubleAnimation(to, TimeSpan.FromMilliseconds(milliseconds))
-        {
-            EasingFunction = SpringEase.Morph(milliseconds / 1000.0),
-        };
-        if (onCompleted is not null)
-        {
-            // Le cache ne tombe qu'À LA FIN du ressort : le lâcher plus tôt rendrait au
-            // flou de l'aura le droit de se recalculer par image, c'est-à-dire exactement
-            // la saccade qu'on vient d'enlever. Une reprise de geste avant la fin le
-            // remet en place, d'où le test sur `_held`.
-            animation.Completed += (_, _) => { if (!_held) onCompleted(); };
-        }
-        _scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        _scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
     }
 
     private void Snap(double value)

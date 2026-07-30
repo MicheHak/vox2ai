@@ -352,9 +352,28 @@
 
 ## Lot J — micro-duplications (O1, O3, H2) — APRÈS le lot A
 
-- [ ] J1 — Helper d'échelle unique dans `UI/Glass` (une seule signature) ;
+- [x] J1 — Helper d'échelle unique dans `UI/Glass` (une seule signature) ;
       badge, bulle et `DragLift` l'appellent ; la garde `_held` RESTE chez
       `DragLift`.
+      (Nouveau `UI/Glass/GlassScale.cs` : `internal static Animate(ScaleTransform
+      scale, double? from, double to, double milliseconds, Action? onCompleted =
+      null)` — signature UNIQUE du §6/audit. Les trois corps identiques (badge
+      `BadgeWindow.AnimateScale`, bulle `NoteBubbleWindow.AnimateScale`, DragLift
+      `Animate`) supprimés ; leurs 6 sites d'appel branchés sur le helper. O1 : deux
+      des trois copies avaient interverti `to`/`milliseconds` — un appel copié d'un
+      fichier à l'autre compilait en signifiant autre chose. La garde `_held`
+      (§7.10.13-6) RESTE chez `DragLift` : elle passe dans le corps du `onCompleted`
+      que Release fournit (`if (_held) return;` avant `Cache(false)`) — le helper ne
+      connaît pas le geste. `DragLift.Snap` (chemin mouvement réduit de Release) NON
+      touché. Comportement préservé : les 6 appels mappés paramètre à paramètre.
+      3 tests `GlassScaleTests` (collection WPF, STA + `WithAllowMotion` par réflexion,
+      patron `GlassSurfacePulseTests`) : mouvement réduit ⇒ `to` posé sur les deux
+      axes (épingle l'ordre des paramètres = le défaut O1) ; hors mouvement réduit ⇒
+      `HasAnimatedProperties` (un ressort est armé, témoin) ; `onCompleted` honoré
+      même sans ressort. Discrimination PROUVÉE : `to`→`milliseconds` dans le chemin
+      mouvement réduit ⇒ `Actual: 220` au lieu de 0,97 (l'inversion O1 exacte), 2
+      autres verts, puis reverté. Lot J : spec (Annexe D 150) fondue dans J3 → J1
+      code seul, aucune amende spec, aucun numéro consommé. Reste du lot J : J2, J3.)
 - [ ] J2 — `Win32.MakeNoActivateToolWindow(hwnd)` remplace les 3
       `OnSourceInitialized` identiques ; `SetWindowActivatable` ne bouge pas.
 - [ ] J3 — `Models/SettingsBounds.cs` : uniquement les doublons du §2-O3

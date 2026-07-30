@@ -263,7 +263,7 @@ public partial class NoteBubbleWindow : Window
         // (`auraBreathe 7s infinite`) ; c'est ce qui la fait exister à l'écran.
         SetAura(GlassTheme.AuraNote.Energy, 260);
         Aura.Level = 0;
-        AnimateScale(0.92, 1.0, 420);
+        GlassScale.Animate(RootScale, 0.92, 1.0, 420);
     }
 
     // ─── Aura (§7.11) ────────────────────────────────────────────────────────
@@ -599,24 +599,11 @@ public partial class NoteBubbleWindow : Window
         var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(190));
         fade.Completed += (_, _) => Close();
         BeginAnimation(OpacityProperty, fade);
-        AnimateScale(null, 0.94, 190);
+        GlassScale.Animate(RootScale, null, 0.94, 190);
     }
 
-    private void AnimateScale(double? from, double to, double milliseconds)
-    {
-        if (!GlassEnvironment.AllowMotion)
-        {
-            RootScale.ScaleX = RootScale.ScaleY = to;
-            return;
-        }
-
-        var animation = from is double start
-            ? new DoubleAnimation(start, to, TimeSpan.FromMilliseconds(milliseconds))
-            : new DoubleAnimation(to, TimeSpan.FromMilliseconds(milliseconds));
-        animation.EasingFunction = SpringEase.Morph(milliseconds / 1000.0);
-        RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
-    }
+    // Le ressort d'échelle (règle 10.2) est désormais `GlassScale.Animate` (UI/Glass) —
+    // badge, bulle et DragLift partageaient le même corps (audit §2-O1).
 
     // ─── Retouche IA (§7.12, lot 17) ─────────────────────────────────────────
 

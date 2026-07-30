@@ -610,7 +610,7 @@ public partial class BadgeWindow : Window
 
         Root.Materialize();
         Root.Ripple(2.0, 1400);   // §7.10.9 : la surface se pose en ondulant
-        AnimateScale(0.94, 380);
+        GlassScale.Animate(RootScale, 0.94, 1.0, 380);
     }
 
     // Le rééchantillonnage après déplacement (« le verre se repose à son nouvel
@@ -628,7 +628,7 @@ public partial class BadgeWindow : Window
             if (Opacity < 0.05) Visibility = Visibility.Hidden;
         };
         BeginAnimation(OpacityProperty, fade);
-        AnimateScale(null, 220, 0.97);
+        GlassScale.Animate(RootScale, null, 0.97, 220);
     }
 
     // §7.5 — largeur de la zone de texte pendant une session.
@@ -706,22 +706,8 @@ public partial class BadgeWindow : Window
         TextArea.Width = double.NaN;
     }
 
-    /// <summary>Ressort d'échelle du plan flottant (règle 10.2).</summary>
-    private void AnimateScale(double? from, double milliseconds, double to = 1.0)
-    {
-        if (!GlassEnvironment.AllowMotion)
-        {
-            RootScale.ScaleX = RootScale.ScaleY = to;
-            return;
-        }
-
-        var animation = from is double start
-            ? new DoubleAnimation(start, to, TimeSpan.FromMilliseconds(milliseconds))
-            : new DoubleAnimation(to, TimeSpan.FromMilliseconds(milliseconds));
-        animation.EasingFunction = SpringEase.Morph(milliseconds / 1000.0);
-        RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
-    }
+    // Le ressort d'échelle (règle 10.2) est désormais `GlassScale.Animate` (UI/Glass) —
+    // badge, bulle et DragLift partageaient le même corps (audit §2-O1).
 
     // ─── Aura (§7.11) ────────────────────────────────────────────────────────
     // Les deux couches sont TOUJOURS pilotées ensemble : le halo autour (AuraLayer)
