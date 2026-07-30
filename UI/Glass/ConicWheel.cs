@@ -60,6 +60,7 @@
 // palette la pente change d'un coup, et l'œil lit cette cassure comme une bande de
 // Mach — un liseré fantôme, tous les 72° avec cinq teintes. Le lissage annule la
 // dérivée aux arrêts et les bandes disparaissent.
+using System.Globalization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -87,7 +88,7 @@ internal static class ConicWheel
     {
         if (palette.Length == 0) palette = new[] { Colors.White };
 
-        string key = string.Join('-', palette.Select(c => c.ToString()));
+        string key = string.Join('-', palette.Select(c => c.ToString(CultureInfo.InvariantCulture)));
         if (Cache.TryGetValue(key, out var cached)) return cached;
 
         var wheel = Build(palette);

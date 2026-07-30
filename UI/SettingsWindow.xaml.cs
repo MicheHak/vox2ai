@@ -3,6 +3,7 @@
 // §9.7 : la fenêtre n'a AUCUN bouton « Enregistrer » — chaque modification est écrite
 // aussitôt, et la barre d'état en accuse réception. Tous les chemins de sauvegarde
 // passent donc par Save() ci-dessous, jamais par _settings.Save() directement.
+using System.Globalization;
 using System.IO;
 using System.Diagnostics;
 using System.Windows;
@@ -186,10 +187,10 @@ public partial class SettingsWindow : Window
             // §7.9.7 : bulles de notes
             BubbleEnabledBox.IsChecked = s.Bubble.Enabled;
             BubbleCloseAfterUseBox.IsChecked = s.Bubble.CloseAfterUse;
-            BubbleMaxText.Text = s.Bubble.MaxVisible.ToString();
+            BubbleMaxText.Text = s.Bubble.MaxVisible.ToString(CultureInfo.CurrentCulture);
 
             PreserveClipboardBox.IsChecked = s.Behavior.PreserveClipboard;
-            HistoryMaxText.Text = s.History.MaxEntries.ToString();
+            HistoryMaxText.Text = s.History.MaxEntries.ToString(CultureInfo.CurrentCulture);
             RefreshModelInfo();
 
             // Lot 16 (§3) : mode de post-traitement
@@ -219,7 +220,10 @@ public partial class SettingsWindow : Window
             // Lot 18 (§7.13, §9.8) : retouche de la sélection au raccourci
             SelectionRewriteBox.IsChecked = s.SelectionRewrite.Enabled;
             SelectionRecorder.Text = s.SelectionRewrite.Hotkey.Display;
-            SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0");
+            // Affichage à l'utilisateur : culture COURANTE (le séparateur de milliers
+            // « N0 » suit la locale — « 5 000 » en français). CA1305 exige un provider
+            // explicite, on rend donc explicite ce que la conversion implicite faisait.
+            SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0", CultureInfo.CurrentCulture);
             AskWhenNoSelectionBox.IsChecked = s.SelectionRewrite.AskWhenNoSelection;
             RefreshSelectionRewriteUi();
 
@@ -624,7 +628,7 @@ public partial class SettingsWindow : Window
     {
         var bubble = _settings.Current.Bubble;
         bubble.MaxVisible = SettingsBounds.ClampMaxVisible(bubble.MaxVisible + StepOf(sender));   // §7.9.6
-        BubbleMaxText.Text = bubble.MaxVisible.ToString();
+        BubbleMaxText.Text = bubble.MaxVisible.ToString(CultureInfo.CurrentCulture);
         Save();
     }
 
@@ -769,7 +773,7 @@ public partial class SettingsWindow : Window
     {
         var history = _settings.Current.History;
         history.MaxEntries = Math.Clamp(history.MaxEntries + StepOf(sender), 25, 1000);
-        HistoryMaxText.Text = history.MaxEntries.ToString();
+        HistoryMaxText.Text = history.MaxEntries.ToString(CultureInfo.CurrentCulture);
         Save();
     }
 

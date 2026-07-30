@@ -30,6 +30,21 @@
 
 ## Défauts découverts en route par l'agent
 
+- **`VocabularyService` : appariement de casse dépendant de la locale** (découvert
+  en L2b, NON flaggé par les analyseurs) : `Regex.Replace(text, @"\b…\b", …,
+  RegexOptions.IgnoreCase)` sans `RegexOptions.CultureInvariant` utilise la casse
+  de la culture COURANTE. Sous une locale turque (tr-TR/az), « I » et « i » ne
+  s'apparient pas (le turc a « ı » sans point et « İ » pointé) → une règle de
+  vocabulaire « ix→… » ne matcherait PAS « Ix ». C'est le même écueil que le
+  CA1304 corrigé ce tour, côté MATCHING plutôt que côté casse de sortie, mais
+  aucun analyseur ne le signale (pas de règle CA sur `Regex.IgnoreCase`). Le
+  test L2b a dû choisir un mot source sans « i »/« I » pour le contourner. Enjeu
+  RÉEL mais faible sur cette machine (locale française) ; correctif propre =
+  ajouter `RegexOptions.CultureInvariant` (le vocabulaire est déterministe,
+  §9.6, exactement l'argument du CA1304). Laissé hors périmètre L2b (traite les
+  avertissements listés, pas les défauts culture non flaggés — règle 4). Un
+  humain tranchera ; à évaluer avec L3 ou un futur lot texte.
+
 - **7ᵉ surface écran d'`ex.Message` non listée par S3** (découvert en D3) :
   `SpeechEngine.cs:241` construit `LoadFailureMessage = $"Échec du chargement du
   modèle : {ex.Message}"`, affiché à l'écran via `TryStart` (`error =

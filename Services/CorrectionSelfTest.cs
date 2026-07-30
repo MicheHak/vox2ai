@@ -20,6 +20,7 @@
 // lui, ne reçoit rien de plus qu'à l'ordinaire : AiRewriteService n'y écrit que des
 // longueurs et des durées. Le corpus est en dur ici, il ne contient aucune donnée réelle.
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using VoxLocal.Models;
@@ -149,11 +150,11 @@ public static class CorrectionSelfTest
         var sb = new StringBuilder();
         sb.AppendLine("# Auto-test de la correction IA — lot 20 (§7.15.7, tests 1, 2 et 7)");
         sb.AppendLine();
-        sb.AppendLine($"- Modèle : `{ai.AutoCorrectModel}`");
-        sb.AppendLine($"- Délai : {ai.AutoCorrectTimeoutSeconds} s");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Modèle : `{ai.AutoCorrectModel}`");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Délai : {ai.AutoCorrectTimeoutSeconds} s");
         // Le POIDS du prompt est le seul levier réel si la latence dépasse le seuil
         // (§7.15.6, piège 6) : il doit donc figurer dans le rapport, pas se deviner.
-        sb.AppendLine($"- Termes de vocabulaire injectés : "
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Termes de vocabulaire injectés : "
                       + $"{AiRewriteService.CollectVocabularyTerms(settings).Count}");
         if (force)
             sb.AppendLine("- ⚠ `Corriger automatiquement` était **désactivé** : forcé en "
@@ -174,7 +175,7 @@ public static class CorrectionSelfTest
             long med = ok.Count % 2 == 1
                 ? ok[ok.Count / 2]
                 : (ok[ok.Count / 2 - 1] + ok[ok.Count / 2]) / 2;
-            sb.AppendLine($"**Médiane : {med} ms** sur {ok.Count} appels aboutis "
+            sb.AppendLine(CultureInfo.InvariantCulture, $"**Médiane : {med} ms** sur {ok.Count} appels aboutis "
                           + $"(min {ok[0]} ms, max {ok[^1]} ms).");
             sb.AppendLine();
             sb.AppendLine(med switch
@@ -207,7 +208,7 @@ public static class CorrectionSelfTest
                     Nature.HorsPortee => change ? "⚠ modifié (le modèle invente ?)" : "✅ inchangé",
                     _ => "?",
                 };
-            sb.AppendLine($"| `{cas.Id}` | {cas.Nature} | {res.Status} | "
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| `{cas.Id}` | {cas.Nature} | {res.Status} | "
                           + $"{cas.Texte.Length} → {sortie.Length} | {ms} | {verdict} |");
         }
         sb.AppendLine();
@@ -217,10 +218,10 @@ public static class CorrectionSelfTest
         foreach (var (cas, res, _) in r)
         {
             sb.AppendLine();
-            sb.AppendLine($"### `{cas.Id}` — {cas.Nature}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"### `{cas.Id}` — {cas.Nature}");
             sb.AppendLine();
-            sb.AppendLine($"- **avant** : {cas.Texte}");
-            sb.AppendLine($"- **après** : {(res.IsOk ? res.Text : "— (" + res.Status + " : " + res.Message + ")")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"- **avant** : {cas.Texte}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"- **après** : {(res.IsOk ? res.Text : "— (" + res.Status + " : " + res.Message + ")")}");
         }
         sb.AppendLine();
         sb.AppendLine("---");

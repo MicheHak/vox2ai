@@ -23,6 +23,7 @@
 // écrit au chemin que l'utilisateur désigne, comme la sortie de --transcribe. Le JOURNAL
 // ne reçoit rien de plus qu'à l'ordinaire. Le corpus est en dur ici : aucune donnée réelle.
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -128,8 +129,8 @@ public static class PowerSelfTest
         foreach (var (cran, cas, res, ms) in r)
         {
             var rung = AiPower.Rung(cran);
-            var chars = res.Text?.Length.ToString() ?? "—";
-            sb.AppendLine($"| {cran} | `{rung.Model}` | {rung.Effort ?? "*omis*"} | {cas.Id} | "
+            var chars = res.Text?.Length.ToString(CultureInfo.InvariantCulture) ?? "—";
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {cran} | `{rung.Model}` | {rung.Effort ?? "*omis*"} | {cas.Id} | "
                           + $"{res.Status} | {ms} ms | — | {chars} |");
         }
         sb.AppendLine();
@@ -147,7 +148,7 @@ public static class PowerSelfTest
         foreach (var (cran, cas, res, _) in r.Where(x => x.Res.Status == AiRewriteStatus.Ok))
         {
             var ratio = cas.Texte.Length == 0 ? 0 : (double)res.Text!.Length / cas.Texte.Length;
-            sb.AppendLine($"| {cran} | {cas.Id} | {cas.Texte.Length} | {res.Text!.Length} | {ratio:0.00} |");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {cran} | {cas.Id} | {cas.Texte.Length} | {res.Text!.Length} | {ratio:0.00} |");
         }
         sb.AppendLine();
 
@@ -156,11 +157,11 @@ public static class PowerSelfTest
         sb.AppendLine();
         foreach (var cas in Corpus)
         {
-            sb.AppendLine($"### {cas.Id} — {cas.Nature}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"### {cas.Id} — {cas.Nature}");
             sb.AppendLine();
-            sb.AppendLine($"*Instruction :* « {cas.Instruction} »");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"*Instruction :* « {cas.Instruction} »");
             sb.AppendLine();
-            sb.AppendLine($"*Origine ({cas.Texte.Length} car.) :* {cas.Texte}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"*Origine ({cas.Texte.Length} car.) :* {cas.Texte}");
             sb.AppendLine();
             foreach (var (cran, _, res, ms) in r.Where(x => x.Cas.Id == cas.Id).OrderBy(x => x.Cran))
             {

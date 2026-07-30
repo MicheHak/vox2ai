@@ -4,6 +4,7 @@
 // (lot K, audit du 29/07/2026, §2-O4) — déplacement pur, aucun changement de comportement.
 // Constructeur, LoadValues() et Save() restent dans le fichier principal ; le champ propre
 // à ces régions (_aiKeyEditing) voyage avec elles.
+using System.Globalization;
 using System.IO;
 using System.Diagnostics;
 using System.Windows;
@@ -465,7 +466,7 @@ public partial class SettingsWindow
         var s = _settings.Current.SelectionRewrite;
         // Pas de 5 000 dans l'interface ; le fichier accepte 200..100 000 (§9.8).
         s.MaxCharacters = Math.Clamp(s.MaxCharacters + step, 5_000, 100_000);
-        SelectionMaxText.Text = s.MaxCharacters.ToString("N0");
+        SelectionMaxText.Text = s.MaxCharacters.ToString("N0", CultureInfo.CurrentCulture);   // affichage : locale (§ CA1305)
         Save();
     }
 

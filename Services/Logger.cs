@@ -1,5 +1,6 @@
 // Services/Logger.cs — journalisation asynchrone non bloquante (§10.3)
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -46,7 +47,7 @@ public sealed class Logger : IDisposable
     /// </summary>
     public static IReadOnlyList<string> CandidatePaths(string directory, DateTime day, int processId)
     {
-        string jour = day.ToString("yyyy-MM-dd");
+        string jour = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return new[]
         {
             Path.Combine(directory, $"voxlocal-{jour}.log"),
@@ -120,7 +121,7 @@ public sealed class Logger : IDisposable
             foreach (var line in _queue.GetConsumingEnumerable())
             {
                 var now = DateTime.Now;
-                var today = now.ToString("yyyy-MM-dd");
+                var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
                 if (writer is not null && today != currentDate)
                 {

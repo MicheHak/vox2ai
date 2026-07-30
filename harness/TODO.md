@@ -504,9 +504,24 @@
         353/353. Tour SANS-TEST assumé (un attribut n'a aucun comportement
         d'exécution ; garde = décompte d'avertissements + suite verte). DECISIONS
         T36 ; prémisse « recoupe le lot B » de l'audit réfutée (voir BUGS).
-  - [ ] L2b — CA1305 ×23 + CA1304 ×1 : `CultureInfo.InvariantCulture` sur les
-        interpolations (surtout de journal). Vérifier chaque site — certaines
-        `$"…"` ne portent aucune valeur culture-sensible.
+  - [x] L2b — CA1305 ×23 + CA1304 ×1 traités par culture EXPLICITE, choisie site
+        par site (pas mécaniquement). **`InvariantCulture`** là où le résultat
+        part au journal / dans un rapport / dans une clé machine (Logger ×2 nom de
+        fichier `yyyy-MM-dd` ; CorrectionSelfTest ×8 + PowerSelfTest ×6 `AppendLine`
+        de rapport `--selftest-*` ; ConicWheel clé de cache `Color.ToString`) —
+        sortie stable, indépendante de la locale. **`CurrentCulture`** aux 6 sites
+        d'AFFICHAGE de SettingsWindow (compteurs bulles/historique, `N0` du
+        sélecteur) : rendre explicite ce que la conversion implicite faisait —
+        l'utilisateur français doit continuer à voir « 5 000 », zéro changement
+        observable. **`char.ToUpperInvariant`** pour le CA1304 (VocabularyService,
+        majuscule initiale du remplacement) : traitement de texte DÉTERMINISTE
+        (§9.6), ne doit pas dépendre de la machine (piège du « i » turc). `using
+        System.Globalization;` ajouté par fichier plutôt que qualification en dur
+        (plusieurs références/fichier → lecture la plus simple ; précédent
+        `FuzzyVocabularyService`) — déviation notée en DECISIONS T37.
+        2 tests `CultureInvariantTests` discriminants prouvés (culture forcée
+        th-TH ⇒ année bouddhiste 2569 ; tr-TR ⇒ « İ » pointé) : reverts ⇒ rouges
+        exacts, restaurés. Build 0 CA1305/CA1304 (54→~25 restants = L2c), 355/355.
   - [ ] L2c — le reste : CA1859 ×8, CA1806 ×8 (résultats de P/Invoke ignorés —
         `SendInput`/`DwmSetWindowAttribute`…), CA1725 ×4, CA1838 ×2, CA1822 ×2,
         CA1826 ×1. Au cas par cas (fixer, ou supprimer avec justification).

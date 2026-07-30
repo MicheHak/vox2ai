@@ -219,3 +219,37 @@ Une suppression justifiée EST un traitement standard d'un faux positif structur
 pas neutraliser un test. Catégorie « Design » vérifiée par la recompilation (54→49, CA1001=0,
 aucun avertissement neuf). Tour SANS-TEST assumé : un attribut n'a aucun comportement
 d'exécution ; la garde discriminante est le décompte d'avertissements + la suite verte (353).
+
+## T37 (L2b) — CA1305/CA1304 : culture choisie par DESTINATION du texte, pas mécaniquement
+
+Le TODO/§6 lot L exige de « vérifier chaque site » et prévient que « certaines interpolations
+ne portent aucune valeur culture-sensible ». Plutôt que coller `InvariantCulture` partout, on
+classe les 24 sites par ce que DEVIENT le texte :
+
+- **Sortie machine / stable → `InvariantCulture`.** Le nom du fichier journal (`Logger`,
+  `yyyy-MM-dd`) : sous un calendrier non grégorien (th-TH → bouddhiste) l'année dériverait et
+  la rotation `voxlocal-*.log` verrait un autre fichier — c'est un correctif RÉEL, pas
+  cosmétique. Les rapports `--selftest-*` (`AppendLine`, ratios) et la clé de cache
+  `ConicWheel.Get` (`Color.ToString`) suivent : un rapport ou une clé se veut reproductible.
+- **Affichage à l'utilisateur → `CurrentCulture`.** Les 6 sites de `SettingsWindow`
+  (compteurs `int.ToString()`, sélecteur `ToString("N0")`) montrent des nombres à l'écran. La
+  conversion implicite utilisait DÉJÀ la culture courante ; on la rend explicite (ce que CA1305
+  réclame) **sans rien changer d'observable** — un utilisateur français doit continuer à lire
+  « 5 000 » (espace insécable), pas « 5,000 ». Mettre `InvariantCulture` ici serait une
+  régression d'UX déguisée en hygiène. Aucun round-trip à protéger : ces champs sont en
+  lecture seule (pas-à-pas §9.7), jamais reparsés depuis le TextBox.
+- **Traitement de texte déterministe → `ToUpperInvariant`.** Le CA1304 unique
+  (`VocabularyService.Apply`, majuscule initiale) : §9.6 dit « remplacements déterministes »,
+  donc surtout pas la casse de la locale machine (le « i » turc donnerait « İ »).
+  `ToUpperInvariant` satisfait CA1304 et énonce l'intention.
+
+**Déviation `using` assumée.** Les précédents D2/G3/L2a qualifiaient en dur pour ajouter UNE
+référence sans polluer les `using`. Ici plusieurs sites par fichier (jusqu'à 8 dans
+`CorrectionSelfTest`) : un `using System.Globalization;` par fichier est la lecture la plus
+simple, et il existe un précédent produit (`FuzzyVocabularyService` l'importe). `char.ToUpperInvariant`
+n'a besoin d'aucun import.
+
+**Tour AVEC test** (≠ L2a). Ces fixes changent le comportement sous une locale non latine :
+2 tests purs sur les deux fonctions déjà éprouvées (`Logger.CandidatePaths`,
+`VocabularyService.Apply`), culture forcée en `try/finally` (per-thread → sûr même en
+parallèle xUnit). Discrimination prouvée par revert (2569 bouddhiste ; « İ » pointé), 355/355.

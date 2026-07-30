@@ -23,10 +23,12 @@ public static class VocabularyService
             text = Regex.Replace(text, pattern, match =>
             {
                 count++;
-                // « Marge » en début de phrase → « Merge »
+                // « Marge » en début de phrase → « Merge ». Casse INVARIANTE : le
+                // remplacement est déterministe (§9.6), il ne doit pas dépendre des
+                // paramètres régionaux de la machine (piège du « i » turc). CA1304.
                 if (match.Value.Length > 0 && char.IsUpper(match.Value[0]) &&
                     to.Length > 0 && char.IsLower(to[0]))
-                    return char.ToUpper(to[0]) + to[1..];
+                    return char.ToUpperInvariant(to[0]) + to[1..];
                 return to;
             }, RegexOptions.IgnoreCase);
         }
