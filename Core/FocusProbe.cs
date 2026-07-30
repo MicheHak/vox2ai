@@ -83,37 +83,55 @@ public static class FocusProbe
     }
 
     /// <summary>
-    /// §7.9.2 — table de décision, corrigée sur mesures réelles le 25/07/2026.
-    /// <c>ValuePattern</c> est le signal DÉCISIF, dans les deux sens : c'est lui qui
-    /// distingue le document éditable du Bloc-notes (IsReadOnly faux) du corps de page
-    /// d'un navigateur (IsReadOnly vrai) — la spec affirmait à tort qu'aucune propriété
-    /// UIA ne le faisait.
-    ///
-    /// <c>TextPattern</c> n'est plus un fourre-tout : Chromium/Electron l'exposent sur
-    /// à peu près tout, y compris des <c>Group</c>, ce qui rendait la sonde toujours
-    /// positive et la bulle inatteignable. Il n'est consulté que sur un Document ou un
-    /// Text, où il signifie réellement « zone de texte » (Word, Windows Terminal).
+    /// §7.9.2 — extrait les QUATRE signaux mesurés de l'élément UIA puis délègue à la
+    /// surcharge pure ci-dessous. L'extraction (couplée à UI Automation) reste ici ;
+    /// la décision, elle, devient testable sans Chrome ni fenêtre réelle
+    /// (audit du 29/07/2026, O2/T1, Annexe D 148).
     /// </summary>
     private static bool IsTextEntry(AutomationElement element, ControlType controlType, out string reason)
     {
+        bool hasValue = element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)
+                        && value is ValuePattern;
+        bool isReadOnly = hasValue && ((ValuePattern)value).Current.IsReadOnly;
+        bool hasText = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
+
+        return IsTextEntry(hasValue, isReadOnly, controlType, hasText, out reason);
+    }
+
+    /// <summary>
+    /// §7.9.2 — la table de décision proprement dite, sur les quatre signaux mesurés,
+    /// corrigée sur mesures réelles le 25/07/2026. Fonction PURE (aucun appel UIA) :
+    /// c'est ici que se joue la régression documentée (« la bulle n'apparaissait jamais »),
+    /// un <c>ValuePattern</c> en lecture seule qui doit rendre FALSE.
+    ///
+    /// <c>hasValue</c> (<c>ValuePattern</c> présent) est le signal DÉCISIF, dans les deux
+    /// sens : c'est lui qui distingue le document éditable du Bloc-notes (<c>isReadOnly</c>
+    /// faux) du corps de page d'un navigateur (<c>isReadOnly</c> vrai) — la spec affirmait
+    /// à tort qu'aucune propriété UIA ne le faisait.
+    ///
+    /// <c>hasText</c> (<c>TextPattern</c>) n'est plus un fourre-tout : Chromium/Electron
+    /// l'exposent sur à peu près tout, y compris des <c>Group</c>, ce qui rendait la sonde
+    /// toujours positive et la bulle inatteignable. Il n'est consulté que sur un Document
+    /// ou un Text, où il signifie réellement « zone de texte » (Word, Windows Terminal).
+    /// </summary>
+    internal static bool IsTextEntry(bool hasValue, bool isReadOnly, ControlType type, bool hasText, out string reason)
+    {
         // 1. ValuePattern présent → il tranche, et il prime sur le ControlType.
         //    Couvre les zones de saisie et les listes déroulantes éditables.
-        if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var value) && value is ValuePattern pattern)
+        if (hasValue)
         {
-            bool readOnly = pattern.Current.IsReadOnly;
-            reason = readOnly ? "ValuePattern en lecture seule" : "ValuePattern éditable";
-            return !readOnly;
+            reason = isReadOnly ? "ValuePattern en lecture seule" : "ValuePattern éditable";
+            return !isReadOnly;
         }
 
         // 2. Aucun ValuePattern : seuls les types de contrôle textuels sont éligibles.
-        if (controlType == ControlType.Edit)
+        if (type == ControlType.Edit)
         {
             reason = "Edit sans ValuePattern";
             return true;
         }
 
-        if ((controlType == ControlType.Document || controlType == ControlType.Text) &&
-            element.TryGetCurrentPattern(TextPattern.Pattern, out _))
+        if ((type == ControlType.Document || type == ControlType.Text) && hasText)
         {
             reason = "Document/Text avec TextPattern";
             return true;

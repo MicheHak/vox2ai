@@ -248,8 +248,24 @@
       PROUVÉE : revert `TryReadJson` en `private` ⇒ `VoxLocal.Tests` ne compile
       plus (CS0117 aux 5 sites d'appel), reverté. §7.14.9/§7.13.4 déjà couverts
       par F1/Annexe D 148 → code seul, aucune amende spec, aucun numéro consommé.)
-- [ ] F5 — `FocusProbe.IsTextEntry` : surcharge pure sur 4 paramètres ; la
+- [x] F5 — `FocusProbe.IsTextEntry` : surcharge pure sur 4 paramètres ; la
       table du §7.9.2 en `[InlineData]` (8 cas mesurés).
+      (Surcharge pure `internal static IsTextEntry(bool hasValue, bool isReadOnly,
+      ControlType type, bool hasText, out string reason)` — signature du §6/audit ;
+      l'ancienne surcharge `private (AutomationElement, ControlType)` extrait les 4
+      signaux (`hasValue`=ValuePattern présent, `isReadOnly`=IsReadOnly lu seulement
+      si `hasValue` par court-circuit, `hasText`=TextPattern présent) et délègue —
+      comportement INCHANGÉ. Nouveau `Tests/FocusProbeTests.cs`, 8 `[InlineData]`
+      mesurés (ControlType résolu depuis une étiquette, faute de constante de
+      compilation) couvrant la table entière : ValuePattern éditable → champ ×2
+      (Bloc-notes, combo, prime sur le type) ; ValuePattern lecture seule → bulle
+      (corps de page Chrome, LA régression du 25/07) ; Edit sans ValuePattern →
+      champ ; Document/Text + TextPattern → champ ×2 (VS Code, Terminal) ; Document
+      sans TextPattern → bulle ; bouton → bulle (Calculatrice). Discrimination
+      PROUVÉE : `!isReadOnly` remplacé par `return true` ⇒ SEUL le cas Chrome
+      lecture seule rougit (Expected False, Actual True), 7 autres verts, reverté.
+      §7.9.2 couvert par F1/Annexe D 148 → code seul, aucune amende spec, aucun
+      numéro consommé.)
 - [ ] F6 — `ClaudeCodeAgent.LocateCandidates` pure (modèle :
       `Logger.CandidatePaths`) + tests.
 
