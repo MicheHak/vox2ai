@@ -287,7 +287,17 @@
 
 ## Lot G — le chemin chaud (P3, P4, C6)
 
-- [ ] G1 — Spec : §5.5.1, §7.8 + entrée Annexe D.
+- [x] G1 — Spec : §5.5.1, §7.8 + entrée Annexe D.
+      (Étape spec du lot G « le chemin chaud » (P3, P4, C6). Deux encadrés
+      « Correction v1.2 (audit du 29/07/2026) » — au §5.5.1 (P3/P4 : allocation par
+      tick imposée par l'API `AcceptWaveform` qui consomme le tableau ENTIER, donc
+      le « buffer réutilisé » du §2 est une impasse ; copie sortie de `_vadGate`,
+      drain hors boucle par bloc, compaction LOH bornée une fois en fin de session)
+      et au §7.8 (C6 : « asynchrone » vrai jusqu'au fil audio — lambda des sons
+      marshalé par `Dispatcher.BeginInvoke`, plus de winmm sous `_vadGate`/verrou
+      StateMachine). **Annexe D 149** (§6 disait 147, faux — 143→148 pris). Version
+      « v1.2 » alignée sur l'era des deux sections (précédent A1 §7.11.3). Spec
+      seulement, aucun code touché — le code = G2/G3/G4.)
 - [ ] G2 — P4 : copie du partiel HORS de `_vadGate` (bornes lues sous verrou,
       copie dehors) ; drain des segments hors de la boucle par bloc de 512
       (`AcceptWaveform` reste sérialisé — §5.4 intouchable).
