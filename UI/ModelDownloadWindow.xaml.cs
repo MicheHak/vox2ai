@@ -84,7 +84,9 @@ public partial class ModelDownloadWindow : Window
         catch (Exception ex)
         {
             _log.Error("Échec du téléchargement du modèle au premier lancement", ex);
-            StatusText.Text = "Échec du téléchargement : " + ex.Message
+            // §13 (audit 29/07, S3) : libellé français fixe (un `HttpRequestException`
+            // exposait l'URL) — détail au journal ci-dessus, filtré par S2 (§10.3).
+            StatusText.Text = "Échec du téléchargement."
                 + "\nVérifiez votre connexion Internet, puis réessayez.";
         }
 

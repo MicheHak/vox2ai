@@ -1275,7 +1275,8 @@ public partial class SettingsWindow : Window
         catch (Exception ex)
         {
             _log.Error("Échec du test micro", ex);
-            MicTestStatus.Text = $"Échec : {ex.Message}";
+            // §13 (audit 29/07, S3) : libellé fixe à l'écran, détail au journal (filtré S2).
+            MicTestStatus.Text = "Échec du test micro.";
         }
     }
 
@@ -1719,7 +1720,8 @@ public partial class SettingsWindow : Window
         catch (Exception ex)
         {
             _log.Error("Échec du retéléchargement du modèle", ex);
-            DownloadStatus.Text = $"Échec : {ex.Message}";
+            // §13 (audit 29/07, S3) : libellé fixe à l'écran, détail au journal (filtré S2).
+            DownloadStatus.Text = "Échec du téléchargement.";
         }
 
         // Recharger le moteur dans tous les cas : le modèle en place peut être valide

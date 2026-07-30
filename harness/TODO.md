@@ -128,9 +128,19 @@
       `true ||` ⇒ le message piégé fuit, rouge) : message inconnu écarté,
       IOException conservée, pile conservée sur exception levée. §10.3 déjà amendé
       en D1, Annexe D 146 couvre S2 → code seul.)
-- [ ] D3 — Les 6 surfaces UI (§2-S3) : messages français fixes, détail au
+- [x] D3 — Les 6 surfaces UI (§2-S3) : messages français fixes, détail au
       journal ; le champ `Error` de fin de session n'embarque plus
       `ex.Message`.
+      (Les 6 surfaces = 4 sites de code : `TranscriptionSession` (champ `Error`
+      de fin de session, dont dérivent la notification micro ET les 2 toasts de
+      bulle via `dictation.Error` — un seul correctif couvre 3 surfaces), test
+      micro et retéléchargement de `SettingsWindow`, `ModelDownloadWindow`.
+      Chacun affiche un libellé français fixe ; le détail part au journal via le
+      `_log.Error(…, ex)` DÉJÀ présent à chaque site (filtré par S2/D2). §13
+      amendé en D1, Annexe D 146 couvre S3 → code seul. Tour SANS-TEST assumé :
+      catch WPF/matériel sans couture unitaire (leçon #9) ; la garantie de
+      confidentialité est testée par `LoggerTests` (D2). `SpeechEngine.LoadFailureMessage`
+      = 7ᵉ surface écran manquée par l'audit → BUGS.)
 
 ## Lot E — la frontière des prompts (S1)
 

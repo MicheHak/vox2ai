@@ -30,4 +30,19 @@
 
 ## Défauts découverts en route par l'agent
 
-(aucun pour l'instant)
+- **7ᵉ surface écran d'`ex.Message` non listée par S3** (découvert en D3) :
+  `SpeechEngine.cs:241` construit `LoadFailureMessage = $"Échec du chargement du
+  modèle : {ex.Message}"`, affiché à l'écran via `TryStart` (`error =
+  _engine.LoadFailureMessage`, `App.xaml.cs:198`) puis `ShowTrayNotification`
+  (`App.xaml.cs:625` et `:367`). L'audit §2-S3 n'énumère que 6 surfaces et
+  l'omet ; D3 s'en tient donc à sa liste. Défaut cosmétique (message
+  chargement modèle : chemin/format, pas de donnée personnelle). Un humain
+  décidera de l'aligner sur le libellé fixe des 6 autres.
+- **Journaux pré-formatés avec `ex.Message`, hors filtre S2** (constaté en D3,
+  non flaggé par l'audit) : ~7 appels `_log.Warn($"…{ex.Message}")` / `LogErr(…
+  + ex.Message)` (App.xaml.cs:959/988/1000, SpeechEngine.cs:94,
+  McpStdioBridge.cs:62/81/312) baignent le message dans la chaîne AVANT le
+  logger, donc le filtre S2 de `Logger.Error` (D2) ne peut pas s'appliquer. S2
+  ne visait que `Logger.Error` et le « grep final » du §6 lot D n'est donc pas
+  littéralement propre. Exceptions IO/COM/système à ces sites (peu de risque de
+  texte), mais un `Logger.Warn(msg, ex)` filtré fermerait la porte pour de bon.

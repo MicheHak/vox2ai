@@ -266,7 +266,10 @@ public sealed class TranscriptionSession : IDisposable
             _capture.CaptureStopped -= OnCaptureLost;
             _log.Error("Échec du démarrage de la capture", ex);
             _state.TryTransition(AppState.Idle, "échec de capture");
-            error = $"Impossible d'ouvrir le micro : {ex.Message}";
+            // §13 (audit 29/07, S3) : libellé français fixe à l'écran — le champ `Error`
+            // de fin de session n'embarque plus `ex.Message` (notification + toasts de
+            // bulle en dérivent) ; le détail part au journal ci-dessus, filtré par S2 (§10.3).
+            error = "Impossible d'ouvrir le micro.";
             return false;
         }
 
