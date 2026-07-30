@@ -1638,14 +1638,25 @@ public partial class SettingsWindow : Window
                 "VoxLocal", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
+        // §3.4, C2 (audit 29/07/2026) : le MessageBox pompe la boucle de messages — une
+        // dictée lancée pendant la boîte a pu démarrer une session sur le même fil (le
+        // HWND message-only de HotkeyManager y vit). On re-vérifie IsActive APRÈS la
+        // boîte, et on n'entame le démontage QUE si la transition vers Loading est
+        // acceptée (§4.3 : Loading n'est atteignable que depuis Idle, donc une session en
+        // cours la refuse ; son retour était autrefois ignoré et le moteur disposé quand
+        // même). Même garde « vérifié avant tout » que le §7.13.4.
+        if (!ShouldProceedRedownload(
+                _session.IsActive,
+                _state.TryTransition(AppState.Loading, "retéléchargement du modèle (§3.4)")))
+            return;
+
         _downloadCts = new CancellationTokenSource();
         RedownloadButton.IsEnabled = false;
         RedownloadCancelButton.IsEnabled = true;
         DownloadProgress.Visibility = Visibility.Visible;
         DownloadProgress.IsIndeterminate = true;
 
-        // Libérer les fichiers du modèle avant de les remplacer
-        _state.TryTransition(AppState.Loading, "retéléchargement du modèle (§3.4)");
+        // Libérer les fichiers du modèle avant de les remplacer (moteur déjà en Loading)
         _engine.Dispose();
 
         try
@@ -1692,6 +1703,15 @@ public partial class SettingsWindow : Window
         UpdateDeviceControlsForState(_state.State);
         RefreshModelInfo();
     }
+
+    /// <summary>§3.4, C2 (audit 29/07/2026) : décide si le retéléchargement peut disposer
+    /// le moteur, une fois la confirmation obtenue. On ne démonte QUE si aucune dictée n'a
+    /// démarré pendant le <see cref="MessageBox"/> — qui pompe la boucle de messages — ET
+    /// si la transition vers <see cref="AppState.Loading"/> a été acceptée (§4.3 : Loading
+    /// n'est atteignable que depuis Idle, donc une session en cours la refuse). Fonction
+    /// pure : la décision qui garde un démontage irréversible se teste (§7.13.4).</summary>
+    internal static bool ShouldProceedRedownload(bool sessionActiveAfterConfirm, bool transitionedToLoading)
+        => !sessionActiveAfterConfirm && transitionedToLoading;
 
     private void OnRedownloadCancelClick(object sender, RoutedEventArgs e)
         => _downloadCts?.Cancel();

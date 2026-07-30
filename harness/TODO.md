@@ -57,8 +57,14 @@
       amendée en B1, Annexe D 144 couvre C3 → code seul. Pas de test xUnit : `App` est un
       `Application` non instanciable à côté du fixture WPF existant, corps = disposes `?.`
       de singletons UI ; vérif manuelle (30 itérations « Quitter ») prescrite au §6.)
-- [ ] B5 — C2 : `OnRedownloadClick` — re-tester `_session.IsActive` APRÈS le
+- [x] B5 — C2 : `OnRedownloadClick` — re-tester `_session.IsActive` APRÈS le
       `MessageBox` et abandonner si `TryTransition(Loading)` rend faux.
+      (Décision extraite en fonction pure `SettingsWindow.ShouldProceedRedownload(
+      sessionActiveAfterConfirm, transitionedToLoading)` = `!a && b`, branchée en une
+      seule garde après le `MessageBox` — le retour de `TryTransition` n'est plus ignoré.
+      3 tests `RedownloadGuardTests` discriminants contre les DEUX moitiés du défaut
+      (ignorer la session / ignorer la transition). §3.4, §4.3, §7.13.4 ; Annexe D 144
+      (B1) couvre déjà C2 → code seul.)
 - [ ] B6 — C5 : `ClaudeCodeAgent.RunProcessAsync` — try/finally avec
       `Kill(entireProcessTree)` sur les chemins d'exception/annulation
       seulement (jamais avant le flush stdout du chemin nominal) ; registre
