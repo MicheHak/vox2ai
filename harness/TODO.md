@@ -319,9 +319,20 @@
       §5.5.1 déjà amendé en G1, Annexe D 149 couvre P3/P4/C6 → code seul, aucune
       amende spec, aucun numéro consommé. Reste du lot G : G3 (compaction LOH),
       G4 (C6 sons marshalés).)
-- [ ] G3 — P3 : compaction LOH bornée en fin de session (`CompactOnce` +
+- [x] G3 — P3 : compaction LOH bornée en fin de session (`CompactOnce` +
       `GC.Collect` après `Array.Clear`). ⚠ Le « buffer réutilisé » est une
       impasse : `AcceptWaveform` consomme le tableau entier (§6, lot G).
+      (`internal static CompactLohOnce()` = `GCSettings.LargeObjectHeapCompactionMode
+      = CompactOnce` + `GC.Collect()`, appelée UNE fois dans le `finally` de
+      `FinalizeSession`, APRÈS le bloc `lock(_vadGate)` qui fait l'`Array.Clear` —
+      donc HORS du verrou (un GC bloquant sous le fil audio serait un contresens),
+      l'audio déjà libéré et le fil des partiels déjà joint. Test `LohCompactionTests`
+      (pur, aucun micro/modèle/réseau) : CompactOnce armé AVANT l'appel ⇒ après
+      l'appel le compteur `GC.CollectionCount(2)` a monté ET le runtime a remis le
+      mode à `Default` (deux preuves du GC compactant). Discrimination PROUVÉE :
+      corps de `CompactLohOnce` retiré ⇒ rouge (compteur inchangé), puis reverté.
+      §5.5.1 déjà amendé en G1, Annexe D 149 couvre P3/P4/C6 → code seul, aucune
+      amende spec, aucun numéro consommé. Reste du lot G : G4 (C6 sons marshalés).)
 - [ ] G4 — C6 : sons marshalés (`Dispatcher.BeginInvoke`) ; commentaire dans
       `AppState.cs` : `StateChanged` est levé sous verrou, parfois sous
       `_vadGate` — toute souscription synchrone est un interblocage en

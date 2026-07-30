@@ -370,6 +370,25 @@ public sealed class TranscriptionSession : IDisposable
         return chunk;
     }
 
+    /// <summary>
+    /// Compaction bornée du Large Object Heap, UNE fois en fin de session (§5.5.1, P3).
+    /// La boucle des partiels alloue par tick un <c>new float[length]</c> croissant qui,
+    /// passé ~85 Ko, part sur le LOH non compacté par défaut : la fragmentation classique.
+    /// L'allocation par tick reste imposée par l'API (<c>AcceptWaveform</c> consomme le
+    /// tableau entier — le « buffer réutilisé » est une impasse), donc on traite la
+    /// fragmentation résiduelle, pas la cause. Armer <c>CompactOnce</c> puis un
+    /// <c>GC.Collect()</c> bloquant gen2 déclenche la compaction ; le runtime remet ensuite
+    /// le mode à <c>Default</c> de lui-même. Appelée HORS de _vadGate et après l'
+    /// <c>Array.Clear</c> du buffer audio — jamais sur le chemin chaud (un GC bloquant sous
+    /// le verrou du fil audio serait un contresens).
+    /// </summary>
+    internal static void CompactLohOnce()
+    {
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+            System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect();
+    }
+
     /// <summary>Fin volontaire (raccourci au lot 6, bouton en attendant). Immédiate : le VAD est forcé.</summary>
     public void RequestStop()
     {
@@ -743,6 +762,9 @@ public sealed class TranscriptionSession : IDisposable
                 // §10.2 : l'audio est libéré à la fin de chaque session
                 Array.Clear(_sessionAudio, 0, (int)Math.Min(_sessionSamples, _sessionAudio.Length));
             }
+            // §5.5.1 (P3) : compaction LOH bornée, une seule fois, HORS de _vadGate — l'audio
+            // vient d'être libéré et le fil des partiels est déjà joint (l.600).
+            CompactLohOnce();
             IsActive = false;
             // §C1 : la fin de session est effective — Dispose peut rendre la main.
             _finalized.Set();
