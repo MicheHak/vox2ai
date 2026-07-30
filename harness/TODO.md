@@ -110,7 +110,13 @@
 
 ## Lot D — un journal qui tient sa promesse (S2, S3)
 
-- [ ] D1 — Spec : §10.3, §13 + entrée Annexe D.
+- [x] D1 — Spec : §10.3, §13 + entrée Annexe D.
+      (Encadré « Correction v1.7 (audit 29/07, S2) » au §10.3 : la promesse « jamais
+      brut, y compris dans les exceptions » devient structurelle — `ex.Message` réservé à
+      une liste close de familles sûres, type+pile pour le reste. Encadré S3 au §13 :
+      libellés français fixes à l'écran, détail au journal filtré, champ `Error` de fin de
+      session sans `ex.Message`. **Annexe D 146** synthétisant S2/S3 (§6 disait 144, faux —
+      143/144/145 pris). Spec seulement, aucun code touché — le code = D2/D3.)
 - [ ] D2 — `Logger.Error` : message d'exception réservé à une liste close de
       familles sûres (IO, COM, Win32, UnauthorizedAccess) ; type + pile pour le
       reste ; tests (message piégé absent, IOException présente).
