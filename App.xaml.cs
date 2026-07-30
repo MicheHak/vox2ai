@@ -1046,6 +1046,10 @@ public partial class App : Application
         _aiPower?.Flush();
         // §12.5 : si une mise à jour a été téléchargée, l'installer après la fermeture.
         _updateService?.ApplyPendingOnExit();
+        // C5 (audit 29/07, §7.14.4) : tuer tout arbre d'agent cmd→node→CLI encore vivant.
+        // Sans ce vidage, quitter pendant une action de 10-112 s laisse le CLI et ses
+        // connecteurs MCP orphelins. Statique, donc sans `?.` : aucune instance à sonder.
+        ClaudeCodeAgent.KillLiveProcesses();
         _settingsWindow?.Close();
         PowerHudWindow.CloseShared();   // §7.16.5 : instance partagée, créée à la demande
         _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle

@@ -1,5 +1,6 @@
 // Services/ClaudeCodeAgent.cs — délégation des actions au CLI Claude Code (§7.14, lot 19).
 // Ne connaît NI WPF NI les bulles : lance un processus, vérifie son reçu, rend du texte.
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -192,6 +193,12 @@ public sealed class ClaudeCodeAgent
     /// serveurs dont on n'utilise aucun outil — sans quoi leurs outils restent exposés
     /// (voir <see cref="RunAsync"/>).</summary>
     private IReadOnlyList<McpServerStatus> _knownServers = Array.Empty<McpServerStatus>();
+
+    /// <summary>Registre des arbres de processus agents en cours d'exécution, clé = PID (C5,
+    /// §7.14.4). Statique : l'agent est recréé au besoin, mais un arrêt de VoxLocal doit
+    /// pouvoir tuer TOUT ce qui tourne. Alimenté par <see cref="RunProcessAsync"/>, vidé par
+    /// <see cref="KillLiveProcesses"/> depuis <c>App.TeardownOnce</c>.</summary>
+    internal static readonly ConcurrentDictionary<int, Process> LiveProcesses = new();
 
     public ClaudeCodeAgent(Logger log) => _log = log;
 
@@ -698,33 +705,71 @@ public sealed class ClaudeCodeAgent
         using var proc = new Process { StartInfo = psi };
         proc.Start();
 
-        // Écrire en UTF-8 sans BOM : un BOM en tête de prompt se retrouverait dans
-        // l'instruction elle-même.
-        await using (var input = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)))
-        {
-            if (stdin is not null) await input.WriteAsync(stdin.AsMemory(), ct).ConfigureAwait(false);
-        }
-
-        var outTask = proc.StandardOutput.ReadToEndAsync(ct);
-        var errTask = proc.StandardError.ReadToEndAsync(ct);
-
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(timeout);
-
+        // C5 (audit 29/07, §7.14.4) : inscrire l'arbre au registre des processus vivants dès
+        // qu'il tourne. Fermer la bulle dans la seconde qui suit « Exécuter », ou quitter
+        // VoxLocal pendant une action de 10-112 s, doit tuer cmd→node→CLI et ses connecteurs
+        // MCP — jamais les laisser orphelins. `TeardownOnce` vide ce registre.
+        int id = proc.Id;
+        LiveProcesses[id] = proc;
+        // Le chemin NOMINAL ne tue jamais : le CLI doit finir de vider stdout pour que
+        // `ReadStream` y voie le `result` (régression notée au §7.14.4). Le drapeau n'est
+        // posé qu'une fois stdout ET stderr entièrement lus ; il n'y a plus rien à perdre.
+        bool nominal = false;
         try
         {
-            await proc.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // L'arbre entier : cmd.exe → node → le CLI. Tuer le seul cmd.exe laisserait
-            // un agent en cours d'exécution, avec ses outils.
-            try { proc.Kill(entireProcessTree: true); } catch { /* déjà mort */ }
-            throw;
-        }
+            // Écrire en UTF-8 sans BOM : un BOM en tête de prompt se retrouverait dans
+            // l'instruction elle-même.
+            await using (var input = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)))
+            {
+                if (stdin is not null) await input.WriteAsync(stdin.AsMemory(), ct).ConfigureAwait(false);
+            }
 
-        return (proc.ExitCode,
-                await outTask.ConfigureAwait(false),
-                await errTask.ConfigureAwait(false));
+            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
+            var errTask = proc.StandardError.ReadToEndAsync(ct);
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(timeout);
+
+            await proc.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+
+            string stdout = await outTask.ConfigureAwait(false);
+            string stderr = await errTask.ConfigureAwait(false);
+            nominal = true;   // stdout intégralement lu : le chemin nominal ne tue pas
+            return (proc.ExitCode, stdout, stderr);
+        }
+        finally
+        {
+            LiveProcesses.TryRemove(id, out _);
+            // Sortie par exception ou annulation (WriteAsync, ReadToEndAsync ou
+            // WaitForExitAsync annulés par `ct` ou par l'échéance) : l'arbre ENTIER,
+            // cmd.exe → node → CLI. Tuer le seul cmd.exe laisserait un agent en cours,
+            // avec ses outils. `throw` implicite : la finally ne mange pas l'exception,
+            // et l'appelant distingue toujours délai (TimedOut) et annulation (Cancelled).
+            if (!nominal) TryKillTree(proc);
+        }
+    }
+
+    /// <summary>Tue un arbre de processus (cmd → node → CLI) sans jamais lever : il peut être
+    /// déjà mort, jamais démarré ou déjà disposé — <see cref="Process.HasExited"/> lève alors
+    /// <see cref="InvalidOperationException"/>. Un démontage ne doit pas échouer sur un cadavre
+    /// (« dégrader, pas mourir », §10.3).</summary>
+    internal static void TryKillTree(Process proc)
+    {
+        try
+        {
+            if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+        }
+        catch { /* déjà mort, jamais démarré ou disposé */ }
+    }
+
+    /// <summary>Tue tous les agents encore vivants et vide le registre. Appelé par
+    /// <c>App.TeardownOnce</c> : quitter VoxLocal (menu, arrêt Windows, MAJ Velopack) ne doit
+    /// jamais laisser un arbre cmd→node→CLI orphelin, connecteurs MCP compris (C5, §7.14.4).
+    /// <see cref="ConcurrentDictionary{TKey,TValue}.Values"/> rend un instantané : sûr même si
+    /// une action en cours retire sa propre entrée en même temps.</summary>
+    internal static void KillLiveProcesses()
+    {
+        foreach (var proc in LiveProcesses.Values) TryKillTree(proc);
+        LiveProcesses.Clear();
     }
 }

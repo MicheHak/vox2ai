@@ -65,10 +65,19 @@
       3 tests `RedownloadGuardTests` discriminants contre les DEUX moitiés du défaut
       (ignorer la session / ignorer la transition). §3.4, §4.3, §7.13.4 ; Annexe D 144
       (B1) couvre déjà C2 → code seul.)
-- [ ] B6 — C5 : `ClaudeCodeAgent.RunProcessAsync` — try/finally avec
+- [x] B6 — C5 : `ClaudeCodeAgent.RunProcessAsync` — try/finally avec
       `Kill(entireProcessTree)` sur les chemins d'exception/annulation
       seulement (jamais avant le flush stdout du chemin nominal) ; registre
       des processus vivants, vidé par `TeardownOnce`.
+      (Registre statique `LiveProcesses` (clé = PID) alimenté après `Start()` ;
+      `try/finally` englobe tout ce qui suit, drapeau `nominal` posé APRÈS lecture
+      complète de stdout/stderr → `TryKillTree` seulement si `!nominal`. Aides
+      `TryKillTree` (garde `HasExited`/catch — « dégrader, pas mourir ») et
+      `KillLiveProcesses` (instantané `.Values`, `Clear`) appelée depuis
+      `App.TeardownOnce`. 2 tests `AgentProcessLifetimeTests` discriminants
+      (garde retiré ⇒ `InvalidOperationException` sur `HasExited`) sans lancer
+      de processus externe. §7.14.4 déjà amendé en B1, Annexe D 144 couvre C5 →
+      code seul.)
 - [ ] B7 — `BadgeWindow.OnClosed` : arrêter `_flashTimer`.
 
 ## Lot C — le consentement du §7.12 (S4)

@@ -48,3 +48,24 @@ suspension « sur `SetLiving(false)` / `SetLiving(true)` / survol / retouche ».
   (`// DISCRIMINATION TEMPORAIRE`). Or `SetLiving` et le survol empruntent la
   surcharge simple : le gel n'était jamais armé. La soudure manquante était
   cette seconde ligne.
+
+## T9 (B6) — Prouver C5 sans lancer de processus externe
+
+Le cœur de C5 (`RunProcessAsync` tue l'arbre sur annulation, jamais sur le chemin
+nominal) vit dans une méthode `async private` qui LANCE `cmd.exe → node → CLI` — la
+campagne interdit d'atteindre un processus externe depuis les tests, et l'`App` qui
+appelle `TeardownOnce` n'est pas instanciable (cf. B4).
+
+- **Choix** : extraire les deux aides que le démontage utilise — `TryKillTree(Process)`
+  (garde `HasExited`/catch) et `KillLiveProcesses()` (vide le registre) — en `internal
+  static`, et les tester sur un `new Process()` **jamais démarré**. `HasExited` y lève
+  `InvalidOperationException` : c'est exactement l'état d'un cadavre au moment où
+  `TeardownOnce` balaie le registre. Le test discrimine donc la seule chose testable
+  sans processus réel — que le démontage ne meurt pas sur un processus déjà éteint — et
+  le registre `internal` permet d'y injecter une entrée factice (clé `-1`, jamais un PID).
+- **Alternative écartée** : lancer un vrai processus bénin (`cmd /c exit`) pour observer
+  le kill de bout en bout. Refusé : viole la règle « la suite n'atteint jamais un
+  processus externe » et rend le test dépendant de l'ordonnancement de l'OS.
+- **Non couvert par un test unitaire, donc laissé à la vérif manuelle du §6** : que
+  l'annulation pendant `WriteAsync`/`ReadToEnd` tue bien l'arbre (fermer la bulle juste
+  après « Exécuter », 30 itérations, zéro `claude.cmd` survivant).
