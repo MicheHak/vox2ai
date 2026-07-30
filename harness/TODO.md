@@ -219,9 +219,21 @@
       Actual Inject = la régression D 109 exacte), puis reverté. §7.13.4 déjà amendé
       en F1, Annexe D 148 couvre le lot F → code seul, aucune amende spec, aucun
       numéro consommé.)
-- [ ] F3 — `VerifyOutcome` + `DivergingFields` + `JsonEquivalent` en
+- [x] F3 — `VerifyOutcome` + `DivergingFields` + `JsonEquivalent` en
       `internal` ; tests (jamais appelé, tous en erreur, un succès suffit,
       champ réordonné ≠ divergence, valeur changée ⇒ nom du champ).
+      (Les 3 verdicts « l'opération a-t-elle eu lieu ? » (§7.14.9, Annexe D 101/103)
+      passent `private`→`internal` (l'`InternalsVisibleTo` existe) ; comportement
+      INCHANGÉ. Nouveau `ActionOutcomeTests` : 6 tests (fonctions pures, aucun
+      réseau/CLI/micro). `VerifyOutcome` (instance, jetable `ActionService` — n'utilise
+      que `_log`) : outil jamais appelé ⇒ `ToolFailed`, tous les appels en erreur ⇒
+      `ToolFailed`, un échec PUIS un succès ⇒ statut reste `Ok`. `DivergingFields`
+      (static) : champ réordonné ⇒ `Empty` (comparaison structurelle), valeur changée ⇒
+      le NOM du champ seul (`{"state"}`, jamais « open »/« closed » — §13).
+      `JsonEquivalent` (static) : ordre/mise en forme ignorés, contenu non. Discrimination
+      PROUVÉE : revert `DivergingFields` en `private` ⇒ le projet de test ne compile plus
+      (CS0117), reverté. §7.14.9/§7.13.4 déjà couverts par F1/Annexe D 148 → code seul,
+      aucune amende spec, aucun numéro consommé.)
 - [ ] F4 — `TryReadJson` en `internal` + tests (bloc de code, accolades dans
       chaînes, échappements, non équilibré ⇒ refus).
 - [ ] F5 — `FocusProbe.IsTextEntry` : surcharge pure sur 4 paramètres ; la

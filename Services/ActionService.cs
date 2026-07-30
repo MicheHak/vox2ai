@@ -466,7 +466,10 @@ public sealed class ActionService
     /// `tool_result` porte-t-il <c>is_error</c> ? On ne lit jamais la prose du modèle pour
     /// décider si quelque chose s'est produit.
     /// </summary>
-    private AgentRunResult VerifyOutcome(AgentRunResult run, ActionProposal proposal)
+    /// <remarks><c>internal</c> (F3, audit 29/07 O2/T1) : ce verdict portait « ACTION
+    /// EXÉCUTÉE » sur un ticket inexistant (Annexe D 103) sans le moindre test — il est
+    /// désormais couvert par <c>ActionOutcomeTests</c>.</remarks>
+    internal AgentRunResult VerifyOutcome(AgentRunResult run, ActionProposal proposal)
     {
         var appels = run.ToolCalls.Where(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal)).ToList();
 
@@ -528,7 +531,7 @@ public sealed class ActionService
 
     /// <summary>Noms des champs de premier niveau qui diffèrent entre l'appel confirmé et
     /// l'appel réellement passé — ajoutés, retirés ou modifiés. Vide = identiques.</summary>
-    private static List<string> DivergingFields(string confirme, string reel)
+    internal static List<string> DivergingFields(string confirme, string reel)
     {
         try
         {
@@ -553,7 +556,7 @@ public sealed class ActionService
 
     /// <summary>Comparaison structurelle : l'ordre des champs et la mise en forme ne sont
     /// pas une divergence, seul le contenu l'est.</summary>
-    private static bool JsonEquivalent(string left, string right)
+    internal static bool JsonEquivalent(string left, string right)
     {
         try
         {
