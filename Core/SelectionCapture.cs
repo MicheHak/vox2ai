@@ -162,6 +162,11 @@ public static class SelectionCapture
 
         if (preserveClipboard)
         {
+            // Restauration : écriture EN CLAIR, délibérément (§8.4 v1.3) — c'est le
+            // contenu de l'utilisateur, l'exclure le retirerait de son propre
+            // historique. La sélection capturée juste avant, elle, échappe de toute
+            // façon à la mesure : c'est l'application CIBLE qui l'a copiée (§8.4,
+            // limite 2), aucun format ne peut lui être attaché de l'extérieur.
             if (hadText) TryClipboard(() => Clipboard.SetText(previousText));
             else if (!hadNonText) TryClipboard(Clipboard.Clear);
             // hadNonText : rien à faire — une image ou un fichier ne se restaure pas

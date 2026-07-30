@@ -108,6 +108,9 @@ internal static class Win32
     internal const int WM_POWERBROADCAST = 0x0218;
     internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
     internal const int PBT_APMRESUMESUSPEND = 0x0007;
+    /// <summary>Suspension imminente (§5.1.8, correction v1.3). Livré par le même
+    /// canal que les deux reprises ci-dessus — rien à enregistrer de plus.</summary>
+    internal const int PBT_APMSUSPEND = 0x0004;
     internal const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0x0000;
 
     [DllImport("user32.dll", SetLastError = true)]

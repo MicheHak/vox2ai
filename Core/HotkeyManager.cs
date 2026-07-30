@@ -7,6 +7,17 @@ using VoxLocal.Services;
 
 namespace VoxLocal.Core;
 
+/// <summary>Ce qu'un <c>WM_POWERBROADCAST</c> veut dire pour l'application (§5.1.8).</summary>
+public enum PowerTransition
+{
+    /// <summary>Événement d'alimentation sans effet ici (batterie faible, changement de source…).</summary>
+    Ignored,
+    /// <summary>Suspension imminente : une dictée en cours doit être ANNULÉE (§5.1.8, point 4).</summary>
+    Suspending,
+    /// <summary>Reprise : réénumérer les périphériques après 2 s (§5.1.8, point 1).</summary>
+    Resumed,
+}
+
 /// <summary>
 /// Raccourcis globaux en mode bascule. Les WM_HOTKEY sont captés par un
 /// HwndSourceHook attaché à une fenêtre message-only créée au démarrage — jamais à
@@ -73,6 +84,21 @@ public sealed class HotkeyManager : IDisposable
 
     /// <summary>Reprise du système après veille (§5.1.8), sur le thread UI.</summary>
     public event EventHandler? SystemResumed;
+
+    /// <summary>Suspension imminente (§5.1.8, correction v1.3), sur le thread UI. L'abonné
+    /// doit ANNULER une dictée en cours : en veille l'audio ne coule plus, donc aucun délai
+    /// de session ne peut expirer, et un `RequestStop` collerait le fragment d'avant-veille
+    /// dans la fenêtre au premier plan au réveil (Annexe D 154).</summary>
+    public event EventHandler? SystemSuspending;
+
+    /// <summary>Fonction PURE : ce que vaut le <c>wParam</c> d'un <c>WM_POWERBROADCAST</c>.
+    /// Isolée et testée parce que c'est elle qui décide qu'une dictée est JETÉE (§5.1.8).</summary>
+    public static PowerTransition ClassifyPowerEvent(long wParam) => wParam switch
+    {
+        Win32.PBT_APMSUSPEND => PowerTransition.Suspending,
+        Win32.PBT_APMRESUMEAUTOMATIC or Win32.PBT_APMRESUMESUSPEND => PowerTransition.Resumed,
+        _ => PowerTransition.Ignored,
+    };
 
     public bool IsRegistered(int id) => _hotkeys.ContainsKey(id);
 
@@ -162,9 +188,15 @@ public sealed class HotkeyManager : IDisposable
         }
         else if (msg == Win32.WM_POWERBROADCAST)
         {
-            long evt = wParam.ToInt64();
-            if (evt is Win32.PBT_APMRESUMEAUTOMATIC or Win32.PBT_APMRESUMESUSPEND)
-                SystemResumed?.Invoke(this, EventArgs.Empty);
+            switch (ClassifyPowerEvent(wParam.ToInt64()))
+            {
+                case PowerTransition.Suspending:
+                    SystemSuspending?.Invoke(this, EventArgs.Empty);
+                    break;
+                case PowerTransition.Resumed:
+                    SystemResumed?.Invoke(this, EventArgs.Empty);
+                    break;
+            }
         }
         return IntPtr.Zero;
     }

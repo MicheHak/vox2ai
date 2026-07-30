@@ -6,11 +6,29 @@
 
 ## Reste-à-faire humain (posé au lancement de la campagne — ne pas traiter)
 
-- [ ] **Lot H — la veille** (C4) : correctif + vérification MANUELLE au micro
-      (dicter, mettre en veille, reprendre — aucun texte injecté). Voir §6.
-- [ ] **Lot I — presse-papiers Windows** (S6) : décision produit en attente
-      (exclure les dictées de Win+V par défaut, oui/non), puis correctif +
-      vérification Win+V à la main. Voir §6.
+- [ ] **Lot H — la veille** (C4) : ✅ **CODE LIVRÉ le 30/07/2026** (§5.1.8 v1.3,
+      Annexe D 154 ; `PBT_APMSUSPEND` → `SystemSuspending` → `Cancel()`, plus le
+      `try/catch` manquant sur le handler de reprise `async void`). Reste la
+      **recette au micro**, qui exige un humain : dicter quelques mots, mettre en
+      veille SANS arrêter la dictée, reprendre. Attendu — **aucun texte injecté
+      nulle part**, badge revenu au repos, et dans le journal du jour la ligne
+      « Suspension du système — dictée en cours ANNULÉE ». Si la ligne manque,
+      c'est que `PBT_APMSUSPEND` n'a pas été livré sur cette machine (veille
+      hybride) : le filet de reprise annule alors quand même, chercher « une
+      dictée était encore active ».
+- [ ] **Lot I — presse-papiers Windows** (S6) : ✅ **CODE LIVRÉ le 30/07/2026**
+      (§8.4 + §1.1 v1.3, Annexe D 155 ; `Core/ClipboardPrivacy.cs`, les trois
+      formats d'exclusion sur toute écriture de texte issu de VoxLocal).
+      **Décision produit prise : exclusion INCONDITIONNELLE, sans réglage** — à
+      contre-pied de la recommandation de l'audit (§6 lot I proposait
+      `behavior.excludeFromClipboardHistory`, défaut vrai) ; motif dans
+      l'Annexe D 155. Reste la **recette à la main** : activer l'historique
+      (Win+V), dicter, ouvrir Win+V → le texte ne doit PAS y figurer, alors
+      qu'un Ctrl+C ordinaire dans le Bloc-notes, lui, doit toujours s'y voir.
+      Vérifier aussi le **piège du lot 18** : la retouche de sélection
+      (Ctrl+Alt+², §7.13.3) doit continuer à dire « aucun texte sélectionné »
+      quand rien n'est sélectionné — c'est la sentinelle
+      `GetClipboardSequenceNumber`, dont dépend tout ce chemin.
 - [ ] **Banc de recette du lot A** (§6 lot A → §5-1 de l'audit) : le code est
       livré et testé (A1-A3, 277 tests verts), mais le GAIN n'est pas mesuré.
       Protocole : une dictée volontaire sans champ focalisé → bulle, attendre

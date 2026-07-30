@@ -60,7 +60,7 @@ public sealed class TextInjector
         // que si la fenêtre a disparu ou refuse de revenir au premier plan.
         if (!Win32.IsWindow(targetWindow))
         {
-            TryClipboard(() => Clipboard.SetText(text));
+            TryClipboard(() => ClipboardPrivacy.SetText(text));
             return new InjectionReport(InjectionOutcome.TargetLost,
                 "Fenêtre cible fermée — texte copié dans le presse-papiers");
         }
@@ -78,7 +78,7 @@ public sealed class TextInjector
 
             if (Win32.GetForegroundWindow() != targetWindow)
             {
-                TryClipboard(() => Clipboard.SetText(text));
+                TryClipboard(() => ClipboardPrivacy.SetText(text));
                 return new InjectionReport(InjectionOutcome.TargetLost,
                     "Fenêtre cible perdue — texte copié dans le presse-papiers");
             }
@@ -112,7 +112,7 @@ public sealed class TextInjector
         // textuel, non restaurable, est écrasé ; l'utilisateur en est notifié.
 
         // 2. Placer le texte transcrit
-        if (!TryClipboard(() => Clipboard.SetText(text)))
+        if (!TryClipboard(() => ClipboardPrivacy.SetText(text)))
             return new InjectionReport(InjectionOutcome.ClipboardUnavailable,
                 "Presse-papiers inaccessible — texte conservé dans l'historique");
 
@@ -127,6 +127,9 @@ public sealed class TextInjector
         Thread.Sleep(120);
 
         // 6. Restaurer uniquement si le contenu initial était du texte (§8.4)
+        // Écriture EN CLAIR, délibérément : ce texte est celui de l'utilisateur, pas
+        // une transcription. L'exclure (§8.4 v1.3) le retirerait de son propre
+        // historique Win+V, où il se trouvait avant que VoxLocal ne passe.
         if (hadText && preserveClipboard)
             TryClipboard(() => Clipboard.SetText(previousText));
 
@@ -146,7 +149,7 @@ public sealed class TextInjector
     public bool CopyToClipboard(string text)
     {
         bool ok = false;
-        var thread = new Thread(() => ok = TryClipboard(() => Clipboard.SetText(text)));
+        var thread = new Thread(() => ok = TryClipboard(() => ClipboardPrivacy.SetText(text)));
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();

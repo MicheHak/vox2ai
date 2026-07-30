@@ -283,14 +283,43 @@ public partial class App : Application
 
         // §5.1.8 : reprise après veille — réénumération après 2 s
         _powerMonitor = new PowerMonitor(_log, _hotkeys.Handle);
+
+        // §5.1.8 point 4 (correction v1.3, Annexe D 154) : la SUSPENSION annule la
+        // dictée. Cancel, jamais RequestStop — en veille l'audio ne coule plus, donc
+        // aucun délai de session ne peut expirer (ils se comptent en échantillons), et
+        // décoder au réveil injecterait le fragment d'avant-veille dans la fenêtre au
+        // premier plan à cet instant, pas dans la cible mémorisée (§8.6).
+        _hotkeys.SystemSuspending += (_, _) =>
+        {
+            if (_session is null || !_session.IsActive) return;
+            _log!.Info("Suspension du système — dictée en cours ANNULÉE, audio jeté (§5.1.8).");
+            _session.Cancel();
+        };
+
         _hotkeys.SystemResumed += async (_, _) =>
         {
-            _log!.Info("Reprise du système — réénumération des périphériques dans 2 s (§5.1.8).");
-            await Task.Delay(2000);
-            if (_session!.IsActive)
-                _session.RequestStop();   // la capture d'avant-veille est invalidée
-            int count = _devices!.EnumerateCaptureDevices().Count;
-            _log.Info($"Reprise : {count} périphérique(s) de capture actif(s).");
+            // §5.1.8 point 5 : lambda `async void` — une exception y est NON rattrapable
+            // et terminerait le processus. Invisible à un grep « async void », d'où ce
+            // rappel sur place plutôt qu'en note de spec seule.
+            try
+            {
+                _log!.Info("Reprise du système — réénumération des périphériques dans 2 s (§5.1.8).");
+                await Task.Delay(2000);
+                // La session d'avant-veille a normalement été annulée à la suspension.
+                // Ce filet ne sert qu'aux cas où PBT_APMSUSPEND n'est pas venu (veille
+                // hybride écourtée, arrêt brutal du canal) : on annule, on n'injecte pas.
+                if (_session!.IsActive)
+                {
+                    _log.Info("Reprise : une dictée était encore active (suspension non notifiée) — annulation.");
+                    _session.Cancel();
+                }
+                int count = _devices!.EnumerateCaptureDevices().Count;
+                _log.Info($"Reprise : {count} périphérique(s) de capture actif(s).");
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("Échec du traitement de la reprise après veille (§5.1.8)", ex);
+            }
         };
 
         // Résolution du périphérique au démarrage (§5.1.3), journalisée
@@ -960,7 +989,9 @@ public partial class App : Application
             {
                 try
                 {
-                    Clipboard.SetText(text);
+                    // §8.4 v1.3 : une entrée d'historique EST une transcription —
+                    // exclue de l'historique Windows comme toute écriture de VoxLocal.
+                    ClipboardPrivacy.SetText(text);
                     ShowTrayNotification("Texte copié dans le presse-papiers.");
                 }
                 catch (Exception ex)
