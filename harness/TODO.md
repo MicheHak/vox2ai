@@ -117,9 +117,17 @@
       libellés français fixes à l'écran, détail au journal filtré, champ `Error` de fin de
       session sans `ex.Message`. **Annexe D 146** synthétisant S2/S3 (§6 disait 144, faux —
       143/144/145 pris). Spec seulement, aucun code touché — le code = D2/D3.)
-- [ ] D2 — `Logger.Error` : message d'exception réservé à une liste close de
+- [x] D2 — `Logger.Error` : message d'exception réservé à une liste close de
       familles sûres (IO, COM, Win32, UnauthorizedAccess) ; type + pile pour le
       reste ; tests (message piégé absent, IOException présente).
+      (Fonction pure `internal static Logger.FormatError(message, ex)` (motif
+      `CandidatePaths`) : `ex.Message` joint UNIQUEMENT si `ex is IOException or
+      UnauthorizedAccessException or COMException or Win32Exception`, sinon
+      `GetType().Name` seul ; la pile TOUJOURS conservée (piège du lot). `Error`
+      délègue. 3 tests `LoggerTests` prouvés discriminants (filtre neutralisé par
+      `true ||` ⇒ le message piégé fuit, rouge) : message inconnu écarté,
+      IOException conservée, pile conservée sur exception levée. §10.3 déjà amendé
+      en D1, Annexe D 146 couvre S2 → code seul.)
 - [ ] D3 — Les 6 surfaces UI (§2-S3) : messages français fixes, détail au
       journal ; le champ `Error` de fin de session n'embarque plus
       `ex.Message`.

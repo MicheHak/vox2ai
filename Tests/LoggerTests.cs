@@ -176,6 +176,52 @@ public class LoggerTests
         finally { Supprimer(dir); }
     }
 
+    // ─── S2 : le message d'exception filtré par une liste close de familles sûres ─
+
+    [Fact]
+    public void UneExceptionInconnueNeLaissePasSonMessageDansLeJournal()
+    {
+        // §10.3 (S2, Annexe D 146) : hors de la liste close, `ex.Message` peut porter du
+        // contenu personnel (`JsonException` sur `history.json` citant une transcription,
+        // attrape-tout d'`AiRewriteService`/`TranscriptionSession`, SDK Anthropic hors de
+        // notre contrôle). Seul le type est journalisé — jamais le message. Sans le filtre,
+        // l'ancien `Logger.Error` concaténait `ex.Message` pour n'importe quelle exception.
+        const string piege = "TRANSCRIPTION-CONFIDENTIELLE";
+        var ligne = Logger.FormatError("échec inattendu", new InvalidOperationException(piege));
+
+        Assert.DoesNotContain(piege, ligne);                         // message écarté
+        Assert.Contains(nameof(InvalidOperationException), ligne);   // type conservé (diagnostic)
+        Assert.Contains("échec inattendu", ligne);                   // message de code conservé
+    }
+
+    [Fact]
+    public void UneExceptionDeFamilleSureConserveSonMessage()
+    {
+        // Matériel, système, réseau : aucun contenu personnel, le message aide au
+        // diagnostic. `IOException` est dans la liste close — son message passe.
+        var ligne = Logger.FormatError("écriture impossible", new IOException("disque plein"));
+
+        Assert.Contains("disque plein", ligne);
+        Assert.Contains(nameof(IOException), ligne);
+    }
+
+    [Fact]
+    public void LaPileEstConserveePourLesDeuxFamilles()
+    {
+        // Piège explicite du lot D : ne JAMAIS exclure la pile — elle est le principal
+        // outil de diagnostic et ne porte pas de contenu. Vérifié sur une exception
+        // réellement levée (StackTrace non nul).
+        var ligne = Logger.FormatError("échec", LeverEtAttraper(new InvalidOperationException("x")));
+
+        Assert.Contains(nameof(LeverEtAttraper), ligne);   // la pile cite la méthode qui a levé
+    }
+
+    private static Exception LeverEtAttraper(Exception aLever)
+    {
+        try { throw aLever; }
+        catch (Exception ex) { return ex; }
+    }
+
     // ─── Utilitaires ─────────────────────────────────────────────────────────
 
     private static string CreerDossierTemporaire()

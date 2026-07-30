@@ -59,9 +59,38 @@ public sealed class Logger : IDisposable
     public void Warn(string message) => Enqueue("WARN ", message);
 
     public void Error(string message, Exception? ex = null)
-        => Enqueue("ERROR", ex is null
-            ? message
-            : $"{message} — {ex.GetType().Name}: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
+        => Enqueue("ERROR", FormatError(message, ex));
+
+    /// <summary>
+    /// §10.3 (Correction v1.7, S2) : la promesse « jamais de message brut, y compris
+    /// dans les exceptions » tenue *par construction*. `ex.Message` n'est joint qu'aux
+    /// familles d'une **liste close** — <see cref="IOException"/>,
+    /// <see cref="UnauthorizedAccessException"/>,
+    /// <see cref="System.Runtime.InteropServices.COMException"/>,
+    /// <see cref="System.ComponentModel.Win32Exception"/> : matériel, système, réseau,
+    /// aucun contenu personnel. Pour **tout le reste** (attrape-tout des chemins où le
+    /// texte est en vol, `JsonException` sur `history.json`, SDK Anthropic hors de notre
+    /// contrôle) : le type seul, jamais le message. La pile est **toujours** conservée —
+    /// principal outil de diagnostic, elle ne porte pas de contenu.
+    ///
+    /// Fonction PURE : c'est elle qui décide ce qui atteint le journal, et le motif
+    /// existe déjà (`CredentialStore` ne journalise que le type, exprès). Voir Annexe D 146.
+    /// </summary>
+    internal static string FormatError(string message, Exception? ex)
+    {
+        if (ex is null) return message;
+
+        bool familleSure = ex is IOException
+            or UnauthorizedAccessException
+            or System.Runtime.InteropServices.COMException
+            or System.ComponentModel.Win32Exception;
+
+        string detail = familleSure
+            ? $"{ex.GetType().Name}: {ex.Message}"
+            : ex.GetType().Name;   // pas de message pour les familles non sûres (S2)
+
+        return $"{message} — {detail}{Environment.NewLine}{ex.StackTrace}";
+    }
 
     private void Enqueue(string level, string message)
     {
