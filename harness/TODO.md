@@ -152,10 +152,22 @@
       `BuildRewriteMessage`. Au §7.15.3 — même faille sur le `<texte>` du correcteur, part à
       CHAQUE dictée ; nonce sur le texte, terme reste `SanitizeTerm`. **Annexe D 147** (§6
       disait 145, faux — 143/144/145/146 pris). Spec seulement — le code = E2/E3.)
-- [ ] E2 — Délimiteurs à nonce pour `{text}`/`{instruction}` (retouche,
+- [x] E2 — Délimiteurs à nonce pour `{text}`/`{instruction}` (retouche,
       question, correction) ; construction extraite en fonctions pures
       (`BuildRewriteMessage`, `BuildCorrectorMessage` adapté) ; tests avec un
       texte contenant `</texte>`. NE PAS altérer le texte lui-même.
+      (Helper `NewNonce()` (`internal`, 8 hex crypto par appel, borne 4-8 §7.12.2) ;
+      `BuildRewriteMessage(text, instruction, nonce)` (pure, publique) délimite texte ET
+      instruction en `<texte-{nonce}>`/`<instruction-{nonce}>` ; `BuildCorrectorMessage`
+      gagne le `nonce` (texte + termes en balises à nonce, termes toujours `SanitizeTerm`).
+      `RewriteAsync`/`CorrectAsync` tirent le nonce par appel. Texte JAMAIS altéré (chevrons
+      conservés). AskAsync (question) INCHANGÉ : la question n'est pas une donnée délimitée
+      (§7.13.7, non amendé par E1) — pas de bloc `{text}`/`{instruction}` à protéger. 3 tests
+      (2 `AiOutputKindTests`, 1 `AutoCorrectTests`) : un texte/instruction contenant
+      littéralement `</texte>`/`<instruction>` traverse intact sans refermer le bloc (1 seule
+      balise fermante à nonce), nonce hex dans la borne et variable ; 2 tests corrector
+      existants adaptés au nonce. §7.12.2/§7.15.3 déjà amendés en E1, Annexe D 147 couvre S1
+      → code seul, aucune amende spec.)
 - [ ] E3 — `WritableCatalogue` : descriptions d'outils assainies façon
       `SanitizeTerm` ; test.
 
