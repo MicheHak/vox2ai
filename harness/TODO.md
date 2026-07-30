@@ -189,7 +189,18 @@
 
 ## Lot F — les verdicts se testent (O2, T1)
 
-- [ ] F1 — Spec : §7.13.4 (nommer la fonction de décision) + entrée Annexe D.
+- [x] F1 — Spec : §7.13.4 (nommer la fonction de décision) + entrée Annexe D.
+      (Encadré « Correction v1.7 (audit 29/07, O2/T1) » au §7.13.4 nommant la
+      cascade « Choix de la remise » en fonction pure
+      `SelectionDelivery.Decide(AiOutputKind kind, bool hasInput, bool
+      stillForeground) → {Inject | Bubble}` : ordre des gardes conservé mot pour
+      mot (Draft → bulle ; non éditable → bulle ; cible perdue → bulle ; sinon
+      injection), l'ordre EST le comportement (Annexe D 109), échec d'injection
+      hors périmètre de `Decide` (reste chez l'appelant). Enum réel vérifié :
+      `AiOutputKind { Rewrite, Draft }`, `Draft` = rédaction. **Annexe D 148**
+      synthétisant les cinq extractions du lot F (O2/T1) — §6 disait 146, faux
+      (143/144/145/146/147 pris). Spec seulement, aucun code touché — le code =
+      F2 à F6.)
 - [ ] F2 — `SelectionDelivery.Decide(kind, hasInput, stillForeground)` pure ;
       `DeliverSelectionRewrite` l'appelle ; tests des trois régressions du
       lot 21 (l'ordre des gardes EST le comportement).
