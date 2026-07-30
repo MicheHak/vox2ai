@@ -38,6 +38,11 @@
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.1.3" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- H2 (audit 29/07) : ce « 1.2.0 » est la version du PAQUET NuGet Velopack, PAS celle
+         du produit (<Version> ci-dessus) — coïncidence fortuite. Ne jamais la bumper avec la
+         version produit (un `sed`/remplacement trop large les confondrait). Le troisième
+         « 1.2.0 » non-produit — la version de l'outil `vpk` dans scripts/build-velopack.ps1 —
+         reste à commenter hors campagne (BUGS.md) : ce lot ne touche pas les *.ps1 (BOM). -->
     <PackageReference Include="Velopack" Version="1.2.0" />
   </ItemGroup>
 

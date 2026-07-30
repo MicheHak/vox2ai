@@ -181,7 +181,7 @@ public sealed class AppearanceSettings
 public sealed class AiSettings
 {
     public bool Enabled { get; set; }               // défaut FALSE — non négociable (§7.12.1)
-    public string Model { get; set; } = "claude-sonnet-5";
+    public string Model { get; set; } = SettingsBounds.DefaultModel;   // §2-O3 : défaut déclaré une fois
     public bool ConsentGiven { get; set; }          // confirmation du tout premier envoi
     public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
 
@@ -235,7 +235,7 @@ public sealed class AiSettings
     /// retouche à la demande exige du jugement, la correction est mécanique et sa latence
     /// est payée à CHAQUE dictée. Défaut Haiku — mêmes choix que
     /// <see cref="AvailableModels"/>.</summary>
-    public string AutoCorrectModel { get; set; } = "claude-haiku-4-5";
+    public string AutoCorrectModel { get; set; } = SettingsBounds.DefaultAutoCorrectModel;   // §2-O3 : défaut déclaré une fois
 
     /// <summary>Délai dédié, borné 5..30 dans Sanitize (§7.15.5). Court, et pour une
     /// raison précise : ici l'utilisateur attend son texte AU CURSEUR — au-delà d'une
@@ -384,6 +384,10 @@ public sealed class BubbleSettings
 
 public sealed class BehaviorSettings
 {
+    // H2 (audit du 29/07/2026) : MIROIR jamais relu. La vérité du « démarrer avec Windows »
+    // est la clé de registre Run (SettingsWindow.ReadStartWithWindows / OnStartWithWindowsChanged) ;
+    // ce champ est écrit mais jamais lu, il peut diverger silencieusement du registre. Conservé
+    // pour la seule rétro-compatibilité du schéma settings.json — ne jamais s'en servir comme source.
     public bool StartWithWindows { get; set; }
     public bool PreserveClipboard { get; set; } = true;
     public bool SoundFeedback { get; set; } = true;   // sons de début/fin de dictée (§7.8)

@@ -49,6 +49,36 @@ suspension « sur `SetLiving(false)` / `SetLiving(true)` / survol / retouche ».
   surcharge simple : le gel n'était jamais armé. La soudure manquante était
   cette seconde ligne.
 
+## T31 (J3) — `SettingsBounds` : constantes ET helpers ; périmètre O3 strict ; miroir annoté, pas retiré
+
+L'audit décrit `SettingsBounds.cs` comme « constantes nommées », mais deux des
+quatre doublons O3 sont un *mapping* (libellé badge → taille) et une *formule*
+(`Min(5000, silence+600)`) — pas une valeur unique.
+
+- **Choix** : constantes nommées pour les bornes/défauts (`BubbleMaxVisibleMin/Max`,
+  `AutoStopMaxMs/MarginMs`, `BadgeFontSmall/Medium/Large`, `DefaultModel`,
+  `DefaultAutoCorrectModel`) **plus** trois helpers purs `ClampMaxVisible`,
+  `AutoStopFloor`, `BadgeFontSize` : le doublon O3 vise la *logique* recopiée (le
+  `switch`, le `Math.Min`), pas seulement le nombre — un helper fusionne les deux
+  copies, un jeu de constantes en laisserait la logique dupliquée. Les helpers sont
+  en prime testables directement (discrimination = mutation d'une constante).
+- **Périmètre O3 strict** : les défauts de modèles sont fusionnés aux **quatre sites
+  listés** par le §2-O3 (`Settings.cs` ×2 initialiseurs, `SettingsService.cs` ×2
+  replis). Les `const` privées de `AiPower` (`ModelHaiku`/`ModelSonnet`, échelle de
+  puissance §7.16) — mêmes chaînes — sont **laissées intactes** : hors de la liste
+  O3, les toucher serait du refactor opportuniste (règle 4).
+- **Divergences voulues NON fusionnées** (moitié de la décision O3) : opacité badge
+  0,40/0,60, `MaxCharacters` 200/5 000, `MaxEntries` 1..10 000 / 25..1 000 restent
+  locales — documentées dans le doc-comment de `SettingsBounds`.
+- **H2 `StartWithWindows` : annoté « miroir », pas retiré.** Le champ est *écrit*
+  (`SettingsWindow:1152`) mais jamais relu. Le supprimer imposerait de retirer aussi
+  son écriture → changement de comportement, or le lot J est « aucun changement de
+  comportement ». Choix : commentaire l'annonçant comme miroir non-autoritaire (la
+  vérité est la clé de registre Run). L'audit laissait les deux options
+  (« supprimer OU commenter »).
+- **3ᵉ « 1.2.0 » (`vpk`, build-velopack.ps1) reporté** en `BUGS.md` : `*.ps1`
+  interdits à la campagne (BOM). Les deux autres homonymes commentés (csproj).
+
 ## T9 (B6) — Prouver C5 sans lancer de processus externe
 
 Le cœur de C5 (`RunProcessAsync` tue l'arbre sur annulation, jamais sur le chemin

@@ -1310,7 +1310,7 @@ public partial class SettingsWindow : Window
         // §4.4 : l'arrêt automatique doit rester strictement supérieur à la fin de segment
         if (s.Transcription.AutoStopSilenceMs <= s.Audio.SilenceDurationMs)
         {
-            s.Transcription.AutoStopSilenceMs = Math.Min(5000, s.Audio.SilenceDurationMs + 600);
+            s.Transcription.AutoStopSilenceMs = SettingsBounds.AutoStopFloor(s.Audio.SilenceDurationMs);
             AutoStopSlider.Value = s.Transcription.AutoStopSilenceMs;
         }
         s.Transcription.PartialIntervalMs = (int)PartialSlider.Value;
@@ -1413,12 +1413,7 @@ public partial class SettingsWindow : Window
     {
         var badge = _settings.Current.Badge;
         PreviewGlass.MaterialOpacity = Math.Clamp(badge.Opacity, 0.60, 1.00);
-        PreviewText.FontSize = badge.TextSize switch
-        {
-            "Petite" => 12.0,
-            "Grande" => 16.0,
-            _ => 14.0,
-        };
+        PreviewText.FontSize = SettingsBounds.BadgeFontSize(badge.TextSize);
 
         var palette = GlassTheme.AuraListening;
         PreviewAura.SetPalette(palette.Colors);
@@ -1458,7 +1453,7 @@ public partial class SettingsWindow : Window
     private void OnBubbleMaxStep(object sender, RoutedEventArgs e)
     {
         var bubble = _settings.Current.Bubble;
-        bubble.MaxVisible = Math.Clamp(bubble.MaxVisible + StepOf(sender), 1, 12);   // §7.9.6
+        bubble.MaxVisible = SettingsBounds.ClampMaxVisible(bubble.MaxVisible + StepOf(sender));   // §7.9.6
         BubbleMaxText.Text = bubble.MaxVisible.ToString();
         Save();
     }

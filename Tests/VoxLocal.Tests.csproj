@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- VoxLocal.Tests — tests unitaires du post-traitement lot 16 (§A5).
+  <!-- VoxLocal.Tests — suite xUnit du dépôt : fonctions pures (post-traitement, gardes,
+       verdicts d'action, bornes §2-O3…), services, ET, depuis le lot 21, des fenêtres WPF
+       réelles instanciées en collection STA (badge, bulles).
        DANS UN SOUS-DOSSIER : build.ps1 et l'installeur ne touchent que
        VoxLocal.csproj (racine), donc ce projet est exclu du publish et du setup.
-       Ne teste que des classes PURES (TranscriptPostProcessor, FuzzyVocabularyService,
-       HesitationFilter, VocabularyService) — aucun chargement de sherpa-onnx. -->
+       Certains tests chargent WPF (UseWPF), mais AUCUN ne charge sherpa-onnx, ne touche
+       le réseau, le micro ni un processus externe (§A5). -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>

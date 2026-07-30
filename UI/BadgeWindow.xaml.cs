@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VoxLocal.Core;
+using VoxLocal.Models;
 using VoxLocal.Native;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
@@ -144,12 +145,7 @@ public partial class BadgeWindow : Window
         // Règle 11.6 : l'opacité du matériau reste un réglage utilisateur explicite
         // (§9.4). Elle pilote toute la pile de couches, pas seulement le fond.
         Root.MaterialOpacity = Math.Clamp(badge.Opacity, 0.60, 1.00);
-        BadgeText.FontSize = badge.TextSize switch
-        {
-            "Petite" => 12.0,
-            "Grande" => 16.0,
-            _ => 14.0,
-        };
+        BadgeText.FontSize = SettingsBounds.BadgeFontSize(badge.TextSize);
     }
 
     /// <summary>§7.4 : position sauvegardée si toujours visible sur un écran

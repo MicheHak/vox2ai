@@ -119,7 +119,7 @@ public sealed class SettingsService
         s.Transcription.AutoStopSilenceMs = Math.Clamp(s.Transcription.AutoStopSilenceMs, 1000, 5000);
         // AutoStopSilenceMs strictement supérieur à SilenceDurationMs (§4.4)
         if (s.Transcription.AutoStopSilenceMs <= s.Audio.SilenceDurationMs)
-            s.Transcription.AutoStopSilenceMs = Math.Min(5000, s.Audio.SilenceDurationMs + 600);
+            s.Transcription.AutoStopSilenceMs = SettingsBounds.AutoStopFloor(s.Audio.SilenceDurationMs);
         // §7.10 : le matériau n'est plus un simple aplat translucide — il montre ce
         // qu'il y a derrière, flouté. L'ancien défaut (92 %) le rendait quasi opaque
         // et le verre invisible. Migration une-fois, gardée à la valeur exacte de
@@ -130,7 +130,7 @@ public sealed class SettingsService
             s.Version = 2;
         }
         s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.40, 1.00);
-        s.Bubble.MaxVisible = Math.Clamp(s.Bubble.MaxVisible, 1, 12);   // §7.9.6
+        s.Bubble.MaxVisible = SettingsBounds.ClampMaxVisible(s.Bubble.MaxVisible);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
 
         // Lot 17 (§7.12) : délai de la retouche IA. En dessous de 5 s aucun appel
@@ -139,7 +139,7 @@ public sealed class SettingsService
         // Un modèle inconnu (settings.json bricolé à la main, ou modèle retiré du
         // catalogue) ferait échouer chaque retouche par un 404 incompréhensible.
         if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.Model))
-            s.Ai.Model = "claude-sonnet-5";
+            s.Ai.Model = SettingsBounds.DefaultModel;
         // Lot 22 (§7.16) : l'effort de la retouche. On borne le VOCABULAIRE, on ne
         // « snappe » PAS la paire (modèle, effort) sur les cinq crans de l'échelle —
         // opus + effort faible écrit à la main reste un choix légitime, servi tel quel.
@@ -161,7 +161,7 @@ public sealed class SettingsService
         // vaut mieux qu'un texte parfait en retard.
         s.Ai.AutoCorrectTimeoutSeconds = Math.Clamp(s.Ai.AutoCorrectTimeoutSeconds, 5, 30);
         if (!AiSettings.AvailableModels.Any(m => m.Id == s.Ai.AutoCorrectModel))
-            s.Ai.AutoCorrectModel = "claude-haiku-4-5";
+            s.Ai.AutoCorrectModel = SettingsBounds.DefaultAutoCorrectModel;
 
         // Lot 18 (§7.13.3) : borne de la sélection. Sous 200 caractères la
         // fonctionnalité n'aurait plus d'objet, au-delà de 100 000 l'appel serait

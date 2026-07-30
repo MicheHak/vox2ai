@@ -2,6 +2,7 @@
 // Ancrage en bas à droite de la zone de travail, la plus récente en bas.
 using System.Windows;
 using VoxLocal.Core;
+using VoxLocal.Models;
 using VoxLocal.Services;
 
 namespace VoxLocal.UI;
@@ -136,7 +137,7 @@ public sealed class NoteBubbleManager
     /// de retoucher — l'utilisateur attend un résultat dessus.</summary>
     private void EnforceCap()
     {
-        int max = Math.Clamp(_settings.Current.Bubble.MaxVisible, 1, 12);
+        int max = SettingsBounds.ClampMaxVisible(_settings.Current.Bubble.MaxVisible);
         while (_bubbles.Count >= max)
         {
             var victim = _bubbles.FirstOrDefault(b => !b.IsDetached && !b.IsBusy)

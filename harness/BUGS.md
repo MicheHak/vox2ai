@@ -38,6 +38,14 @@
   l'omet ; D3 s'en tient donc à sa liste. Défaut cosmétique (message
   chargement modèle : chemin/format, pas de donnée personnelle). Un humain
   décidera de l'aligner sur le libellé fixe des 6 autres.
+- **3ᵉ « 1.2.0 » non-produit dans `scripts/build-velopack.ps1` — non commenté (H2, J3)** :
+  H2 demande de désamorcer les trois « 1.2.0 » homonymes (produit, paquet NuGet
+  Velopack, outil `vpk`). J3 a commenté les deux atteignables — le paquet Velopack
+  dans `VoxLocal.csproj:41` — et laissé le troisième, la version de l'outil `vpk`
+  dans `scripts/build-velopack.ps1:41`, **intact** : la campagne interdit de toucher
+  aux `*.ps1` (leur BOM UTF-8 vital que l'outillage d'édition retire). Un humain
+  ajoutera le commentaire à la main (éditeur préservant le BOM). Le commentaire
+  csproj de J3 pointe déjà cet item.
 - **Journaux pré-formatés avec `ex.Message`, hors filtre S2** (constaté en D3,
   non flaggé par l'audit) : ~7 appels `_log.Warn($"…{ex.Message}")` / `LogErr(…
   + ex.Message)` (App.xaml.cs:959/988/1000, SpeechEngine.cs:94,

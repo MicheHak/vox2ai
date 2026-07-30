@@ -393,11 +393,27 @@
       PROUVÉE : corps neutralisé ⇒ rouge (Expected 134217728 = WS_EX_NOACTIVATE,
       Actual 0), reverté. Spec (Annexe D 150) fondue dans J3 → code seul, aucune
       amende spec, aucun numéro consommé. Reste du lot J : J3.)
-- [ ] J3 — `Models/SettingsBounds.cs` : uniquement les doublons du §2-O3
+- [x] J3 — `Models/SettingsBounds.cs` : uniquement les doublons du §2-O3
       (jamais les divergences voulues : opacité badge, `MaxCharacters`,
       `MaxEntries`) ; H2 : miroir `StartWithWindows` commenté/retiré,
       en-tête de `Tests/VoxLocal.Tests.csproj` rafraîchi, les deux « 1.2.0 »
       non-produit commentés ; entrée Annexe D.
+      (`Models/SettingsBounds.cs` (`internal static`) regroupe les doublons O3 :
+      constantes nommées + 3 helpers purs `ClampMaxVisible` (1..12, 3 sites),
+      `AutoStopFloor` (`Min(5000, silence+600)`, 2 sites), `BadgeFontSize` (mapping
+      libellé→taille, 2 sites) et défauts modèles `DefaultModel`/`DefaultAutoCorrectModel`
+      (4 sites). Décision constantes+helpers : le doublon vise la LOGIQUE recopiée
+      (switch/Min), pas le nombre — un helper fusionne, des constantes seules
+      laisseraient la logique dupliquée (DECISIONS T31). Périmètre O3 strict :
+      `AiPower.ModelHaiku/ModelSonnet` (§7.16) LAISSÉES (hors liste O3). Divergences
+      VOULUES non fusionnées (opacité 0,40/0,60, MaxCharacters, MaxEntries) —
+      documentées dans le doc-comment. H2 : `StartWithWindows` annoté « miroir non
+      relu » sans retirer l'écriture (préserve le comportement) ; en-tête Tests csproj
+      rafraîchi ; « 1.2.0 » Velopack (csproj) commenté ; 3ᵉ « 1.2.0 » (vpk,
+      build-velopack.ps1) → BUGS (*.ps1 interdits, BOM). Annexe D **150** synthétise
+      O1/O3/H2 (149 pris par G1). 14 tests `SettingsBoundsTests` (purs) discriminants
+      (`BadgeFontLarge` 16→15 ⇒ « Grande » rouge, 13 verts, reverté ; build 0
+      avertissement, 353/353). **LOT J TERMINÉ** (J1→J3).)
 
 ## Lot K — les gros fichiers (O4) — APRÈS F et J
 
