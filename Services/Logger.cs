@@ -65,8 +65,21 @@ public sealed class Logger : IDisposable
 
     private void Enqueue(string level, string message)
     {
+        // §10.3 : « dégrader, jamais mourir » vaut AUSSI à la fermeture (C7, Annexe D 144).
+        // Après Dispose (`CompleteAdding`), `TryAdd` lève `InvalidOperationException` : une
+        // journalisation tardive — `FinalizeSession` sur un fil de pool après que l'arrêt a
+        // disposé le journal — ne doit pas faire échouer la fin de session. Test d'abord,
+        // puis try/catch pour la course résiduelle (Dispose entre le test et le TryAdd).
+        if (_queue.IsAddingCompleted) return;
         var line = $"{DateTime.Now:HH:mm:ss.fff} [{level}] {message}";
-        _queue.TryAdd(line);   // file pleine → ligne perdue plutôt que de bloquer l'appelant
+        try
+        {
+            _queue.TryAdd(line);   // file pleine → ligne perdue plutôt que de bloquer l'appelant
+        }
+        catch (InvalidOperationException)
+        {
+            // course résiduelle : `CompleteAdding` a couru entre le test et le `TryAdd` → ligne perdue
+        }
     }
 
     private void WriterLoop()

@@ -32,8 +32,12 @@
       (Encadrés de correction 29/07 posés dans les trois sections : C3 au §12.5,
       C7 au §10.3, C5 au §7.14.4 ; entrée Annexe D **144** synthétisant C1/C2/C3/
       C5/C7 + `_flashTimer`. Spec seulement, aucun code touché.)
-- [ ] B2 — C7 : `Logger.Enqueue` tolérant après `Dispose` (`IsAddingCompleted`
+- [x] B2 — C7 : `Logger.Enqueue` tolérant après `Dispose` (`IsAddingCompleted`
       + try/catch) ; test « journaliser après Dispose ne lève pas ».
+      (Garde `if (_queue.IsAddingCompleted) return;` + try/catch `InvalidOperationException`
+      pour la course résiduelle ; test `JournaliserApresDisposeNeLevePas` prouvé
+      discriminant — sans garde, `TryAdd` lève « collection marked as complete ».
+      §10.3 déjà amendée en B1 ; Annexe D 144 couvre C7. Code seul.)
 - [ ] B3 — C1 : `SpeechEngine.Dispose` sous `_finalGate`/`_partialGate` ;
       `TranscriptionSession.Dispose` attend la fin de `FinalizeSession`
       (`ManualResetEventSlim`, borné ~2 s, HORS de tout verrou).

@@ -147,6 +147,35 @@ public class LoggerTests
         finally { Supprimer(dir); }
     }
 
+    // ─── L'arrêt : journaliser après Dispose ne tue plus la fin de session ───
+
+    [Fact]
+    public void JournaliserApresDisposeNeLevePas()
+    {
+        // C7 (Annexe D 144) : « Quitter » pendant une dictée fait journaliser
+        // `FinalizeSession` (fil de pool) APRÈS que l'arrêt a disposé le journal. Avant,
+        // `TryAdd` levait après `CompleteAdding` → `FinalizeSession` échouait en silence,
+        // `SessionEnded` jamais levé. Le journal doit dégrader, pas mourir, même à la
+        // fermeture (§10.3). Les trois voies — Info, Warn, Error — passent par `Enqueue`.
+        string dir = CreerDossierTemporaire();
+        try
+        {
+            var log = new Logger(dir);
+            log.Info("avant Dispose");
+            log.Dispose();
+
+            var ex = Record.Exception(() =>
+            {
+                log.Info("après Dispose");
+                log.Warn("après Dispose");
+                log.Error("après Dispose", new InvalidOperationException("piège"));
+            });
+
+            Assert.Null(ex);
+        }
+        finally { Supprimer(dir); }
+    }
+
     // ─── Utilitaires ─────────────────────────────────────────────────────────
 
     private static string CreerDossierTemporaire()
