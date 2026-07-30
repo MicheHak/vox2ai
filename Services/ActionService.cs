@@ -127,9 +127,44 @@ public sealed class ActionService
     /// </summary>
     private string WritableCatalogue()
     {
-        var lines = _settings.Current.Actions.Servers
+        var tools = _settings.Current.Actions.Servers
             .SelectMany(s => s.KnownTools.Where(t => s.WriteTools.Contains(t.Name, StringComparer.Ordinal)))
-            .Select(t => t.Description.Length > 0 ? $"- {t.Name} — {t.Description}" : $"- {t.Name}")
+            .ToList();
+
+        return FormatWritableCatalogue(tools);
+    }
+
+    /// <summary>§7.12.2, §7.14.5, Annexe D 147 — la description d'un outil vient d'un
+    /// serveur MCP TIERS : c'est une DONNÉE insérée dans le bloc <c>&lt;outils-ecriture&gt;</c>
+    /// du prompt, jamais une consigne. Une description contenant <c>&lt;/outils-ecriture&gt;</c>
+    /// refermerait le bloc et la suite se lirait comme du prompt — exactement l'attaque que
+    /// <see cref="AiRewriteService"/>.SanitizeTerm neutralise déjà pour les termes du
+    /// vocabulaire (§9.6). On l'assainit donc de la même façon : chevrons et caractères de
+    /// contrôle → espace. Sa fidélité n'importe pas — elle ne sert qu'à aider le modèle à
+    /// nommer l'outil. Fonction pure : c'est elle, et <see cref="FormatWritableCatalogue"/>,
+    /// qu'on teste.</summary>
+    internal static string SanitizeToolDescription(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var sb = new StringBuilder(raw.Length);
+        foreach (var c in raw)
+            sb.Append(c is '<' or '>' || char.IsControl(c) ? ' ' : c);
+        var text = sb.ToString().Trim();
+        while (text.Contains("  ")) text = text.Replace("  ", " ");
+        return text;
+    }
+
+    /// <summary>Le catalogue d'écriture (§7.14.5) rendu à partir des outils DÉJÀ filtrés,
+    /// descriptions assainies (<see cref="SanitizeToolDescription"/>) avant d'entrer dans le
+    /// prompt. Fonction pure, testée sans réseau ni CLI.</summary>
+    internal static string FormatWritableCatalogue(IReadOnlyList<McpKnownTool> tools)
+    {
+        var lines = tools
+            .Select(t =>
+            {
+                var desc = SanitizeToolDescription(t.Description);
+                return desc.Length > 0 ? $"- {t.Name} — {desc}" : $"- {t.Name}";
+            })
             .Distinct(StringComparer.Ordinal)
             .ToList();
 

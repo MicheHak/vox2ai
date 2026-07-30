@@ -168,8 +168,24 @@
       balise fermante à nonce), nonce hex dans la borne et variable ; 2 tests corrector
       existants adaptés au nonce. §7.12.2/§7.15.3 déjà amendés en E1, Annexe D 147 couvre S1
       → code seul, aucune amende spec.)
-- [ ] E3 — `WritableCatalogue` : descriptions d'outils assainies façon
+- [x] E3 — `WritableCatalogue` : descriptions d'outils assainies façon
       `SanitizeTerm` ; test.
+      (Défaut S1 restant : les descriptions d'outils MCP — texte d'un serveur
+      TIERS — entraient BRUTES dans le bloc `<outils-ecriture>` du prompt d'action ;
+      un `</outils-ecriture>` dans une description refermait le bloc. Correctif :
+      pure `internal static SanitizeToolDescription(string?)` (calquée sur
+      `SanitizeTerm` : chevrons + contrôles → espace, doubles espaces repliés,
+      trim ; PAS de troncature — l'audit §6 ne demande que « chevrons + contrôles
+      → espace », la fidélité de la description n'importe pas) ; `WritableCatalogue`
+      extrait sa partie pure en `internal static FormatWritableCatalogue(
+      IReadOnlyList<McpKnownTool>)` (mêmes `.Distinct`/repli vide — comportement
+      identique) et assainit chaque `Description`. Noms NON touchés (hors périmètre
+      audit ; déjà bornés par `IsAllowableMcpTool`+préfixe). 4 tests
+      `WritableCatalogueTests` : 2 discriminants prouvés (revert `desc=t.Description`
+      ⇒ rouge sur `<`/`>` présents et sur les `\r\n` cassant la structure « une
+      ligne par outil »), 1 témoin bénin, 1 sonde directe de l'assainisseur. §7.12.2/
+      §7.14.5 déjà couverts par E1/Annexe D 147 (le nettoyage MCP y est nommé) →
+      code seul, aucune amende spec, aucun numéro consommé. **LOT E TERMINÉ**.)
 
 ## Lot F — les verdicts se testent (O2, T1)
 
