@@ -28,7 +28,10 @@
 
 ## Lot B — un arrêt qui n'invente rien (C1, C2, C3, C5, C7)
 
-- [ ] B1 — Spec : amendements §12.5, §10.3, §7.14.4 + entrée Annexe D.
+- [x] B1 — Spec : amendements §12.5, §10.3, §7.14.4 + entrée Annexe D.
+      (Encadrés de correction 29/07 posés dans les trois sections : C3 au §12.5,
+      C7 au §10.3, C5 au §7.14.4 ; entrée Annexe D **144** synthétisant C1/C2/C3/
+      C5/C7 + `_flashTimer`. Spec seulement, aucun code touché.)
 - [ ] B2 — C7 : `Logger.Enqueue` tolérant après `Dispose` (`IsAddingCompleted`
       + try/catch) ; test « journaliser après Dispose ne lève pas ».
 - [ ] B3 — C1 : `SpeechEngine.Dispose` sous `_finalGate`/`_partialGate` ;
