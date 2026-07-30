@@ -127,3 +127,25 @@ appelle `TeardownOnce` n'est pas instanciable (cf. B4).
 - **Non couvert par un test unitaire, donc laissé à la vérif manuelle du §6** : que
   l'annulation pendant `WriteAsync`/`ReadToEnd` tue bien l'arbre (fermer la bulle juste
   après « Exécuter », 30 itérations, zéro `claude.cmd` survivant).
+
+## T34 (K3) — Documenter la découpe O4 : arborescence §4.1 + encadré + era v1.8
+
+Étape spec qui clôt le lot K (K1/K2 = code). Trois choix de rédaction, tous « lecture
+la plus simple », notés pour le prochain relecteur :
+
+- **Era de l'encadré = v1.8 (version du document), pas une era de section.** Les lots F/G
+  ont daté leur encadré de l'era de la section amendée (F → « v1.7 » car §7.13.4 est v1.7 ;
+  G → « v1.2 » car §5.5.1/§7.8 sont v1.2). §4.1 (arborescence) est **transverse** — il n'a
+  pas d'era propre, il décrit tout le projet — donc l'encadré porte la version courante du
+  document (`v1.8`, ligne 1 de la spec). Titre : « Correction v1.8 (audit du 29/07/2026, O4) ».
+- **Les cinq fichiers `partial` sont listés dans l'arbre, PAS le `.xaml.cs` principal.**
+  L'arborescence §4.1 n'a jamais listé les code-behind `.xaml.cs` (seuls les `.xaml` et les
+  `.cs` autonomes comme `NoteBubbleManager.cs` y figurent) ; ajouter le `.xaml.cs` principal
+  pour « équilibrer » aurait introduit dans l'arbre un fichier que la convention en tient
+  hors. Les cinq nouveaux frères sont des `.cs` autonomes (mêmes que `NoteBubbleManager.cs`),
+  donc ils y entrent — chacun préfixé « partial : » pour signaler qu'ils complètent une
+  classe déclarée ailleurs, sans avoir à matérialiser le code-behind implicite.
+- **Annexe D 151.** Dernier numéro réellement pris = **150** (J3, vérifié dans la table :
+  141 A1 → 150 J3, sans trou). Le « 143 » annoncé par la boucle en fin de consigne est
+  CADUC (il datait du lot A) — le prompt prévient que ces numéros « se sont déjà révélés
+  faux, vérifie dans l'Annexe D ». Numéro pris : 151.

@@ -450,7 +450,18 @@
       principal↔`sed` VIDES, accolades équilibrées ×4. Tour SANS-TEST : gardes
       discriminantes `NoteBubbleSmokeTests`/`NoteBubbleRestTests` (construction
       positionnelle). K2 = code seul ; spec §4.1 + Annexe D = K3.)
-- [ ] K3 — Spec : note §4.1 + entrée Annexe D.
+- [x] K3 — Spec : note §4.1 + entrée Annexe D.
+      (Étape spec du lot K, qui clôt la découpe O4 des K1/K2. §4.1 (arborescence)
+      gagne les cinq fichiers `partial class` frères — `NoteBubbleWindow.Actions/
+      Edit/Reveal.cs`, `SettingsWindow.Ai/Actions.cs` — chacun commenté « partial :
+      … » avec ses §refs, + un encadré « Correction v1.8 (audit du 29/07/2026, O4) »
+      sous l'arborescence : déplacement pur par bandeau, byte-identique, interdits
+      tenus (constructeurs + `InitializeComponent` + `OnSourceInitialized` au
+      principal, `SetWindowActivatable` déplacée mais restée `private`). **Annexe D
+      151** (dernier pris : 150 par J3 — le « 143 » injecté par la boucle est
+      caduc) synthétise O4 (1806→970 l. / 1550→848 l., commentaires D embarqués
+      voyageant avec le code). Spec seulement, aucune ligne de code — dernier vert
+      353/353 au K2. **LOT K TERMINÉ** (K1→K3).)
 
 ## Lot L — l'hygiène opposable (H1) — APRÈS B et G
 
