@@ -234,8 +234,20 @@
       PROUVÉE : revert `DivergingFields` en `private` ⇒ le projet de test ne compile plus
       (CS0117), reverté. §7.14.9/§7.13.4 déjà couverts par F1/Annexe D 148 → code seul,
       aucune amende spec, aucun numéro consommé.)
-- [ ] F4 — `TryReadJson` en `internal` + tests (bloc de code, accolades dans
+- [x] F4 — `TryReadJson` en `internal` + tests (bloc de code, accolades dans
       chaînes, échappements, non équilibré ⇒ refus).
+      (Le scanner d'accolades manuel de `ActionService` (§7.14.7, piège 7 — JSON
+      produit PAR CONSIGNE, jamais garanti par l'API) qui décide si la sortie du
+      CLI contient une proposition exploitable (garde 3 de `ProposeAsync` +
+      découverte des outils) passe `private`→`internal` (l'`InternalsVisibleTo`
+      existe) ; comportement INCHANGÉ. Nouveau `ActionJsonTests`, 5 tests (pure,
+      aucun réseau/CLI/micro) : bloc ```json déballé et lu ; `}` DANS une chaîne
+      ne ferme pas l'objet (`{"note":"a } b"}` ⇒ `a } b`) ; guillemet échappé
+      `\"` protège le `}` suivant (`{"note":"a \" } b"}` ⇒ `a " } b`) ; objet non
+      équilibré `{"tool":"x"` ⇒ refus ; prose sans `{` ⇒ refus. Discrimination
+      PROUVÉE : revert `TryReadJson` en `private` ⇒ `VoxLocal.Tests` ne compile
+      plus (CS0117 aux 5 sites d'appel), reverté. §7.14.9/§7.13.4 déjà couverts
+      par F1/Annexe D 148 → code seul, aucune amende spec, aucun numéro consommé.)
 - [ ] F5 — `FocusProbe.IsTextEntry` : surcharge pure sur 4 paramètres ; la
       table du §7.9.2 en `[InlineData]` (8 cas mesurés).
 - [ ] F6 — `ClaudeCodeAgent.LocateCandidates` pure (modèle :

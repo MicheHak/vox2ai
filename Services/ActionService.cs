@@ -607,7 +607,7 @@ public sealed class ActionService
     /// cherche le premier objet équilibré. Rien d'exploitable ⇒ échec explicite, jamais
     /// une proposition devinée.
     /// </summary>
-    private static bool TryReadJson(string raw, out JsonElement root)
+    internal static bool TryReadJson(string raw, out JsonElement root)
     {
         root = default;
         if (string.IsNullOrWhiteSpace(raw)) return false;
