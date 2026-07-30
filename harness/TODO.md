@@ -333,10 +333,22 @@
       corps de `CompactLohOnce` retiré ⇒ rouge (compteur inchangé), puis reverté.
       §5.5.1 déjà amendé en G1, Annexe D 149 couvre P3/P4/C6 → code seul, aucune
       amende spec, aucun numéro consommé. Reste du lot G : G4 (C6 sons marshalés).)
-- [ ] G4 — C6 : sons marshalés (`Dispatcher.BeginInvoke`) ; commentaire dans
+- [x] G4 — C6 : sons marshalés (`Dispatcher.BeginInvoke`) ; commentaire dans
       `AppState.cs` : `StateChanged` est levé sous verrou, parfois sous
       `_vadGate` — toute souscription synchrone est un interblocage en
       puissance.
+      (Lambda `StateChanged` du retour sonore (`App.xaml.cs`, PlayStart/PlayEnd)
+      enveloppée dans `Dispatcher.BeginInvoke(new Action(...))` comme son voisin
+      `SessionEnded` — plus de winmm synchrone sur le fil audio sous `_gate`/
+      `_vadGate` ; `args` figé par transition, capture différée sûre. `AppState.cs` :
+      en-tête de classe complété (`StateChanged` levé SOUS `_gate`, appelant parfois
+      sous `_vadGate` via `OnSamples → DrainClosedSegmentsLocked → TryTransition` ;
+      abonné synchrone = interblocage EN PUISSANCE) + commentaire au site `Invoke`
+      (l.88 du constat). §5.5.1/§7.8 déjà amendés en G1, Annexe D 149 couvre C6 →
+      code seul, aucune amende spec, aucun numéro consommé. Tour SANS-TEST assumé :
+      `App.OnStartup` non instanciable + commentaire de doc, aucune couture unitaire
+      (leçon #9, précédents B4/D3) ; régression = son de fin ~qq ms plus tard,
+      imperceptible (audit §2-C6). **LOT G TERMINÉ** (G1→G4).)
 
 ## Lot J — micro-duplications (O1, O3, H2) — APRÈS le lot A
 

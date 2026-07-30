@@ -30,8 +30,13 @@ public sealed class AppStateChangedEventArgs : EventArgs
 
 /// <summary>
 /// Machine à états (§4.3). Les transitions sont sérialisées par un verrou et
-/// StateChanged est levé dans l'ordre des transitions, sur le thread appelant :
-/// les abonnés UI doivent marshaler eux-mêmes via Dispatcher.BeginInvoke.
+/// StateChanged est levé dans l'ordre des transitions, sur le thread appelant,
+/// SOUS ce verrou (_gate) — et TryTransition est parfois appelé depuis le fil
+/// audio sous _vadGate (chaîne OnSamples → lock(_vadGate) → DrainClosedSegmentsLocked
+/// → TryTransition). Tout abonné qui travaille en synchrone (winmm, I/O, un second
+/// verrou) bloque donc le fil audio et est un interblocage EN PUISSANCE : chaque
+/// abonné DOIT marshaler via Dispatcher.BeginInvoke (retour sonore §7.8 compris —
+/// C6, Annexe D 149).
 /// </summary>
 public sealed class StateMachine : IDisposable
 {
@@ -85,6 +90,8 @@ public sealed class StateMachine : IDisposable
             }
 
             _log.Info($"État : {from} → {to}" + (reason.Length > 0 ? $" ({reason})" : ""));
+            // C6 (Annexe D 149) : levé ICI, encore sous _gate, et l'appelant peut tenir
+            // _vadGate — d'où l'interdiction de tout abonné synchrone (voir en-tête de classe).
             StateChanged?.Invoke(this, new AppStateChangedEventArgs(from, to, reason));
             return true;
         }

@@ -184,16 +184,24 @@ public partial class App : Application
             Dispatcher.BeginInvoke(new Action(() => OnSessionDelivered(result)));
 
         // §7.8 : retour sonore — début d'enregistrement et fin d'enregistrement
-        // (arrêt, annulation ou timeout ; jamais sur les transitions internes)
+        // (arrêt, annulation ou timeout ; jamais sur les transitions internes).
+        // C6 (§5.5.1/§7.8, Annexe D 149) : StateChanged est levé SOUS le verrou de
+        // StateMachine, et TryTransition est parfois appelé depuis OnSamples sous
+        // _vadGate (chaîne OnSamples → lock(_vadGate) → DrainClosedSegmentsLocked →
+        // TryTransition). Un winmm synchrone ici retarderait le callback WASAPI
+        // (DiscardOnBufferOverflow, mots perdus) : on marshale le retour sonore sur
+        // le Dispatcher, comme SessionEnded ci-dessus. args est figé par transition,
+        // sa capture dans la lambda différée est sûre.
         _sounds = new SoundService(_log, _settings);
         _state.StateChanged += (_, args) =>
-        {
-            if (args.From == AppState.Idle && args.To == AppState.Listening)
-                _sounds!.PlayStart();
-            else if (args.From is AppState.Listening or AppState.Speaking &&
-                     args.To is AppState.Processing or AppState.Idle or AppState.Error)
-                _sounds!.PlayEnd();
-        };
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (args.From == AppState.Idle && args.To == AppState.Listening)
+                    _sounds!.PlayStart();
+                else if (args.From is AppState.Listening or AppState.Speaking &&
+                         args.To is AppState.Processing or AppState.Idle or AppState.Error)
+                    _sounds!.PlayEnd();
+            }));
 
         // §7 : badge flottant — HWND créé tout de suite (styles étendus appliqués),
         // fenêtre montrée uniquement par les changements d'état
