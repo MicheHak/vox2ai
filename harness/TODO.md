@@ -38,9 +38,15 @@
       pour la course résiduelle ; test `JournaliserApresDisposeNeLevePas` prouvé
       discriminant — sans garde, `TryAdd` lève « collection marked as complete ».
       §10.3 déjà amendée en B1 ; Annexe D 144 couvre C7. Code seul.)
-- [ ] B3 — C1 : `SpeechEngine.Dispose` sous `_finalGate`/`_partialGate` ;
+- [x] B3 — C1 : `SpeechEngine.Dispose` sous `_finalGate`/`_partialGate` ;
       `TranscriptionSession.Dispose` attend la fin de `FinalizeSession`
       (`ManualResetEventSlim`, borné ~2 s, HORS de tout verrou).
+      (`_finalRecognizer`/`_partialRecognizer` disposés chacun sous leur verrou ;
+      `_finalized` (init. signalé) réarmé sous la garde `_stopRequested` dans
+      `EndSession`, `Set()` dans le `finally` de `FinalizeSession`, attendu par
+      `Dispose` HORS verrou puis disposé si l'attente a abouti. 2 tests
+      `DisposeSafetyTests` prouvés discriminants (Dispose bloque tant que le verrou/
+      l'événement n'est pas relâché). Annexe D 144 (B1) couvre déjà C1 — code seul.)
 - [ ] B4 — C3 : extraire `TeardownOnce()` (corps d'`ExitApplication` sans le
       `Shutdown`), gardé par un booléen ; appelé aussi depuis `OnExit` et sur
       `SessionEnding`. Garder tous les `?.`.

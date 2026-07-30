@@ -343,9 +343,21 @@ public sealed class SpeechEngine : IDisposable
     public void Dispose()
     {
         IsLoaded = false;
-        _finalRecognizer?.Dispose();
-        _finalRecognizer = null;
-        _partialRecognizer?.Dispose();
-        _partialRecognizer = null;
+        // §C1 (Annexe D 144) : libérer chaque instance native SOUS son verrou de
+        // décodage. Un DecodeFinal/DecodePartial en vol a capturé la référence AVANT
+        // son lock ; disposer hors verrou tirerait le recognizer natif sous ses pieds
+        // (AccessViolationException non rattrapable, sans une ligne de journal). Ordre
+        // d'arrêt d'App.xaml.cs : la session est disposée d'abord et attend la fin de
+        // FinalizeSession — plus aucun décodage n'est en vol quand on prend les verrous.
+        lock (_finalGate)
+        {
+            _finalRecognizer?.Dispose();
+            _finalRecognizer = null;
+        }
+        lock (_partialGate)
+        {
+            _partialRecognizer?.Dispose();
+            _partialRecognizer = null;
+        }
     }
 }

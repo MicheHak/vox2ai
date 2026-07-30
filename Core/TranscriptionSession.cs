@@ -105,6 +105,14 @@ public sealed class TranscriptionSession : IDisposable
     private bool _cancelled;
     private string? _endNotice;
 
+    // §C1 (Annexe D 144) : signalé à la toute fin de FinalizeSession (dans son finally).
+    // Dispose l'attend — borné à ~2 s, HORS de tout verrou — avant de libérer le VAD et de
+    // rendre la main à App, qui disposera ensuite le moteur. Sans ça, « Quitter » pendant
+    // Processing rendrait la main pendant qu'un décodage est encore en vol, et
+    // SpeechEngine.Dispose libérerait le recognizer natif sous ses pieds. Initialement
+    // signalé : aucune session en cours à attendre.
+    private readonly ManualResetEventSlim _finalized = new(initialState: true);
+
     public TranscriptionSession(
         Logger log,
         StateMachine state,
@@ -537,6 +545,10 @@ public sealed class TranscriptionSession : IDisposable
         if (Interlocked.Exchange(ref _stopRequested, 1) != 0) return;
         if (notice is not null) _endNotice = notice;
 
+        // §C1 : une (seule) fin de session commence — Dispose devra désormais attendre
+        // FinalizeSession avant de rendre la main. Réarmé ici, sous la garde _stopRequested.
+        _finalized.Reset();
+
         // §5.5.2 : la boucle partielle est arrêtée immédiatement pour libérer
         // le CPU au profit du décodage final.
         _partialLoopStop = true;
@@ -706,6 +718,8 @@ public sealed class TranscriptionSession : IDisposable
                 Array.Clear(_sessionAudio, 0, (int)Math.Min(_sessionSamples, _sessionAudio.Length));
             }
             IsActive = false;
+            // §C1 : la fin de session est effective — Dispose peut rendre la main.
+            _finalized.Set();
         }
     }
 
@@ -786,6 +800,13 @@ public sealed class TranscriptionSession : IDisposable
     public void Dispose()
     {
         if (IsActive) Cancel();
+        // §C1 (Annexe D 144) : attendre la fin de FinalizeSession AVANT de libérer le VAD
+        // et de rendre la main à App (qui disposera ensuite le moteur). Attente bornée
+        // (~2 s) et HORS de tout verrou : FinalizeSession prend _vadGate et, via
+        // DecodeFinal, _finalGate — attendre sous l'un d'eux serait l'interblocage inverse.
+        bool finalise = _finalized.Wait(TimeSpan.FromSeconds(2));
+        if (!finalise)
+            _log.Warn("§C1 : fin de session non terminée après 2 s à la fermeture — libération forcée.");
         lock (_vadGate)
         {
             _vad?.Dispose();
@@ -793,5 +814,8 @@ public sealed class TranscriptionSession : IDisposable
         }
         _sessionCts?.Dispose();
         _sessionCts = null;
+        // Ne disposer l'événement que si l'attente a abouti : sinon FinalizeSession vit
+        // encore et son `finally` appellerait Set() sur un objet libéré.
+        if (finalise) _finalized.Dispose();
     }
 }
