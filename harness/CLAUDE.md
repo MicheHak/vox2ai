@@ -19,7 +19,8 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 | `loop.sh` | le moteur (Git Bash) — **ne nomme aucun projet** | personne |
 | `project.sh` | tout ce que le moteur sait du projet hôte | personne |
 | `digest.py` | rend lisible le flux `stream-json` d'un tour | personne |
-| `logs/` | traces de chaque tour (hors git) : `turn-N.jsonl` brut **qui grossit en direct**, `turn-N.log` digest lisible, `turn-N.debug.log` couche API (retries, 529), `turns.tsv` une ligne par tentative | la boucle |
+| `harness-monitor.html` | tableau de bord (servir `harness/` en HTTP, cf. `/start-harness-loop`) | personne |
+| `logs/` | traces de chaque tour (hors git) : `turn-N.jsonl` brut **qui grossit en direct**, `turn-N.log` digest lisible, `turn-N.debug.log` couche API (retries, 529), `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide | la boucle |
 
 ## Lancer
 
@@ -150,6 +151,32 @@ révélé un trou et une régression que j'avais moi-même introduite :
 Rappel de méthode : ces trois points ont été vérifiés sur le banc à faux agent
 (commit vert avec test, commit vert sans test, suite cassée, suite rouge deux
 fois de suite ⇒ 11) avant d'être commités. Aucun quota consommé.
+
+## Leçons de la session 5 (30/07/2026, fin de campagne — 42/42, code 0)
+
+La campagne s'est terminée sans incident, mais la **visibilité** pendant qu'elle
+tournait a montré deux trous — l'un dans ce que la boucle raconte, l'autre dans
+ce qu'elle crie :
+
+10. **Ce que la boucle décide n'était écrit nulle part.** Sauvetages, verdict de
+    la suite après chaque tour, rejeux d'API, reprises de session, motif d'arrêt :
+    tout partait sur la sortie standard, que personne ne lit quand le lancement
+    est détaché. Les `.jsonl` ne montrent que l'agent. D'où `say()` et
+    `logs/loop.log` — la couche de SUPERVISION, horodatée, en append avec un
+    bandeau par session. Les `echo` restants du moteur **écrivent un fichier**
+    (consigne du tour, digest, `status.txt`) : ne pas les convertir.
+11. **Un signal qui crie tout le temps ne se lit plus.** `SANS-TEST` s'est
+    déclenché sur 15 des 28 tours, dont 5 purement documentaires ou de fichiers
+    de build — qui n'ont évidemment aucun test à fournir. Il est désormais filtré
+    par `CODE_PATHS_RE` (code produit, chemins de test retranchés) ; vide ⇒
+    ancien comportement. La file de relecture redevient une file, pas du bruit.
+
+Corollaire de portage : le verrou est maintenant pris **avant** le préflight
+(qui compile, ~1 min) — deux lancements coup sur coup ne peuvent plus se croiser
+pendant ce temps, et un préflight rouge rend le verrou par le trap.
+
+Vérifié sur le banc à faux agent (code produit ⇒ signal, tour documentaire ⇒
+silence, sauvetage, suite rouge, verrou déjà pris, préflight rouge).
 
 ## Porter ce harness sur un autre projet
 

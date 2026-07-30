@@ -44,6 +44,15 @@ COLLECT_PATTERN="${COLLECT_PATTERN:-^    VoxLocal\\.Tests\\.}"
 # garde-fou muet au lieu de le déclencher.
 TEST_PATHS_RE="${TEST_PATHS_RE:-(^|/)Tests/|\\.csproj$}"
 
+# Chemins de code PRODUIT — sert au SIGNAL « commité sans test neuf » (ligne
+# `SANS-TEST` de `turns.tsv`), qui ne doit se déclencher que là où un test était
+# concevable. Un tour de spec, de journal ou de fichier de build
+# (`Directory.Build.props`, `.editorconfig`, `.sln`) n'a rien à tester : sans ce
+# filtre, il criait pour un tour sur trois et la file de relecture devenait du
+# bruit. Les chemins de test en sont retranchés par `TEST_PATHS_RE`.
+# Laisser VIDE pour signaler TOUT commit sans test neuf (comportement d'origine).
+CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
+
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
 PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/AUDIT-2026-07-29.md}"

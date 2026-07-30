@@ -29,7 +29,10 @@ Avant de lancer (sauf en mode `--check`), rappelle ces trois points et demande u
 - Si `$ARGUMENTS` contient `--check` : rends le verdict du préflight et arrête-toi là.
 - Lancement, en arrière-plan (`run_in_background`), en préfixant les variables reçues :
   `MAX_TURNS=… MODEL=… ./harness/loop.sh`
-- Dis à l'utilisateur que la boucle tourne en tâche de fond et qu'il sera prévenu à la fin. Entre-temps, s'il demande où ça en est : lis `harness/PROGRESS.md`, `git log --oneline` et le dernier `harness/logs/turn-*.log` — ne relance jamais une deuxième boucle.
+- **Puis lance le tableau de bord**, toujours en arrière-plan, et donne l'URL :
+  `python -m http.server 8080 --bind 127.0.0.1 --directory harness` → http://127.0.0.1:8080/harness-monitor.html
+  (si le port est pris, c'est probablement le serveur d'une session précédente : vérifie l'URL avant d'en choisir un autre). C'est la seule visibilité continue dont dispose l'utilisateur — un processus détaché n'émet rien et tu ne parles que sur invocation. **N'arme pas de `Monitor` en plus** : il l'a explicitement écarté comme redondant.
+- Dis à l'utilisateur que la boucle tourne en tâche de fond et qu'il sera prévenu à la fin. Entre-temps, s'il demande où ça en est : lis `harness/logs/loop.log` (ce que la BOUCLE a décidé : sauvetages, verdict de la suite après chaque tour, rejeux d'API, motif d'arrêt), `harness/PROGRESS.md` et `git log --oneline` — ne relance jamais une deuxième boucle.
 
 ## 4. À la fin (notification du processus en arrière-plan)
 
@@ -54,4 +57,4 @@ Puis rends le bilan : nombre de commits produits (`git log --oneline` depuis le 
 Signale toujours ces deux cas, qui ne sont pas des erreurs mais demandent une relecture humaine :
 
 - un **commit « sauvetage »** dans le journal : la boucle a commité elle-même le travail d'un tour coupé (tests verts, mais personne n'a relu la tâche — la case peut être cochée à tort) ;
-- `harness/logs/turns.tsv` : une ligne par tentative (durée, `rc`, motif d'arrêt, tours d'outils consommés). Un `subtype=error_max_turns` ⇒ relancer avec `AGENT_MAX_TURNS` plus haut ; des `essai2`/`essai3` ⇒ l'API était en surcharge, aucun tour n'a été perdu ; une ligne `SANS-TEST` ⇒ ce commit livre du code sans test neuf, à relire en priorité.
+- `harness/logs/turns.tsv` : une ligne par tentative (durée, `rc`, motif d'arrêt, tours d'outils consommés). Un `subtype=error_max_turns` ⇒ relancer avec `AGENT_MAX_TURNS` plus haut ; des `essai2`/`essai3` ⇒ l'API était en surcharge, aucun tour n'a été perdu ; une ligne `SANS-TEST` ⇒ ce commit livre du **code produit** (`CODE_PATHS_RE` de `project.sh`) sans test neuf, à relire en priorité — un tour de spec ou de fichiers de build ne la déclenche pas.

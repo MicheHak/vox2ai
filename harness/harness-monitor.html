@@ -136,6 +136,7 @@
   }
   .banner.warn{border-left-color:var(--warn);color:#E8C177;background:rgba(217,164,65,.06)}
   .banner.err{border-left-color:var(--err);color:#EE9089;background:rgba(224,100,92,.07)}
+  .banner.ok{border-left-color:var(--ok);color:#7FC49B;background:rgba(90,180,130,.06)}
   .banner code{font-family:var(--mono);font-size:11.5px;color:inherit;
                background:rgba(255,255,255,.05);padding:1px 4px;border-radius:3px}
 
@@ -314,6 +315,14 @@
       <div class="tools" id="tools"></div>
     </section>
   </div>
+
+  <section class="panel">
+    <div class="phead">
+      <span class="pname">supervision · ce que la boucle décide</span>
+      <span class="pmeta" id="loop-meta"></span>
+    </div>
+    <div class="stream" id="looplog"></div>
+  </section>
 </main>
 
 <footer><span id="src-info"></span></footer>
@@ -330,6 +339,7 @@ const CONFIG = {
   bugsFile:    'BUGS.md',       // file d'action humaine : dettes + défauts trouvés
   progressFile:'PROGRESS.md',   // récit tour par tour écrit par l'agent
   lockPath:    '.lock/',        // présent ⇔ une boucle tourne (loop.sh : mkdir/trap)
+  loopLog:     'logs/loop.log', // ce que la BOUCLE décide (≠ .jsonl = ce que l'agent fait)
   forceTurnBase: null,     // ex. 'turn-3-0730-1629' pour figer le tour suivi
   pollMs:      3000,
   budgetAlert: 150,        // $ cumulés → bandeau
@@ -341,7 +351,7 @@ const CONFIG = {
    ÉTAT — le dashboard ne fait que lire, tout son état tient ici
    ========================================================================= */
 const S = {
-  status: '', todo: '', turnsRaw: '', bugs: '', progress: '',
+  status: '', todo: '', turnsRaw: '', bugs: '', progress: '', loop: '',
   locked: null,            // true/false/null — une boucle tourne-t-elle vraiment ?
   err: '',                 // stderr du tour en cours : une panne dure y atterrit
                            // AVANT que le .jsonl ait pu écrire sa ligne `result`
@@ -549,6 +559,35 @@ function parseBugs(raw){
   return {todo: todo.filter(t=>!t.done).map(t=>clean(t.text)), found: found.map(t=>clean(t.text))};
 }
 
+/* ----------------------------------------------------------------------------
+   logs/loop.log — la couche de SUPERVISION, écrite par `say()` dans loop.sh.
+   Le .jsonl ne montre que l'agent : ce qu'il lit, écrit, répond. Ce que la
+   BOUCLE décide n'est visible QUE ici — sauvetage d'un tour coupé, verdict de la
+   suite rejouée après le tour, rejeu d'API, reprise de session, motif d'arrêt.
+   Format : « AAAA-MM-JJ HH:MM:SS \t message », plus un bandeau « ═══ session »
+   par lancement. On ne rend que la DERNIÈRE session : les précédentes sont de
+   l'histoire, et le tableau de bord parle du présent.
+   Le glyphe de tête suffit à classer (loop.sh est discipliné là-dessus).
+--------------------------------------------------------------------------- */
+function parseLoopLog(raw){
+  const all = (raw || '').split('\n');
+  let start = 0, session = '';
+  all.forEach((l, i) => { if (l.startsWith('═══ session')) { start = i + 1; session = l.replace(/═/g,'').trim(); } });
+  const rows = [];
+  for (const line of all.slice(start)){
+    const m = line.match(/^(\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\t(.*)$/);
+    if (!m) continue;
+    const msg = m[3];
+    let kind = 'sys';
+    if (msg.startsWith('❌')) kind = 'ko';
+    else if (msg.startsWith('⚠')) kind = 'rl';
+    else if (msg.startsWith('✔')) kind = 'ok';
+    else if (msg.startsWith('─')) kind = 'say';       // en-tête de tour
+    rows.push({at: m[2], kind, msg: msg.replace(/^[─\s]+|[─\s]+$/g, '') || msg});
+  }
+  return {session, rows};
+}
+
 /* ============================================================================
    LECTURE DU FLUX stream-json → lignes affichables
    Schéma observé dans tes logs :
@@ -688,6 +727,7 @@ function render(){
   const notes = parseTurns(S.turnsRaw).filter(r => r.kind === 'note');
   const todo  = parseTodo(S.todo);
   const L     = readLive(S.live);
+  const LL    = parseLoopLog(S.loop);
   const done  = S.status.trim().toUpperCase().startsWith('COMPLETE');
 
   const spent    = turns.reduce((s,t) => s + t.cost, 0) + ((L.result && L.result.total_cost_usd) || 0);
@@ -735,7 +775,13 @@ function render(){
   // Panne dure : le CLI meurt sans écrire sa ligne `result`, le flux s'arrête
   // sans rien dire. Le .err est le seul endroit où la cause est écrite.
   if (S.err) B.push(['err', 'Le tour a écrit sur <code>stderr</code> — le flux s\'est peut-être arrêté sans ligne <code>result</code> :<br><code>' + esc(S.err.slice(0,300)) + '</code>']);
-  if (S.locked === false && !done && S.turnsRaw)
+  // Le MOTIF d'arrêt, plutôt que « relire le code de sortie côté terminal » :
+  // la dernière ligne de supervision le dit toujours (die() passe par say()).
+  const lastKo = [...LL.rows].reverse().find(r => r.kind === 'ko');
+  const lastOk = [...LL.rows].reverse().find(r => /COMPLETE vérifié/.test(r.msg));
+  if (S.locked === false && lastOk) B.push(['ok', `Campagne terminée : ${esc(lastOk.msg)}`]);
+  else if (S.locked === false && lastKo) B.push(['err', `Arrêt de la boucle : ${esc(lastKo.msg)}`]);
+  else if (S.locked === false && !done && S.turnsRaw)
     B.push(['warn', 'Aucun verrou <code>.lock</code> : plus aucune boucle ne tourne. La campagne est arrêtée — relire le code de sortie côté terminal.']);
   if (maxTurns) B.push(['warn', `${maxTurns} tour(s) coupé(s) par <code>--max-turns</code> — travail probablement non commité, voir le sauvetage de loop.sh.`]);
   const last3 = turns.slice(-3);
@@ -796,6 +842,18 @@ function render(){
   $('review').innerHTML = rev.join('') || '<p class="pmeta" style="padding:9px 12px">Rien à relire.</p>';
   $('review-meta').textContent =
     `${noTest.length} sans test · ${bugs.found.length} défaut(s) · ${bugs.todo.length} à faire`;
+
+  /* --- supervision (logs/loop.log) ---------------------------------------
+     Chronologique et collé en bas, comme le direct : on suit une boucle, pas
+     une archive. Le sticky-bottom lâche dès qu'on remonte lire.
+  --------------------------------------------------------------------- */
+  const lbox = $('looplog');
+  const lAtBottom = lbox.scrollHeight - lbox.scrollTop - lbox.clientHeight < 60;
+  $('looplog').innerHTML = LL.rows.slice(-120).map(r =>
+    `<div class="ev ${r.kind}"><span class="g">·</span><span class="d">${esc(r.msg)}</span><span class="r">${esc(r.at)}</span></div>`
+  ).join('') || '<p class="pmeta" style="padding:9px 12px">Pas encore de <code>logs/loop.log</code> — moteur d\'avant le 30/07, ou boucle jamais lancée depuis.</p>';
+  if (lAtBottom) lbox.scrollTop = lbox.scrollHeight;
+  $('loop-meta').textContent = LL.rows.length ? `${LL.rows.length} ligne(s) · ${LL.session}` : '—';
 
   /* --- verdict build / tests -------------------------------------------- */
   $('k-verdict').textContent = L.verdict ? L.verdict.label : '—';
@@ -882,6 +940,7 @@ async function tick(){
     conditionalGet(CONFIG.turnsFile).then(v  => { if (v != null) S.turnsRaw = v; }),
     conditionalGet(CONFIG.bugsFile).then(v   => { if (v != null) S.bugs = v; }).catch(()=>{}),
     conditionalGet(CONFIG.progressFile).then(v => { if (v != null) S.progress = v; }).catch(()=>{}),
+    conditionalGet(CONFIG.loopLog).then(v    => { if (v != null) S.loop = v; }).catch(()=>{}),
     pollLock(),
     pollLive(),
   ]);
