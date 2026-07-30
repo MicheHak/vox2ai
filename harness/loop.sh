@@ -141,6 +141,14 @@ AGENT_CONTINUE_MAX="${AGENT_CONTINUE_MAX:-2}"
 # 36 tâches restantes se chiffrent donc en centaines de dollars — de quoi
 # vouloir borner une session lancée avant d'aller dormir.
 MAX_COST="${MAX_COST:-0}"
+# Capteur de contexte : poids (octets) du chemin de lecture OBLIGATOIRE d'un
+# tour — consigne, campagne relue (SPEC/PROGRESS/TODO), CLAUDE.md auto-chargés.
+# Chaque tour le repaie intégralement : quand les journaux enflent, les tours
+# coûtent plus cher ET l'agent raisonne moins bien (mesuré sur une campagne
+# réelle : 2 $ le tour au début, 6-10 $ à la fin, un journal monté à 51 Ko).
+# Les règles « journaux maigres » de la consigne sont déclaratives — ce capteur
+# est leur vérification. Signal en console + loop.log, JAMAIS bloquant. 0 = coupé.
+CONTEXT_BUDGET="${CONTEXT_BUDGET:-60000}"
 TURN_TIMEOUT="${TURN_TIMEOUT:-1800}"
 AGENT_BIN="${AGENT_BIN:-claude}"
 # Mesures réelles (turns.tsv) : A2 coupée à 30, A3 coupée à 51 ; un tour qui
@@ -231,6 +239,19 @@ prot_sha()    { [ "${#PROTECTED[@]}" -eq 0 ] && { echo aucun; return; }
 todo_count()  { grep -cE '^[[:space:]]*-[[:space:]]*\[[ xX]\]' "$H/TODO.md" || true; }
 todo_done()   { grep -cE '^[[:space:]]*-[[:space:]]*\[[xX]\]' "$H/TODO.md" || true; }
 is_complete() { [ "$(tr -d '[:space:]' < "$H/status.txt" 2>/dev/null)" = "COMPLETE" ]; }
+# Les fichiers que CHAQUE tour paie en lecture : la consigne, la campagne, et
+# les CLAUDE.md que le CLI charge de lui-même (racine + dossier du harness).
+# Mesure brute en octets — il ne s'agit pas de compter des tokens, mais de
+# voir la DÉRIVE : un journal qui triple se voit très bien en octets.
+ctx_files() { local f
+  for f in "$H/prompt.md" "$H/CLAUDE.md" "$H/SPEC.md" "$H/PROGRESS.md" "$H/TODO.md" CLAUDE.md; do
+    [ -f "$f" ] && printf '%s\n' "$f"
+  done; return 0; }
+ctx_bytes() { local f t=0; for f in $(ctx_files); do t=$((t + $(wc -c < "$f"))); done; printf '%s\n' "$t"; }
+# Les deux plus lourds, pour que l'avertissement dise OÙ résumer.
+ctx_top() { local f
+  for f in $(ctx_files); do printf '%s %s\n' "$(wc -c < "$f")" "$f"; done \
+    | sort -rn | head -2 | awk '{printf "%s%s %d Ko", s, $2, int($1/1024); s=", "}'; }
 bom_ok()      { [ "$(head -c 3 "$1" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; }
 dirty()       { [ -n "$(git status --porcelain)" ]; }
 # nb de tests ; code 1 si la découverte est cassée (build KO ≠ test supprimé).
@@ -358,7 +379,7 @@ build_prompt() {   # $1 = fichier de consigne à écrire
 # préflight qui dit « Git Bash requis » sur un Mac n'aide personne.
 preflight() {
   local t
-  for t in git date grep awk sed cut; do
+  for t in git date grep awk sed cut wc; do
     command -v "$t" >/dev/null || die "outil manquant : $t (Git Bash sous Windows, coreutils ailleurs)"
   done
   command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
@@ -390,6 +411,9 @@ preflight() {
   else
     test_count >/dev/null || die "tests injouables : « $COLLECT_CMD » (application encore lancée ? build cassé ?)"
   fi
+  # Comme pour COLLECT_CMD : un capteur coupé doit se dire au démarrage.
+  [ "$CONTEXT_BUDGET" -gt 0 ] 2>/dev/null \
+    || say "⚠ CONTEXT_BUDGET=0 — capteur du poids de lecture coupé (les journaux peuvent enfler sans que rien ne le dise)"
   # Les deux règles absolues (cf. README) : générique, et portable Windows /
   # macOS / Linux. Un AVERTISSEMENT ici, pas un refus — une campagne ne doit pas
   # être bloquée par un manquement cosmétique. Le banc, lui, échoue pour de bon.
@@ -466,6 +490,14 @@ say "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS to
 while [ "$turn" -lt "$MAX_TURNS" ]; do
   turn=$((turn + 1)); before="$(head_sha)"; attempt=0
   resume_sid=""; continuations=0
+
+  # Capteur de contexte (cf. CONTEXT_BUDGET) : répété tant que c'est vrai —
+  # comme « aucun commit », c'est un ÉTAT à corriger, pas un événement. Phrase
+  # NOUVELLE : le tableau de bord ignore ce qu'il ne connaît pas, rien ne casse.
+  if [ "$CONTEXT_BUDGET" -gt 0 ] 2>/dev/null; then
+    ctx="$(ctx_bytes)"
+    [ "$ctx" -gt "$CONTEXT_BUDGET" ] && say "⚠ chemin de lecture obligatoire : $((ctx / 1024)) Ko (budget : $((CONTEXT_BUDGET / 1024)) Ko) — les plus lourds : $(ctx_top) → résumer les journaux / archiver, chaque tour repaie ce poids"
+  fi
 
   # Boucle interne : une erreur transitoire de l'API rejoue le MÊME tour, un
   # plafond d'outils atteint REPREND la session coupée là où elle en était.

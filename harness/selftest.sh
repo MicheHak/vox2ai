@@ -176,6 +176,23 @@ if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
   fi
 fi
 
+echo "── Capteur de poids du chemin de lecture (CONTEXT_BUDGET) ──"
+# Sur-budget : la campagne du banc pèse quelques centaines d'octets — un budget
+# de 100 doit faire crier le capteur, SANS rien bloquer (le tour se déroule et
+# commite normalement, seul le message change).
+ENV="CONTEXT_BUDGET=100" \
+MT=1 expect "contexte-obese-signale" 6 "commit-test" "chemin de lecture obligatoire"
+# Sous le budget par défaut, il doit se taire : un signal qui crie tout le
+# temps ne se lit plus (leçon SANS-TEST).
+MT=1 expect "contexte-sous-budget" 6 "commit-test"
+if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
+  if grep -q 'chemin de lecture obligatoire' "$LAST_DIR.out" 2>/dev/null; then
+    ko "contexte-silencieux-sous-budget : le capteur crie sous le budget"
+  else
+    ok "contexte-silencieux-sous-budget"
+  fi
+fi
+
 echo "── Ce que la boucle passe vraiment au CLI ──"
 # La consigne doit contenir l'état injecté ET les commandes du projet : sans
 # elles, `prompt.md` devrait les recopier — deux endroits à tenir à jour.

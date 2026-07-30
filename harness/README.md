@@ -118,6 +118,12 @@ c'est la seule dépendance potentielle à PowerShell.
   intact), pas relancé de zéro.
 - **La facture est bornée** (`MAX_COST`), vérifiée en fin de tour sur un arbre
   propre : l'arrêt ne perd jamais de travail.
+- **Le poids du chemin de lecture est surveillé** : consigne + campagne +
+  `CLAUDE.md` sont pesés à chaque tour ; au-delà de `CONTEXT_BUDGET` (60 Ko par
+  défaut, 0 = coupé), la boucle nomme les fichiers à résumer. Signal, jamais
+  blocage — des journaux qui enflent renchérissent et dégradent chaque tour
+  suivant, et les règles « journaux maigres » de la consigne ne se vérifient
+  pas toutes seules.
 - **3 tours sans commit ⇒ arrêt** (code 5). `COMPLETE` est re-vérifié par la
   boucle : une revendication fausse est rejetée.
 
@@ -194,6 +200,7 @@ tests verts mais tâche jamais relue), défauts trouvés hors tâche.
 | `SPEC.md` | l'objectif GELÉ | personne (empreinte vérifiée) |
 | `TODO.md` | les tâches, ordonnées | l'agent (coche, ajoute — ne supprime jamais) |
 | `PROGRESS.md`, `DECISIONS.md`, `BUGS.md` | journal, décisions, défauts + restes humains | l'agent |
+| `LESSONS.md` | l'historique des leçons qui ont façonné le moteur — lecture humaine, hors du parcours de l'agent (propre à l'installation d'origine, facultatif au portage) | personne |
 | `status.txt` | `IN_PROGRESS` / `COMPLETE` (revendication vérifiée) | l'agent |
 | `prompt.md` | la consigne envoyée à chaque tour | personne |
 | `logs/` | traces (hors git) : `turn-N.jsonl` brut qui grossit en direct, `turn-N.log` digest lisible, `turn-N.debug.log` couche API, `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide | la boucle |

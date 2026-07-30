@@ -20,7 +20,11 @@ const fs = require('fs');
 // au chargement) : on l'évalue tel quel, sans le retoucher.
 
 
-const html = fs.readFileSync(require('path').join(__dirname, 'harness-monitor.html'), 'utf8');
+// Un checkout Windows (core.autocrlf=true) livre ce fichier en CRLF : node lit
+// les \r que les outils du shell MASQUENT (mesuré : awk/cat -A n'en montraient
+// aucun), et le marqueur '\n<script>\n' ne matchait plus — le banc du tableau
+// de bord mourait en SyntaxError en avalant le haut du HTML. On normalise.
+const html = fs.readFileSync(require('path').join(__dirname, 'harness-monitor.html'), 'utf8').replace(/\r\n/g, '\n');
 // ⚠ le mot « <script> » apparaît AUSSI dans le commentaire d'en-tête : on vise
 // la balise seule sur sa ligne, sinon on extrait le commentaire.
 const OPEN = '\n<script>\n', CLOSE = '\n</script>\n';

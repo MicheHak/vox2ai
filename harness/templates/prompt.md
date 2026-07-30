@@ -24,11 +24,14 @@ Procédure :
      précédent a commité une régression. La réparer EST ta tâche de ce tour :
      tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
-1. Lis dans cet ordre : `@@HARNESS@@/CLAUDE.md`, `@@HARNESS@@/SPEC.md`,
-   `@@HARNESS@@/PROGRESS.md`, `@@HARNESS@@/TODO.md` — puis le `CLAUDE.md` de la
-   racine s'il existe (les pièges du dépôt), puis le document de référence cité
-   par `@@HARNESS@@/SPEC.md` s'il y en a un : c'est ta source de vérité
-   d'exécution.
+1. Lis dans cet ordre : `@@HARNESS@@/SPEC.md`, `@@HARNESS@@/PROGRESS.md`,
+   `@@HARNESS@@/TODO.md` — celui-ci À PARTIR de la première case non cochée :
+   les cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md`
+   et les messages de commit, ne les relis pas. Puis le document de référence
+   cité par `@@HARNESS@@/SPEC.md` s'il y en a un : c'est ta source de vérité
+   d'exécution. Les `CLAUDE.md` (celui de la racine et celui de `@@HARNESS@@/`,
+   s'ils existent) sont chargés AUTOMATIQUEMENT dans ton contexte : ne dépense
+   pas d'appels à les relire.
 2. Prends la prochaine tâche non cochée de `@@HARNESS@@/TODO.md` — l'ordre est
    contractuel (il encode les dépendances). Avant d'écrire quoi que ce soit,
    vérifie dans le code si elle n'est pas déjà faite : un tour coupé peut avoir
@@ -47,11 +50,17 @@ Procédure :
      tu la corriges dans ce tour, tu ne passes pas à la suite.
 6. Mets `@@HARNESS@@/` à jour — **au même moment que le commit, jamais avant** :
    une case cochée sans commit qui la porte fait croire au harness (et au tour
-   suivant) que la tâche est finie. Coche la tâche, une ligne dans
-   `PROGRESS.md` (ce que tu as fait + résultat des tests), une décision
-   d'architecture dans `DECISIONS.md`, un défaut hors tâche dans `BUGS.md` sans
-   le corriger. Ne coche que ce que tu as vérifié toi-même dans CE tour. Si
-   `PROGRESS.md` dépasse 40 lignes, résume les plus anciennes.
+   suivant) que la tâche est finie.
+   - Coche la case TELLE QUELLE, sans y ajouter de bilan : une case cochée
+     reste une ligne courte — le compte rendu va dans le message de commit et
+     dans `PROGRESS.md`, pas dans `TODO.md` (chaque tour futur paie ce fichier).
+   - Une entrée dans `PROGRESS.md`, **300 caractères au plus** : ce que tu as
+     fait + le résultat des tests (n/n). Le détail complet vit dans le message
+     de commit. Si le fichier compte plus de 15 entrées détaillées, résume les
+     plus anciennes en une ligne chacune.
+   - Une décision d'architecture dans `DECISIONS.md`, un défaut hors tâche
+     dans `BUGS.md` sans le corriger. Ne coche que ce que tu as vérifié
+     toi-même dans CE tour.
 7. Commite : `git add -A && git commit -m "<description> [T1]"` — message en
    français, identifiant de tâche repris. Commite dès que la tâche est verte —
    n'enchaîne pas sur autre chose, tu te ferais couper avant d'avoir rien

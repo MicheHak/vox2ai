@@ -25,11 +25,14 @@ Procédure :
      précédent a commité une régression. La réparer EST ta tâche de ce tour :
      tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
-1. Lis dans cet ordre : `harness/CLAUDE.md`, `harness/SPEC.md`,
-   `harness/PROGRESS.md`, `harness/TODO.md` — puis le `CLAUDE.md` de la racine
-   (les pièges du dépôt), puis `docs/AUDIT-2026-07-29.md` **§6** (règles
-   communes + le mode d'emploi du lot de ta tâche) et les constats du **§2**
-   que ce lot référence. L'audit est ta source de vérité d'exécution.
+1. Lis dans cet ordre : `harness/SPEC.md`, `harness/PROGRESS.md`,
+   `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
+   cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
+   messages de commit, ne les relis pas. Puis `docs/AUDIT-2026-07-29.md` **§6**
+   (règles communes + le mode d'emploi du lot de ta tâche) et les constats du
+   **§2** que ce lot référence. L'audit est ta source de vérité d'exécution.
+   Les `CLAUDE.md` (celui de la racine et celui de `harness/`) sont chargés
+   AUTOMATIQUEMENT dans ton contexte : ne dépense pas d'appels à les relire.
 2. Prends la prochaine tâche non cochée de `TODO.md` — l'ordre est contractuel
    (il encode les dépendances entre lots). Avant d'écrire quoi que ce soit,
    vérifie dans le code si elle n'est pas déjà faite : un tour coupé peut avoir
@@ -39,9 +42,9 @@ Procédure :
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
    l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Correction v1.x
    (audit du 29/07/2026) » avec justification) + une entrée d'Annexe D au
-   **prochain numéro libre** (dernier réellement pris : **143**, par le lot A ;
-   les numéros indiqués au §6 sont indicatifs et se sont déjà révélés faux —
-   vérifie dans l'Annexe D et note le numéro pris dans `PROGRESS.md`).
+   **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
+   l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
+   déjà révélés faux) et note le numéro pris dans `PROGRESS.md`.
    Jamais de correction silencieuse.
 4. Implémente la tâche, une seule. Ne touche aucun fichier qu'elle n'exige
    pas : pas de refactor opportuniste, pas de nettoyage du code voisin.
@@ -56,12 +59,18 @@ Procédure :
      tu la corriges dans ce tour, tu ne passes pas à la suite.
 6. Mets `harness/` à jour — **au même moment que le commit, jamais avant** :
    une case cochée sans commit qui la porte fait croire au harness (et au tour
-   suivant) que la tâche est finie. C'est arrivé au tour 3 du 29/07. Coche la
-   tâche, une ligne dans `PROGRESS.md` (ce que tu as fait + résultat des tests
-   + numéro d'Annexe D consommé le cas
-   échéant), une décision d'archi dans `DECISIONS.md`, un défaut hors tâche
-   dans `BUGS.md` sans le corriger. Ne coche que ce que tu as vérifié toi-même
-   dans CE tour. Si `PROGRESS.md` dépasse 40 lignes, résume les plus anciennes.
+   suivant) que la tâche est finie. C'est arrivé au tour 3 du 29/07.
+   - Coche la case TELLE QUELLE, sans y ajouter de bilan : une case cochée
+     reste une ligne courte — le compte rendu va dans le message de commit et
+     dans `PROGRESS.md`, pas dans `TODO.md` (chaque tour futur paie ce fichier).
+   - Une entrée dans `PROGRESS.md`, **300 caractères au plus** : ce que tu as
+     fait, le résultat des tests (n/n), le numéro d'Annexe D consommé le cas
+     échéant. Le détail complet vit dans le message de commit. Si le fichier
+     compte plus de 15 entrées détaillées, résume les plus anciennes en une
+     ligne chacune.
+   - Une décision d'archi dans `DECISIONS.md`, un défaut hors tâche dans
+     `BUGS.md` sans le corriger. Ne coche que ce que tu as vérifié toi-même
+     dans CE tour.
 7. Commite : `git add -A && git commit -m "audit : <description> (§x.y) [A2]"`
    — message en français, sections de spec citées, identifiant de tâche repris.
    Commite dès que la tâche est verte — n'enchaîne pas sur autre chose, tu te

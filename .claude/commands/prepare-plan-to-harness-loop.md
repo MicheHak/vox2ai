@@ -8,7 +8,7 @@ Tu convertis un document du dépôt (plan, audit, ticket) en lot de tâches exé
 ## 0. Garde-fous avant tout
 
 - Si `harness/.lock` existe : une boucle tourne — ne modifie AUCUN fichier de `harness/`. STOP.
-- Lis, dans l'ordre : le document visé, `harness/CLAUDE.md`, `harness/SPEC.md`, `harness/prompt.md`, `harness/TODO.md`, puis le `CLAUDE.md` de la racine. Le format et les invariants du harness font foi.
+- Lis, dans l'ordre : le document visé, `harness/SPEC.md`, `harness/prompt.md`, `harness/TODO.md` — les `CLAUDE.md` (racine et `harness/`) sont chargés automatiquement, ne les relis pas. Le format et les invariants du harness font foi (`harness/README.md`).
 - ⚠ Vérifie que le document n'est pas caduc ou déjà livré (encadré de tête, journal du dépôt, git log) AVANT de convertir quoi que ce soit.
 
 ## 1. La grille de compatibilité
