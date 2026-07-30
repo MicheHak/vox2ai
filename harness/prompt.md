@@ -45,17 +45,15 @@ Procédure :
    Jamais de correction silencieuse.
 4. Implémente la tâche, une seule. Ne touche aucun fichier qu'elle n'exige
    pas : pas de refactor opportuniste, pas de nettoyage du code voisin.
-5. Teste. Les commandes exactes (PowerShell) :
-     Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
-     & "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" build VoxLocal.csproj -c Release --no-restore
-     & "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" test Tests\VoxLocal.Tests.csproj
-   L'arrêt de VoxLocal AVANT toute compilation est obligatoire (instance
-   unique + verrous de fichiers). Ne relance PAS l'application après.
+5. Teste. Les commandes exactes du projet (compilation, suite de tests) et ses
+   contraintes te sont injectées en fin de consigne — ce sont CELLES-LÀ qui font
+   foi, et ce sont celles que la boucle rejouera pour te vérifier. Ne les
+   recopie pas d'ailleurs : elles n'existent qu'à un seul endroit
+   (`harness/project.sh`).
    - Le test que tu ajoutes doit échouer sans ton code et passer avec. S'il
      passe déjà avant, il ne teste pas ce que tu crois.
    - Un test qui passait avant et qui échoue maintenant est une régression :
      tu la corriges dans ce tour, tu ne passes pas à la suite.
-   - Le build doit rester à 0 avertissement.
 6. Mets `harness/` à jour — **au même moment que le commit, jamais avant** :
    une case cochée sans commit qui la porte fait croire au harness (et au tour
    suivant) que la tâche est finie. C'est arrivé au tour 3 du 29/07. Coche la

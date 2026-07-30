@@ -1,9 +1,8 @@
 # project.sh — TOUT ce que le harness sait du projet hôte. Sourcé par loop.sh.
 #
 # `loop.sh` et `digest.py` ne mentionnent aucun projet : pour porter le harness
-# ailleurs, on les copie tels quels et on réécrit CE fichier (une quinzaine de
-# lignes) plus `prompt.md`, `SPEC.md` et `TODO.md` — qui sont la campagne, pas
-# le moteur.
+# ailleurs, on copie le dossier entier et on lance `./harness/init.sh`, qui
+# régénère CE fichier et une campagne vierge. Voir `README.md`.
 #
 # Chaque réglage reste surchargeable à la volée :
 #   TEST_CMD="npm test" ./harness/loop.sh
@@ -12,6 +11,10 @@
 
 # Nom affiché dans la bannière de démarrage.
 PROJECT_NAME="${PROJECT_NAME:-VoxLocal}"
+
+# Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
+# dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
+COMMIT_PREFIX="${COMMIT_PREFIX:-audit}"
 
 # Commande à jouer AVANT toute compilation. Ici l'app est en instance unique et
 # verrouille ses propres DLL : un build échoue tant qu'elle tourne. Sur un
@@ -22,8 +25,27 @@ STOP_APP="${STOP_APP:-powershell.exe -NoProfile -Command \"Stop-Process -Name Vo
 DOTNET="${DOTNET:-$LOCALAPPDATA/Microsoft/dotnet/dotnet.exe}"
 
 # Jouer la suite de tests : code de sortie 0 = tout vert. C'est ce qui autorise
-# un sauvetage et ce qui vérifie une revendication de fin de campagne.
+# un sauvetage, ce qui vérifie chaque tour, et ce qui tranche une revendication
+# de fin de campagne. Injectée telle quelle dans la consigne de l'agent.
 TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --nologo -v q}"
+
+# Compilation SEULE, facultative : sert uniquement à être citée dans la consigne
+# (`dotnet test` compile déjà). Laisser vide si les tests suffisent.
+BUILD_CMD="${BUILD_CMD:-$STOP_APP; \"$DOTNET\" build VoxLocal.csproj -c Release --no-restore}"
+
+# Texte libre ajouté à la consigne de CHAQUE tour : les contraintes que l'agent
+# doit connaître sans avoir à les découvrir. Garder court — c'est du contexte
+# payé à chaque tour. Vide sur un projet sans piège d'environnement.
+#
+# ⚠ Surtout PAS `PROJECT_NOTES="${PROJECT_NOTES:-…}"` pour un texte de plusieurs
+# lignes : le `word` d'un `${var:-word}` subit le traitement des quotes, donc
+# une seule apostrophe (« l'application ») ouvre une chaîne qui avale le `}` et
+# casse le fichier — silencieusement, puisque tout ce qui suit disparaît alors.
+if [ -z "${PROJECT_NOTES:-}" ]; then
+  PROJECT_NOTES="- ⚠ Arrêter VoxLocal AVANT toute compilation (instance unique + verrous de
+  fichiers) ; ne PAS relancer VoxLocal ensuite — les tests suffisent.
+- Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors)."
+fi
 
 # LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
 # jamais » (la triche la plus fréquente d'un agent : supprimer un test gênant).

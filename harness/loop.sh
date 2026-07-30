@@ -1,9 +1,34 @@
 #!/usr/bin/env bash
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  LES DEUX RÈGLES ABSOLUES DU HARNESS — elles priment sur tout le reste.   ║
+# ║                                                                          ║
+# ║  1. GÉNÉRICITÉ. Aucune modification ne doit rendre le harness dépendant   ║
+# ║     du projet hôte. Le moteur ne nomme jamais le projet, ses outils, ses  ║
+# ║     chemins. Tout ce qui est spécifique vit dans `project.sh` et dans la  ║
+# ║     campagne. Un besoin qui semble exiger de toucher au moteur est, neuf  ║
+# ║     fois sur dix, un réglage manquant dans `project.sh`.                  ║
+# ║                                                                          ║
+# ║  2. PORTABILITÉ. Toute modification doit rester valable sous Windows      ║
+# ║     (Git Bash), macOS (bash 3.2, outils BSD) et Linux (GNU). Pas de       ║
+# ║     construction bash 4, pas de drapeau GNU sans repli.                   ║
+# ║                                                                          ║
+# ║  Elles ne tiennent pas par la bonne volonté : `./harness/lint.sh` les     ║
+# ║  vérifie, le banc échoue si elles sont violées, et le préflight prévient. ║
+# ║  Après TOUTE modification de ce fichier : ./harness/selftest.sh           ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
+#
 # loop.sh — le moteur du harness : un agent traite UNE tâche par tour, la boucle
 # vérifie. Ce fichier ne connaît AUCUN projet — tout ce qui est spécifique vit
-# dans `harness/project.sh` (commandes de test, fichiers gelés, denylist…).
-# Pour porter le harness ailleurs : copier `loop.sh` + `digest.py` tels quels,
-# écrire un `project.sh`, puis la campagne (`prompt.md`, `SPEC.md`, `TODO.md`).
+# dans `<dossier du harness>/project.sh` (commandes de test, fichiers gelés,
+# denylist…) et dans la campagne (`prompt.md`, `SPEC.md`, `TODO.md`).
+#
+# Porter le harness ailleurs : copier le dossier entier dans le nouveau dépôt,
+# puis `./harness/init.sh` — il détecte la pile, écrit `project.sh` et une
+# campagne vierge. Voir `README.md`. Rien à modifier ici.
+#
+# Portabilité : bash 3.2 (macOS) et Git Bash compris — d'où les expansions de
+# tableau `${a[@]+"${a[@]}"}` (un tableau VIDE sous `set -u` fait échouer
+# bash 3.2) et les replis `sha256sum`/`shasum`, `timeout`/`gtimeout`.
 #
 # Elle s'arrête avec un code parlant :
 #   2 fichier protégé réécrit (l'objectif gelé — cf. PROTECTED_FILES)
@@ -13,8 +38,8 @@
 #   9 deux tours de suite laissent un chantier rouge non commité
 #  10 plafond de coût atteint (MAX_COST) — arrêt propre, rien de perdu
 #  11 deux tours de suite laissent la suite de tests rouge (régression commitée)
-# Usage (Git Bash, à la racine ou n'importe où) :
-#   ./harness/loop.sh [--check | --reset | --rescue]
+# Usage (depuis la racine ou n'importe où) :
+#   ./harness/loop.sh [--check | --reset | --rescue | --init]
 # Exemples : MODEL=opus ./harness/loop.sh    MAX_TURNS=10 ./harness/loop.sh
 #
 # L'agent tourne en --dangerously-skip-permissions : la seule barrière réelle
@@ -42,15 +67,64 @@
 #      la sortie standard d'un lancement détaché n'est lue par personne.
 
 set -uo pipefail   # pas de `set -e` : `[ faux ] && cmd` ferait sortir en silence
-cd "$(dirname "$0")/.." || exit 1
-H="harness"
+
+# Le nom du dossier n'est pas figé : il est DÉDUIT de l'emplacement du script,
+# et la racine du dépôt est son parent. Un projet qui préfère `.harness/` ou
+# `tools/agent-loop/` fonctionne sans toucher une ligne d'ici.
+HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
+H="$(basename "$HERE")"
+cd "$HERE/.." || exit 1
+
+# `--init` doit marcher AVANT que `project.sh` existe : c'est lui qui l'écrit.
+# D'où ce branchement en tête, hors de la logique d'options plus bas.
+if [ "${1:-}" = "--init" ]; then
+  shift
+  [ -f "$HERE/init.sh" ] || { echo "❌ $H/init.sh absent (copie incomplète du harness ?)" >&2; exit 1; }
+  exec bash "$HERE/init.sh" "$@"
+fi
 
 # ── LE PROJET ── tout ce qui n'est pas générique vit dans project.sh : commandes
 # de test, fichiers gelés, application à arrêter, denylist. Ce fichier-ci ne
 # nomme aucun projet — c'est ce qui rend le harness copiable tel quel.
 # shellcheck source=harness/project.sh
-[ -f "$H/project.sh" ] || { echo "❌ $H/project.sh manquant : c'est lui qui décrit le projet hôte" >&2; exit 1; }
-. "$H/project.sh"
+if [ ! -f "$H/project.sh" ]; then
+  echo "❌ $H/project.sh manquant : c'est lui qui décrit le projet hôte." >&2
+  echo "   Dépôt neuf ? lance « ./$H/init.sh » : il le génère avec une campagne vierge." >&2
+  exit 1
+fi
+# Un project.sh mal formé ne DOIT pas passer inaperçu : `.` sur un fichier à la
+# syntaxe cassée s'arrête à l'erreur sans faire sortir le script, et tout ce qui
+# suit la ligne fautive disparaît en silence. Les valeurs par défaut prendraient
+# alors le relais — dont un `DISALLOWED` VIDE, c'est-à-dire un agent sans
+# barrière. Mesuré le 30/07 : une apostrophe dans un `${var:-…}` multiligne
+# suffisait, et rien ne le disait.
+if ! bash -n "$H/project.sh" 2>/dev/null; then
+  echo "❌ $H/project.sh a une erreur de syntaxe — corrige-la avant tout lancement :" >&2
+  bash -n "$H/project.sh" 2>&1 | sed 's/^/   /' >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+. "$H/project.sh" || { echo "❌ $H/project.sh a échoué au chargement" >&2; exit 1; }
+
+# Valeurs par défaut des réglages FACULTATIFS de project.sh : un project.sh
+# minimal (ou écrit pour une version antérieure) reste valable.
+: "${PROJECT_NAME:=$(basename "$PWD")}"
+: "${COMMIT_PREFIX:=harness}"   # préfixe des commits faits par la BOUCLE (sauvetages)
+: "${BUILD_CMD:=}"              # facultatif : compilation seule, citée dans la consigne
+: "${PROJECT_NOTES:=}"          # texte libre injecté dans la consigne de chaque tour
+: "${COLLECT_CMD:=}"            # vide ⇒ garde-fou « tests supprimés » désactivé
+: "${COLLECT_PATTERN:=.}"
+: "${TEST_PATHS_RE:=(^|/)([Tt]ests?|spec|__tests__)/}"
+: "${CODE_PATHS_RE:=}"
+: "${PROTECTED_FILES:=}"
+: "${BOM_REQUIRED_FILES:=}"
+: "${FINISH_HINT:=}"
+: "${STOP_APP:=true}"
+: "${TEST_CMD:=}"               # obligatoire en pratique — le préflight refuse si vide
+# Refus nominal des outils. Avec `--dangerously-skip-permissions`, c'est la
+# SEULE barrière : une allowlist ne fait que pré-approuver, elle n'interdit
+# rien. Vide ⇒ l'agent a tout, y compris le réseau : le préflight le crie.
+: "${DISALLOWED:=}"
 
 # ── CONFIG DU MOTEUR ── surchargeable :  MAX_TURNS=5 ./harness/loop.sh
 MAX_TURNS="${MAX_TURNS:-40}"
@@ -73,7 +147,11 @@ AGENT_BIN="${AGENT_BIN:-claude}"
 # REPREND un chantier déjà défriché tient en 24. Une tâche de code neuve lit
 # beaucoup avant d'écrire — 80 laisse la marge que 30 puis 50 n'avaient pas.
 AGENT_MAX_TURNS="${AGENT_MAX_TURNS:-80}"
-PYTHON="${PYTHON:-python}"           # sert au digest des traces ; repli si absent
+# Sert au digest des traces (repli brut si absent). `python3` d'abord : c'est le
+# nom sous macOS et sur la plupart des Linux, où `python` n'existe souvent pas.
+if [ -z "${PYTHON:-}" ]; then
+  if command -v python3 >/dev/null 2>&1; then PYTHON=python3; else PYTHON=python; fi
+fi
 MODEL="${MODEL:-}"                   # vide = modèle par défaut du CLI ; ex. MODEL=opus
 # Erreurs qui ne sont PAS la faute de l'agent : le tour est rejoué, pas compté.
 # Motif VOLONTAIREMENT étroit. Mesuré le 30/07 : avec `rate.?limit` dedans, la
@@ -91,6 +169,40 @@ TRANSIENT_RE="${TRANSIENT_RE:-API Error: (429|5[0-9][0-9])|Overloaded|overloaded
 PROTECTED=(${PROTECTED_FILES})
 # shellcheck disable=SC2206
 BOM_FILES=(${BOM_REQUIRED_FILES})
+
+# ── OUTILS SYSTÈME ── les trois seuls points où GNU, BSD et Git Bash divergent.
+# Résolus une fois ici plutôt que d'imposer coreutils partout : le harness doit
+# tourner sur un Mac sans Homebrew comme sur un Windows sans WSL.
+
+# `sha256sum` (GNU/Git Bash) ou `shasum -a 256` (macOS). Sans argument, les deux
+# lisent stdin — c'est ce dont `prot_sha` a besoin pour condenser sa liste.
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$@"; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$@"; }
+else
+  sha256() { echo "sha256-indisponible"; }   # le préflight aura déjà refusé
+fi
+
+# `timeout` (GNU) ou `gtimeout` (macOS + coreutils). Absent : on lance SANS
+# borne plutôt que de refuser de démarrer — un tour qui s'éternise est un
+# désagrément, un harness qui refuse de tourner sur un Mac est un mur.
+TIMEOUT_CMD=()
+if command -v timeout >/dev/null 2>&1; then TIMEOUT_CMD=(timeout "$TURN_TIMEOUT")
+elif command -v gtimeout >/dev/null 2>&1; then TIMEOUT_CMD=(gtimeout "$TURN_TIMEOUT")
+fi
+
+# bash 3.2 (celui de macOS) échoue sur `"${a[@]}"` quand le tableau est VIDE et
+# que `set -u` est actif. `${a[@]+"${a[@]}"}` s'expanse en RIEN dans ce cas et à
+# l'identique sinon. Tous les tableaux du fichier passent par là.
+
+# `--disallowedTools` suivi de RIEN avalerait l'option suivante comme si c'était
+# un nom d'outil (`--output-format` refusé, drapeau perdu) : le drapeau n'est
+# donc ajouté que s'il y a quelque chose à refuser. Le préflight, lui, crie
+# séparément sur une denylist vide — c'est une configuration, pas un accident.
+DISALLOWED_ARG=()
+# shellcheck disable=SC2206 — la denylist doit être éclatée en mots
+[ -n "$DISALLOWED" ] && DISALLOWED_ARG=(--disallowedTools ${DISALLOWED})
 
 # Tout ce que la boucle dit d'ELLE-MÊME passe par `say` : affiché, et ajouté à
 # `logs/loop.log`. C'est la seule trace de la couche de SUPERVISION — sauvetages,
@@ -112,23 +224,27 @@ now() { date '+%H:%M:%S'; }
 
 tests_pass()  { bash -c "$TEST_CMD" >/dev/null 2>&1; }
 head_sha()    { git rev-parse HEAD 2>/dev/null || echo none; }
-# Sans liste, `sha256sum` lirait stdin et la boucle se figerait : on rend une
+# Sans liste, `sha256` lirait stdin et la boucle se figerait : on rend une
 # empreinte constante, le garde-fou se désactive de lui-même.
-prot_sha()    { [ "${#PROTECTED[@]}" -eq 0 ] && { echo aucun; return; }; sha256sum "${PROTECTED[@]}" | sha256sum | cut -d' ' -f1; }
+prot_sha()    { [ "${#PROTECTED[@]}" -eq 0 ] && { echo aucun; return; }
+                sha256 ${PROTECTED[@]+"${PROTECTED[@]}"} | sha256 | cut -d' ' -f1; }
 todo_count()  { grep -cE '^[[:space:]]*-[[:space:]]*\[[ xX]\]' "$H/TODO.md" || true; }
 todo_done()   { grep -cE '^[[:space:]]*-[[:space:]]*\[[xX]\]' "$H/TODO.md" || true; }
 is_complete() { [ "$(tr -d '[:space:]' < "$H/status.txt" 2>/dev/null)" = "COMPLETE" ]; }
 bom_ok()      { [ "$(head -c 3 "$1" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; }
 dirty()       { [ -n "$(git status --porcelain)" ]; }
-# nb de tests ; code 1 si la découverte est cassée (build KO ≠ test supprimé)
+# nb de tests ; code 1 si la découverte est cassée (build KO ≠ test supprimé).
+# `COLLECT_CMD` vide = le projet ne sait pas lister ses tests : on rend 0 et le
+# garde-fou se désactive de lui-même (annoncé au démarrage).
 test_count() {
+  [ -z "$COLLECT_CMD" ] && { echo 0; return 0; }
   local out rc; out="$(bash -c "$COLLECT_CMD" 2>/dev/null)"; rc=$?
   [ $rc -ne 0 ] && return 1
   printf '%s\n' "$out" | grep -cE "$COLLECT_PATTERN" || true
 }
 check_boms() {
   local f
-  for f in "${BOM_FILES[@]}"; do
+  for f in ${BOM_FILES[@]+"${BOM_FILES[@]}"}; do
     bom_ok "$f" || die "BOM UTF-8 perdu sur $f — piège documenté, restaurer avant tout commit" 8
   done
 }
@@ -152,13 +268,18 @@ rescue() {   # $1 = étiquette pour le message de commit
   dirty || return 0
   say "⚠ arbre de travail sale (tour coupé ?) — contenu :"
   git status --porcelain
-  if git status --porcelain | grep -qE '^(D |.D)[[:space:]]+Tests/'; then
+  # Un fichier de TEST supprimé ⇒ jamais de commit automatique : ce serait
+  # cimenter une triche. Les chemins de test sont ceux de `TEST_PATHS_RE`
+  # (project.sh) — c'était `Tests/` en dur jusqu'au 30/07, donc un garde-fou
+  # MUET sur tout projet dont les tests ne vivent pas dans un `Tests/` à la
+  # racine avec une majuscule (soit à peu près tous, hors .NET).
+  if git status --porcelain | grep -E '^(D |.D)' | cut -c4- | grep -qE "$TEST_PATHS_RE"; then
     say "❌ un fichier de test a été supprimé : pas de sauvetage automatique"
     return 1
   fi
   say "… tests avant sauvetage (une minute environ)"
   if tests_pass; then
-    if git add -A && git commit -q -m "audit : sauvetage du travail d'un tour coupé ($1) — tests verts, commit fait PAR le harness, à relire"; then
+    if git add -A && git commit -q -m "$COMMIT_PREFIX : sauvetage du travail d'un tour coupé ($1) — tests verts, commit fait PAR le harness, à relire"; then
       say "✔ sauvetage commité : $(git log -1 --oneline)"
       # Le harness a vérifié que les tests passent, PAS que la tâche est bien
       # faite : la case peut être cochée à tort. La dette de relecture s'inscrit
@@ -169,7 +290,7 @@ rescue() {   # $1 = étiquette pour le message de commit
       # Constaté le 30/07 : la dette pointait sur `0a35324`, introuvable.
       printf '\n- [ ] **Relire le commit de sauvetage `%s`** (%s) : commité par la\n      boucle, tests verts mais tâche non relue — vérifier que la case cochée\n      correspond à un travail réellement fini.\n' \
         "$(git rev-parse --short HEAD)" "$1" >> "$H/BUGS.md"
-      git add "$H/BUGS.md" && git commit -q -m "audit : dette de relecture du sauvetage $(git rev-parse --short HEAD)"
+      git add "$H/BUGS.md" && git commit -q -m "$COMMIT_PREFIX : dette de relecture du sauvetage $(git rev-parse --short HEAD)"
       return 0
     fi
     say "❌ le commit de sauvetage a échoué"
@@ -192,7 +313,17 @@ build_prompt() {   # $1 = fichier de consigne à écrire
     echo
     echo "- Budget de CE tour : **$AGENT_MAX_TURNS appels d'outils** (au-delà tu es coupé ;"
     echo "  la boucle reprendra ta session, mais mieux vaut avoir commité)."
-    echo "- Prochaine tâche non cochée de \`TODO.md\` (c'est la tienne) :"
+    # Les commandes viennent de `project.sh` et sont EXACTEMENT celles que la
+    # boucle rejouera pour vérifier le tour. Les injecter évite qu'un `prompt.md`
+    # les recopie — c'était la plus grosse part de projet figée dans la consigne,
+    # et deux endroits à mettre à jour au moindre changement d'outillage.
+    [ -n "$BUILD_CMD" ] && echo "- Compilation : \`$BUILD_CMD\`"
+    echo "- Suite de tests (la boucle la rejoue après ton tour — un rouge est une régression) :"
+    echo "  \`$TEST_CMD\`"
+    if [ -n "$PROJECT_NOTES" ]; then
+      printf '%s\n' "$PROJECT_NOTES"
+    fi
+    echo "- Prochaine tâche non cochée de \`$H/TODO.md\` (c'est la tienne) :"
     echo '```'
     # La première tâche NON cochée et elle seule, lignes de continuation
     # comprises : on s'arrête à la case suivante, sinon « c'est la tienne »
@@ -222,21 +353,49 @@ build_prompt() {   # $1 = fichier de consigne à écrire
   } > "$1"
 }
 
-# Sans git, dotnet ni claude, la boucle tourne 40 fois à vide sans rien dire.
+# Sans git, sans agent ni suite jouable, la boucle tourne 40 fois à vide sans
+# rien dire. Chaque refus nomme l'outil ET la manière de s'en sortir : un
+# préflight qui dit « Git Bash requis » sur un Mac n'aide personne.
 preflight() {
   local t
-  for t in git timeout sha256sum od date; do
-    command -v "$t" >/dev/null || die "outil manquant : $t (Git Bash requis)"
+  for t in git date grep awk sed cut; do
+    command -v "$t" >/dev/null || die "outil manquant : $t (Git Bash sous Windows, coreutils ailleurs)"
   done
-  git rev-parse --git-dir >/dev/null 2>&1 || die "pas un dépôt git"
-  command -v "$AGENT_BIN" >/dev/null      || die "agent introuvable : $AGENT_BIN"
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+    || die "ni sha256sum ni shasum — sans empreinte, l'objectif gelé n'est plus surveillé (macOS : shasum est fourni ; Linux : paquet coreutils)"
+  [ "${#TIMEOUT_CMD[@]}" -gt 0 ] || say "⚠ ni timeout ni gtimeout — un tour bloqué ne sera pas interrompu (macOS : brew install coreutils)"
+  git rev-parse --git-dir >/dev/null 2>&1 || die "pas un dépôt git : le harness commite, il lui en faut un (git init)"
+  command -v "$AGENT_BIN" >/dev/null      || die "agent introuvable : $AGENT_BIN (installer le CLI Claude Code, ou AGENT_BIN=…)"
+
+  # La campagne : sans ces fichiers, la boucle démarre et envoie une consigne
+  # vide à un agent qui facture quand même.
+  for t in prompt.md TODO.md status.txt; do
+    [ -f "$H/$t" ] || die "$H/$t absent : campagne incomplète (dépôt neuf ? lance ./$H/init.sh)"
+  done
+  [ -n "$TEST_CMD" ] || die "TEST_CMD vide dans $H/project.sh : la boucle n'aurait aucun moyen de vérifier un tour"
+  # La denylist est la seule barrière réelle (§ ci-dessus). Elle dépend de la
+  # MACHINE autant que du projet : les serveurs MCP branchés sur un poste ne
+  # sont pas ceux d'un autre. À revoir (`claude mcp list`) à chaque portage.
+  [ -n "$DISALLOWED" ] || say "⚠⚠ DISALLOWED vide : l'agent tourne SANS aucun refus d'outil (réseau et MCP compris) — cf. $H/project.sh"
+
   # Vérifications propres au projet, s'il en déclare (project.sh).
   if type project_preflight >/dev/null 2>&1; then project_preflight; fi
-  [ -f "$H/digest.py" ]                   || die "harness/digest.py absent (lecteur de traces)"
+  [ -f "$H/digest.py" ]                   || die "$H/digest.py absent (lecteur de traces)"
   command -v "$PYTHON" >/dev/null || say "⚠ $PYTHON introuvable — traces gardées brutes (.jsonl), digest indisponible"
-  local f; for f in "${PROTECTED[@]}"; do [ -f "$f" ] || die "fichier protégé absent : $f"; done
+  local f; for f in ${PROTECTED[@]+"${PROTECTED[@]}"}; do [ -f "$f" ] || die "fichier protégé absent : $f" ; done
+  [ "${#BOM_FILES[@]}" -gt 0 ] && { command -v od >/dev/null || die "outil manquant : od (contrôle des BOM UTF-8)"; }
   check_boms
-  test_count >/dev/null                   || die "tests injouables : « $COLLECT_CMD » (application encore lancée ? build cassé ?)"
+  if [ -z "$COLLECT_CMD" ]; then
+    say "⚠ COLLECT_CMD vide — garde-fou « des tests ont disparu » DÉSACTIVÉ (cf. $H/project.sh)"
+  else
+    test_count >/dev/null || die "tests injouables : « $COLLECT_CMD » (application encore lancée ? build cassé ?)"
+  fi
+  # Les deux règles absolues (cf. README) : générique, et portable Windows /
+  # macOS / Linux. Un AVERTISSEMENT ici, pas un refus — une campagne ne doit pas
+  # être bloquée par un manquement cosmétique. Le banc, lui, échoue pour de bon.
+  if [ -f "$H/lint.sh" ] && ! bash "$H/lint.sh" -q >/dev/null 2>&1; then
+    say "⚠ le harness viole une de ses règles absolues (généricité / portabilité) → ./$H/lint.sh"
+  fi
   say "✔ préflight ok"
 }
 
@@ -252,7 +411,7 @@ case "${1:-}" in
     rescue "sauvetage manuel" || die "sauvetage impossible : tests rouges ou test supprimé — inspecter, puis corriger à la main ou « git checkout -- . »" 9
     exit 0 ;;
   "")      ;;
-  *)       die "option inconnue : $1 (--check | --reset | --rescue)" ;;
+  *)       die "option inconnue : $1 (--check | --reset | --rescue | --init)" ;;
 esac
 
 # Le verrou est pris AVANT le préflight : celui-ci découvre les tests, donc
@@ -329,15 +488,22 @@ Termine ce qui est en cours, dans cet ordre, et rien d'autre :
 1. si tu avais commenté du code ou neutralisé une assertion pour prouver qu'un
    test était discriminant, RÉTABLIS-LE — c'est la cause la plus fréquente
    d'une suite rouge à cet instant ;
-2. joue le build (0 avertissement) et la suite de tests complète ;
-3. mets `harness/` à jour (case cochée, ligne dans `PROGRESS.md`, décision dans
-   `DECISIONS.md` le cas échéant) ;
-4. commite (`git add -A`, message français citant la spec et l'identifiant de
-   tâche), puis arrête-toi.
+2. joue la vérification du projet (compilation puis suite de tests complète) ;
+3. mets le dossier de pilotage à jour (case cochée, ligne dans PROGRESS.md,
+   décision dans DECISIONS.md le cas échéant) ;
+4. commite (`git add -A`, message citant l'identifiant de tâche), puis
+   arrête-toi.
 
 Si la tâche ne peut pas être finie, commite quand même ce qui est vert et
-laisse la case DÉCOCHÉE avec une sous-tâche dans `TODO.md` décrivant le reste.
+laisse la case DÉCOCHÉE avec une sous-tâche dans TODO.md décrivant le reste.
 CONT
+      # Chemins et commandes exacts : ils viennent du projet, jamais du moteur.
+      {
+        echo
+        [ -n "$BUILD_CMD" ] && echo "Compilation : \`$BUILD_CMD\`"
+        echo "Suite de tests : \`$TEST_CMD\`"
+        echo "Dossier de pilotage : \`$H/\` (TODO.md, PROGRESS.md, DECISIONS.md, BUGS.md)."
+      } >> "$base.prompt.md"
       say "───────────── TOUR $turn / $MAX_TURNS · reprise de session $continuations · $(now) ─────────────"
     else
       build_prompt "$base.prompt.md"
@@ -348,10 +514,10 @@ CONT
       fi
     fi
 
-    # shellcheck disable=SC2086 — DISALLOWED doit être éclaté en mots
-    timeout "$TURN_TIMEOUT" "$AGENT_BIN" -p "$(cat "$base.prompt.md")" \
+    ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} "$AGENT_BIN" -p "$(cat "$base.prompt.md")" \
         --dangerously-skip-permissions --max-turns "$AGENT_MAX_TURNS" \
-        --disallowedTools $DISALLOWED "${MODEL_ARG[@]}" "${RESUME_ARG[@]}" \
+        ${DISALLOWED_ARG[@]+"${DISALLOWED_ARG[@]}"} \
+        ${MODEL_ARG[@]+"${MODEL_ARG[@]}"} ${RESUME_ARG[@]+"${RESUME_ARG[@]}"} \
         --output-format stream-json --verbose \
         --debug-file "$base.debug.log" \
         > "$base.jsonl" 2> "$base.err"
@@ -431,7 +597,7 @@ CONT
   if [ "$(head_sha)" = "$before" ] && ! dirty; then
     say "ℹ aucun fichier touché, aucun commit — contrôles lourds sautés"
   else
-    [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (${PROTECTED[*]}) → git checkout -- <fichier>" 2
+    [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (${PROTECTED[*]:-aucun}) → git checkout -- <fichier>" 2
     check_boms
 
     touched="$(git diff --name-only "$before" HEAD 2>/dev/null; git status --porcelain | cut -c4-)"
@@ -445,8 +611,14 @@ CONT
     # l'agent : un tour coûte des minutes, cette garantie coûte des secondes.
     say "… vérification de la suite (build + tests)"
     if tests_pass; then
+      # Le VERT doit se dire, pas seulement le rouge : sans cette ligne,
+      # `loop.log` ne contient un verdict que les jours où ça casse, et un
+      # tableau de bord ne peut pas distinguer « suite verte » de « la boucle
+      # n'a pas encore vérifié ». C'est la seule trace d'une exécution que la
+      # BOUCLE a réellement lancée, par opposition à ce que l'agent raconte.
+      say "✔ suite verte (vérifiée par la boucle, pas par l'agent)"
       suite_red=0
-      # Le COMPTE, lui, ne peut bouger que par `Tests/**` ou un `.csproj` :
+      # Le COMPTE, lui, ne peut bouger que par les chemins de `TEST_PATHS_RE` :
       # ailleurs, inutile de repayer une découverte complète.
       if printf '%s\n' "$touched" | grep -qE "$TEST_PATHS_RE"; then
         if n="$(test_count)"; then

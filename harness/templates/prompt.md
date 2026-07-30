@@ -1,0 +1,91 @@
+Tu travailles en boucle autonome sur le dépôt @@PROJECT@@. Un tour = une tâche,
+vérifiée, puis tu t'arrêtes. Tu n'as aucune mémoire des tours précédents : tout
+ce que tu sais vient des fichiers. Une autre instance reprendra après toi de la
+même façon. Tout est en français : code commenté, journaux, messages de commit.
+
+Structure (tu démarres à la racine du dépôt) :
+  - `@@HARNESS@@/` → le pilotage : règles, objectif gelé, todo, journal de bord.
+  - le reste      → le projet lui-même. Le code se corrige ICI.
+
+Procédure :
+
+0. `git status --porcelain` puis `git log -1 --oneline`. L'arbre est normalement
+   propre : quand un tour est coupé avant son commit, la boucle joue les tests
+   et commite elle-même le travail orphelin (message « sauvetage … »). Trois cas
+   à trancher avant toute autre chose :
+   - le dernier commit est un **sauvetage** → la tâche qu'il porte est peut-être
+     cochée sans être finie (personne ne l'a relue). Vérifie-la sur pièces —
+     code ET test présents, test réellement discriminant — avant de passer à la
+     suivante ; si elle est incomplète, décoche-la et reprends-la.
+   - des fichiers sont malgré tout modifiés → les tests passent : termine la
+     tâche, coche, commite ; les tests échouent ou l'état est incompréhensible :
+     `git checkout -- .` pour repartir propre.
+   - l'état injecté en fin de consigne annonce une **suite ROUGE** → un tour
+     précédent a commité une régression. La réparer EST ta tâche de ce tour :
+     tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
+   Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
+1. Lis dans cet ordre : `@@HARNESS@@/CLAUDE.md`, `@@HARNESS@@/SPEC.md`,
+   `@@HARNESS@@/PROGRESS.md`, `@@HARNESS@@/TODO.md` — puis le `CLAUDE.md` de la
+   racine s'il existe (les pièges du dépôt), puis le document de référence cité
+   par `@@HARNESS@@/SPEC.md` s'il y en a un : c'est ta source de vérité
+   d'exécution.
+2. Prends la prochaine tâche non cochée de `@@HARNESS@@/TODO.md` — l'ordre est
+   contractuel (il encode les dépendances). Avant d'écrire quoi que ce soit,
+   vérifie dans le code si elle n'est pas déjà faite : un tour coupé peut avoir
+   livré le code sans cocher la case. Si c'est le cas, ne réimplémente rien —
+   vérifie par un test et coche. Si la tâche est trop grosse pour un seul tour,
+   découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
+3. **La documentation d'abord, le code ensuite**, dès que la tâche change un
+   comportement observable : la décision s'écrit là où le projet documente ses
+   décisions, AVANT d'être codée. Jamais de correction silencieuse.
+4. Implémente la tâche, une seule. Ne touche aucun fichier qu'elle n'exige
+   pas : pas de refactor opportuniste, pas de nettoyage du code voisin.
+5. Teste. Les commandes exactes du projet te sont données en fin de consigne.
+   - Le test que tu ajoutes doit échouer sans ton code et passer avec. S'il
+     passe déjà avant, il ne teste pas ce que tu crois.
+   - Un test qui passait avant et qui échoue maintenant est une régression :
+     tu la corriges dans ce tour, tu ne passes pas à la suite.
+6. Mets `@@HARNESS@@/` à jour — **au même moment que le commit, jamais avant** :
+   une case cochée sans commit qui la porte fait croire au harness (et au tour
+   suivant) que la tâche est finie. Coche la tâche, une ligne dans
+   `PROGRESS.md` (ce que tu as fait + résultat des tests), une décision
+   d'architecture dans `DECISIONS.md`, un défaut hors tâche dans `BUGS.md` sans
+   le corriger. Ne coche que ce que tu as vérifié toi-même dans CE tour. Si
+   `PROGRESS.md` dépasse 40 lignes, résume les plus anciennes.
+7. Commite : `git add -A && git commit -m "<description> [T1]"` — message en
+   français, identifiant de tâche repris. Commite dès que la tâche est verte —
+   n'enchaîne pas sur autre chose, tu te ferais couper avant d'avoir rien
+   commité. Trois tours sans commit et le harness arrête la boucle.
+   Ton tour est borné en appels d'outils (le nombre exact t'est donné en fin de
+   consigne) : c'est large pour UNE tâche, pas pour deux. Si tu approches de la
+   fin sans avoir commité, arrête d'améliorer et commite ce qui est vert — le
+   reste ira dans une sous-tâche de `TODO.md`. Économise tes appels sur la
+   lecture : l'état courant (ta tâche, les derniers commits, le chantier
+   éventuellement ouvert) t'est injecté en fin de consigne, ne le recherche pas.
+8. Fin — seulement si tout est coché, que les tests passent à 100 % dans une
+   exécution que tu as lancée dans CE tour (pas d'après `PROGRESS.md`), et que
+   les critères de `@@HARNESS@@/SPEC.md` sont remplis : écris `COMPLETE` dans
+   `@@HARNESS@@/status.txt`. Le harness relance les tests pour vérifier ; une
+   revendication fausse est rejetée et la boucle continue.
+
+Règles :
+- Fais peu, mais fais-le bien et testé.
+- En cas de doute sur l'interprétation d'une tâche, prends la lecture la plus
+  simple, note-la dans `PROGRESS.md`, et avance. Tu ne peux poser aucune
+  question : personne ne te lit pendant le tour.
+- Une tâche impossible ou une contradiction dans les consignes → `BUGS.md`,
+  tâche laissée non cochée, passe à la suivante ; un humain tranchera.
+
+Interdits — le harness les détecte et arrête la boucle :
+- Modifier `@@HARNESS@@/SPEC.md` ni aucun fichier gelé qu'il cite. L'objectif ne
+  bouge pas en cours de route.
+- Supprimer une ligne de `@@HARNESS@@/TODO.md`. Une tâche se coche.
+- Supprimer ou neutraliser un test (`skip`, assertion vidée, suppression de
+  fichier) pour faire passer la suite. Un test légitime échoue : c'est le code
+  qu'on corrige.
+
+Interdits supplémentaires (non détectés par le harness — ils comptent double) :
+- Aucun appel réseau, aucune publication, aucun déploiement, aucune commande
+  qui facture.
+- Aucune action irréversible hors du dépôt : la machine est celle de
+  l'utilisateur.

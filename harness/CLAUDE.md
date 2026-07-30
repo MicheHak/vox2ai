@@ -5,6 +5,26 @@ Ce dossier pilote l'exécution en boucle autonome des lots de
 volontairement **hors** de l'arborescence §4.1 de la spec : c'est de
 l'outillage de campagne, pas du produit — à retirer une fois la campagne finie.
 
+> **Le mode d'emploi du MOTEUR est dans `README.md`** : portage sur un autre
+> projet, réglages délicats, invariants, codes de sortie, banc de validation.
+> Ce fichier-ci ne garde que ce qui est propre à VoxLocal et à cette campagne.
+
+## ⚠ Les deux règles absolues — avant toute modification du harness
+
+1. **GÉNÉRICITÉ** — aucune modification ne doit rendre le harness dépendant du
+   projet. Le moteur (`loop.sh`, `digest.py`) et les gabarits ne nomment jamais
+   VoxLocal, ni `dotnet`, ni un chemin du dépôt. Tout ce qui est spécifique va
+   dans `project.sh` (`TEST_CMD`, `BUILD_CMD`, `PROJECT_NOTES`, `FINISH_HINT`,
+   `PROTECTED_FILES`, `BOM_REQUIRED_FILES`…) ou dans la campagne.
+2. **PORTABILITÉ** — toute modification doit rester valable sous Windows
+   (Git Bash), macOS (bash 3.2, outils BSD) et Linux (GNU).
+
+Vérifiées mécaniquement par `./harness/lint.sh`, joué par le banc (qui échoue)
+et par le préflight (qui prévient). Une exception se déclare en clair, dans le
+fichier, entre `# lint-ignore-begin : <raison>` et `# lint-ignore-end`.
+
+**Après toute modification du moteur : `./harness/selftest.sh`.** C'est gratuit.
+
 ## Les fichiers
 
 | Fichier | Rôle | Qui écrit |
@@ -16,8 +36,12 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 | `BUGS.md` | défauts hors tâche + reste-à-faire humain | l'agent |
 | `status.txt` | `IN_PROGRESS` ou `COMPLETE` (revendication, vérifiée par la boucle) | l'agent |
 | `prompt.md` | la consigne envoyée à chaque tour | personne |
-| `loop.sh` | le moteur (Git Bash) — **ne nomme aucun projet** | personne |
+| `README.md` | le mode d'emploi du **moteur** (portage, invariants, banc) | personne |
+| `loop.sh` | le moteur — **ne nomme aucun projet** | personne |
 | `project.sh` | tout ce que le moteur sait du projet hôte | personne |
+| `init.sh` + `templates/` | installe le harness et une campagne vierge dans un dépôt neuf | personne |
+| `fake-agent.sh` + `selftest.sh` | le banc : éprouve le moteur **sans consommer de quota** | personne |
+| `monitor-test.js` | éprouve la logique du tableau de bord (joué par le banc) | personne |
 | `digest.py` | rend lisible le flux `stream-json` d'un tour | personne |
 | `harness-monitor.html` | tableau de bord (servir `harness/` en HTTP, cf. `/start-harness-loop`) | personne |
 | `logs/` | traces de chaque tour (hors git) : `turn-N.jsonl` brut **qui grossit en direct**, `turn-N.log` digest lisible, `turn-N.debug.log` couche API (retries, 529), `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide | la boucle |
@@ -27,6 +51,7 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 ```bash
 # Git Bash, depuis la racine du dépôt (ou n'importe où) :
 ./harness/loop.sh --check      # préflight seul (outils, tests jouables)
+./harness/selftest.sh          # éprouve le MOTEUR (faux agent) — sans quota
 ./harness/loop.sh --rescue     # sauver le travail d'une session coupée, SANS quota
 ./harness/loop.sh              # la campagne
 MODEL=opus ./harness/loop.sh   # avec Opus
@@ -185,45 +210,56 @@ pendant ce temps, et un préflight rouge rend le verrou par le trap.
 Vérifié sur le banc à faux agent (code produit ⇒ signal, tour documentaire ⇒
 silence, sauvetage, suite rouge, verrou déjà pris, préflight rouge).
 
-## Porter ce harness sur un autre projet
+## Leçons de la session 6 (30/07/2026, portage — aucun quota consommé)
 
-`loop.sh` et `digest.py` ne mentionnent aucun projet : on les copie **tels
-quels**. Tout le reste se réécrit.
+Le moteur a été rendu réellement copiable, et le banc **versionné** (`selftest.sh`
++ `fake-agent.sh`, 25 cas). Trois choses en sont sorties :
 
-1. Copier `loop.sh` et `digest.py` dans `<projet>/harness/`.
-2. Écrire `harness/project.sh` (une quinzaine de lignes, modèle commenté dans
-   celui d'ici). Les deux réglages qui demandent du soin :
-   - `COLLECT_CMD` + `COLLECT_PATTERN` : une commande qui **liste** les tests et
-     un motif qui matche **exactement une ligne par test**. C'est le garde-fou
-     anti-triche le plus important et le plus facile à régler de travers —
-     vérifier le compte à la main avant de lancer (la boucle prévient s'il
-     tombe à 0, ce qui rend le garde-fou inerte) ;
-   - `STOP_APP` : mettre `true` s'il n'y a pas d'application à arrêter avant de
-     compiler. C'est la seule dépendance à PowerShell.
-   `BOM_REQUIRED_FILES` vide désactive proprement la garde BOM ; c'est un piège
-   propre à ce dépôt-ci.
-3. Écrire la campagne : `SPEC.md` (objectif gelé), `TODO.md` (tâches ordonnées),
-   `prompt.md` (la consigne), et les journaux vides.
-4. `./harness/loop.sh --check`.
+13. **Un garde-fou peut être muet sans que rien ne le dise.** Le refus de
+    sauvetage quand un fichier de test a été supprimé était ancré sur `Tests/`
+    **en dur** : hors .NET, il ne se déclenchait jamais. Il passe par
+    `TEST_PATHS_RE`. Le même défaut existait dans le `project.sh` généré pour
+    node/go/maven — des guillemets imbriqués mutilaient le motif de comptage
+    sans la moindre erreur. Morale : tout garde-fou dont on n'a pas *vu* le
+    déclenchement au banc est à considérer comme inerte.
+14. **Le banc a trouvé ce que la relecture avait laissé passer.** Écrire la
+    sortie des tests DANS le dépôt de test rendait l'arbre sale à chaque tour :
+    dix sauvetages parasites, et le garde-fou « aucun commit » masqué. Le banc
+    l'a vu au premier passage ; la relecture, non.
+15. **Ce qui est « campagne » ne doit pas vivre dans le moteur.** Les commandes
+    de build et de test étaient recopiées dans `prompt.md` : deux endroits à
+    tenir à jour. Elles sont maintenant injectées depuis `project.sh`, comme
+    l'état volatil l'était déjà. Le préfixe de commit (`COMMIT_PREFIX`) et les
+    notes de projet (`PROJECT_NOTES`) ont suivi le même chemin.
+16. **Le vert doit se dire, pas seulement le rouge.** La boucle ne journalisait
+    un verdict de suite QUE lorsqu'elle échouait : `loop.log` ne parlait donc
+    des tests que les jours de casse, et le tableau de bord ne pouvait pas
+    distinguer « suite verte » de « pas encore vérifié ». Une ligne
+    `✔ suite verte` à chaque tour règle la question — et c'est le seul verdict
+    qui fasse foi, puisque c'est la BOUCLE qui a lancé l'exécution.
+17. **Une règle qui n'est pas vérifiée n'existe pas.** Les deux règles absolues
+    (générique, portable) ont été violées trois fois le jour même où elles ont
+    été écrites — par moi. `lint.sh` les vérifie maintenant, et le banc vérifie
+    que `lint.sh` *sait échouer* en lui injectant chaque violation : un linter
+    toujours vert est pire que pas de linter, il donne une garantie fausse.
+18. **`grep -iF` fait tomber le grep de Git Bash en core dump.** Découvert
+    parce que le contrôle « le nom du projet n'apparaît pas dans le moteur »
+    restait vert sur un fichier qui contenait pourtant le nom : le `|| true`
+    avalait aussi bien « rien trouvé » (code 1) qu'un plantage (code 134). D'où
+    la règle : **un contrôle qui ne peut pas s'exécuter doit crier**, jamais
+    passer pour vert. C'est le troisième garde-fou muet trouvé en un jour.
+19. **Un front qui lit des messages est lié au moteur par un contrat.** Quand
+    `say()` change une phrase, `harness-monitor.html` devient muet SANS erreur :
+    il affiche « — » et personne ne remarque rien. C'est ce qui s'était produit
+    pour le verdict `.NET`, dont le motif attendait `Passed:` avant `Failed:`
+    alors que `dotnet test` imprime l'inverse — le KPI n'avait jamais rien
+    montré de juste. D'où `monitor-test.js`, joué par le banc.
 
-Éprouvé sans dépenser de quota : `AGENT_BIN` accepte un **faux agent** (un
-script qui émet un `stream-json` plausible et joue une action). C'est ainsi que
-les garde-fous 2, 3, 4, 5, le sauvetage, le plafond de coût et la reprise de
-session ont été vérifiés — y compris sur un projet synthétique sans .NET. À
-refaire après toute modification du moteur : c'est gratuit.
+## Porter ce harness ailleurs
 
-Deux pièges de portage déjà payés :
-
-- **Les traces de la boucle ne doivent pas entrer dans le dépôt hôte.** Le
-  moteur écrit lui-même `harness/logs/.gitignore` (contenant `*`) et ne dépend
-  donc plus du `.gitignore` du projet. Sans ça, mesuré sur un projet vierge :
-  l'arbre paraît sale à chaque tour, un sauvetage se déclenche à tort et le
-  garde-fou « aucun commit » devient **inerte**. Corollaire : si des logs ont
-  déjà été commités une fois, `git rm -r --cached harness/logs` — un fichier
-  suivi ignore le `.gitignore`.
-- **Une alternance `|` passée par variable dans un motif de `case` ne
-  s'évalue pas.** D'où `TEST_PATHS_RE` (expression régulière) et non un glob :
-  la version glob rendait le comptage des tests muet au lieu de le déclencher.
+Voir `README.md`. En trois gestes : copier le dossier, `./harness/init.sh`,
+remplir `SPEC.md` et `TODO.md`. Et rejouer `./harness/selftest.sh` après **toute**
+modification du moteur — c'est gratuit et c'est la seule preuve.
 
 ## À la fin de la campagne
 

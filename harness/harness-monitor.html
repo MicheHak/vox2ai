@@ -7,66 +7,72 @@
 
 <!--
 ================================================================================
-  HARNESS MONITOR — v2, câblé sur TON harness
+  HARNESS MONITOR — le tableau de bord de la boucle
 ================================================================================
 
-  AUCUNE MODIFICATION DE loop.sh N'EST NÉCESSAIRE.
-  Ton harness écrit déjà tout ce dont ce dashboard a besoin. Il ne fait que lire.
+  IL NE FAIT QUE LIRE. Aucune modification de loop.sh n'est nécessaire : le
+  moteur écrit déjà tout ce dont ce tableau de bord a besoin. Comme le reste du
+  harness, il ne nomme AUCUN projet — il se copie tel quel.
 
-  LES QUATRE SOURCES
-  ------------------
-  1. status.txt          IN_PROGRESS | COMPLETE        (loop.sh l.222, l.495)
-  2. TODO.md             les lots et les cases cochées → le board
-  3. logs/turns.tsv      une ligne par tour terminé     (loop.sh l.337, l.433)
-  4. logs/turn-N-TAG.jsonl  le flux stream-json du tour EN COURS → le direct
+  LES SIX SOURCES
+  ---------------
+  1. status.txt            IN_PROGRESS | COMPLETE (revendication de l'agent)
+  2. TODO.md               les lots et les cases cochées → le board
+  3. logs/turns.tsv        une ligne par tentative de tour
+  4. logs/turn-N-TAG.jsonl le flux stream-json du tour EN COURS → le direct
+  5. logs/loop.log         ce que la BOUCLE décide — la couche de SUPERVISION
+  6. BUGS.md               la file d'action humaine (défauts + restes)
 
-  Pourquoi la 4e compte : tes tours durent de 200 s à 1200 s. Entre deux lignes
-  de turns.tsv il ne se passe rien pendant un quart d'heure. Le seul endroit où
+  Pourquoi la 4e compte : un tour dure de 200 s à 1200 s. Entre deux lignes de
+  turns.tsv il ne se passe rien pendant un quart d'heure. Le seul endroit où
   l'on voit vivre le tour courant, c'est le .jsonl brut — celui que digest.py ne
   lit qu'à la fin.
 
+  Pourquoi la 5e compte encore plus : le .jsonl ne montre que l'AGENT (ce qu'il
+  lit, écrit, répond). Ce que la BOUCLE décide — sauvetage d'un tour coupé,
+  verdict de la suite qu'elle a rejouée elle-même, rejeu d'API, reprise de
+  session, garde-fou désactivé, motif d'arrêt — n'est écrit QUE dans loop.log.
+  C'est de là que viennent les bandeaux les plus importants.
+
   DÉMARRAGE
   ---------
-      # sur le VPS (ou en local), DEPUIS le dossier harness/
-      cd .../harness
-      cp /chemin/dashboard.html .
+      cd <projet>/harness
       python3 -m http.server 8080 --bind 127.0.0.1
+      # puis http://127.0.0.1:8080/harness-monitor.html
+      # à distance :  ssh -L 8080:localhost:8080 user@machine
 
-      # depuis ta machine
-      ssh -L 8080:localhost:8080 user@ton-vps
-      # puis http://localhost:8080/dashboard.html
+  ⚠️  http.server sert TOUT le dossier courant, y compris `project.sh` (qui peut
+      contenir des chemins de la machine) et les journaux de campagne. Bind sur
+      127.0.0.1, jamais 0.0.0.0 — et jamais depuis la racine du projet, qui
+      exposerait le code et `.claude/`.
 
-  ⚠️  http.server sert tout le dossier courant. harness/ ne contient que des logs
-      et des .md, donc c'est sans risque ici — mais ne le lance jamais depuis la
-      racine du projet SpeachToText (il exposerait .claude/, le code, etc.).
-
-  ⚠️  Le dashboard a besoin de l'index de répertoire de logs/ pour trouver le
-      tour en cours (voir findCurrentTurn). http.server le fournit par défaut.
-      Si tu passes un jour derrière nginx, active l'autoindex ou renseigne
+  ⚠️  Le tableau de bord a besoin de l'index de répertoire de logs/ pour trouver
+      le tour en cours (voir findCurrentTurn). http.server le fournit par
+      défaut. Derrière nginx : activer l'autoindex, ou renseigner
       CONFIG.forceTurnBase à la main.
 
   CE QU'IL SURVEILLE, ET POURQUOI
   -------------------------------
-  · Coût cumulé. C'est ton garde-fou déclaré dans loop.sh (« une nuit à 300 $ »).
-    Sur les 37 tours mesurés de turns.tsv : 126,94 $. Le dashboard le somme en
-    direct et t'alerte au seuil CONFIG.budgetAlert.
-  · Dérive coût/durée. Tes 5 derniers tours : 545s/4,48$ → 1198s/10,04$, avec
-    num_turns qui passe de 35 à 109. C'est exactement le sur-place dont on a
-    parlé, et le ruban le rend visible d'un coup d'œil.
-  · error_max_turns. Le tour T1 du 30/07 00:36 a fini comme ça (51 tours d'agent
-    brûlés, 5,02 $ pour rien). Détecté et signalé à part d'une vraie erreur.
-  · rate_limit_event. Présent dans le flux stream-json et invisible dans
-    turns.tsv. Remonté en bandeau.
-  · Les tentatives (essai2, essai3…) et les tours SANS-TEST, qui n'ont pas la
-    même forme de ligne dans turns.tsv (4 colonnes au lieu de 6).
+  · Les GARDE-FOUS DÉSACTIVÉS, en tête et en rouge. Un harness dont la denylist
+    est vide ou dont le comptage de tests rend 0 tourne sans filet, et rien
+    d'autre ne le dit : le moteur l'annonce une fois au démarrage, dans un flot
+    de texte que personne ne lit. C'est le premier écran du tableau de bord.
+  · Le VERDICT de la suite rejouée par la BOUCLE après chaque tour — pas ce que
+    l'agent en raconte. Vert comme rouge.
+  · Coût cumulé et dérive coût/durée (un tour qui coûte plus de N× la médiane
+    signale une tâche trop grosse, ou un agent qui tourne en rond).
+  · error_max_turns, reprises de session, tentatives d'API (essai2, essai3…),
+    rate_limit_event — invisibles dans turns.tsv pour certains.
+  · La FILE DE RELECTURE humaine : commits sans test neuf, commits de sauvetage
+    (faits par la boucle, jamais relus), défauts trouvés hors tâche.
 
   FORMAT DE turns.tsv — les deux formes gérées
   --------------------------------------------
-  6 colonnes, tour mesuré (loop.sh l.337) :
+  6 colonnes, tentative de tour :
     2026-07-30 15:14:00 ⇥ T28 ⇥ essai1 ⇥ 1198s ⇥ rc=0 ⇥ subtype=success is_error=False
                                                         num_turns=109 duration_ms=… cost_usd=… session=…
-  4 colonnes, annotation de commit (loop.sh l.433) :
-    2026-07-30 15:14:23 ⇥ T28 ⇥ SANS-TEST ⇥ f570dad audit : L2c — …
+  4 colonnes, annotation de commit :
+    2026-07-30 15:14:23 ⇥ T28 ⇥ SANS-TEST ⇥ f570dad harness : … — …
 
   RÉGLAGES : objet CONFIG en haut du <script>.
   THÈME    : les 12 variables de :root en haut du <style>. Le fond est un
@@ -258,7 +264,9 @@
     <div class="kpi"><b id="k-todo">—</b><span>tâches</span></div>
     <div class="kpi"><b id="k-med">—</b><span>durée médiane</span></div>
     <div class="kpi" id="w-fail"><b id="k-fail">—</b><span>échecs</span></div>
-    <div class="kpi" id="w-verdict"><b id="k-verdict">—</b><span>build / tests</span></div>
+    <div class="kpi" id="w-verdict"><b id="k-verdict">—</b><span>suite (par la boucle)</span></div>
+    <div class="kpi" id="w-guards"><b id="k-guards">—</b><span>garde-fous</span></div>
+    <div class="kpi"><b id="k-retry">—</b><span>reprises / rejeux</span></div>
   </div>
   <div class="banners" id="banners"></div>
 </header>
@@ -523,9 +531,17 @@ function parseTodo(raw){
     if (t){
       if (!lot){ lot = {name: 'Sans lot', tasks: []}; lots.push(lot); }
       const body = t[2];
-      const id = (body.match(/^([A-Z]\d+[a-z]?)\s*[—–-]/) || [])[1] || '';
-      task = {done: t[1].toLowerCase() === 'x', id,
-              text: id ? body.slice(body.indexOf('—') + 1).trim() : body};
+      // Trois écritures d'identifiant rencontrées, toutes légitimes :
+      //   « A2 — texte »        lots nommés par lettre (campagne d'audit)
+      //   « **[T1]** texte »    gabarit générique de templates/TODO.md
+      //   « [T1] texte »        même chose, sans gras
+      let id = '', text = body, m2;
+      if ((m2 = body.match(/^\*{0,2}\[([A-Za-z]{1,3}\d+[a-z]?)\]\*{0,2}\s*[—–:-]?\s*(.*)$/))){
+        id = m2[1]; text = m2[2];
+      } else if ((m2 = body.match(/^\*{0,2}([A-Z]{1,3}\d+[a-z]?)\*{0,2}\s*[—–-]\s*(.*)$/))){
+        id = m2[1]; text = m2[2];
+      }
+      task = {done: t[1].toLowerCase() === 'x', id, text: text.trim() || body};
       lot.tasks.push(task);
       continue;
     }
@@ -588,6 +604,55 @@ function parseLoopLog(raw){
   return {session, rows};
 }
 
+/* ----------------------------------------------------------------------------
+   loopSignals — ce que la SUPERVISION dit, transformé en faits exploitables.
+   Trois familles, par ordre d'importance :
+
+   1. GARDE-FOUS DÉSACTIVÉS. Le moteur les annonce une seule fois, au démarrage,
+      dans un flot que personne ne lit — et un harness sans denylist ou sans
+      comptage de tests tourne sans filet. C'est ce qui doit crier le plus fort,
+      avant même le coût. Une campagne peut se dérouler « parfaitement » avec le
+      seul garde-fou anti-triche inerte : personne ne le verrait jamais.
+   2. LE VERDICT DE LA SUITE, rejouée par la BOUCLE après chaque tour. À ne pas
+      confondre avec ce que l'agent raconte dans son flux : ici, c'est mesuré.
+   3. LA DETTE : sauvetages (commits faits par la boucle, tests verts mais tâche
+      jamais relue) et chantiers laissés rouges.
+--------------------------------------------------------------------------- */
+function loopSignals(rows){
+  const S = {guards: [], suite: null, suiteAt: null, rescues: 0, resumes: 0,
+             retries: 0, redLeft: 0, stop: null, tests: null, spent: null};
+  for (const r of rows){
+    const m = r.msg;
+    if (/DISALLOWED vide/.test(m))
+      S.guards.push({k:'err', t:"Aucun refus d'outil : l'agent tourne avec le réseau et les serveurs MCP ouverts (<code>DISALLOWED</code> vide dans <code>project.sh</code>). C'est la seule barrière du harness."});
+    else if (/COLLECT_CMD vide/.test(m))
+      S.guards.push({k:'warn', t:"Garde-fou « des tests ont disparu » <b>désactivé</b> : <code>COLLECT_CMD</code> est vide dans <code>project.sh</code>."});
+    else if (/0 test détecté/.test(m))
+      S.guards.push({k:'warn', t:"0 test découvert : le garde-fou anti-suppression est <b>inerte</b>. Vérifier <code>COLLECT_PATTERN</code> — il doit retenir exactement une ligne par test."});
+    else if (/ni timeout ni gtimeout/.test(m))
+      S.guards.push({k:'warn', t:"Ni <code>timeout</code> ni <code>gtimeout</code> : un tour bloqué ne sera pas interrompu."});
+    else if (/introuvable — traces gardées brutes/.test(m))
+      S.guards.push({k:'warn', t:"Python absent : les traces restent brutes (<code>.jsonl</code>), le digest lisible n'est pas produit."});
+
+    if (/suite verte/.test(m)) { S.suite = true;  S.suiteAt = r.at; }
+    else if (/suite ROUGE après ce tour/.test(m)) { S.suite = false; S.suiteAt = r.at; }
+
+    if (/sauvetage commité/.test(m)) S.rescues++;
+    if (/reprise de la session/.test(m)) S.resumes++;
+    if (/erreur transitoire de l'API/.test(m)) S.retries++;
+    if (/chantier rouge laissé en place/.test(m)) S.redLeft++;
+    else if (/^✔ commit/.test(m) || /suite verte/.test(m)) S.redLeft = 0;
+
+    const st = m.match(/état\s*:\s*(\d+)\/(\d+) tâche.*?,\s*(\d+) test/);
+    if (st) S.tests = +st[3];
+    const sp = m.match(/([\d.]+)\s*\$ dépensés/);
+    if (sp) S.spent = parseFloat(sp[1]);
+
+    if (r.kind === 'ko') S.stop = m;      // le dernier ❌ gagne : c'est le motif d'arrêt
+  }
+  return S;
+}
+
 /* ============================================================================
    LECTURE DU FLUX stream-json → lignes affichables
    Schéma observé dans tes logs :
@@ -604,15 +669,38 @@ function parseLoopLog(raw){
 const ARG_KEYS = ['command','file_path','pattern','path','prompt','skill','url'];
 
 /* Le verdict « ça passe ou pas » ne vit pas dans un champ dédié : il est dans la
-   SORTIE des commandes que l'agent lance (dotnet build / dotnet test via Bash ou
-   PowerShell). On le pêche par motif dans les tool_result. Ajoute tes propres
-   motifs ici si ta suite en imprime d'autres. */
+   SORTIE des commandes que l'agent lance. On le pêche par motif dans les
+   tool_result — c'est le retour LIVE, pendant le tour.
+   Le verdict qui fait FOI, lui, vient de logs/loop.log : c'est la suite que la
+   BOUCLE a rejouée elle-même après le tour (cf. loopSignals). Celui-ci ne sert
+   qu'à ne pas rester aveugle pendant les vingt minutes que dure un tour.
+   Les motifs couvrent les runners courants ; ajoute les tiens en tête si ta
+   suite imprime autre chose — l'ordre compte, le premier qui matche gagne. */
 const VERDICTS = [
-  {re: /(\d+)\s*\/\s*(\d+)\s*(?:tests?|réussis?)/i,      pick: m => ({label: m[1]+'/'+m[2]+' tests', ok: m[1] === m[2]})},
-  {re: /Passed!.*?Passed:\s*(\d+).*?Failed:\s*(\d+)/is,  pick: m => ({label: m[1]+' ok, '+m[2]+' ko', ok: m[2] === '0'})},
+  // .NET / vstest — ⚠ l'ordre réel est « Failed: N, Passed: N », pas l'inverse :
+  // le motif d'origine cherchait « Passed: » puis « Failed: » et ne matchait
+  // donc JAMAIS une suite verte. Le KPI retombait alors sur le nombre
+  // d'avertissements du build, ce qui n'est pas du tout la même information.
+  {re: /Passed!\s*-?\s*Failed:\s*(\d+),\s*Passed:\s*(\d+)/i, pick: m => ({label: m[2]+' ok, '+m[1]+' ko', ok: m[1] === '0'})},
+  {re: /Failed!\s*-?\s*Failed:\s*(\d+),\s*Passed:\s*(\d+)/i, pick: m => ({label: m[2]+' ok, '+m[1]+' ko', ok: false})},
   {re: /Failed!\s*-?\s*Failed:\s*(\d+)/i,                pick: m => ({label: m[1]+' tests en échec', ok: false})},
-  {re: /(\d+)\s+avertissement/i,                         pick: m => ({label: m[1]+' avertissement(s)', ok: m[1] === '0'})},
   {re: /\berror\s+(CS\d+|CA\d+|MSB\d+)/i,                pick: m => ({label: 'erreur '+m[1], ok: false})},
+  // jest / vitest : « Tests: 3 failed, 45 passed, 48 total »
+  {re: /Tests?:\s*(?:(\d+)\s+failed,\s*)?(\d+)\s+passed,\s*(\d+)\s+total/i,
+   pick: m => ({label: m[2]+'/'+m[3]+' tests', ok: !m[1] || m[1] === '0'})},
+  // pytest : « 45 passed, 2 failed in 3.2s » (ordre libre)
+  {re: /(\d+)\s+passed(?:,\s*(\d+)\s+failed)?/i,         pick: m => ({label: m[1]+' ok'+(m[2]?', '+m[2]+' ko':''), ok: !m[2] || m[2] === '0'})},
+  {re: /(\d+)\s+failed,\s*(\d+)\s+passed/i,              pick: m => ({label: m[2]+' ok, '+m[1]+' ko', ok: m[1] === '0'})},
+  // go test / cargo : un FAIL suffit, sinon ok
+  {re: /^(FAIL|--- FAIL)\b/im,                           pick: () => ({label: 'go/cargo : FAIL', ok: false})},
+  {re: /test result:\s*(ok|FAILED)\.\s*(\d+)\s+passed;\s*(\d+)\s+failed/i,
+   pick: m => ({label: m[2]+' ok, '+m[3]+' ko', ok: m[1].toLowerCase() === 'ok'})},
+  // maven / gradle : « Tests run: 48, Failures: 0, Errors: 0 »
+  {re: /Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/i,
+   pick: m => ({label: m[1]+' tests, '+(+m[2]+ +m[3])+' ko', ok: m[2] === '0' && m[3] === '0'})},
+  // générique, en dernier : « 12/12 tests »
+  {re: /(\d+)\s*\/\s*(\d+)\s*(?:tests?|réussis?)/i,      pick: m => ({label: m[1]+'/'+m[2]+' tests', ok: m[1] === m[2]})},
+  {re: /(\d+)\s+(?:avertissement|warning)/i,             pick: m => ({label: m[1]+' avertissement(s)', ok: m[1] === '0'})},
 ];
 function sniffVerdict(text){
   if (!text || text.length > 200000) return null;
@@ -728,6 +816,7 @@ function render(){
   const todo  = parseTodo(S.todo);
   const L     = readLive(S.live);
   const LL    = parseLoopLog(S.loop);
+  const SIG   = loopSignals(LL.rows);
   const done  = S.status.trim().toUpperCase().startsWith('COMPLETE');
 
   const spent    = turns.reduce((s,t) => s + t.cost, 0) + ((L.result && L.result.total_cost_usd) || 0);
@@ -769,7 +858,17 @@ function render(){
   /* --- bandeaux : uniquement ce qui demande une action ------------------- */
   const B = [];
   if (!S.ok) B.push(['err', 'Fichiers injoignables. Vérifie que <code>http.server</code> tourne depuis le dossier <code>harness/</code> et que le tunnel SSH est ouvert.']);
+  // Les garde-fous désactivés passent AVANT tout le reste, coût compris : une
+  // campagne peut se dérouler « parfaitement » avec l'anti-triche inerte, et
+  // c'est précisément ce que personne ne remarque.
+  for (const g of SIG.guards) B.push([g.k, '<b>Garde-fou inactif.</b> ' + g.t]);
   if (spent >= CONFIG.budgetAlert) B.push(['err', `Budget : ${spent.toFixed(2)} $ cumulés, seuil à ${CONFIG.budgetAlert} $.`]);
+  if (SIG.suite === false)
+    B.push(['err', `Suite de tests <b>ROUGE</b> après le dernier tour (vérifiée par la boucle à ${esc(SIG.suiteAt||'')}). Le tour suivant doit la réparer avant toute nouvelle tâche ; au deuxième échec d'affilée la campagne s'arrête.`]);
+  if (SIG.rescues)
+    B.push(['warn', `${SIG.rescues} commit(s) de <b>sauvetage</b> : la boucle a commité elle-même le travail d'un tour coupé. Les tests étaient verts, mais <b>personne n'a relu la tâche</b> — la case peut être cochée à tort. La dette est inscrite dans <code>BUGS.md</code>.`]);
+  if (SIG.redLeft)
+    B.push(['warn', `Chantier laissé <b>rouge</b> et non commité (${SIG.redLeft}/2). Le tour suivant tentera de le reprendre.`]);
   if (L.rateLimit) B.push(['warn', `Limite de débit API atteinte ${L.rateLimit} fois pendant ce tour.`]);
   if (L.apiErr) B.push(['err', 'Erreur API rapportée par le tour : <code>' + esc(L.apiErr) + '</code>']);
   // Panne dure : le CLI meurt sans écrire sa ligne `result`, le flux s'arrête
@@ -837,8 +936,13 @@ function render(){
     rev.push(`<div class="ev"><span class="g">✎</span><span class="d"><b>${esc(n.sha||'commit')}</b> ${esc(n.note.slice(0,150))}</span><span class="r">T${n.turn}</span></div>`);
   for (const d of bugs.found)
     rev.push(`<div class="ev rl"><span class="g">!</span><span class="d">${esc(d.slice(0,220))}</span><span class="r">défaut</span></div>`);
-  for (const t of bugs.todo)
-    rev.push(`<div class="ev sys"><span class="g">☐</span><span class="d">${esc(t.slice(0,180))}</span><span class="r">humain</span></div>`);
+  for (const t of bugs.todo){
+    // La dette de relecture d'un sauvetage est écrite par la BOUCLE elle-même,
+    // pas par un humain qui planifie : c'est du travail commité que personne
+    // n'a relu. Elle ne doit pas se noyer dans le reste-à-faire.
+    const resc = /sauvetage/i.test(t);
+    rev.push(`<div class="ev ${resc ? 'rl' : 'sys'}"><span class="g">${resc ? '⚑' : '☐'}</span><span class="d">${esc(t.slice(0,200))}</span><span class="r">${resc ? 'sauvetage' : 'humain'}</span></div>`);
+  }
   $('review').innerHTML = rev.join('') || '<p class="pmeta" style="padding:9px 12px">Rien à relire.</p>';
   $('review-meta').textContent =
     `${noTest.length} sans test · ${bugs.found.length} défaut(s) · ${bugs.todo.length} à faire`;
@@ -855,9 +959,29 @@ function render(){
   if (lAtBottom) lbox.scrollTop = lbox.scrollHeight;
   $('loop-meta').textContent = LL.rows.length ? `${LL.rows.length} ligne(s) · ${LL.session}` : '—';
 
-  /* --- verdict build / tests -------------------------------------------- */
-  $('k-verdict').textContent = L.verdict ? L.verdict.label : '—';
-  $('w-verdict').className = 'kpi' + (L.verdict ? (L.verdict.ok ? '' : ' bad') : '');
+  /* --- verdict build / tests ---------------------------------------------
+     Deux sources, et l'ordre compte. `loop.log` fait FOI : c'est la suite que
+     la BOUCLE a rejouée après le tour, sur l'arbre réel. Le sniffeur du flux ne
+     sert que pendant le tour, pour ne pas rester aveugle vingt minutes — il lit
+     ce que l'agent AFFICHE, ce qui n'est pas la même chose que ce qui est vrai.
+  --------------------------------------------------------------------- */
+  let vLabel = '—', vBad = false;
+  if (SIG.suite !== null){
+    vLabel = SIG.suite ? 'verte' + (SIG.tests ? ' · ' + SIG.tests : '') : 'ROUGE';
+    vBad = !SIG.suite;
+  } else if (L.verdict){
+    vLabel = L.verdict.label + ' ?';        // « ? » = lu dans le flux, pas vérifié
+    vBad = !L.verdict.ok;
+  }
+  $('k-verdict').textContent = vLabel;
+  $('w-verdict').className = 'kpi' + (vBad ? ' bad' : '');
+
+  /* --- garde-fous : un compteur, pour que « tout va bien » se voie aussi -- */
+  $('k-guards').textContent = SIG.guards.length ? String(SIG.guards.length) : 'ok';
+  $('w-guards').className   = 'kpi' + (SIG.guards.some(g => g.k === 'err') ? ' bad'
+                                     : SIG.guards.length ? ' warn' : '');
+  $('k-retry').textContent  = (SIG.resumes || SIG.retries)
+    ? `${SIG.resumes}/${SIG.retries}` : '—';
 
   /* --- TIMELINE DE FLUX --------------------------------------------------
      Une étape = un appel d'outil, fusionné avec son résultat (même tool_use_id).

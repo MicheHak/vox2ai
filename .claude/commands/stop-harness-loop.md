@@ -2,23 +2,26 @@
 description: Arrête proprement la boucle du harness en cours (processus + verrou), en ne perdant au pire que le tour en cours
 ---
 
-Tu arrêtes la boucle du harness qui tourne. Le travail déjà commité est acquis ; seul le tour en cours peut être perdu, et le prompt du harness sait reprendre un chantier coupé.
+Tu arrêtes la boucle autonome du harness. Au pire, le tour en cours est perdu — jamais un tour déjà commité.
 
-## 1. Identifier ce qui tourne
+## 1. Constater
 
-- Pas de `harness/.lock` : a priori rien ne tourne. Vérifie quand même les processus (ci-dessous) ; si rien, dis-le et arrête-toi.
-- Processus à chercher (PowerShell `Get-CimInstance Win32_Process`, en lisant TOUJOURS `CommandLine`) : le `bash` qui exécute `loop.sh`, et son agent `claude -p … --dangerously-skip-permissions`. **Ne touche JAMAIS** à la session Claude interactive de l'utilisateur ni au pont MCP de VoxLocal (`--mcp-stdio`, §2.5 du dépôt) — la ligne de commande discrimine, pas le nom.
-- Si la boucle avait été lancée par `/start-harness-loop` dans CETTE session : préfère `TaskStop` sur la tâche d'arrière-plan, puis passe au §3.
-- `.lock` présent mais aucun processus : verrou orphelin — passe directement au §3.
+- `harness/.lock` : présent ou non. Absent + aucun processus = rien à arrêter, dis-le et propose `/harness-status`.
+- Processus à chercher, en lisant TOUJOURS la **ligne de commande** et jamais le seul nom du binaire : le `bash` qui exécute `loop.sh`, et son agent `claude -p … --dangerously-skip-permissions`. **Ne touche JAMAIS** à la session Claude interactive de l'utilisateur ni à un éventuel pont MCP : seule la ligne de commande les discrimine.
+- Annonce ce que tu as trouvé et demande confirmation avant de tuer quoi que ce soit.
 
-## 2. Avertir, confirmer, tuer
+## 2. Arrêter
 
-Avant d'agir, rappelle (AskUserQuestion) : tuer en plein tour abandonne le travail non commité du tour en cours (récupérable — le prochain tour applique la procédure « chantier ouvert » : terminer si les tests passent, sinon `git checkout -- .`) ; l'alternative douce est d'attendre la fin du tour (jusqu'à 30 min).
+- Tuer d'abord le `loop.sh` (il ne lancera pas de tour suivant), puis l'agent `claude -p` s'il tourne encore.
+- Lever le verrou : `rmdir harness/.lock` (le `trap` du script le fait de lui-même sur un arrêt propre — vérifier après coup, et le lever à la main s'il reste).
 
-Après confirmation : `taskkill /PID <pid du bash de loop.sh> /T /F` — le `/T` emporte tout l'arbre (`timeout`, `claude`, `node`).
+## 3. Récupérer le travail du tour interrompu
 
-## 3. Nettoyer et rendre compte
+`git status --porcelain` : si l'arbre est sale, le tour a été coupé avant son commit. Deux voies :
 
-- `rmdir harness/.lock` (le trap de `loop.sh` ne joue pas sur un kill brutal).
-- `git status --porcelain` : s'il reste un chantier ouvert, dis-le — ne le résous PAS toi-même, le prochain tour de la boucle tranchera.
-- Bilan : dernières lignes de `PROGRESS.md`, dernier log, commits produits. Rappelle que `/start-harness-loop` reprendra exactement où la campagne s'est arrêtée, et que VoxLocal est probablement arrêté (le relancer s'il faut dicter : `bin/Release/net8.0-windows/win-x64/VoxLocal.exe`).
+- `./harness/loop.sh --rescue` : joue les tests et commite le travail SI et seulement s'ils sont verts, sans consommer de quota. C'est la voie normale.
+- Tests rouges : ne rien commiter. Laisser tel quel — le premier tour de la prochaine session sait reprendre un chantier ouvert (étape 0 de `prompt.md`) — ou `git checkout -- .` pour repartir propre, au choix de l'utilisateur.
+
+## 4. Bilan
+
+Dernières lignes de `harness/PROGRESS.md` et de `harness/logs/loop.log`, commits produits pendant la session. Rappelle que `/start-harness-loop` reprendra exactement où la campagne s'est arrêtée, et mentionne `FINISH_HINT` de `project.sh` s'il est renseigné (ce qu'il reste à relancer à la main).
