@@ -116,10 +116,7 @@ public partial class BadgeWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        long ex = Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE).ToInt64();
-        Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE,
-            new IntPtr(ex | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW));
+        Win32.MakeNoActivateToolWindow(new WindowInteropHelper(this).Handle);
     }
 
     /// <summary>Réapplique opacité, taille de texte et visibilité (§9.4) — appelé par la fenêtre de paramètres.</summary>

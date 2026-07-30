@@ -374,8 +374,25 @@
       mouvement réduit ⇒ `Actual: 220` au lieu de 0,97 (l'inversion O1 exacte), 2
       autres verts, puis reverté. Lot J : spec (Annexe D 150) fondue dans J3 → J1
       code seul, aucune amende spec, aucun numéro consommé. Reste du lot J : J2, J3.)
-- [ ] J2 — `Win32.MakeNoActivateToolWindow(hwnd)` remplace les 3
+- [x] J2 — `Win32.MakeNoActivateToolWindow(hwnd)` remplace les 3
       `OnSourceInitialized` identiques ; `SetWindowActivatable` ne bouge pas.
+      (O3 : les trois `OnSourceInitialized` identiques — `BadgeWindow:116-123`,
+      `NoteBubbleWindow:238-245`, `PowerHudWindow:91-98` — posaient à la main
+      `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (l'invariant §7.2 le plus non
+      négociable, en triple). Nouveau point UNIQUE `internal static
+      Win32.MakeNoActivateToolWindow(IntPtr hwnd)` (région Badge §7.2 de
+      Native/Win32.cs) au corps byte-identique aux trois (OR des deux flags ;
+      PAS de garde zéro ajoutée — le handle est toujours valide en
+      OnSourceInitialized, fidélité aux originaux) ; les trois méthodes se
+      réduisent à `Win32.MakeNoActivateToolWindow(new
+      WindowInteropHelper(this).Handle)`. `SetWindowActivatable` (dérogation
+      locale de la bulle, §7.9.3) NON touchée. ModelDownloadWindow/SettingsWindow
+      (chemin backdrop, pas ce style) hors périmètre. 1 test
+      `NoActivateToolWindowTests` (collection WPF, STA, `EnsureHandle`) : témoin
+      « avant » = aucun des deux bits, « après » = les deux posés. Discrimination
+      PROUVÉE : corps neutralisé ⇒ rouge (Expected 134217728 = WS_EX_NOACTIVATE,
+      Actual 0), reverté. Spec (Annexe D 150) fondue dans J3 → code seul, aucune
+      amende spec, aucun numéro consommé. Reste du lot J : J3.)
 - [ ] J3 — `Models/SettingsBounds.cs` : uniquement les doublons du §2-O3
       (jamais les divergences voulues : opacité badge, `MaxCharacters`,
       `MaxEntries`) ; H2 : miroir `StartWithWindows` commenté/retiré,

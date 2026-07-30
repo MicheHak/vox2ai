@@ -140,6 +140,20 @@ internal static class Win32
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     internal static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
+    /// <summary>§7.2, §2-O3 : rend une surface flottante « outil non activable » — elle ne
+    /// vole jamais le focus (WS_EX_NOACTIVATE) et reste hors d'Alt+Tab et de la barre des
+    /// tâches (WS_EX_TOOLWINDOW). Point UNIQUE des trois `OnSourceInitialized` autrefois
+    /// identiques (badge, bulle, HUD de puissance) : l'invariant le plus non négociable du
+    /// produit mérite une seule source greppable. La dérogation `SetWindowActivatable` de la
+    /// bulle (bascule ponctuelle de WS_EX_NOACTIVATE le temps d'une édition, §7.9.3) reste,
+    /// elle, locale.</summary>
+    internal static void MakeNoActivateToolWindow(IntPtr hwnd)
+    {
+        long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE,
+            new IntPtr(ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));
+    }
+
     // ─── Fenêtre cible de l'injection (§8.6) ─────────────────────────────────
 
     [DllImport("user32.dll")]
