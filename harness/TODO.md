@@ -144,7 +144,14 @@
 
 ## Lot E — la frontière des prompts (S1)
 
-- [ ] E1 — Spec : §7.12.2, §7.15.3 + entrée Annexe D.
+- [x] E1 — Spec : §7.12.2, §7.15.3 + entrée Annexe D.
+      (Deux encadrés « Correction v1.7 (audit 29/07, S1) » : au §7.12.2 — le délimiteur
+      était FIXE (`<texte>…</texte>`), un `</texte>` dans la donnée refermait le bloc ;
+      correctif = délimiteur à marqueur aléatoire par appel (nonce 4-8 hex), PAS de nettoyage
+      des chevrons du texte (le modèle retouche le texte reçu), extraction en fonctions pures
+      `BuildRewriteMessage`. Au §7.15.3 — même faille sur le `<texte>` du correcteur, part à
+      CHAQUE dictée ; nonce sur le texte, terme reste `SanitizeTerm`. **Annexe D 147** (§6
+      disait 145, faux — 143/144/145/146 pris). Spec seulement — le code = E2/E3.)
 - [ ] E2 — Délimiteurs à nonce pour `{text}`/`{instruction}` (retouche,
       question, correction) ; construction extraite en fonctions pures
       (`BuildRewriteMessage`, `BuildCorrectorMessage` adapté) ; tests avec un
