@@ -16,7 +16,8 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 | `BUGS.md` | défauts hors tâche + reste-à-faire humain | l'agent |
 | `status.txt` | `IN_PROGRESS` ou `COMPLETE` (revendication, vérifiée par la boucle) | l'agent |
 | `prompt.md` | la consigne envoyée à chaque tour | personne |
-| `loop.sh` | le moteur (Git Bash) | personne |
+| `loop.sh` | le moteur (Git Bash) — **ne nomme aucun projet** | personne |
+| `project.sh` | tout ce que le moteur sait du projet hôte | personne |
 | `digest.py` | rend lisible le flux `stream-json` d'un tour | personne |
 | `logs/` | traces de chaque tour (hors git) : `turn-N.jsonl` brut **qui grossit en direct**, `turn-N.log` digest lisible, `turn-N.debug.log` couche API (retries, 529), `turns.tsv` une ligne par tentative | la boucle |
 
@@ -124,6 +125,46 @@ coupé étaient de la lecture ou de la recherche** (`Read×25`, `Grep×12`, cont
 6. **Ne compter les tests que si ça peut avoir changé** : `--list-tests` impose
    un build (~1 min). Un test ne disparaît que via `Tests/**` ou un `.csproj` ;
    un tour « spec seulement » comme A1 ne paie plus cette minute.
+
+## Porter ce harness sur un autre projet
+
+`loop.sh` et `digest.py` ne mentionnent aucun projet : on les copie **tels
+quels**. Tout le reste se réécrit.
+
+1. Copier `loop.sh` et `digest.py` dans `<projet>/harness/`.
+2. Écrire `harness/project.sh` (une quinzaine de lignes, modèle commenté dans
+   celui d'ici). Les deux réglages qui demandent du soin :
+   - `COLLECT_CMD` + `COLLECT_PATTERN` : une commande qui **liste** les tests et
+     un motif qui matche **exactement une ligne par test**. C'est le garde-fou
+     anti-triche le plus important et le plus facile à régler de travers —
+     vérifier le compte à la main avant de lancer (la boucle prévient s'il
+     tombe à 0, ce qui rend le garde-fou inerte) ;
+   - `STOP_APP` : mettre `true` s'il n'y a pas d'application à arrêter avant de
+     compiler. C'est la seule dépendance à PowerShell.
+   `BOM_REQUIRED_FILES` vide désactive proprement la garde BOM ; c'est un piège
+   propre à ce dépôt-ci.
+3. Écrire la campagne : `SPEC.md` (objectif gelé), `TODO.md` (tâches ordonnées),
+   `prompt.md` (la consigne), et les journaux vides.
+4. `./harness/loop.sh --check`.
+
+Éprouvé sans dépenser de quota : `AGENT_BIN` accepte un **faux agent** (un
+script qui émet un `stream-json` plausible et joue une action). C'est ainsi que
+les garde-fous 2, 3, 4, 5, le sauvetage, le plafond de coût et la reprise de
+session ont été vérifiés — y compris sur un projet synthétique sans .NET. À
+refaire après toute modification du moteur : c'est gratuit.
+
+Deux pièges de portage déjà payés :
+
+- **Les traces de la boucle ne doivent pas entrer dans le dépôt hôte.** Le
+  moteur écrit lui-même `harness/logs/.gitignore` (contenant `*`) et ne dépend
+  donc plus du `.gitignore` du projet. Sans ça, mesuré sur un projet vierge :
+  l'arbre paraît sale à chaque tour, un sauvetage se déclenche à tort et le
+  garde-fou « aucun commit » devient **inerte**. Corollaire : si des logs ont
+  déjà été commités une fois, `git rm -r --cached harness/logs` — un fichier
+  suivi ignore le `.gitignore`.
+- **Une alternance `|` passée par variable dans un motif de `case` ne
+  s'évalue pas.** D'où `TEST_PATHS_RE` (expression régulière) et non un glob :
+  la version glob rendait le comptage des tests muet au lieu de le déclencher.
 
 ## À la fin de la campagne
 

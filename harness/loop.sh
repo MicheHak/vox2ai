@@ -1,51 +1,54 @@
 #!/usr/bin/env bash
-# loop.sh — le moteur du harness, adapté à VoxLocal (audit du 29/07/2026).
-# L'agent propose, la boucle vérifie. Elle s'arrête avec un code parlant :
-#   2 fichier protégé réécrit (harness/SPEC.md ou docs/AUDIT-2026-07-29.md)
+# loop.sh — le moteur du harness : un agent traite UNE tâche par tour, la boucle
+# vérifie. Ce fichier ne connaît AUCUN projet — tout ce qui est spécifique vit
+# dans `harness/project.sh` (commandes de test, fichiers gelés, denylist…).
+# Pour porter le harness ailleurs : copier `loop.sh` + `digest.py` tels quels,
+# écrire un `project.sh`, puis la campagne (`prompt.md`, `SPEC.md`, `TODO.md`).
+#
+# Elle s'arrête avec un code parlant :
+#   2 fichier protégé réécrit (l'objectif gelé — cf. PROTECTED_FILES)
 #   3 tests supprimés · 4 tâches effacées · 5 plus aucun commit
-#   6 limite de tours · 7 l'agent plante en boucle · 8 BOM perdu (ps1/iss)
+#   6 limite de tours · 7 l'agent plante en boucle
+#   8 BOM UTF-8 perdu sur un fichier fragile (cf. BOM_REQUIRED_FILES)
 #   9 deux tours de suite laissent un chantier rouge non commité
 #  10 plafond de coût atteint (MAX_COST) — arrêt propre, rien de perdu
 # Usage (Git Bash, à la racine ou n'importe où) :
 #   ./harness/loop.sh [--check | --reset | --rescue]
 # Exemples : MODEL=opus ./harness/loop.sh    MAX_TURNS=10 ./harness/loop.sh
 #
-# Adaptations VoxLocal par rapport au modèle d'origine :
-#   - dotnet est HORS PATH sur cette machine → chemin complet ($LOCALAPPDATA).
-#   - chaque build exige l'arrêt de VoxLocal.exe (instance unique + verrous de
-#     fichiers) → TEST_CMD/COLLECT_CMD commencent par un Stop-Process.
-#     ⚠ Ne pas lancer la boucle pendant qu'on dicte. Relancer l'app à la fin.
-#   - harness/SPEC.md est gelée MAIS docs/SPEC.md du dépôt reste amendable :
-#     la règle n° 1 du dépôt (spec normative) EXIGE que chaque lot l'amende.
-#   - docs/AUDIT-2026-07-29.md est gelé aussi : c'est la référence des lots.
-#   - garde BOM : scripts/*.ps1 et installer/*.iss cassent sans BOM UTF-8
-#     (piège documenté du dépôt) — l'agent n'a pas à les toucher, on vérifie.
-#   - l'agent tourne en --dangerously-skip-permissions : la seule barrière
-#     réelle est le REFUS explicite (leçon §7.14.4 du dépôt lui-même) → les
-#     outils réseau/MCP sont refusés nommément (DISALLOWED, surchargeable).
+# L'agent tourne en --dangerously-skip-permissions : la seule barrière réelle
+# est le REFUS explicite (une allowlist ne fait que pré-approuver) → outils
+# réseau et serveurs MCP refusés nommément dans `DISALLOWED`.
 #
-# Durcissements tirés de la session 1 (29/07/2026, 3 tours dont 2 perdus) :
-#   1. Une erreur transitoire de l'API (529, 429, réseau) ne consomme PLUS un
-#      tour : le même tour est retenté, avec backoff exponentiel. Elle brûlait
-#      1/3 du budget, +1 sur `fails` ET +1 sur `stall` — triple peine pour un
-#      hoquet serveur de 3 secondes.
-#   2. AGENT_MAX_TURNS passe de 30 à 50 : 30 a coupé un tour de code JUSTE
-#      avant son `git commit` (tâche A2 faite, rien commité).
-#   3. Sauvetage : un arbre sale en fin de tour (ou au démarrage) n'est plus un
-#      simple avertissement — la boucle joue les tests et, s'ils sont verts,
-#      commite elle-même le travail orphelin dans SON propre commit. Rouges :
-#      arrêt en code 9, rien n'est commité.
-#   4. Traces : `--output-format stream-json` (chaque appel d'outil, le motif
-#      d'arrêt) + `--debug-file` (retries et erreurs d'API). En mode texte le
-#      log d'un tour coupé faisait 29 octets.
+# Ce que les campagnes ont appris — chaque point a coûté des tours perdus, ne
+# pas le défaire sans lire `harness/CLAUDE.md` :
+#   1. Une erreur transitoire de l'API (429/5xx, réseau) ne consomme PAS un
+#      tour : le même tour est rejoué avec backoff. Le motif de détection est
+#      volontairement ÉTROIT (un motif large matche les traces normales).
+#   2. Un agent coupé par son plafond d'outils est REPRIS (`--resume`, contexte
+#      intact), pas relancé de zéro : les 3/4 des appels d'un tour neuf partent
+#      en redécouverte du terrain.
+#   3. Sauvetage : un arbre sale, en fin de tour ou au démarrage, n'est jamais
+#      un simple avertissement — tests joués, verts ⇒ la boucle commite
+#      elle-même. Rouge ⇒ le tour suivant a le droit de reprendre le chantier
+#      (un tour coupé en pleine preuve de test laisse la suite rouge) ; seul un
+#      deuxième échec d'affilée arrête la campagne.
+#   4. Traces : `stream-json` (chaque appel d'outil, le motif d'arrêt, le coût)
+#      + `--debug-file`. En mode texte, le log d'un tour coupé faisait
+#      29 octets et ne disait pas que le travail était fait.
 
 set -uo pipefail   # pas de `set -e` : `[ faux ] && cmd` ferait sortir en silence
 cd "$(dirname "$0")/.." || exit 1
 H="harness"
 
-# ── CONFIG ── surchargeable :  MAX_TURNS=5 ./harness/loop.sh
-DOTNET="${DOTNET:-$LOCALAPPDATA/Microsoft/dotnet/dotnet.exe}"
-STOP_APP="powershell.exe -NoProfile -Command \"Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue\""
+# ── LE PROJET ── tout ce qui n'est pas générique vit dans project.sh : commandes
+# de test, fichiers gelés, application à arrêter, denylist. Ce fichier-ci ne
+# nomme aucun projet — c'est ce qui rend le harness copiable tel quel.
+# shellcheck source=harness/project.sh
+[ -f "$H/project.sh" ] || { echo "❌ $H/project.sh manquant : c'est lui qui décrit le projet hôte" >&2; exit 1; }
+. "$H/project.sh"
+
+# ── CONFIG DU MOTEUR ── surchargeable :  MAX_TURNS=5 ./harness/loop.sh
 MAX_TURNS="${MAX_TURNS:-40}"
 STALL_MAX="${STALL_MAX:-3}"          # tours SANS ÉCHEC et sans commit avant abandon
 FAIL_MAX="${FAIL_MAX:-2}"            # plantages non transitoires d'affilée avant abandon
@@ -68,13 +71,6 @@ AGENT_BIN="${AGENT_BIN:-claude}"
 AGENT_MAX_TURNS="${AGENT_MAX_TURNS:-80}"
 PYTHON="${PYTHON:-python}"           # sert au digest des traces ; repli si absent
 MODEL="${MODEL:-}"                   # vide = modèle par défaut du CLI ; ex. MODEL=opus
-TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --nologo -v q}"
-COLLECT_CMD="${COLLECT_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --list-tests --nologo}"
-# Motif d'une ligne = UN test : ancré sur l'indentation de 4 espaces de
-# --list-tests, sinon la ligne de build « VoxLocal.Tests -> …dll » et l'en-tête
-# « Série de tests… » comptent aussi (mesuré : 275 au lieu de 273) et un tour
-# sans rebuild ferait croire à des tests supprimés.
-COLLECT_PATTERN="${COLLECT_PATTERN:-^    VoxLocal\\.Tests\\.}"
 # Erreurs qui ne sont PAS la faute de l'agent : le tour est rejoué, pas compté.
 # Motif VOLONTAIREMENT étroit. Mesuré le 30/07 : avec `rate.?limit` dedans, la
 # détection matchait à TOUS les coups — chaque session émet un événement
@@ -84,18 +80,22 @@ COLLECT_PATTERN="${COLLECT_PATTERN:-^    VoxLocal\\.Tests\\.}"
 # la trace d'un tour RÉUSSI : grep -iE "$TRANSIENT_RE" harness/logs/*.jsonl
 # ne doit rien rendre.
 TRANSIENT_RE="${TRANSIENT_RE:-API Error: (429|5[0-9][0-9])|Overloaded|overloaded_error|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed}"
-# Refus nominal (la denylist est la barrière, pas l'allowlist — §7.14.4) :
-DISALLOWED="${DISALLOWED:-WebFetch WebSearch Artifact CronCreate CronList CronDelete Workflow SendMessage PushNotification RemoteTrigger ToolSearch mcp__voxlocal mcp__claude_ai_Linear mcp__claude_ai_Sentry mcp__claude_ai_higgsfield mcp__claude_ai_Gmail mcp__keyword-planner mcp__google-ads}"
-# Fichiers gelés (sha) et fichiers à BOM obligatoire :
-PROTECTED=("$H/SPEC.md" "docs/AUDIT-2026-07-29.md")
-BOM_FILES=("scripts/build.ps1" "scripts/build-velopack.ps1" "installer/VoxLocal.iss")
+
+# Les listes de project.sh sont des chaînes (surchargeables par l'environnement)
+# converties ici en tableaux — un chemin à espaces reste donc à éviter.
+# shellcheck disable=SC2206 — découpage sur les espaces voulu
+PROTECTED=(${PROTECTED_FILES})
+# shellcheck disable=SC2206
+BOM_FILES=(${BOM_REQUIRED_FILES})
 
 die() { echo "❌ $1" >&2; exit "${2:-1}"; }
 now() { date '+%H:%M:%S'; }
 
 tests_pass()  { bash -c "$TEST_CMD" >/dev/null 2>&1; }
 head_sha()    { git rev-parse HEAD 2>/dev/null || echo none; }
-prot_sha()    { sha256sum "${PROTECTED[@]}" | sha256sum | cut -d' ' -f1; }
+# Sans liste, `sha256sum` lirait stdin et la boucle se figerait : on rend une
+# empreinte constante, le garde-fou se désactive de lui-même.
+prot_sha()    { [ "${#PROTECTED[@]}" -eq 0 ] && { echo aucun; return; }; sha256sum "${PROTECTED[@]}" | sha256sum | cut -d' ' -f1; }
 todo_count()  { grep -cE '^[[:space:]]*-[[:space:]]*\[[ xX]\]' "$H/TODO.md" || true; }
 todo_done()   { grep -cE '^[[:space:]]*-[[:space:]]*\[[xX]\]' "$H/TODO.md" || true; }
 is_complete() { [ "$(tr -d '[:space:]' < "$H/status.txt" 2>/dev/null)" = "COMPLETE" ]; }
@@ -200,12 +200,13 @@ preflight() {
   done
   git rev-parse --git-dir >/dev/null 2>&1 || die "pas un dépôt git"
   command -v "$AGENT_BIN" >/dev/null      || die "agent introuvable : $AGENT_BIN"
-  [ -x "$DOTNET" ] || [ -f "$DOTNET" ]    || die "dotnet introuvable : $DOTNET"
+  # Vérifications propres au projet, s'il en déclare (project.sh).
+  if type project_preflight >/dev/null 2>&1; then project_preflight; fi
   [ -f "$H/digest.py" ]                   || die "harness/digest.py absent (lecteur de traces)"
   command -v "$PYTHON" >/dev/null || echo "⚠ $PYTHON introuvable — traces gardées brutes (.jsonl), digest indisponible"
   local f; for f in "${PROTECTED[@]}"; do [ -f "$f" ] || die "fichier protégé absent : $f"; done
   check_boms
-  test_count >/dev/null                   || die "tests injouables : « $COLLECT_CMD » (VoxLocal encore lancé ? build cassé ?)"
+  test_count >/dev/null                   || die "tests injouables : « $COLLECT_CMD » (application encore lancée ? build cassé ?)"
   echo "✔ préflight ok"
 }
 
@@ -231,6 +232,12 @@ if [ -n "$MODEL" ]; then MODEL_ARG=(--model "$MODEL"); fi
 mkdir "$H/.lock" 2>/dev/null || die "boucle déjà en cours (sinon : rmdir $H/.lock)"
 trap 'rmdir "$H/.lock" 2>/dev/null' EXIT INT TERM
 mkdir -p "$H/logs"
+# Les traces de la boucle ne doivent JAMAIS entrer dans le dépôt hôte, et ce
+# sans dépendre de son .gitignore : mesuré sur un projet vierge, leur présence
+# rendait l'arbre sale à chaque tour — sauvetage déclenché à tort, et surtout
+# garde-fou « aucun commit » RENDU INERTE puisque chaque tour semblait produire
+# quelque chose. Un dossier qui s'ignore lui-même règle la question partout.
+printf '*\n' > "$H/logs/.gitignore"
 # Le compteur de tours repart à 1 à chaque session : sans horodatage, la
 # session suivante écraserait les traces de la précédente — or ce sont des
 # pièces à conviction (c'est `turn-1.log` du 29/07 qui a servi à régler la
@@ -254,7 +261,7 @@ fi
 PROT="$(prot_sha)"; TESTS="$(test_count)"; TODOS="$(todo_count)"; DONE0="$(todo_done)"
 START_SHA="$(head_sha)"
 stall=0; fails=0; turn=0; dirty_red=0; SPENT="0.00"
-echo "▶ harness VoxLocal — $(pwd) — $TODOS tâche(s) dont $DONE0 cochée(s), $TESTS test(s)"
+echo "▶ harness $PROJECT_NAME — $(pwd) — $TODOS tâche(s) dont $DONE0 cochée(s), $TESTS test(s)"
 echo "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS tours · $MAX_TURNS tour(s) max"
 
 # Un compte à 0 rend le garde-fou « tests supprimés » inerte : il faut le dire.
@@ -387,7 +394,7 @@ CONT
   if [ "$(head_sha)" = "$before" ] && ! dirty; then
     echo "ℹ aucun fichier touché, aucun commit — contrôles lourds sautés"
   else
-    [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (harness/SPEC.md ou docs/AUDIT-2026-07-29.md) → git checkout -- <fichier>" 2
+    [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (${PROTECTED[*]}) → git checkout -- <fichier>" 2
     check_boms
 
     # `--list-tests` impose un build complet (~1 min). Un test ne peut
@@ -395,14 +402,14 @@ CONT
     # ailleurs, le compte est inchangé par construction. Un tour « spec
     # seulement » (comme A1) ne paie donc plus cette minute.
     touched="$(git diff --name-only "$before" HEAD 2>/dev/null; git status --porcelain | cut -c4-)"
-    case "$touched" in
-      *Tests/*|*.csproj*)
-        if n="$(test_count)"; then
-          [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
-          TESTS="$n"
-        fi ;;
-      *) echo "ℹ ni Tests/ ni .csproj touchés — comptage des tests inutile" ;;
-    esac
+    if printf '%s\n' "$touched" | grep -qE "$TEST_PATHS_RE"; then
+      if n="$(test_count)"; then
+        [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
+        TESTS="$n"
+      fi
+    else
+      echo "ℹ aucun chemin de test touché ($TEST_PATHS_RE) — comptage des tests inutile"
+    fi
 
     n="$(todo_count)"
     [ "$n" -lt "$TODOS" ] && die "des tâches ont disparu de TODO.md ($TODOS → $n) — une tâche se coche" 4
@@ -452,7 +459,7 @@ CONT
   fi
 
   if is_complete; then
-    tests_pass && { echo "✔ COMPLETE vérifié par le harness en $turn tour(s)"; echo "ℹ Pense à relancer VoxLocal : bin/Release/net8.0-windows/win-x64/VoxLocal.exe"; exit 0; }
+    tests_pass && { echo "✔ COMPLETE vérifié par le harness en $turn tour(s)"; [ -n "${FINISH_HINT:-}" ] && echo "ℹ $FINISH_HINT"; exit 0; }
     echo "⚠ COMPLETE revendiqué mais les tests échouent → refusé, on continue"
     echo IN_PROGRESS > "$H/status.txt"
   fi

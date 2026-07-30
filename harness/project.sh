@@ -1,0 +1,70 @@
+# project.sh — TOUT ce que le harness sait du projet hôte. Sourcé par loop.sh.
+#
+# `loop.sh` et `digest.py` ne mentionnent aucun projet : pour porter le harness
+# ailleurs, on les copie tels quels et on réécrit CE fichier (une quinzaine de
+# lignes) plus `prompt.md`, `SPEC.md` et `TODO.md` — qui sont la campagne, pas
+# le moteur.
+#
+# Chaque réglage reste surchargeable à la volée :
+#   TEST_CMD="npm test" ./harness/loop.sh
+#
+# ── Valeurs pour VoxLocal (C# 12 / .NET 8 / WPF, Windows, Git Bash) ──
+
+# Nom affiché dans la bannière de démarrage.
+PROJECT_NAME="${PROJECT_NAME:-VoxLocal}"
+
+# Commande à jouer AVANT toute compilation. Ici l'app est en instance unique et
+# verrouille ses propres DLL : un build échoue tant qu'elle tourne. Sur un
+# projet sans application à arrêter — ou hors Windows — mettre `true`.
+STOP_APP="${STOP_APP:-powershell.exe -NoProfile -Command \"Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue\"}"
+
+# Le SDK .NET est en installation utilisateur, hors PATH, sur cette machine.
+DOTNET="${DOTNET:-$LOCALAPPDATA/Microsoft/dotnet/dotnet.exe}"
+
+# Jouer la suite de tests : code de sortie 0 = tout vert. C'est ce qui autorise
+# un sauvetage et ce qui vérifie une revendication de fin de campagne.
+TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --nologo -v q}"
+
+# LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
+# jamais » (la triche la plus fréquente d'un agent : supprimer un test gênant).
+COLLECT_CMD="${COLLECT_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --list-tests --nologo}"
+
+# Une ligne de la sortie ci-dessus = UN test. Le réglage le plus délicat d'un
+# portage : ancré ici sur l'indentation de 4 espaces de `--list-tests`, sans
+# quoi la ligne de build « VoxLocal.Tests -> …dll » et l'en-tête « Série de
+# tests… » comptent aussi (mesuré : 275 au lieu de 273) — et un tour sans
+# rebuild ferait croire à des tests supprimés. Vérifier le compte à la main
+# avant de lancer une campagne : la boucle prévient si elle en trouve 0.
+COLLECT_PATTERN="${COLLECT_PATTERN:-^    VoxLocal\\.Tests\\.}"
+
+# Chemins dont un changement rend le comptage des tests possiblement caduc :
+# ailleurs, un test ne peut pas disparaître, donc on économise un build entier.
+# EXPRESSION RÉGULIÈRE (ERE), pas un glob : une alternance `|` passée par
+# variable dans un motif de `case` ne s'évalue PAS — vérifié, ça rendait le
+# garde-fou muet au lieu de le déclencher.
+TEST_PATHS_RE="${TEST_PATHS_RE:-(^|/)Tests/|\\.csproj$}"
+
+# L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
+# l'ensemble est pris au démarrage et comparé après chaque tour.
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/AUDIT-2026-07-29.md}"
+
+# Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
+# PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui
+# `build.ps1` et l'installeur Inno cassent. Laisser VIDE sur un projet qui n'a
+# pas ce problème — le garde-fou se désactive alors de lui-même.
+BOM_REQUIRED_FILES="${BOM_REQUIRED_FILES:-scripts/build.ps1 scripts/build-velopack.ps1 installer/VoxLocal.iss}"
+
+# Rappel affiché quand la campagne se termine (l'app a été tuée à chaque tour).
+FINISH_HINT="${FINISH_HINT:-Pense à relancer VoxLocal : bin/Release/net8.0-windows/win-x64/VoxLocal.exe}"
+
+# Vérifications de préflight propres au projet — appelée par loop.sh si elle
+# existe. Utiliser `die "message"` pour refuser le démarrage. Facultative : la
+# supprimer sur un projet dont les outils sont dans le PATH.
+project_preflight() {
+  [ -x "$DOTNET" ] || [ -f "$DOTNET" ] || die "dotnet introuvable : $DOTNET"
+}
+
+# Refus nominal des outils : avec --dangerously-skip-permissions, la denylist
+# est la SEULE barrière (leçon §7.14.4 du dépôt : une allowlist ne fait que
+# pré-approuver, elle n'interdit rien). Réseau et serveurs MCP refusés.
+DISALLOWED="${DISALLOWED:-WebFetch WebSearch Artifact CronCreate CronList CronDelete Workflow SendMessage PushNotification RemoteTrigger ToolSearch mcp__voxlocal mcp__claude_ai_Linear mcp__claude_ai_Sentry mcp__claude_ai_higgsfield mcp__claude_ai_Gmail mcp__keyword-planner mcp__google-ads}"
