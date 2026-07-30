@@ -91,7 +91,7 @@ public sealed class SpeechEngine : IDisposable
         {
             // §13 : un échec de migration ne doit pas empêcher l'app de démarrer ;
             // au pire, le modèle sera retéléchargé au nouvel emplacement.
-            log?.Warn($"Migration du modèle impossible : {ex.Message}");
+            log?.Warn("Migration du modèle impossible", ex);
         }
     }
 
@@ -238,7 +238,13 @@ public sealed class SpeechEngine : IDisposable
         }
         catch (Exception ex)
         {
-            LoadFailureMessage = $"Échec du chargement du modèle : {ex.Message}";
+            // §13 (audit 29/07, S3) : libellé français FIXE à l'écran. Cette surface
+            // manquait à l'énumération du constat, qui n'en listait que six — elle
+            // s'affiche pourtant en notification (App: échec de chargement, échec de
+            // TryStart) et dans le rapport de `--transcribe`. Le détail part au journal
+            // ci-dessous, filtré par S2 (§10.3) : un `ex.Message` d'IO expose un chemin
+            // complet, celui d'une dépendance native expose une trace de bibliothèque.
+            LoadFailureMessage = "Échec du chargement du modèle de transcription.";
             _log.Error("Échec du chargement du modèle", ex);
             LoadCompleted?.Invoke(false);
             return false;

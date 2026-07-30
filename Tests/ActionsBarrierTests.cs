@@ -16,6 +16,8 @@ namespace VoxLocal.Tests;
 
 public class ActionsBarrierTests
 {
+    private static readonly string[] OutilVoxlocal = ["mcp__voxlocal__ask_user"];
+
     /// <summary>Le relevé réel de cette machine (§7.14.3), voxlocal exclu comme le fait
     /// <c>ListServersAsync</c>.</summary>
     private static readonly string[] Releve =
@@ -35,7 +37,7 @@ public class ActionsBarrierTests
         int a = args.IndexOf("--allowedTools");
         int d = args.IndexOf("--disallowedTools");
         Assert.True(a >= 0 && d > a, "les deux listes doivent être présentes, dans cet ordre");
-        return (args[(a + 1)..d], args[(d + 1)..].TakeWhile(x => !x.StartsWith("--")).ToList());
+        return (args[(a + 1)..d], args[(d + 1)..].TakeWhile(x => !x.StartsWith("--", StringComparison.Ordinal)).ToList());
     }
 
     // ─── Annexe D 93 : la découverte refusait sa propre cible ────────────────
@@ -224,7 +226,7 @@ public class ActionsBarrierTests
 
         // Même passé de force, il n'entre dans aucune allowlist.
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("p", new[] { "mcp__voxlocal__ask_user" }, 120), Releve);
+            new AgentCall("p", OutilVoxlocal, 120), Releve);
         Assert.DoesNotContain("mcp__voxlocal__ask_user", Listes(plan).Autorises);
     }
 

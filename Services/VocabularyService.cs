@@ -30,7 +30,15 @@ public static class VocabularyService
                     to.Length > 0 && char.IsLower(to[0]))
                     return char.ToUpperInvariant(to[0]) + to[1..];
                 return to;
-            }, RegexOptions.IgnoreCase);
+                // `CultureInvariant` est INDISPENSABLE à côté d'`IgnoreCase` : sans lui
+                // l'APPARIEMENT suit la culture courante, et sous une locale turque (tr,
+                // az) « I » et « i » ne s'apparient pas — le turc a « ı » sans point et
+                // « İ » pointé. Une règle « ix → … » ne verrait donc pas « Ix ». Aucun
+                // analyseur ne le signale (il n'existe pas de règle CA sur
+                // `Regex.IgnoreCase`) ; c'est le pendant, côté appariement, du CA1304
+                // déjà traité ci-dessus côté casse de SORTIE. Même argument : §9.6 dit
+                // le remplacement DÉTERMINISTE, il ne peut pas dépendre de la machine.
+            }, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
         replacements = count;
         return text;

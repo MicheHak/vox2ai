@@ -18,6 +18,8 @@ namespace VoxLocal.Tests;
 
 public class ActionOutcomeTests
 {
+    private static readonly string[] ChampState = ["state"];
+
     private const string Outil = "mcp__claude_ai_Linear__save_issue";
 
     /// <summary>Un service jetable : <c>VerifyOutcome</c> ne touche que <c>_log</c>
@@ -96,7 +98,7 @@ public class ActionOutcomeTests
             """{"title":"a","state":"open"}""",
             """{"title":"a","state":"closed"}""");
 
-        Assert.Equal(new[] { "state" }, champs);
+        Assert.Equal(ChampState, champs);
         // §13 : le NOM du champ, jamais son contenu (« open »/« closed » sont de la donnée).
         var joint = string.Join(",", champs);
         Assert.DoesNotContain("open", joint);

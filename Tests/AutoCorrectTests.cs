@@ -20,6 +20,9 @@ namespace VoxLocal.Tests;
 
 public class AutoCorrectTests
 {
+    private static readonly string[] LinearEtSentry = ["Linear", "Sentry"];
+    private static readonly string[] UnSeulTerme = ["Parakeet"];
+
     /// <summary>Mêmes options que SettingsService : le camelCase fait partie du contrat
     /// de compatibilité du fichier.</summary>
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -221,7 +224,7 @@ public class AutoCorrectTests
         foreach (var (id, _) in AiSettings.AvailableModels)
         {
             bool moderne = AiRewriteService.SupportsEffort(id);
-            Assert.Equal(!id.StartsWith("claude-haiku-4-5"), moderne);
+            Assert.Equal(!id.StartsWith("claude-haiku-4-5", StringComparison.Ordinal), moderne);
         }
 
         // Liste NOIRE et non blanche : un modèle inconnu est présumé moderne, ce qui vaut
@@ -268,7 +271,7 @@ public class AutoCorrectTests
         // Doublons de casse : une seule entrée (le fuzzy est déjà insensible à la casse).
         var doublons = Settings.CreateDefault();
         doublons.Vocabulary.TechnicalTerms = new List<string> { "Linear", "linear", "LINEAR", "Sentry" };
-        Assert.Equal(new[] { "Linear", "Sentry" }, AiRewriteService.CollectVocabularyTerms(doublons));
+        Assert.Equal(LinearEtSentry, AiRewriteService.CollectVocabularyTerms(doublons));
     }
 
     /// <summary>Un terme est un MOT, pas du balisage. Sans nettoyage, un terme nommé
@@ -305,7 +308,7 @@ public class AutoCorrectTests
     {
         // §7.12.2, Annexe D 147 : les balises portent un nonce tiré par appel — ici fixe
         // pour rendre le test déterministe.
-        var avec = AiRewriteService.BuildCorrectorMessage("le texte dicté", new[] { "Parakeet" }, "a3f9");
+        var avec = AiRewriteService.BuildCorrectorMessage("le texte dicté", UnSeulTerme, "a3f9");
         Assert.Contains("<termes-a3f9>\nParakeet\n</termes-a3f9>", avec);
         Assert.Contains("<texte-a3f9>\nle texte dicté\n</texte-a3f9>", avec);
 

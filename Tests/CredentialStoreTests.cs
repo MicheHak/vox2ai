@@ -22,6 +22,9 @@ public class CredentialStoreTests : IDisposable
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); } catch { /* best-effort */ }
+        // CA1816 : un type non scellé qui implémente IDisposable doit neutraliser
+        // le finaliseur d'un éventuel dérivé, sinon celui-ci serait libéré deux fois.
+        GC.SuppressFinalize(this);
     }
 
     private CredentialStore NewStore() => new(_log, _dir);
@@ -155,6 +158,9 @@ public class AiAvailabilityTests : IDisposable
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); } catch { /* best-effort */ }
+        // CA1816 : un type non scellé qui implémente IDisposable doit neutraliser
+        // le finaliseur d'un éventuel dérivé, sinon celui-ci serait libéré deux fois.
+        GC.SuppressFinalize(this);
     }
 
     [Theory]

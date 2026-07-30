@@ -79,7 +79,6 @@ public partial class ModelDownloadWindow : Window
                 _cts.Token);
 
             Succeeded = true;
-            _running = false;
             Close();
             return;
         }
@@ -95,6 +94,18 @@ public partial class ModelDownloadWindow : Window
             StatusText.Text = "Échec du téléchargement."
                 + "\nVérifiez votre connexion Internet, puis réessayez.";
         }
+        finally
+        {
+            // Audit 29/07 (fuite relevée hors périmètre du lot L2a, aggravée à
+            // l'instruction) : la libération était LINÉAIRE, en fin de méthode — donc
+            // sautée par le `return` du chemin de SUCCÈS. Un téléchargement réussi
+            // fuyait son CTS à tous les coups, pas seulement si le dispatcher mourait.
+            // Un `finally` couvre les trois chemins ; le disposer dans `OnClosed`
+            // resterait exclu (il frapperait un jeton encore en vol).
+            _cts?.Dispose();
+            _cts = null;
+            _running = false;
+        }
 
         // Échec ou annulation : proposer Réessayer / Fermer (§3.4).
         Progress.IsIndeterminate = false;
@@ -102,9 +113,6 @@ public partial class ModelDownloadWindow : Window
         CancelButton.Visibility = Visibility.Collapsed;
         RetryButton.Visibility = Visibility.Visible;
         CloseButton.Visibility = Visibility.Visible;
-        _cts?.Dispose();
-        _cts = null;
-        _running = false;
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e) => await RunAsync();

@@ -813,7 +813,7 @@ public partial class SettingsWindow : Window
             }
             catch (Exception ex)
             {
-                _log.Warn($"Lecture du dossier du modèle impossible : {ex.Message}");
+                _log.Warn("Lecture du dossier du modèle impossible", ex);
                 return "Parakeet TDT 0.6B v3 int8 · sherpa-onnx";
             }
         }).ContinueWith(t => ModelInfoText.Text = t.Result,
@@ -829,7 +829,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            _log.Warn($"Ouverture du dossier impossible : {ex.Message}");
+            _log.Warn("Ouverture du dossier impossible", ex);
         }
     }
 
@@ -893,17 +893,27 @@ public partial class SettingsWindow : Window
             DownloadStatus.Text = "Échec du téléchargement.";
         }
 
-        // Recharger le moteur dans tous les cas : le modèle en place peut être valide
-        DownloadStatus.Text += "  Rechargement du moteur…";
-        bool loaded = await Task.Run(() => _engine.Load(_settings.Current));
-        _state.TryTransition(loaded ? AppState.Idle : AppState.Error,
-            loaded ? "moteur rechargé" : "modèle absent ou invalide");
-        DownloadStatus.Text = loaded
-            ? "Modèle prêt."
-            : _engine.LoadFailureMessage ?? "Modèle indisponible.";
-
-        _downloadCts.Dispose();
-        _downloadCts = null;
+        try
+        {
+            // Recharger le moteur dans tous les cas : le modèle en place peut être valide
+            DownloadStatus.Text += "  Rechargement du moteur…";
+            bool loaded = await Task.Run(() => _engine.Load(_settings.Current));
+            _state.TryTransition(loaded ? AppState.Idle : AppState.Error,
+                loaded ? "moteur rechargé" : "modèle absent ou invalide");
+            DownloadStatus.Text = loaded
+                ? "Modèle prêt."
+                : _engine.LoadFailureMessage ?? "Modèle indisponible.";
+        }
+        finally
+        {
+            // Audit 29/07 (fuite relevée hors périmètre du lot L2a) : la libération
+            // était linéaire, donc perdue si le rechargement ci-dessus jetait ou si la
+            // fenêtre se fermait pendant son `await`. Le disposer dans `OnClosed`
+            // resterait exclu : il frapperait un jeton encore capturé par un
+            // téléchargement en vol.
+            _downloadCts.Dispose();
+            _downloadCts = null;
+        }
         RedownloadCancelButton.IsEnabled = false;
         DownloadProgress.Visibility = Visibility.Collapsed;
         UpdateDeviceControlsForState(_state.State);

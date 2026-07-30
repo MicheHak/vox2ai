@@ -56,7 +56,7 @@ public sealed class UpdateService
         catch (Exception ex)
         {
             // §13 : ne jamais laisser une mise à jour bloquer l'application.
-            _log.Warn($"Mises à jour indisponibles : {ex.Message}");
+            _log.Warn("Mises à jour indisponibles", ex);
         }
     }
 
@@ -74,7 +74,7 @@ public sealed class UpdateService
         }
         catch (Exception ex)
         {
-            _log.Warn($"Mises à jour : installation impossible : {ex.Message}");
+            _log.Warn("Mises à jour : installation impossible", ex);
         }
     }
 }

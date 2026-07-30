@@ -59,6 +59,20 @@ public sealed class Logger : IDisposable
 
     public void Warn(string message) => Enqueue("WARN ", message);
 
+    /// <summary>
+    /// §10.3 (audit 29/07, S2 — complément) : surcharge qui manquait. Sans elle, une
+    /// quinzaine de sites écrivaient `Warn($"… {ex.Message}")` — le message était
+    /// baigné dans la chaîne AVANT d'atteindre le logger, donc <b>hors de portée du
+    /// filtre</b> de <see cref="SafeDetail"/>. La promesse « jamais de message brut,
+    /// tenue par construction » ne valait en réalité que pour <see cref="Error"/>.
+    ///
+    /// Pas de pile ici, contrairement à <see cref="Error"/> : un avertissement n'est
+    /// pas un plantage, il se répète (un son introuvable à chaque lecture) et vingt
+    /// lignes de pile par occurrence noieraient le journal qu'on vient de nettoyer.
+    /// </summary>
+    public void Warn(string message, Exception? ex)
+        => Enqueue("WARN ", ex is null ? message : $"{message} — {SafeDetail(ex)}");
+
     public void Error(string message, Exception? ex = null)
         => Enqueue("ERROR", FormatError(message, ex));
 
@@ -80,17 +94,27 @@ public sealed class Logger : IDisposable
     internal static string FormatError(string message, Exception? ex)
     {
         if (ex is null) return message;
+        return $"{message} — {SafeDetail(ex)}{Environment.NewLine}{ex.StackTrace}";
+    }
 
+    /// <summary>
+    /// Le POINT DE DÉCISION du §10.3 : ce qu'une exception a le droit de laisser dans le
+    /// journal. Extrait de <see cref="FormatError"/> pour être partagé par
+    /// <see cref="Warn(string, Exception?)"/> et par le pont MCP (qui écrit sur stderr,
+    /// sans logger) — sans quoi chaque canal réinvente son propre filtrage, et c'est
+    /// exactement ainsi que la quinzaine de sites préformatés est apparue.
+    /// Fonction PURE, testée.
+    /// </summary>
+    internal static string SafeDetail(Exception ex)
+    {
         bool familleSure = ex is IOException
             or UnauthorizedAccessException
             or System.Runtime.InteropServices.COMException
             or System.ComponentModel.Win32Exception;
 
-        string detail = familleSure
+        return familleSure
             ? $"{ex.GetType().Name}: {ex.Message}"
             : ex.GetType().Name;   // pas de message pour les familles non sûres (S2)
-
-        return $"{message} — {detail}{Environment.NewLine}{ex.StackTrace}";
     }
 
     private void Enqueue(string level, string message)

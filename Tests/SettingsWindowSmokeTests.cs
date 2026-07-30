@@ -133,7 +133,7 @@ public class SettingsWindowSmokeTests
 
             Assert.Equal(settings.Current.SelectionRewrite.Enabled, box.IsChecked == true);
             Assert.Equal(settings.Current.SelectionRewrite.Hotkey.Display, recorder.Text);
-            Assert.Equal(settings.Current.SelectionRewrite.MaxCharacters.ToString("N0"), max.Text);
+            Assert.Equal(settings.Current.SelectionRewrite.MaxCharacters.ToString("N0", System.Globalization.CultureInfo.CurrentCulture), max.Text);
 
             // Désactivée, la capture de raccourci ne doit pas être manipulable : elle
             // enregistrerait une combinaison qui ne sert à rien.

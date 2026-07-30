@@ -128,6 +128,17 @@ Le manifeste `app.manifest` doit déclarer :
 > xUnit hors des 54 sites (CA1707 nommage, CA1861 tableaux `[InlineData]`, CA1305/
 > CA1310/CA1816) ; il désactive donc TWAE localement plutôt que de réécrire du code
 > de test. Détail : Annexe D 152.
+>
+> **Correction v1.3 (passe d'hygiène du 30/07/2026)** : ce scopage n'a plus lieu
+> d'être. Les 11 sites de style du projet de tests (CA1861 ×6, CA1310 ×2, CA1816 ×2,
+> CA1305 — le « 22 » relevé en L3 comptait le double passage WPF) sont traités, tous
+> mécaniques sauf le CA1305, aligné sur la culture que la **production** emploie
+> réellement : un test qui formate autrement vérifierait autre chose que ce qui
+> s'affiche. Le projet de tests **hérite** donc de `TreatWarningsAsErrors`, sans
+> aucune dérogation. Subsiste un seul `NoWarn`, qui ne sera jamais « à corriger » :
+> **CA1707**, les noms de tests français à underscores — la convention voulue du
+> dépôt. Vérifié au banc : un CA1310 volontaire dans un test casse le build.
+> Détail : Annexe D 156.
 
 ### 2.4 Prérequis système
 
@@ -3838,6 +3849,16 @@ Dictionnaire personnel de remplacements, appliqué au **texte final uniquement**
 - Déterministe et sans coût mesurable ; le journal ne consigne que le **nombre** de remplacements
 - Limite assumée : c'est du remplacement textuel — une règle « marge → merge » s'applique aussi au sens français de « marge ». L'utilisateur ne crée que les règles sans ambiguïté pour son propre usage.
 
+> **Correction v1.3 (passe d'hygiène du 30/07/2026)** : « insensible à la casse » et
+> « déterministe » se contredisaient. L'appariement employait `RegexOptions.IgnoreCase`
+> **seul**, donc suivait la culture de la machine : sous une locale turque ou azérie,
+> « I » correspond à « ı » (sans point) et non à « i » pointé, si bien qu'une règle
+> « ix → … » ne voyait pas « Ix ». Le remplacement dépendait des paramètres régionaux —
+> exactement ce que « déterministe » exclut. `RegexOptions.CultureInvariant` est ajouté :
+> c'est le pendant, côté **appariement**, du CA1304 déjà traité côté casse de sortie.
+> Aucun analyseur ne le signale — il n'existe pas de règle CA sur `Regex.IgnoreCase`.
+> Voir Annexe D 156.
+
 > **Refonte v1.6** — l'onglet suivait l'ordre d'implantation des lots plutôt que l'usage.
 > Il présente désormais, de haut en bas : le **mode de post-traitement** (carte, sélecteur
 > segmenté + interrupteur des hésitations), les **mots et noms propres** (termes techniques
@@ -4089,6 +4110,17 @@ Le champ `version` permet la migration des schémas futurs.
 > outil de diagnostic, elle ne porte pas de contenu. La promesse tient alors *par
 > construction* et non plus par la forme des exceptions à venir. Voir Annexe D 146.
 
+> **Correction v1.8 (passe d'hygiène du 30/07/2026)** : « par construction » ne valait
+> en réalité que pour `Logger.Error`. `Warn` n'avait **pas** de surcharge acceptant une
+> exception — une quinzaine de sites écrivaient donc `Warn($"… {ex.Message}")`, où le
+> message est baigné dans la chaîne **avant** d'atteindre le logger, donc hors de portée
+> du filtre. Le point de décision est extrait en `Logger.SafeDetail(ex)` (fonction pure,
+> testée), `FormatError` s'appuie dessus, et une surcharge `Warn(message, ex)` la
+> partage ; tous les sites préformatés du journal y passent, ainsi que le pont MCP —
+> qui écrit sur `stderr`, sans logger, et réinventait son propre formatage. Différence
+> assumée avec `Error` : **pas de pile** sur un avertissement, qui n'est pas un plantage
+> et se répète (un son introuvable, à chaque lecture). Voir Annexe D 156.
+
 ### 10.4 Clé API Claude (lot 17)
 
 `%APPDATA%\VoxLocal\credentials.dat` — clé API Anthropic chiffrée par **DPAPI**
@@ -4322,6 +4354,15 @@ Un `AppDomain.CurrentDomain.UnhandledException` et un `DispatcherUnhandledExcept
 > figurer. En particulier, le champ `Error` de fin de session n'embarque plus `ex.Message` :
 > le message destiné à l'utilisateur est construit côté session, et seul le **type** de
 > l'exception est journalisé. Voir Annexe D 146.
+
+> **Correction v1.8 (passe d'hygiène du 30/07/2026)** : il y avait une **septième**
+> surface, absente de l'énumération du constat — `SpeechEngine.LoadFailureMessage`,
+> construit avec `ex.Message` puis affiché en notification (échec de chargement, échec
+> de `TryStart`) et repris dans le rapport de `--transcribe`. Elle porte désormais le
+> libellé fixe « Échec du chargement du modèle de transcription. » ; le détail part au
+> journal, filtré par S2. Enseignement retenu : une énumération de surfaces vaut ce que
+> vaut le grep qui l'a produite — celui du constat cherchait les sites d'affichage, pas
+> les **champs** qui les alimentent. Voir Annexe D 156.
 
 ---
 
@@ -4774,6 +4815,8 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 153 | **La barrière honnête : deux vérités qu'elle se devait de dire, sans changer ce qu'elle refuse (constat S5).** La garde d'invocation (§7.14.4, règle 6) relève chaque `tool_use` du flux et abandonne l'appel dès qu'un outil hors allowlist a servi. Elle est *a posteriori* — assumé depuis la v1.7 — mais le produit le cachait à deux endroits. (a) **Message.** « Action **annulée** par sécurité » couvrait indistinctement le reçu `init` (règle 5, *préventif* : rien n'a été appelé) et cette garde (règle 6 : l'outil a déjà tourné, l'effet peut être acquis). Vrai pour l'un, faux pour l'autre — l'Annexe D 103 (« ne jamais afficher une affirmation dont on n'a pas le signal ») prise en défaut sur son propre terrain. Le libellé se scinde selon le contrôle qui déclenche : la garde d'invocation dit « un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu », le reçu `init` garde « annulée » (§7.14.7, piège 16). (b) **Découverte.** Sur l'appel de découverte, allowlist vide par construction et serveur cible exempté du refus par serveur (Annexe D 93, sinon la panne totale du lot), un `permissions.allow` personnel sur un outil d'écriture du serveur découvert peut l'exécuter (mesuré sur l'appel 1 d'avant-correctif, Annexe D 94, même configuration). Durcissement : quand un cache d'outils existe **déjà** pour le serveur cible, ses outils marqués « Écriture » sont refusés nommément (règle 2 bis) *même* pendant la découverte — on ferme le connu. Le reste est **structurel** : une première découverte sans cache, ou un outil apparu côté serveur depuis la dernière (cache périmé), restent hors d'un refus préventif, car on ne peut pas clore une allowlist dont l'objet est d'apprendre des noms ; là, la règle 6 est le seul filet, *a posteriori* (§7.14.7, piège 17). Interdit tenu : ne jamais refuser le serveur cible (Annexe D 93). Enseignement : quand une barrière a une limite assumée, la première dette n'est pas de la fermer — c'est de ne pas laisser l'interface prétendre qu'elle n'existe pas | §7.14.4, §7.14.7 |
 | 154 | **La veille : une horloge qui s'arrête, et un fragment collé au réveil dans la mauvaise fenêtre (constat C4).** Le canal `RegisterSuspendResumeNotification` (§5.1.8, v1.2) livrait déjà `PBT_APMSUSPEND` — la spec le nommait même dans sa liste — mais `WndProc` ne filtrait que les deux événements de *reprise*. Deux conséquences, l'une gênante et l'autre grave. (a) **Aucun délai ne peut plus expirer.** Toute la temporisation de session se compte en échantillons (`_sessionSamples * 1000 / SampleRate`) : c'est un choix sain — l'horloge suit l'audio réellement capturé, pas le temps mural — mais il suppose que l'audio coule. En veille il ne coule plus, donc ni le silence de 2 s ni le plafond de 55 s ne tombent : badge affiché et hook clavier bas niveau posé pendant toute la veille. (b) **Le fragment d'avant-veille est injecté au réveil.** Le handler de reprise appelait `RequestStop()`, qui décode **et injecte**, dans la fenêtre au premier plan à cet instant — pas la cible mémorisée au déclenchement (§8.6), qui peut avoir disparu depuis des heures. Le commentaire du code affirmait « la capture d'avant-veille est invalidée » : une intention que `RequestStop` ne réalisait pas, l'écart le plus coûteux à repérer puisque le code *disait* faire la bonne chose. Correctif : `PBT_APMSUSPEND` → événement `SystemSuspending` → `Cancel()`, jamais `RequestStop()` — l'audio est jeté, rien n'est décodé ni injecté (§5.6-5). La perte est assumée : la veille interrompt de toute façon la dictée, et l'utilisateur préfère perdre une phrase que la voir surgir n'importe où. Le handler de reprise, lambda `async void` — donc dont l'exception est **non rattrapable** et tue le processus, et de surcroît invisible à un `grep async void` — reçoit un `try/catch` journalisant. Enseignement : un compteur dérivé d'un flux hérite des pannes de ce flux ; là où une horloge murale aurait seulement mal mesuré, un compteur d'échantillons s'**arrête**, et tout ce qui en dépend cesse silencieusement d'exister | §5.1.8 |
 | 155 | **Le presse-papiers, seul chemin par lequel une transcription quittait la machine (constat S6).** Le §8.4 énonçait depuis la v1.0 que les gestionnaires de presse-papiers « captureront le texte injecté » et que « c'est inhérent à la méthode ». C'était faux : Windows documente trois formats par lesquels une application déclare un contenu sensible, et le dépôt n'en portait aucun (grep exhaustif vérifié sur `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`). Avec l'historique Win+V et sa synchronisation entre appareils activés — deux réglages Windows courants — chaque dictée était conservée et potentiellement **envoyée chez Microsoft**, sans qu'aucun des consentements du produit (§7.12, §7.15) ne soit en jeu : le seul chemin de sortie qui ne demandait rien à personne. Aggravant : VoxLocal « restaure » le presse-papiers après le collage (§8.4), ce qui donne à l'utilisateur l'illusion exactement inverse — l'historique, lui, a déjà capturé. Correctif : un point d'écriture unique (`ClipboardPrivacy`) construit un `DataObject` portant le texte plus les trois formats à DWORD `0`, et **toutes** les écritures de texte issu de VoxLocal y passent (injection, replis « cible perdue », copie depuis une bulle ou l'historique). **Décision produit prise à contre-pied de l'audit** : celui-ci recommandait un réglage `behavior.excludeFromClipboardHistory` par défaut vrai ; retenu sans réglage du tout, parce qu'une case à cocher n'aurait offert que la faculté d'affaiblir une garantie de confidentialité pour un bénéfice déjà couvert — l'historique interne (§10.2) est le filet de récupération du produit, pas Win+V. Trois limites énoncées plutôt que masquées : la **restauration** du contenu antérieur écrit en clair (il appartient à l'utilisateur — l'exclure le retirerait de son propre historique) ; la **sélection capturée** (§7.13.3) échappe à la mesure, la copie étant faite par l'application cible à qui l'on envoie Ctrl+C et à laquelle aucun format ne peut être attaché de l'extérieur ; la **sentinelle** `GetClipboardSequenceNumber` continue de voir le changement, `SetDataObject` incrémentant le compteur comme toute écriture. Enseignement : « c'est inhérent à la méthode » est la formulation par laquelle une spec cesse de chercher — ici la plateforme offrait la réponse depuis Windows 10 1809, exactement la cible minimale du produit | §1.1, §8.4 |
+
+| 156 | **La passe d'hygiène : six défauts que la campagne avait VUS sans les corriger, tous muets (BUGS hors tâche).** L'agent de campagne les avait relevés hors du périmètre de sa tâche du tour, chacun documenté et laissé à l'arbitrage humain ; ils partagent un trait — aucun ne se voit à l'usage, et aucun analyseur ne les signale. (1) **Vocabulaire, casse dépendante de la locale** : `RegexOptions.IgnoreCase` sans `CultureInvariant` fait suivre l'APPARIEMENT à la culture courante ; sous une locale turque « I » ne s'apparie pas à « i » (§9.6 promettait pourtant « déterministe »). Le pendant, côté appariement, du CA1304 déjà traité côté sortie — invisible aux analyseurs, il n'existe pas de règle CA sur `Regex.IgnoreCase`. (2) **Septième surface d'`ex.Message`** : `SpeechEngine.LoadFailureMessage` manquait à l'énumération du constat S3, qui n'en listait que six — le grep du constat cherchait les sites d'AFFICHAGE, pas les **champs** qui les alimentent. (3) **Le filtre S2 ne couvrait que `Logger.Error`** : `Warn` n'ayant pas de surcharge à exception, une quinzaine de sites préformataient `$"… {ex.Message}"`, hors de portée du filtre — la garantie « par construction » du §10.3 avait un trou de la taille de la moitié du journal. Le point de décision est extrait en `SafeDetail` (pure, testée) et partagé par `Warn`, `FormatError` et le pont MCP (qui écrit sur `stderr`, sans logger, et réinventait son formatage) ; pas de pile sur un avertissement, qui se répète. (4) **Deux fuites** : le client IA remplacé sans être libéré au changement de clé (son pool HTTP avec), et un `CancellationTokenSource` dont la libération était LINÉAIRE — donc **sautée par le `return` du chemin de succès** dans `ModelDownloadWindow`, ce que la note d'origine sous-estimait (« si le dispatcher meurt » : en réalité, à chaque téléchargement réussi). Les deux passent en `finally` ; les disposer dans `OnClosed` reste exclu, cela frapperait un jeton en vol. (5) **Le troisième « 1.2.0 »** de `build-velopack.ps1` — la version de l'outil `vpk`, homonyme du produit et du paquet NuGet — enfin commenté ; il l'avait été refusé à la campagne, qui s'interdisait les `*.ps1` à cause du BOM UTF-8 que l'outillage d'édition retire (édition faite en `utf-8-sig`, BOM et CRLF vérifiés après coup). (6) **La dette de style du projet de tests** traitée (11 sites réels — le « 22 » de L3 comptait le double passage WPF), ce qui permet de **retirer la dérogation** : `TreatWarningsAsErrors` s'applique désormais aux deux projets, seul `CA1707` (noms de tests à underscores, convention voulue) reste neutralisé. Enseignement : un défaut « relevé mais hors périmètre » n'est pas une dette neutre — il est déjà diagnostiqué, donc son coût de correction ne sera jamais plus bas qu'au moment où on l'a vu ; ce qui le rend dangereux, c'est qu'aucun des six n'aurait jamais produit de symptôme réclamant qu'on y revienne | §2.3, §9.6, §10.3, §13 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

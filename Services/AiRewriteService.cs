@@ -274,8 +274,24 @@ public sealed class AiRewriteService
     {
         lock (_clientGate)
         {
+            // Le client tient un pool de connexions HTTP : l'oublier sans le libérer
+            // laissait une socket vivante à chaque changement de clé (audit 29/07,
+            // fuite relevée hors périmètre du lot L2a). Rare — mais gratuit à fermer.
+            DisposeClient();
             _client = null;
             _clientKey = null;
+        }
+    }
+
+    /// <summary>Libère le client courant s'il est libérable. Le SDK peut changer d'avis
+    /// sur <see cref="IDisposable"/> d'une version à l'autre : le test dynamique évite
+    /// d'épingler ce détail, et ne coûte rien sur un chemin aussi froid.</summary>
+    private void DisposeClient()
+    {
+        if (_client is IDisposable jetable)
+        {
+            try { jetable.Dispose(); }
+            catch (Exception ex) { _log.Warn("Libération du client IA impossible", ex); }
         }
     }
 
@@ -284,6 +300,9 @@ public sealed class AiRewriteService
         lock (_clientGate)
         {
             if (_client is not null && _clientKey == apiKey) return _client;
+            // La clé a changé : le client précédent ne resservira jamais. Le remplacer
+            // sans le libérer fuyait son pool HTTP (même fuite qu'InvalidateClient).
+            DisposeClient();
             _clientKey = apiKey;
             _client = new AnthropicClient
             {

@@ -48,6 +48,16 @@
 
 ## Défauts découverts en route par l'agent
 
+> ✅ **TOUS TRAITÉS le 30/07/2026** (commit « passe d'hygiène », spec §2.3/§9.6/§10.3/§13,
+> Annexe D 156). Les huit entrées ci-dessous sont conservées comme journal : six étaient
+> des correctifs réels, deux n'appelaient aucune action (le heads-up CA1707, réglé par L3
+> lui-même ; et la prémisse CA1001 de l'audit, réfutée — une correction du raisonnement,
+> pas du code). Deux surprises à l'instruction : le CTS de `ModelDownloadWindow` fuyait à
+> CHAQUE téléchargement réussi (le `return` du succès sautait la libération), et non
+> seulement « si le dispatcher meurt » ; et la dette de style des tests comptait 11 sites
+> réels, pas 22 — le décompte de L3 doublait par la passe WPF. Aucune action humaine
+> restante sur cette section.
+
 - **`VocabularyService` : appariement de casse dépendant de la locale** (découvert
   en L2b, NON flaggé par les analyseurs) : `Regex.Replace(text, @"\b…\b", …,
   RegexOptions.IgnoreCase)` sans `RegexOptions.CultureInvariant` utilise la casse

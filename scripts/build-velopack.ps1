@@ -38,6 +38,11 @@ $vpk = $null
 $vpkCmd = Get-Command vpk -ErrorAction SilentlyContinue
 if ($vpkCmd) { $vpk = $vpkCmd.Source }
 elseif (Test-Path "$env:USERPROFILE\.dotnet\tools\vpk.exe") { $vpk = "$env:USERPROFILE\.dotnet\tools\vpk.exe" }
+# H2 (audit 29/07) : ce « 1.2.0 » est la version de l'OUTIL vpk, PAS celle du produit.
+# Trois homonymes cohabitent dans le dépôt et n'ont aucune raison d'évoluer ensemble :
+#   1. le PRODUIT      — <Version> du csproj, et le défaut de $Version ligne 16 ci-dessus ;
+#   2. le PAQUET NuGet — <PackageReference Include="Velopack"> (commenté dans le csproj) ;
+#   3. l'OUTIL vpk    — ici. Monter la version du produit ne doit RIEN changer à cette ligne.
 if (-not $vpk) { throw "Outil 'vpk' introuvable. Installe-le : dotnet tool install -g vpk --version 1.2.0" }
 
 Write-Ok "dotnet : $dotnet"

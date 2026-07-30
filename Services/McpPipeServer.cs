@@ -165,7 +165,7 @@ public sealed class McpPipeServer : IDisposable
         }
         catch (Exception ex)
         {
-            _log.Warn($"Serveur MCP : réponse non délivrée (client parti) — {ex.Message}");
+            _log.Warn("Serveur MCP : réponse non délivrée (client parti) —", ex);
         }
     }
 

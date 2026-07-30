@@ -23,6 +23,13 @@ namespace VoxLocal.Tests;
 [Collection("WPF")]
 public class NoteBubbleSmokeTests
 {
+    /// <summary>Les trois boutons FACULTATIFS de la barre d'actions (§7.12/§7.14).</summary>
+    private static readonly string[] BoutonsOptionnels = ["AiButton", "ActButton", "UndoButton"];
+
+    /// <summary>Les cinq boutons du PIRE cas de débordement (§7.12.5, piège n°6).</summary>
+    private static readonly string[] BoutonsTous =
+        ["AiButton", "ActButton", "UndoButton", "InsertButton", "CopyButton"];
+
     /// <summary>WPF exige un appartement STA et une Application porteuse des ressources
     /// (App.xaml fusionne Theme.xaml — sans lui, tous les StaticResource échouent).</summary>
     private static void RunOnStaThread(Action action)
@@ -283,7 +290,7 @@ public class NoteBubbleSmokeTests
             // installation où les actions sont configurées (§7.14) — cinq boutons plus
             // la fermeture. C'est exactement le débordement du piège n°6 du §7.12.5,
             // aggravé d'un bouton par le lot 19.
-            foreach (var optional in new[] { "AiButton", "ActButton", "UndoButton" })
+            foreach (var optional in BoutonsOptionnels)
                 ((System.Windows.Controls.Button)bubble.FindName(optional)).Visibility = Visibility.Visible;
 
             // §7.9.7 (v1.8) : la rangée est repliée tant que la carte n'est pas survolée.
@@ -296,7 +303,7 @@ public class NoteBubbleSmokeTests
             Assert.True(row.ActualHeight > 0, "La barre d'actions n'a pas été mesurée.");
 
             var root = (FrameworkElement)bubble.FindName("Root");
-            foreach (var name in new[] { "AiButton", "ActButton", "UndoButton", "InsertButton", "CopyButton" })
+            foreach (var name in BoutonsTous)
             {
                 var button = (System.Windows.Controls.Button)bubble.FindName(name);
                 var origin = button.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0));

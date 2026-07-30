@@ -18,20 +18,16 @@
     <SelfContained>false</SelfContained>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
-    <!-- L3 (lot L, H1) : Directory.Build.props pose TreatWarningsAsErrors=true, mais la
-         RATIONALE du §2-H1 (« un `!` de champ en trop est un NullReferenceException sans
-         avertissement ») vise le code de PRODUCTION livré — pas cette suite, qui n'expédie
-         rien et suit d'autres idiomes (noms de tests à underscores, tableaux [InlineData]
-         constants). L'audit a mesuré 54 sites de PRODUCTION, tous traités en L2 ; ce projet,
-         hors de ce décompte, déclenche en prime CA1707 (noms) et — non prévus par BUGS.md —
-         CA1305 ×2 / CA1310 ×4 / CA1816 ×4 / CA1861 ×12 (idiomes xUnit/style). Réécrire 22+
-         sites de code de test non livré serait hors périmètre L3 (règle 4), et pister une
-         liste mouvante de règles de style est fragile → on SCOPE TWAE à la production : ce
-         projet le désactive localement (la propriété du csproj écrase Directory.Build.props,
-         importé avant). CA1707, convention de nommage PERMANENTE (jamais « à corriger »), est
-         en prime neutralisée pour garder la sortie lisible ; le reste (dette de style réelle
-         mais non bloquante) est signalé dans harness/BUGS.md pour une passe humaine. §2.3. -->
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- L3 (lot L, H1) avait SCOPÉ TreatWarningsAsErrors à la production : la suite
+         déclenchait 11 sites de style (CA1861 ×6 tableaux constants, CA1310 ×2
+         StartsWith, CA1816 ×2 Dispose de fixture, CA1305) et les réécrire sortait du
+         périmètre de la tâche. Passe d'hygiène du 30/07 : les 11 sont traités, tous
+         mécaniques sauf le CA1305, aligné sur la culture que la PRODUCTION emploie
+         réellement (CurrentCulture — un test qui formate autrement vérifierait autre
+         chose que ce qui s'affiche). TWAE redevient donc actif ICI AUSSI : ce projet
+         hérite simplement de Directory.Build.props, plus aucune dérogation.
+         Reste le seul NoWarn qui ne sera jamais « à corriger » : CA1707, les noms de
+         tests français à underscores — c'est la convention VOULUE du dépôt. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
 

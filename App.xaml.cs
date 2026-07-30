@@ -996,7 +996,7 @@ public partial class App : Application
                 }
                 catch (Exception ex)
                 {
-                    _log?.Warn($"Copie impossible : {ex.Message}");
+                    _log?.Warn("Copie impossible", ex);
                 }
             };
             parent.Items.Add(item);
@@ -1025,7 +1025,7 @@ public partial class App : Application
         {
             // Ne jamais laisser l'icône provoquer une boucle d'erreurs (§13) :
             // une mise à jour d'icône ratée se journalise et s'oublie.
-            _log?.Warn($"Mise à jour de l'icône impossible : {ex.Message}");
+            _log?.Warn("Mise à jour de l'icône impossible", ex);
         }
     }
 
@@ -1037,7 +1037,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            _log?.Warn($"Notification impossible : {ex.Message}");
+            _log?.Warn("Notification impossible", ex);
         }
     }
 

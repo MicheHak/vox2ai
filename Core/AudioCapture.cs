@@ -118,7 +118,7 @@ public sealed class AudioCapture : IDisposable
         }
         catch (Exception ex)
         {
-            _log.Warn($"Arrêt de capture : {ex.Message}");
+            _log.Warn("Arrêt de capture", ex);
         }
         finally
         {

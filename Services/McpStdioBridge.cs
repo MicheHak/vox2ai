@@ -59,7 +59,7 @@ public static class McpStdioBridge
         }
         catch (Exception ex)
         {
-            LogErr("Ouverture de stdin/stdout impossible : " + ex.Message);
+            LogErr("Ouverture de stdin/stdout impossible : " + Logger.SafeDetail(ex));
             return 1;
         }
 
@@ -78,7 +78,7 @@ public static class McpStdioBridge
             }
             catch (Exception ex)
             {
-                LogErr("Lecture de stdin échouée : " + ex.Message);
+                LogErr("Lecture de stdin échouée : " + Logger.SafeDetail(ex));
                 break;
             }
 
@@ -309,7 +309,7 @@ public static class McpStdioBridge
         }
         catch (Exception ex)
         {
-            LogErr("tools/call : erreur de communication avec le pipe — " + ex.Message);
+            LogErr("tools/call : erreur de communication avec le pipe — " + Logger.SafeDetail(ex));
             return ResultEnvelope(id, ToolTextResult("VoxLocal : erreur de communication.", isError: true));
         }
     }

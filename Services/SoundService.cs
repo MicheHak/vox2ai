@@ -41,7 +41,7 @@ public sealed class SoundService : IDisposable
         }
         catch (Exception ex)
         {
-            _log.Warn($"Chargement du son {fileName} impossible : {ex.Message}");
+            _log.Warn($"Chargement du son {fileName} impossible", ex);
             return (null, null);
         }
     }
@@ -62,7 +62,7 @@ public sealed class SoundService : IDisposable
         }
         catch (Exception ex)
         {
-            _log.Warn($"Lecture du son impossible : {ex.Message}");
+            _log.Warn("Lecture du son impossible", ex);
         }
     }
 
