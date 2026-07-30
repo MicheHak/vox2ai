@@ -28,14 +28,14 @@ public sealed class LevelMeter : FrameworkElement
         set => SetValue(LevelProperty, value);
     }
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext drawingContext)
     {
         double w = ActualWidth;
         double h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
         double radius = h / 2;
-        dc.DrawRoundedRectangle(GlassTheme.Brush("Glass.Meter.Track"), null, new Rect(0, 0, w, h), radius, radius);
+        drawingContext.DrawRoundedRectangle(GlassTheme.Brush("Glass.Meter.Track"), null, new Rect(0, 0, w, h), radius, radius);
 
         double level = Math.Clamp(Level, 0.0, 1.0);
         if (level <= 0) return;
@@ -53,6 +53,6 @@ public sealed class LevelMeter : FrameworkElement
 
         // Jamais plus court qu'un rond : une capsule tronquée est illisible.
         double filled = Math.Max(h, w * level);
-        dc.DrawRoundedRectangle(fill, null, new Rect(0, 0, filled, h), radius, radius);
+        drawingContext.DrawRoundedRectangle(fill, null, new Rect(0, 0, filled, h), radius, radius);
     }
 }

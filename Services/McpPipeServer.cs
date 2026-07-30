@@ -86,7 +86,7 @@ public sealed class McpPipeServer : IDisposable
         }
     }
 
-    private NamedPipeServerStream CreateSecuredServerStream()
+    private static NamedPipeServerStream CreateSecuredServerStream()
     {
         // Piège n°6 : ACL restreinte à l'utilisateur courant. Sans ça, un pipe
         // ouvert = n'importe quel process local peut déclencher le micro.

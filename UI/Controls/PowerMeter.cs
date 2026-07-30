@@ -88,19 +88,19 @@ public sealed class PowerMeter : FrameworkElement
         });
     }
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext drawingContext)
     {
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
         double radius = h / 2;
-        dc.DrawRoundedRectangle(GlassTheme.Brush("Glass.Meter.Track"), null,
+        drawingContext.DrawRoundedRectangle(GlassTheme.Brush("Glass.Meter.Track"), null,
             new Rect(0, 0, w, h), radius, radius);
 
         // Jamais plus court qu'un rond : une capsule tronquée est illisible. Même règle
         // que le vumètre, et même dégradé — les deux décrivent la même énergie.
         double rempli = Math.Max(h, w * Math.Clamp(Fill, 0.0, 1.0));
-        dc.DrawRoundedRectangle(GlassTheme.EnergyFill, null,
+        drawingContext.DrawRoundedRectangle(GlassTheme.EnergyFill, null,
             new Rect(0, 0, rempli, h), radius, radius);
     }
 }

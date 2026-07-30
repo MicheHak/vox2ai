@@ -42,15 +42,16 @@ internal static class Win32
     internal static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    internal static extern int GetKeyNameText(int lParam, System.Text.StringBuilder lpString, int cchSize);
+    internal static extern int GetKeyNameText(int lParam, [Out] char[] lpString, int cchSize);
 
     internal static string KeyDisplayName(uint vk)
     {
         uint scanCode = MapVirtualKey(vk, 0);   // MAPVK_VK_TO_VSC
-        var sb = new System.Text.StringBuilder(64);
-        return GetKeyNameText((int)(scanCode << 16), sb, sb.Capacity) > 0
-            ? sb.ToString()
-            : $"0x{vk:X2}";
+        // CA1838 : tampon de caractères plutôt qu'un StringBuilder marshalé. GetKeyNameText
+        // renvoie la longueur écrite (hors terminateur) → même résultat que sb.ToString().
+        var buffer = new char[64];
+        int length = GetKeyNameText((int)(scanCode << 16), buffer, buffer.Length);
+        return length > 0 ? new string(buffer, 0, length) : $"0x{vk:X2}";
     }
 
     // ─── Hook clavier bas niveau — Échap uniquement (§6.6) ───────────────────
@@ -174,16 +175,18 @@ internal static class Win32
     internal const int SW_RESTORE = 9;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    internal static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+    internal static extern int GetClassName(IntPtr hWnd, [Out] char[] lpClassName, int nMaxCount);
 
     /// <summary>La barre des tâches et la zone de notification ne sont pas des
     /// cibles d'injection valides (déclenchement via l'icône, §11.2).</summary>
     internal static bool IsShellWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return true;
-        var sb = new System.Text.StringBuilder(128);
-        if (GetClassName(hwnd, sb, sb.Capacity) == 0) return false;
-        var cls = sb.ToString();
+        // CA1838 : tampon de caractères (cf. GetKeyNameText). GetClassName renvoie la longueur écrite.
+        var buffer = new char[128];
+        int length = GetClassName(hwnd, buffer, buffer.Length);
+        if (length == 0) return false;
+        var cls = new string(buffer, 0, length);
         return cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
             or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland"
             or "XamlExplorerHostIslandWindow" or "Progman" or "WorkerW";
@@ -203,9 +206,11 @@ internal static class Win32
     internal static bool IsConsoleWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return false;
-        var sb = new System.Text.StringBuilder(128);
-        if (GetClassName(hwnd, sb, sb.Capacity) == 0) return false;
-        return sb.ToString() is "ConsoleWindowClass"
+        // CA1838 : tampon de caractères (cf. GetKeyNameText). GetClassName renvoie la longueur écrite.
+        var buffer = new char[128];
+        int length = GetClassName(hwnd, buffer, buffer.Length);
+        if (length == 0) return false;
+        return new string(buffer, 0, length) is "ConsoleWindowClass"
             or "CASCADIA_HOSTING_WINDOW_CLASS" or "PseudoConsoleWindow";
     }
 

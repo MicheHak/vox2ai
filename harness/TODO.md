@@ -485,7 +485,7 @@
       build) : la garde est le build sln + les 353 tests existants. Le projet de
       tests émet en prime des CA1707 (noms de test à underscores) → heads-up L3
       dans BUGS.)
-- [ ] L2 — Traiter les 54 sites d'analyseurs (commencer par les 5 CA1001 ;
+- [x] L2 — Traiter les 54 sites d'analyseurs (commencer par les 5 CA1001 ;
       CA1305 : `InvariantCulture` sur les interpolations de journal). Ne pas
       « corriger » mécaniquement les `!` de champs.
       (Trop gros pour un tour → découpé en L2a/L2b/L2c. Décompte mesuré au L2a :
@@ -522,9 +522,33 @@
         2 tests `CultureInvariantTests` discriminants prouvés (culture forcée
         th-TH ⇒ année bouddhiste 2569 ; tr-TR ⇒ « İ » pointé) : reverts ⇒ rouges
         exacts, restaurés. Build 0 CA1305/CA1304 (54→~25 restants = L2c), 355/355.
-  - [ ] L2c — le reste : CA1859 ×8, CA1806 ×8 (résultats de P/Invoke ignorés —
-        `SendInput`/`DwmSetWindowAttribute`…), CA1725 ×4, CA1838 ×2, CA1822 ×2,
-        CA1826 ×1. Au cas par cas (fixer, ou supprimer avec justification).
+  - [x] L2c — le reste traité au cas par cas (fixer, ou supprimer avec
+        justification), tous par changement PRÉSERVANT le comportement.
+        **CA1859 ×8** (type de retour concret) : `Brush`/`ImageSource`/`Geometry`/
+        `UIElement` → `ImageBrush`/`LinearGradientBrush`/`WriteableBitmap`/
+        `StreamGeometry`/`Grid` sur des helpers privés qui ne renvoyaient déjà que
+        ce type (AuraLayer, ConicWheel, GlassSurface ×3, GlassTheme, Squircle,
+        SettingsWindow.Actions). **CA1806 ×8** : discard `_ =` sur les P/Invoke dont
+        le résultat est délibérément ignoré (`SendInput`, `DwmSetWindowAttribute` ×2,
+        `DwmFlush`, `SetStretchBltMode`, `ReleaseDC` — BackdropSampler ×3,
+        SelectionCapture, TextInjector ×2, WindowBackdrop ×2). **CA1725 ×4** :
+        paramètre renommé pour matcher la base (`dc`→`drawingContext`,
+        `finalSize`→`arrangeSize` — LevelMeter, PowerMeter, SquircleBorder ×2) ; le
+        renommage de `SquircleBorder.OnRender` a CASCADÉ sur son override
+        `GlassSurface.OnRender` (site ×5 non prévu par l'audit, corrigé). **CA1838 ×2** :
+        `StringBuilder`→`[Out] char[]` sur `GetKeyNameText`/`GetClassName` (fix
+        RECOMMANDÉ par CA1838, longueur écrite = même résultat), + 3 appelants
+        (l'audit comptait 2 sites, un 3ᵉ appelant `GetClassName` — `IsConsoleWindow`
+        — a suivi). **CA1822 ×2** : `McpPipeServer.CreateSecuredServerStream` privée →
+        `static` (zéro ripple) ; `TextInjector.CopyToClipboard` PUBLIQUE appelée sur
+        `_injector` en 4 sites → `[SuppressMessage]` justifié (static rippendrait 4
+        sites pour un gain nul, elle démarre un thread STA). **CA1826 ×1** :
+        `_agentServers.FirstOrDefault()` → indexeur (`IReadOnlyList`).
+        Tour SANS-TEST assumé (précédents L2a/K1/K2 : tous les fixes sont
+        behavior-preserving, aucun n'a de comportement d'exécution observable qu'un
+        test pur pourrait discriminer ; P/Invoke non testable) → garde = build
+        VoxLocal.csproj **0 avertissement** (CA1859/CA1806/CA1725/CA1838/CA1822/CA1826
+        tous à 0) + suite **355/355** verte. DECISIONS T38.
 - [ ] L3 — `TreatWarningsAsErrors=true` ; spec §2.3 + entrée Annexe D.
 
 ## Lot M — la barrière, version honnête (S5)

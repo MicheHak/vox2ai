@@ -96,7 +96,7 @@ internal static class ConicWheel
         return wheel;
     }
 
-    private static ImageSource Build(Color[] palette)
+    private static WriteableBitmap Build(Color[] palette)
     {
         int[] ramp = BuildRamp(palette);
 

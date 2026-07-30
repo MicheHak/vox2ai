@@ -465,7 +465,7 @@ public sealed class AuraLayer : FrameworkElement
     /// deux roues se croisent et les teintes se recomposent en permanence, ce qui
     /// donne un nuage de couleurs plutôt qu'un gyrophare. C'est exactement le couple
     /// `auraSpin 9s` / `auraSpinRev 14s` du modèle.</summary>
-    private Brush ConicBrush(int pass)
+    private ImageBrush ConicBrush(int pass)
     {
         // Cadences calées sur le modèle : 9 s le tour pour la roue principale,
         // 14 s en sens inverse pour la sous-couche — d'où le rapport −9/14 = −0,643.

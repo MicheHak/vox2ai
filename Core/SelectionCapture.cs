@@ -237,6 +237,6 @@ public static class SelectionCapture
             Win32.KeyUp((ushort)Win32.VK_C),
             Win32.KeyUp((ushort)Win32.VK_CONTROL),
         };
-        Win32.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
+        _ = Win32.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
     }
 }

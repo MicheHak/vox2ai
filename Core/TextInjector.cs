@@ -70,7 +70,7 @@ public sealed class TextInjector
             // Une entrée synthétique de notre processus lève la restriction de
             // SetForegroundWindow (le dernier événement d'entrée vient de nous).
             var altUp = new[] { Win32.KeyUp((ushort)Win32.VK_MENU) };
-            Win32.SendInput(1, altUp, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
+            _ = Win32.SendInput(1, altUp, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
             if (Win32.IsIconic(targetWindow))
                 Win32.ShowWindow(targetWindow, Win32.SW_RESTORE);
             Win32.SetForegroundWindow(targetWindow);
@@ -137,6 +137,12 @@ public sealed class TextInjector
     }
 
     /// <summary>Copie simple vers le presse-papiers (repli sans fenêtre cible), sur thread STA.</summary>
+    // CA1822 : laissée méthode d'instance. Elle appartient à la surface publique de l'injecteur
+    // (sœur d'Inject) et est appelée sur _injector en quatre sites (App, TranscriptionSession,
+    // NoteBubbleWindow ×2) ; la passer static obligerait à requalifier ces appels pour un gain nul
+    // — elle démarre un thread STA. Suppression justifiée plutôt que fix mécanique.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Marquer les membres comme static",
+        Justification = "Méthode d'instance publique de la surface de l'injecteur, appelée sur _injector ; la passer static obligerait à requalifier 4 sites d'appel pour un gain nul (elle démarre un thread STA).")]
     public bool CopyToClipboard(string text)
     {
         bool ok = false;
@@ -195,6 +201,6 @@ public sealed class TextInjector
             Win32.KeyUp((ushort)Win32.VK_V),
             Win32.KeyUp((ushort)Win32.VK_CONTROL),
         };
-        Win32.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
+        _ = Win32.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
     }
 }

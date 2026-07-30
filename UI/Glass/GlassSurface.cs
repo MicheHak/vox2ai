@@ -455,7 +455,7 @@ public sealed class GlassSurface : SquircleBorder
         ApplyWobble(_sustained);
     }
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext drawingContext)
     {
         var size = RenderSize;
         double w = size.Width, h = size.Height;
@@ -466,8 +466,8 @@ public sealed class GlassSurface : SquircleBorder
         // Règle 11.4 : contraste élevé → éléments franchement opaques, bordure visible.
         if (GlassEnvironment.HighContrast)
         {
-            dc.DrawGeometry(SystemColors.WindowBrush, null, geometry);
-            StrokeInset(dc, size, SystemColors.WindowTextBrush, 0.75, 1.5);
+            drawingContext.DrawGeometry(SystemColors.WindowBrush, null, geometry);
+            StrokeInset(drawingContext, size, SystemColors.WindowTextBrush, 0.75, 1.5);
             return;
         }
 
@@ -479,7 +479,7 @@ public sealed class GlassSurface : SquircleBorder
         _sweepBrush = BuildSweepBrush();
 
         // 1. Ce qu'il y a derrière, flouté et saturé — le centre reste NET (règle 2.1).
-        if (_backdropBrush is not null) dc.DrawGeometry(_backdropBrush, null, geometry);
+        if (_backdropBrush is not null) drawingContext.DrawGeometry(_backdropBrush, null, geometry);
 
         // 2. RÉFRACTION : la même image, agrandie, REMPLACE l'image nette dans deux
         //    anneaux de bord. Les pixels sont poussés le long de la normale — le profil
@@ -489,55 +489,55 @@ public sealed class GlassSurface : SquircleBorder
         //    Les anneaux sont des TRAITS épais et non des géométries booléennes :
         //    une soustraction de formes par image serait hors budget quand le contour
         //    ondule (§7.10.9).
-        if (_outerLensPen is not null) Stroke(dc, size, _outerLensPen, _outerLensInset);
-        if (_innerLensPen is not null) Stroke(dc, size, _innerLensPen, _innerLensInset);
+        if (_outerLensPen is not null) Stroke(drawingContext, size, _outerLensPen, _outerLensInset);
+        if (_innerLensPen is not null) Stroke(drawingContext, size, _innerLensPen, _innerLensInset);
 
         // 3. Givre + voile lumineux, sur TOUTE la surface (« teinte de base du
         //    matériau », règle 7) — le bord et le centre appartiennent au même verre.
         //    Le givre est un DÉGRADÉ : une plaque de verre n'a pas la même densité en
         //    haut, où la lumière entre, et en bas, où elle s'accumule.
-        dc.DrawGeometry(_baseBrush, null, geometry);
-        dc.DrawGeometry(_veilBrush, null, geometry);
+        drawingContext.DrawGeometry(_baseBrush, null, geometry);
+        drawingContext.DrawGeometry(_veilBrush, null, geometry);
 
         // 3b. Brillance diagonale permanente — la lumière qui traverse la plaque.
         //     C'est elle qui distingue une vitre d'un aplat translucide (règle 2.4) ;
         //     elle ne dépend pas du curseur, contrairement au spéculaire du §6.
-        dc.DrawGeometry(_sheenBrush, null, geometry);
+        drawingContext.DrawGeometry(_sheenBrush, null, geometry);
         //     Et, tant que la surface est ACTIVE, un éclat étroit qui la traverse en
         //     diagonale toutes les ~5 s. Une plaque de verre immobile sous une source
         //     immobile ne scintille pas ; celle-ci, si — c'est le seul endroit où la
         //     maquette s'écarte du réalisme optique, et elle a raison : le reflet qui
         //     passe est ce qui fait lire « verre » en un coup d'œil.
-        if (_sweepBrush is not null) dc.DrawGeometry(_sweepBrush, null, geometry);
+        if (_sweepBrush is not null) drawingContext.DrawGeometry(_sweepBrush, null, geometry);
         // 3c. Épaisseur : ombre interne en pied de surface.
-        dc.DrawGeometry(_depthBrush, null, geometry);
-        if (_tintBrush is not null) dc.DrawGeometry(_tintBrush, null, geometry);
+        drawingContext.DrawGeometry(_depthBrush, null, geometry);
+        if (_tintBrush is not null) drawingContext.DrawGeometry(_tintBrush, null, geometry);
 
         // 3d. ÉNERGIE traversant la plaque (§7.11.4). Après le givre — donc filtrée
         //     par lui, comme une source placée derrière le verre — mais AVANT le
         //     biseau et les bordures, qui doivent rester la lecture dominante du bord.
-        if (_auraBrush is not null) dc.DrawGeometry(_auraBrush, null, geometry);
+        if (_auraBrush is not null) drawingContext.DrawGeometry(_auraBrush, null, geometry);
 
         // 4. Biseau lumineux par-dessus la réfraction : trois anneaux d'alpha
         //    décroissant vers l'intérieur. Conservé même en mode dégradé (règle 11.7).
         for (int i = 0; i < 3; i++)
-            Stroke(dc, size, _bandPens[i], 1.75 + _ringWidth * i + _ringWidth / 2);
+            Stroke(drawingContext, size, _bandPens[i], 1.75 + _ringWidth * i + _ringWidth / 2);
 
         // 5. Les DEUX bordures (règle 2.3) : liseré externe sombre, highlight interne.
-        Stroke(dc, size, _rimPen, 0.375);
-        Stroke(dc, size, _highlightPen, 1.4);
+        Stroke(drawingContext, size, _rimPen, 0.375);
+        Stroke(drawingContext, size, _highlightPen, 1.4);
 
         // 6. Lumière (règles 2.4 et 2.6).
         if (!GlassEnvironment.AllowLighting) return;
 
         var specular = Specular;
         if (!double.IsNaN(specular.X))
-            DrawLight(dc, geometry, specular, Math.Max(w, h) * 0.60, 0x22);
+            DrawLight(drawingContext, geometry, specular, Math.Max(w, h) * 0.60, 0x22);
 
         double glow = Math.Clamp(Glow, 0, 1);
         var origin = GlowOrigin;
         if (glow > 0.01 && !double.IsNaN(origin.X))
-            DrawLight(dc, geometry, origin, Math.Max(w, h) * (0.35 + 0.65 * glow), (byte)(0x3A * glow));
+            DrawLight(drawingContext, geometry, origin, Math.Max(w, h) * (0.35 + 0.65 * glow), (byte)(0x3A * glow));
     }
 
     /// <summary>
@@ -553,7 +553,7 @@ public sealed class GlassSurface : SquircleBorder
     /// matériau clair passe de L ≈ 0,90 à L ≈ 0,79 — le texte principal y garde
     /// plus de 13:1, très au-dessus du plancher du §7.10.10.
     /// </summary>
-    private Brush? BuildAuraBrush()
+    private LinearGradientBrush? BuildAuraBrush()
     {
         double energy = Math.Clamp(AuraEnergy, 0, 1);
         if (energy < 0.01 || !GlassEnvironment.AllowAura) return null;
@@ -587,7 +587,7 @@ public sealed class GlassSurface : SquircleBorder
     /// Les arrêts sortent volontairement de [0,1] pendant l'entrée et la sortie —
     /// WPF les borne au rendu, ce qui donne l'apparition et la disparition gratuites.
     /// </summary>
-    private Brush? BuildSweepBrush()
+    private LinearGradientBrush? BuildSweepBrush()
     {
         if (_pulse is null || !_pulse.IsEnabled || !GlassEnvironment.AllowLighting) return null;
 
@@ -809,7 +809,7 @@ public sealed class GlassSurface : SquircleBorder
     /// <summary>Image de fond posée dans un cadre agrandi : les pixels s'écartent du
     /// centre, ce qui déplace le décor vu au travers du bord. C'est la réfraction.
     /// <paramref name="inset"/> compense la translation appliquée au tracé.</summary>
-    private static Brush LensBrush(BackdropCapture backdrop, Size size, double zoom, double inset)
+    private static ImageBrush LensBrush(BackdropCapture backdrop, Size size, double zoom, double inset)
     {
         var v = backdrop.Viewport;
 

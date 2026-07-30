@@ -372,7 +372,7 @@ internal static class GlassTheme
     /// </summary>
     internal static readonly Brush EnergyFill = CreateEnergyFill();
 
-    private static Brush CreateEnergyFill()
+    private static LinearGradientBrush CreateEnergyFill()
     {
         var brush = new LinearGradientBrush(
             Color.FromRgb(0x7C, 0x5C, 0xFF), Color.FromRgb(0x2E, 0xA6, 0xFF),

@@ -107,32 +107,32 @@ public class SquircleBorder : System.Windows.Controls.Decorator
         return new Size(child.DesiredSize.Width + hPad, child.DesiredSize.Height + vPad);
     }
 
-    protected override Size ArrangeOverride(Size finalSize)
+    protected override Size ArrangeOverride(Size arrangeSize)
     {
         var inset = Inset();
         Child?.Arrange(new Rect(
             inset.Left,
             inset.Top,
-            Math.Max(0, finalSize.Width - inset.Left - inset.Right),
-            Math.Max(0, finalSize.Height - inset.Top - inset.Bottom)));
+            Math.Max(0, arrangeSize.Width - inset.Left - inset.Right),
+            Math.Max(0, arrangeSize.Height - inset.Top - inset.Bottom)));
 
         Clip = ClipContent
-            ? Squircle.Get(finalSize.Width, finalSize.Height, CornerRadius)
+            ? Squircle.Get(arrangeSize.Width, arrangeSize.Height, CornerRadius)
             : null;
-        return finalSize;
+        return arrangeSize;
     }
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext drawingContext)
     {
         var size = RenderSize;
         if (size.Width <= 0 || size.Height <= 0) return;
 
         if (Background is { } fill)
-            dc.DrawGeometry(fill, null, Squircle.Get(size.Width, size.Height, CornerRadius));
+            drawingContext.DrawGeometry(fill, null, Squircle.Get(size.Width, size.Height, CornerRadius));
 
         double thickness = Math.Max(0, BorderThickness);
         if (thickness > 0 && BorderBrush is { } stroke)
-            StrokeInset(dc, size, stroke, thickness / 2, thickness);
+            StrokeInset(drawingContext, size, stroke, thickness / 2, thickness);
     }
 
     /// <summary>Trace le contour à <paramref name="inset"/> unités du bord, en gardant

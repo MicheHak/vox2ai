@@ -253,3 +253,46 @@ n'a besoin d'aucun import.
 2 tests purs sur les deux fonctions déjà éprouvées (`Logger.CandidatePaths`,
 `VocabularyService.Apply`), culture forcée en `try/finally` (per-thread → sûr même en
 parallèle xUnit). Discrimination prouvée par revert (2569 bouddhiste ; « İ » pointé), 355/355.
+
+## T38 (L2c) — Fixer vs supprimer par catégorie ; deux cascades que l'audit ne comptait pas
+
+L'audit range les 25 sites restants sous « fixer, OU supprimer avec justification ». Choix
+site par site, guidé par : le fix est-il behavior-preserving ET sans ripple ?
+
+- **Fixés (23)** parce que le correctif est propre et local : **CA1859** (narrower le type de
+  retour d'un helper privé qui ne renvoie déjà que ce type — les appelants upcastent), **CA1806**
+  (`_ =` : le discard EST la façon idiomatique de déclarer « résultat ignoré exprès »),
+  **CA1725** (renommer le paramètre pour matcher la base), **CA1838** (`StringBuilder`→`[Out]
+  char[]` — c'est le fix RECOMMANDÉ par la règle, pas un contournement ; `GetKeyNameText`/
+  `GetClassName` renvoient la longueur écrite, `new string(buf,0,len)` reproduit `sb.ToString()`,
+  et les appelants gardaient déjà la garde `>0`/`==0`), **CA1826** (indexeur sur un
+  `IReadOnlyList`), **CA1822 `McpPipeServer`** (privée, appel interne non qualifié → `static`
+  sans ripple).
+- **Supprimé avec justification (1) : `TextInjector.CopyToClipboard` (CA1822).** C'est le seul
+  cas où « fixer » aurait un COÛT sans gain : la méthode est **publique**, appelée sur `_injector`
+  en quatre sites (App, TranscriptionSession, NoteBubbleWindow ×2) ; la passer `static`
+  obligerait à requalifier ces 4 appels (`TextInjector.CopyToClipboard`) et retirerait une
+  méthode de la surface d'INSTANCE cohérente de l'injecteur (sœur d'`Inject`), pour un gain nul
+  — elle démarre un thread STA, la micro-optimisation « static » y est invisible. Attribut
+  `[SuppressMessage]` qualifié en dur (aucun `using`, précédent D2/G3/L2a), `Justification`
+  précise. Une suppression justifiée d'un CA1822 sur une surface publique volontaire est un
+  traitement standard, pas une neutralisation de test (précédent L2a).
+- **CA1838 : fix plutôt que suppression** (à la différence du CA1822) car ici le correctif ne
+  casse aucune API — les deux P/Invoke sont `internal` à `Win32`, seuls 3 appelants internes
+  changent, et le résultat string est byte-identique. Le seul « risque » (marshalling) est
+  couvert par le fait que le pattern `[Out] char[]` + longueur retournée est le pattern
+  documenté et que la suite reste verte.
+
+**Deux cascades non prévues par le décompte de l'audit, corrigées dans le même tour** (elles
+appartiennent au même travail « ramener ces rules à 0 ») :
+
+1. **CA1725 se propage par héritage.** Renommer `SquircleBorder.OnRender(dc→drawingContext)`
+   fait TIRER CA1725 sur `GlassSurface.OnRender(dc)` : un override doit matcher le nom de
+   paramètre de SA base immédiate, or sa base venait de changer. `GlassSurface` est le seul
+   dérivé de `SquircleBorder` (vérifié) → un seul override à suivre, 5 usages de `dc` renommés
+   (helpers privés `Stroke`/`DrawLight` du même fichier, eux, gardent leur `dc` — non-overrides,
+   non flaggés). Leçon pour L3 : un renommage CA1725 sur une classe de base n'est jamais isolé.
+2. **Le décompte d'appelants de l'audit était partiel.** CA1838 « ×2 » comptait les deux
+   *signatures* P/Invoke ; mais `GetClassName` a **3** appelants (`IsShellWindow`,
+   `IsConsoleWindow`, + la déclaration). Changer la signature force les 3 → le 3ᵉ
+   (`IsConsoleWindow`, non listé) a suivi le même fix char[]. Aucun site laissé au `StringBuilder`.

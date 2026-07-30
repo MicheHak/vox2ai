@@ -68,7 +68,7 @@ internal static class Squircle
 
     private static int Quantize(double value) => (int)Math.Round(Math.Max(0, value) * 4);
 
-    private static Geometry Build(double w, double h, double r, double phase = 0, double amplitude = 0)
+    private static StreamGeometry Build(double w, double h, double r, double phase = 0, double amplitude = 0)
     {
         double half = Math.Min(w, h) / 2;
         r = Math.Clamp(r, 0, half);

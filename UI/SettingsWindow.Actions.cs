@@ -192,7 +192,7 @@ public partial class SettingsWindow
             ToolList.Children.Add(BuildToolRow(permissions, tool));
     }
 
-    private UIElement BuildToolRow(McpServerPermissions server, McpKnownTool tool)
+    private Grid BuildToolRow(McpServerPermissions server, McpKnownTool tool)
     {
         var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -331,7 +331,7 @@ public partial class SettingsWindow
         if (_selectedServer is not null && _agentServers.All(s => s.Name != _selectedServer))
             _selectedServer = null;
         _selectedServer ??= _agentServers.FirstOrDefault(s => s.IsUsable)?.Name
-                            ?? _agentServers.FirstOrDefault()?.Name;
+                            ?? (_agentServers.Count > 0 ? _agentServers[0] : null)?.Name;   // CA1826 : indexeur, pas FirstOrDefault()
 
         if (announce)
         {

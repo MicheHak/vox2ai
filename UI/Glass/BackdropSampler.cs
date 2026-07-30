@@ -179,7 +179,7 @@ internal static class BackdropSampler
             // — il coûte ~13 ms une fois par échantillonnage, et il achète une garantie
             // là où l'alternative est un pari sur l'instant de composition. Le prix se
             // paie APRÈS le ressort de repousse (§7.10.13), donc il ne se voit pas.
-            if (exclude) Win32.DwmFlush();
+            if (exclude) _ = Win32.DwmFlush();
             return true;
         }
         catch (Exception)
@@ -205,7 +205,7 @@ internal static class BackdropSampler
             if (mem == IntPtr.Zero || bitmap == IntPtr.Zero) return null;
 
             previous = Win32.SelectObject(mem, bitmap);
-            Win32.SetStretchBltMode(mem, Win32.HALFTONE);
+            _ = Win32.SetStretchBltMode(mem, Win32.HALFTONE);
             if (!Win32.StretchBlt(mem, 0, 0, sw, sh, screen, x, y, w, h, Win32.SRCCOPY)) return null;
 
             var source = Imaging.CreateBitmapSourceFromHBitmap(
@@ -221,7 +221,7 @@ internal static class BackdropSampler
             if (previous != IntPtr.Zero) Win32.SelectObject(mem, previous);
             if (bitmap != IntPtr.Zero) Win32.DeleteObject(bitmap);
             if (mem != IntPtr.Zero) Win32.DeleteDC(mem);
-            if (screen != IntPtr.Zero) Win32.ReleaseDC(IntPtr.Zero, screen);
+            if (screen != IntPtr.Zero) _ = Win32.ReleaseDC(IntPtr.Zero, screen);
         }
     }
 
