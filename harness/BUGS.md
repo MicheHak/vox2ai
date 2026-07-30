@@ -11,6 +11,15 @@
 - [ ] **Lot I — presse-papiers Windows** (S6) : décision produit en attente
       (exclure les dictées de Win+V par défaut, oui/non), puis correctif +
       vérification Win+V à la main. Voir §6.
+- [ ] **Banc de recette du lot A** (§6 lot A → §5-1 de l'audit) : le code est
+      livré et testé (A1-A3, 277 tests verts), mais le GAIN n'est pas mesuré.
+      Protocole : une dictée volontaire sans champ focalisé → bulle, attendre
+      1 s, fenêtres de 30 s badge caché, avec 1 puis 5 bulles, aura active puis
+      coupée. Exige le micro réel, donc un humain — et l'audit signale qu'un
+      déclenchement synthétique a déjà contaminé un banc (texte injecté, appel
+      IA facturé, bulles parasites) : couper `ai.autoCorrect` avant.
+      ⚠ Cet item manquait à la liste : le harness aurait pu revendiquer
+      `COMPLETE` sans que la performance visée par le lot A soit vérifiée.
 - [ ] **Mesure P5 après le lot G** : N × 20 dictées, relevé `PrivateMemorySize64`
       (protocole au §2-P5 de l'audit).
 - [ ] **Relecture des commits lot par lot** à la fin de la campagne.
