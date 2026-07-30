@@ -47,9 +47,16 @@
       `Dispose` HORS verrou puis disposé si l'attente a abouti. 2 tests
       `DisposeSafetyTests` prouvés discriminants (Dispose bloque tant que le verrou/
       l'événement n'est pas relâché). Annexe D 144 (B1) couvre déjà C1 — code seul.)
-- [ ] B4 — C3 : extraire `TeardownOnce()` (corps d'`ExitApplication` sans le
+- [x] B4 — C3 : extraire `TeardownOnce()` (corps d'`ExitApplication` sans le
       `Shutdown`), gardé par un booléen ; appelé aussi depuis `OnExit` et sur
       `SessionEnding`. Garder tous les `?.`.
+      (Drapeau `_teardownDone` ; `TeardownOnce()` = tout `ExitApplication` sauf
+      `Shutdown(0)` ; `ExitApplication`→log « menu Quitter »+`TeardownOnce`+`Shutdown` ;
+      `OnExit`→log+`TeardownOnce` (avant : tray+log seuls) ; `SessionEnding`→log+`TeardownOnce`.
+      Logs contextuels laissés à chaque porte (table de décision §10.3). Spec §12.5 déjà
+      amendée en B1, Annexe D 144 couvre C3 → code seul. Pas de test xUnit : `App` est un
+      `Application` non instanciable à côté du fixture WPF existant, corps = disposes `?.`
+      de singletons UI ; vérif manuelle (30 itérations « Quitter ») prescrite au §6.)
 - [ ] B5 — C2 : `OnRedownloadClick` — re-tester `_session.IsActive` APRÈS le
       `MessageBox` et abandonner si `TryTransition(Loading)` rend faux.
 - [ ] B6 — C5 : `ClaudeCodeAgent.RunProcessAsync` — try/finally avec

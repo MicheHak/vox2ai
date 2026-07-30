@@ -23,6 +23,14 @@ public partial class App : Application
     /// nom <c>_ownsMutex</c> désignait une propriété que le code ne lit jamais, et c'est
     /// lui qui a rendu crédible le soupçon de zombies d'Annexe D 134.</summary>
     private bool _createdMutex;
+
+    /// <summary>C3 (audit 29/07) : le démontage ne doit courir qu'une fois. Trois portes y
+    /// mènent — le menu Quitter (<see cref="ExitApplication"/>), la fin de session Windows
+    /// (<c>SessionEnding</c>, qui précède <see cref="OnExit"/>) et <see cref="OnExit"/>
+    /// lui-même en filet. Sans ce drapeau, une extinction de Windows disposerait tout deux
+    /// fois (SessionEnding puis OnExit). Toutes ces portes courent sur le fil d'interface :
+    /// un simple booléen suffit, aucune synchronisation.</summary>
+    private bool _teardownDone;
     private Logger? _log;
     private SettingsService? _settings;
     private StateMachine? _state;
@@ -498,7 +506,13 @@ public partial class App : Application
         };
 
         SessionEnding += (_, args) =>
+        {
             _log?.Info($"— Arrêt de VoxLocal — (fin de session Windows : {args.ReasonSessionEnding})");
+            // C3 (audit 29/07) : `ShutdownMode="OnExplicitShutdown"` ne déclenche pas
+            // `ExitApplication` sur un arrêt de Windows. On rejoue donc le démontage ici, avant
+            // qu'`OnExit` ne suive — sinon cran de puissance et MAJ Velopack seraient perdus.
+            TeardownOnce();
+        };
     }
 
     /// <summary>
@@ -1010,6 +1024,22 @@ public partial class App : Application
     private void ExitApplication()
     {
         _log?.Info("— Arrêt de VoxLocal — (menu Quitter)");
+        TeardownOnce();
+        Shutdown(0);
+    }
+
+    /// <summary>C3 (audit 29/07) : tout le démontage d'<see cref="ExitApplication"/> sauf le
+    /// <c>Shutdown(0)</c>, extrait pour être rejoué depuis les portes qui ne passaient pas par
+    /// le menu Quitter — <c>SessionEnding</c> (arrêt / fermeture de session Windows) et
+    /// <see cref="OnExit"/>. Sans lui, une extinction de Windows perdait le cran de puissance
+    /// non encore vidé (<see cref="AiPowerController.Flush"/>) et n'appliquait pas la mise à jour
+    /// Velopack téléchargée (§12.5). Gardé par <see cref="_teardownDone"/> pour ne courir
+    /// qu'une fois. Tous les <c>?.</c> sont conservés : <see cref="OnExit"/> peut être appelé
+    /// sur un état partiellement construit (échec au démarrage).</summary>
+    private void TeardownOnce()
+    {
+        if (_teardownDone) return;
+        _teardownDone = true;
         // §7.16.7 : le cran de puissance s'écrit après un anti-rebond. Sans ce vidage, un
         // dernier cran suivi d'une fermeture rapide serait perdu — « global et persistant »
         // deviendrait « global et parfois persistant ».
@@ -1040,7 +1070,6 @@ public partial class App : Application
         _singleInstanceMutex?.Dispose();
         _log?.Dispose();
         _log = null;
-        Shutdown(0);
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -1049,9 +1078,11 @@ public partial class App : Application
         // `ExitApplication` a déjà mis `_log` à null après l'avoir vidé : cette ligne
         // n'apparaît donc QUE si l'arrêt est passé à côté de lui (§10.3).
         _log?.Info($"— Arrêt de VoxLocal — (sortie par OnExit, code {e.ApplicationExitCode})");
-        _tray?.Dispose();
-        _log?.Dispose();
-        _log = null;
+        // C3 (audit 29/07) : rejouer le démontage complet si aucune autre porte ne l'a fait
+        // (le drapeau le neutralise sinon). Avant, OnExit ne disposait que `_tray` et `_log`,
+        // laissant capture, hooks, cran de puissance et MAJ Velopack en plan sur un arrêt
+        // Windows.
+        TeardownOnce();
         base.OnExit(e);
     }
 }
