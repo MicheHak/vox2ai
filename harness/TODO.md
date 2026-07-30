@@ -89,7 +89,13 @@
 
 ## Lot C — le consentement du §7.12 (S4)
 
-- [ ] C1 — Spec : §7.12.1 (règle du consentement), §9.8 + entrée Annexe D.
+- [x] C1 — Spec : §7.12.1 (règle du consentement), §9.8 + entrée Annexe D.
+      (Encadré de correction v1.7 (audit 29/07, S4) au §7.12.1 : dialogue de
+      consentement à l'activation sur le modèle du §7.15.4 — trois informations,
+      refus = aucun changement d'état, migration `Sanitize` si `ai.enabled` déjà
+      vrai ; §7.15.4 redevient exact. Ligne « Activer la retouche IA » du §9.8
+      amendée. Entrée **Annexe D 145** (§6 disait 143, faux — 143/144 pris).
+      Spec seulement, aucun code touché.)
 - [ ] C2 — Dialogue à l'activation (motif exact d'`OnAutoCorrectChanged` :
       3 informations, refus = ni écriture ni journal) ; migration dans
       `Sanitize` (`Enabled` déjà vrai ⇒ `ConsentGiven` posé) ; tests.
