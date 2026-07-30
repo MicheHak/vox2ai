@@ -201,9 +201,24 @@
       synthétisant les cinq extractions du lot F (O2/T1) — §6 disait 146, faux
       (143/144/145/146/147 pris). Spec seulement, aucun code touché — le code =
       F2 à F6.)
-- [ ] F2 — `SelectionDelivery.Decide(kind, hasInput, stillForeground)` pure ;
+- [x] F2 — `SelectionDelivery.Decide(kind, hasInput, stillForeground)` pure ;
       `DeliverSelectionRewrite` l'appelle ; tests des trois régressions du
       lot 21 (l'ordre des gardes EST le comportement).
+      (Nouveau `Core/SelectionDelivery.cs` : enum `SelectionDeliveryMode {Inject,
+      Bubble}` + `public static Decide(AiOutputKind, bool hasInput, bool
+      stillForeground)` — 4 gardes ordonnées (règle 0 Draft → bulle ; 1 !hasInput
+      → bulle ; 2 !stillForeground → bulle ; 3 injection), l'ordre EST le
+      comportement (Annexe D 109). `DeliverSelectionRewrite` lit `GetForegroundWindow()==target`
+      une fois (sans effet de bord) et délègue à `Decide` ; les 3 journaux
+      contextuels distincts conservés via un ternaire suivant l'ordre des gardes
+      (table de décision §10.3). L'échec d'injection reste chez l'appelant (§7.13.6,
+      hors périmètre de `Decide`). 5 tests `SelectionDeliveryTests` (dont Theory ×4)
+      = +8 : 3 régressions lot 21 (rédaction éditable+premier-plan → bulle ; lecture
+      seule → bulle ; cible perdue → bulle) + seul cas d'injection + `Draft` prime
+      sur tout. Discrimination PROUVÉE : règle 0 retirée ⇒ 2 rouges (Expected Bubble,
+      Actual Inject = la régression D 109 exacte), puis reverté. §7.13.4 déjà amendé
+      en F1, Annexe D 148 couvre le lot F → code seul, aucune amende spec, aucun
+      numéro consommé.)
 - [ ] F3 — `VerifyOutcome` + `DivergingFields` + `JsonEquivalent` en
       `internal` ; tests (jamais appelé, tous en erreur, un succès suffit,
       champ réordonné ≠ divergence, valeur changée ⇒ nom du champ).

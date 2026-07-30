@@ -861,28 +861,23 @@ public partial class App : Application
     /// </summary>
     private void DeliverSelectionRewrite(string text, AiOutputKind kind, IntPtr target, bool hasInput)
     {
-        // §7.13.4, lot 21 — testé AVANT la cible : une rédaction ne remplace jamais la
-        // sélection, même dans un champ parfaitement éditable. « Réponds à ce message »
-        // dans un éditeur de courriel écraserait sinon le message cité que l'utilisateur
-        // venait de sélectionner — la demande était d'obtenir une réponse, pas de perdre
-        // l'original. La bulle est la seule remise qui n'efface rien.
-        if (kind == AiOutputKind.Draft)
+        // §7.13.4 — le verdict est porté par la fonction PURE `SelectionDelivery.Decide`
+        // (audit O2/T1, Annexe D 148) : trois raisons de ne PAS coller, toutes définitives,
+        // testées AVANT l'injection — leur ORDRE est le comportement (Annexe D 109). La
+        // lecture du premier plan (§7.13.6) est faite ici, sans effet de bord, et passée
+        // à `Decide` comme troisième garde.
+        bool stillForeground = Win32.GetForegroundWindow() == target;
+        if (SelectionDelivery.Decide(kind, hasInput, stillForeground) == SelectionDeliveryMode.Bubble)
         {
-            _log!.Info("§7.13.4 : rédaction — la sélection reste intacte, le texte part en bulle.");
-            HandOffSelectionRewrite(text, kind);
-            return;
-        }
-
-        if (!hasInput)
-        {
-            _log!.Info("§7.13.4 : cible en lecture seule — le résultat part en bulle.");
-            HandOffSelectionRewrite(text, kind);
-            return;
-        }
-
-        if (Win32.GetForegroundWindow() != target)
-        {
-            _log!.Info("§7.13.6 : la cible n'est plus au premier plan — aucun collage, remise en bulle.");
+            // Journal contextuel : les trois raisons restent distinctes (table de décision
+            // §10.3). Le ternaire suit l'ordre des gardes de `Decide` — le premier motif vrai
+            // gagne, exactement comme les `return` en cascade d'origine.
+            _log!.Info(
+                kind == AiOutputKind.Draft
+                    ? "§7.13.4 : rédaction — la sélection reste intacte, le texte part en bulle."
+                    : !hasInput
+                        ? "§7.13.4 : cible en lecture seule — le résultat part en bulle."
+                        : "§7.13.6 : la cible n'est plus au premier plan — aucun collage, remise en bulle.");
             HandOffSelectionRewrite(text, kind);
             return;
         }
