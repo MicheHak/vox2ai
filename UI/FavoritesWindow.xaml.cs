@@ -129,21 +129,39 @@ public partial class FavoritesWindow : Window
             }
         }
 
-        // §7.17.3 — le fond du plateau est OPAQUE, et ce n'est pas un renoncement : c'est
-        // le diagnostic du « film blanc » qui a coûté deux tours de recette.
-        //
-        // Une fenêtre WPF dont personne ne peint le fond garde celui du système : BLANC.
-        // Tant que le plateau posait un voile SEMI-transparent par-dessus — fenêtre à
-        // couches (`AllowsTransparency`) au premier jet, puis voile sombre au second — ce
-        // blanc transparaissait et l'écran entier virait au gris uniforme. Aucune capture
-        // GDI ne le montrait ; seul un rendu du plateau réel, à l'écran, l'a rendu visible.
-        //
-        // Le plateau peint donc son fond, entièrement, comme la maquette. Plus rien ne
-        // dépend de ce que le système veut bien composer derrière nous.
-        Root.Background = OpaqueBoard();
+        // §7.17.3, Annexe D 157 — le bureau reste visible, flouté, sous un scrim sombre.
+        // TROISIÈME jet de la transparence, et il a fallu le bon diagnostic ET la bonne
+        // API. Le diagnostic : le « film blanc » des deux premiers jets venait du fond de
+        // composition WPF laissé BLANC sous un voile semi-transparent — TryApplyBlurBehind
+        // le rend transparent AVANT que quiconque ne peigne. L'API : le backdrop DWM du
+        // §7.10.7 (celui des Paramètres) est ACCEPTÉ (S_OK) sur cette fenêtre sans cadre
+        // plein écran mais composé en APLAT opaque, sans aucun flou — mesuré à la sonde ;
+        // seul l'Acrylic « blur-behind » rend réellement le bureau ici. En cas de refus
+        // (transparence coupée, contraste élevé, GPU faible) : le dégradé opaque de la
+        // maquette, règle 11.7 — et un refus est un signal, donc journalisé (§10.3).
+        bool flou = WindowBackdrop.TryApplyBlurBehind(this, BlurTint);
+        Root.Background = flou ? ScrimBoard() : OpaqueBoard();
+        if (!flou) _log.Info("§7.17.3 : flou d'arrière-plan refusé — plateau sur fond opaque (règle 11.7).");
     }
 
-    /// <summary>Le fond de la maquette, mot pour mot :
+    /// <summary>Teinte de l'accent Acrylic, format AABBGGRR : ~8 % de <c>#0B0C0F</c>
+    /// (le sombre de la maquette). Jamais zéro — sans teinte, certains builds de Windows
+    /// ne floutent pas (Annexe D 157).</summary>
+    private const uint BlurTint = 0x140F0C0B;
+
+    /// <summary>Annexe D 157 — l'accent Acrylic PERD le premier rendu complet de toute
+    /// fenêtre du processus après la première : flou visible, contenu invisible… sauf les
+    /// zones redessinées ensuite (le curseur de la recherche clignotait, seul, sur un
+    /// plateau vide — c'est lui qui a donné le diagnostic). Un redessin complet forcé
+    /// après la première présentation remet tout à l'écran.</summary>
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+            new Action(() => Root.InvalidateVisual()));
+    }
+
+    /// <summary>Le fond de la maquette, mot pour mot — le REPLI opaque (règle 11.7) :
     /// <c>radial-gradient(120% 90% at 18% 8%, #16181d 0%, #0b0c0f 55%, #07080a 100%)</c>.</summary>
     private static RadialGradientBrush OpaqueBoard() => new()
     {
@@ -156,6 +174,24 @@ public partial class FavoritesWindow : Window
             new(Color.FromRgb(0x16, 0x18, 0x1D), 0),
             new(Color.FromRgb(0x0B, 0x0C, 0x0F), 0.55),
             new(Color.FromRgb(0x07, 0x08, 0x0A), 1),
+        },
+    };
+
+    /// <summary>Le même dégradé en SCRIM (~10-16 %), posé sur le flou Acrylic — avec la
+    /// teinte de l'accent (<see cref="BlurTint"/>), ~15-20 % d'assombrissement total :
+    /// le bureau flouté domine, le flou et les surfaces des cartes assurant à eux seuls
+    /// le contraste (Annexe D 157).</summary>
+    private static RadialGradientBrush ScrimBoard() => new()
+    {
+        Center = new Point(0.18, 0.08),
+        GradientOrigin = new Point(0.18, 0.08),
+        RadiusX = 1.2,
+        RadiusY = 0.9,
+        GradientStops = new GradientStopCollection
+        {
+            new(Color.FromArgb(0x1A, 0x16, 0x18, 0x1D), 0),
+            new(Color.FromArgb(0x21, 0x0B, 0x0C, 0x0F), 0.55),
+            new(Color.FromArgb(0x29, 0x07, 0x08, 0x0A), 1),
         },
     };
 

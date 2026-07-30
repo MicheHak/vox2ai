@@ -337,7 +337,7 @@ VoxLocal/
 │   ├── NoteBubbleWindow.Edit.cs     // partial : édition directe (§7.9.3)
 │   ├── NoteBubbleWindow.Reveal.cs   // partial : actions au survol (§7.9.7)
 │   ├── NoteBubbleManager.cs     // empilement, plafond, reflux (§7.9.6)
-│   ├── FavoritesWindow.xaml     // le plateau : plein écran, sans fond (§7.17.3)
+│   ├── FavoritesWindow.xaml     // le plateau : plein écran, Acrylic + scrim (§7.17.3)
 │   ├── FavoriteAccent.cs        // teinte d'une carte, hachage STABLE (§7.17.3)
 │   ├── SettingsWindow.xaml
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
@@ -3738,10 +3738,18 @@ L'engagement du §10.2 vaut ici aussi : **seul du texte est écrit, jamais d'aud
 
 #### 7.17.3 Le plateau : des cartes posées sur le bureau
 
-Le plateau est une fenêtre **plein écran, sans cadre**, qui peint **entièrement son fond** :
-le dégradé radial de la maquette de référence **« Notes Board »**, plus ses trois lueurs
-colorées. Et c'est un aller-retour instructif — les deux premiers jets ont cherché à
-laisser voir le bureau, et les deux ont produit le même défaut.
+Le plateau est une fenêtre **plein écran, sans cadre**, posée sur le bureau **réel** :
+l'Acrylic « blur-behind » (`SetWindowCompositionAttribute`,
+`ACCENT_ENABLE_ACRYLICBLURBEHIND`) floute ce qu'il y a derrière, et un **scrim sombre
+très léger** — le dégradé radial de la maquette de référence **« Notes Board »** passé à
+~10-16 %, plus ses trois lueurs colorées — laisse le bureau dominer (~15-20 %
+d'assombrissement au total, teinte de l'accent comprise) : le flou et les surfaces des
+cartes assurent à eux seuls le contraste. Si
+le système refuse (transparence coupée, contraste élevé, GPU faible — `AllowMaterial`),
+repli sur le même dégradé **opaque** — règle 11.7, le mode dégradé doit rester beau.
+C'est le **troisième jet** de la transparence, et un aller-retour instructif : les deux
+premiers ont produit le même défaut, et le troisième a exigé le bon diagnostic **et** la
+bonne API (Annexe D 157).
 
 > **Le « film blanc », et pourquoi il a coûté deux tours de recette.** Une fenêtre WPF dont
 > personne ne peint le fond garde celui du **système : blanc**. Tant que le plateau posait
@@ -3755,8 +3763,21 @@ laisser voir le bureau, et les deux ont produit le même défaut.
 > rendait visible. Enseignement transposable : **quand la mesure et l'œil se contredisent,
 > c'est la mesure qu'il faut changer**, pas l'œil qu'il faut convaincre.
 >
-> Conclusion tenue : le plateau ne dépend plus de ce que le système veut bien composer
-> derrière lui. Il peint son fond, comme la maquette.
+> Conclusion d'alors — « le plateau peint son fond, opaque, comme la maquette » —
+> **révisée** (Annexe D 157), en deux temps. Le voile d'abord : le défaut n'était pas la
+> transparence, c'était le fond de composition laissé au système ; rendu transparent
+> **avant** tout voile (`HwndTarget.BackgroundColor`, la mécanique du §7.10.7), le voile
+> compose proprement. Le flou ensuite, et c'est le piège du troisième jet : le backdrop
+> DWM du §7.10.7 est **accepté** (`S_OK`) sur cette fenêtre sans cadre plein écran, mais
+> composé en **aplat opaque** — aucun flou, mesuré à la sonde sur cinq variantes, captures
+> composées à l'appui. Le flou passe donc par l'Acrylic « blur-behind »
+> (`SetWindowCompositionAttribute`), le seul des deux mécanismes qui rende réellement le
+> bureau flouté sous une fenêtre de ce type — non documenté mais stable depuis
+> Windows 10 1803, et sa faiblesse connue (le flou traîne quand la fenêtre **bouge**) est
+> sans objet sur un plateau immobile. Deux précautions l'accompagnent : un **redessin
+> complet forcé** après la première présentation — l'accent perd le premier rendu de toute
+> fenêtre du processus après la première (Annexe D 157) — et le repli opaque **journalisé** :
+> un refus est un signal (§10.3).
 
 **C'est une GRILLE DE COULOIRS, pas une liste** — et c'est la distinction qui fait tout
 l'objet. Cinq **couloirs nommés** (étiquette, pastille de couleur, sous-titre, compteur
@@ -5111,6 +5132,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 155 | **Le presse-papiers, seul chemin par lequel une transcription quittait la machine (constat S6).** Le §8.4 énonçait depuis la v1.0 que les gestionnaires de presse-papiers « captureront le texte injecté » et que « c'est inhérent à la méthode ». C'était faux : Windows documente trois formats par lesquels une application déclare un contenu sensible, et le dépôt n'en portait aucun (grep exhaustif vérifié sur `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`). Avec l'historique Win+V et sa synchronisation entre appareils activés — deux réglages Windows courants — chaque dictée était conservée et potentiellement **envoyée chez Microsoft**, sans qu'aucun des consentements du produit (§7.12, §7.15) ne soit en jeu : le seul chemin de sortie qui ne demandait rien à personne. Aggravant : VoxLocal « restaure » le presse-papiers après le collage (§8.4), ce qui donne à l'utilisateur l'illusion exactement inverse — l'historique, lui, a déjà capturé. Correctif : un point d'écriture unique (`ClipboardPrivacy`) construit un `DataObject` portant le texte plus les trois formats à DWORD `0`, et **toutes** les écritures de texte issu de VoxLocal y passent (injection, replis « cible perdue », copie depuis une bulle ou l'historique). **Décision produit prise à contre-pied de l'audit** : celui-ci recommandait un réglage `behavior.excludeFromClipboardHistory` par défaut vrai ; retenu sans réglage du tout, parce qu'une case à cocher n'aurait offert que la faculté d'affaiblir une garantie de confidentialité pour un bénéfice déjà couvert — l'historique interne (§10.2) est le filet de récupération du produit, pas Win+V. Trois limites énoncées plutôt que masquées : la **restauration** du contenu antérieur écrit en clair (il appartient à l'utilisateur — l'exclure le retirerait de son propre historique) ; la **sélection capturée** (§7.13.3) échappe à la mesure, la copie étant faite par l'application cible à qui l'on envoie Ctrl+C et à laquelle aucun format ne peut être attaché de l'extérieur ; la **sentinelle** `GetClipboardSequenceNumber` continue de voir le changement, `SetDataObject` incrémentant le compteur comme toute écriture. Enseignement : « c'est inhérent à la méthode » est la formulation par laquelle une spec cesse de chercher — ici la plateforme offrait la réponse depuis Windows 10 1809, exactement la cible minimale du produit | §1.1, §8.4 |
 
 | 156 | **La passe d'hygiène : six défauts que la campagne avait VUS sans les corriger, tous muets (BUGS hors tâche).** L'agent de campagne les avait relevés hors du périmètre de sa tâche du tour, chacun documenté et laissé à l'arbitrage humain ; ils partagent un trait — aucun ne se voit à l'usage, et aucun analyseur ne les signale. (1) **Vocabulaire, casse dépendante de la locale** : `RegexOptions.IgnoreCase` sans `CultureInvariant` fait suivre l'APPARIEMENT à la culture courante ; sous une locale turque « I » ne s'apparie pas à « i » (§9.6 promettait pourtant « déterministe »). Le pendant, côté appariement, du CA1304 déjà traité côté sortie — invisible aux analyseurs, il n'existe pas de règle CA sur `Regex.IgnoreCase`. (2) **Septième surface d'`ex.Message`** : `SpeechEngine.LoadFailureMessage` manquait à l'énumération du constat S3, qui n'en listait que six — le grep du constat cherchait les sites d'AFFICHAGE, pas les **champs** qui les alimentent. (3) **Le filtre S2 ne couvrait que `Logger.Error`** : `Warn` n'ayant pas de surcharge à exception, une quinzaine de sites préformataient `$"… {ex.Message}"`, hors de portée du filtre — la garantie « par construction » du §10.3 avait un trou de la taille de la moitié du journal. Le point de décision est extrait en `SafeDetail` (pure, testée) et partagé par `Warn`, `FormatError` et le pont MCP (qui écrit sur `stderr`, sans logger, et réinventait son formatage) ; pas de pile sur un avertissement, qui se répète. (4) **Deux fuites** : le client IA remplacé sans être libéré au changement de clé (son pool HTTP avec), et un `CancellationTokenSource` dont la libération était LINÉAIRE — donc **sautée par le `return` du chemin de succès** dans `ModelDownloadWindow`, ce que la note d'origine sous-estimait (« si le dispatcher meurt » : en réalité, à chaque téléchargement réussi). Les deux passent en `finally` ; les disposer dans `OnClosed` reste exclu, cela frapperait un jeton en vol. (5) **Le troisième « 1.2.0 »** de `build-velopack.ps1` — la version de l'outil `vpk`, homonyme du produit et du paquet NuGet — enfin commenté ; il l'avait été refusé à la campagne, qui s'interdisait les `*.ps1` à cause du BOM UTF-8 que l'outillage d'édition retire (édition faite en `utf-8-sig`, BOM et CRLF vérifiés après coup). (6) **La dette de style du projet de tests** traitée (11 sites réels — le « 22 » de L3 comptait le double passage WPF), ce qui permet de **retirer la dérogation** : `TreatWarningsAsErrors` s'applique désormais aux deux projets, seul `CA1707` (noms de tests à underscores, convention voulue) reste neutralisé. Enseignement : un défaut « relevé mais hors périmètre » n'est pas une dette neutre — il est déjà diagnostiqué, donc son coût de correction ne sera jamais plus bas qu'au moment où on l'a vu ; ce qui le rend dangereux, c'est qu'aucun des six n'aurait jamais produit de symptôme réclamant qu'on y revienne | §2.3, §9.6, §10.3, §13 |
+| 157 | **Le plateau des favoris laisse voir le bureau, flouté — troisième jet de la transparence, et il a fallu le bon diagnostic ET la bonne API (demande utilisateur, 30/07/2026).** Le §7.17.3 avait arrêté « fond opaque » après deux jets ratés (le « film blanc », deux tours de recette perdus) ; or le diagnostic consigné — le fond de composition WPF laissé **blanc** sous un voile semi-transparent — désignait une pièce que le dépôt possédait déjà : rendre ce fond transparent (`HwndTarget.BackgroundColor`) **avant** que quiconque ne peigne, la mécanique du §7.10.7, en production sur deux fenêtres. Première tentative : reprendre `WindowBackdrop.TryApply` tel quel — et à l'écran, **toujours un aplat noir**. Une sonde à cinq variantes (fenêtres d'essai réelles, captures d'écran **composées**) a départagé : `DWMWA_SYSTEMBACKDROP_TYPE` est **accepté** (`S_OK`) sur une fenêtre sans cadre, petite ou plein écran, cadre étendu ou non — et composé en **aplat opaque, sans aucun flou** ; l'Acrylic « blur-behind » (`SetWindowCompositionAttribute`, `ACCENT_ENABLE_ACRYLICBLURBEHIND`, `WCA_ACCENT_POLICY`) rend, lui, le **vrai flou du bureau**, petite fenêtre comme plein écran. Retenu : accent Acrylic à teinte légère (~8 % de `#0B0C0F`, l'alpha zéro empêchant le flou sur certains builds) + **scrim** WPF — le dégradé radial de la maquette à ~10-16 % — soit ~15-20 % d'assombrissement total, le flou assurant à lui seul le contraste ; gardes `AllowMaterial` et fond de composition transparents repris de `WindowBackdrop` (`TryApplyBlurBehind`, même fichier) ; repli dégradé opaque si refus (règle 11.7), **journalisé** — un refus est un signal (§10.3). Assumé : API non documentée mais stable depuis Windows 10 1803 (PowerToys, Files…) ; sa lenteur connue au **déplacement** de la fenêtre est sans objet, le plateau est immobile. Second piège, découvert à l'usage : l'accent **perd le premier rendu complet** de toute fenêtre du processus après la première — flou seul, plateau invisible… à l'exception du **curseur de la recherche**, qui clignotait sur le vide : les redessins **partiels** composent, seul le rendu initial est perdu, et c'est ce curseur qui a donné le diagnostic. Correctif : un redessin complet forcé après la première présentation (`OnContentRendered` → `InvalidateVisual`). Vérifié par capture composée sur **trois ouvertures successives** : le plateau réel, ouvert par un double-Ctrl synthétique, montre couloirs et cartes sur le bureau flouté. Enseignement double : une « conclusion tenue » reste révisable quand son propre diagnostic pointe un correctif éprouvé ailleurs ; et un `S_OK` n'est pas un rendu — la seule preuve d'un effet de composition est l'écran composé, capture ou œil, jamais le code de retour | §7.17.3, §7.10.7 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

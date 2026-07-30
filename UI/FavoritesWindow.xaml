@@ -14,12 +14,14 @@
         FontSize="{StaticResource Glass.Size.Body}">
     <!-- §7.17.3 — LE PLATEAU, d'après la maquette « Notes Board ».
 
-         PAS d'`AllowsTransparency`, et c'est un retour en arrière assumé : il transforme
-         la fenêtre en fenêtre À COUCHES, et sur la machine de test cette composition
-         donnait un VOILE BLANC sur tout l'écran — invisible dans une capture GDI, donc
-         indétectable autrement qu'en le regardant. Le fond passe donc par le backdrop DWM
-         (§7.10.7) : le bureau reste visible, flouté, sans fenêtre à couches. Si DWM refuse
-         (Windows 10, RDP, transparence coupée), repli sur le dégradé opaque de la maquette
+         PAS d'`AllowsTransparency` : il transforme la fenêtre en fenêtre À COUCHES, et
+         sur la machine de test cette composition donnait un VOILE BLANC sur tout l'écran
+         — invisible dans une capture GDI, donc indétectable autrement qu'en le regardant.
+         Le fond passe par l'Acrylic « blur-behind » (§7.17.3, Annexe D 157 — PAS le
+         backdrop DWM du §7.10.7, qui répond S_OK ici mais compose un aplat sans flou) :
+         le bureau reste visible, flouté, sous un scrim sombre qui garde le contraste des
+         cartes — le tout posé en code, cf. `OnSourceInitialized`. Si le système refuse
+         (transparence coupée, contraste élevé), repli sur le dégradé opaque de la maquette
          — règle 11.7, le mode dégradé doit rester beau.
 
          La fenêtre PEUT prendre le focus, contrairement au badge et aux bulles (§7.2,
@@ -276,8 +278,9 @@
 
     </Window.Resources>
 
-    <!-- `Background` posé en code (le dégradé radial de la maquette) : peindre le fond est
-         non négociable, cf. `OnSourceInitialized`. -->
+    <!-- `Background` posé en code : scrim semi-transparent si le backdrop DWM est actif,
+         dégradé radial opaque de la maquette sinon — peindre le fond est non négociable,
+         cf. `OnSourceInitialized`. -->
     <Grid x:Name="Root">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

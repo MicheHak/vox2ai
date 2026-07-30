@@ -346,6 +346,36 @@ internal static class Win32
     internal const int DWMSBT_MAINWINDOW = 2;        // Mica — grande surface, plus épaisse
     internal const int DWMSBT_TRANSIENTWINDOW = 3;   // Acrylic — dialogue passager
 
+    // ─── Composition — Acrylic « blur-behind » (§7.17.3, Annexe D 157) ───────
+    // Pour les fenêtres SANS CADRE plein écran (le plateau des favoris), où le backdrop
+    // DWM ci-dessus est accepté (S_OK) mais composé en APLAT OPAQUE, sans aucun flou —
+    // mesuré à la sonde. API non documentée mais stable depuis Windows 10 1803
+    // (PowerToys, Files…) ; sa lenteur connue au déplacement de la fenêtre est sans
+    // objet sur une fenêtre immobile.
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ACCENT_POLICY
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public uint GradientColor;   // AABBGGRR — alpha 0 : certains builds ne floutent pas
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WINDOWCOMPOSITIONATTRIBDATA
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public int SizeOfData;
+    }
+
+    [DllImport("user32.dll")]
+    internal static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
+
+    internal const int WCA_ACCENT_POLICY = 19;
+    internal const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+
     // ─── GDI — échantillonnage du fond derrière une fenêtre (§7.10.8) ───────
     // Sert au matériau des fenêtres à couches (badge, bulles), que DWM refuse de
     // flouter. La copie est réduite (StretchBlt HALFTONE) : c'est déjà un flou de
