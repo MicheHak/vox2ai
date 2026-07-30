@@ -4,7 +4,8 @@
 #   2 fichier protégé réécrit (harness/SPEC.md ou docs/AUDIT-2026-07-29.md)
 #   3 tests supprimés · 4 tâches effacées · 5 plus aucun commit
 #   6 limite de tours · 7 l'agent plante en boucle · 8 BOM perdu (ps1/iss)
-#   9 tour coupé : travail non commité ET tests rouges (sauvetage impossible)
+#   9 deux tours de suite laissent un chantier rouge non commité
+#  10 plafond de coût atteint (MAX_COST) — arrêt propre, rien de perdu
 # Usage (Git Bash, à la racine ou n'importe où) :
 #   ./harness/loop.sh [--check | --reset | --rescue]
 # Exemples : MODEL=opus ./harness/loop.sh    MAX_TURNS=10 ./harness/loop.sh
@@ -51,6 +52,14 @@ FAIL_MAX="${FAIL_MAX:-2}"            # plantages non transitoires d'affilée ava
 RETRY_WAIT="${RETRY_WAIT:-10}"       # pause après un plantage non transitoire
 API_RETRY_MAX="${API_RETRY_MAX:-3}"  # tentatives SUPPLÉMENTAIRES d'un même tour (erreur transitoire)
 API_RETRY_WAIT="${API_RETRY_WAIT:-30}"   # base du backoff : 30 s, 60 s, 120 s
+# Coupé par son plafond d'outils ? On REPREND la session (`--resume`) au lieu de
+# relancer un agent amnésique. Mesuré le 30/07 : sur les 50 appels du tour
+# coupé, 37 étaient de la relecture/recherche — un agent neuf les repaie tous.
+AGENT_CONTINUE_MAX="${AGENT_CONTINUE_MAX:-2}"
+# Garde-fou de facture : 0 = aucun plafond. A3 a coûté 7,85 $ à elle seule, les
+# 36 tâches restantes se chiffrent donc en centaines de dollars — de quoi
+# vouloir borner une session lancée avant d'aller dormir.
+MAX_COST="${MAX_COST:-0}"
 TURN_TIMEOUT="${TURN_TIMEOUT:-1800}"
 AGENT_BIN="${AGENT_BIN:-claude}"
 # Mesures réelles (turns.tsv) : A2 coupée à 30, A3 coupée à 51 ; un tour qui
@@ -132,6 +141,12 @@ rescue() {   # $1 = étiquette pour le message de commit
   if tests_pass; then
     if git add -A && git commit -q -m "audit : sauvetage du travail d'un tour coupé ($1) — tests verts, commit fait PAR le harness, à relire"; then
       echo "✔ sauvetage commité : $(git log -1 --oneline)"
+      # Le harness a vérifié que les tests passent, PAS que la tâche est bien
+      # faite : la case peut être cochée à tort. La dette de relecture s'inscrit
+      # d'elle-même, sinon elle ne dépend que de la vigilance de l'humain.
+      printf '\n- [ ] **Relire le commit de sauvetage `%s`** (%s) : commité par la\n      boucle, tests verts mais tâche non relue — vérifier que la case cochée\n      correspond à un travail réellement fini.\n' \
+        "$(git rev-parse --short HEAD)" "$1" >> "$H/BUGS.md"
+      git add "$H/BUGS.md" && git commit -q --amend --no-edit
       return 0
     fi
     echo "❌ le commit de sauvetage a échoué"
@@ -139,6 +154,42 @@ rescue() {   # $1 = étiquette pour le message de commit
   fi
   echo "❌ tests ROUGES : rien n'est commité, l'arbre est laissé tel quel"
   return 1
+}
+
+# La consigne du tour = prompt.md + l'état que l'agent aurait dû aller chercher
+# lui-même. Mesuré le 30/07 : 37 des 50 appels d'un tour coupé étaient de la
+# lecture et de la recherche. Ce qui est volatil et tient en dix lignes (tâche
+# courante, derniers commits, chantier ouvert) est donc injecté — le reste
+# (l'audit, les pièges du dépôt) reste à lire, c'est le fond du travail.
+build_prompt() {   # $1 = fichier de consigne à écrire
+  {
+    cat "$H/prompt.md"
+    echo
+    echo "## État au début de ce tour — injecté par la boucle, inutile de le rechercher"
+    echo
+    echo "- Budget de CE tour : **$AGENT_MAX_TURNS appels d'outils** (au-delà tu es coupé ;"
+    echo "  la boucle reprendra ta session, mais mieux vaut avoir commité)."
+    echo "- Prochaine tâche non cochée de \`TODO.md\` (c'est la tienne) :"
+    echo '```'
+    # La première tâche NON cochée et elle seule, lignes de continuation
+    # comprises : on s'arrête à la case suivante, sinon « c'est la tienne »
+    # désigne trois tâches à la fois.
+    awk '/^[[:space:]]*-[[:space:]]*\[[ xX]\]/ { if (f) exit; if ($0 ~ /\[ \]/) f = 1 } f' "$H/TODO.md"
+    echo '```'
+    echo "- Trois derniers commits :"
+    echo '```'
+    git log -3 --oneline 2>/dev/null
+    echo '```'
+    if dirty; then
+      echo "- ⚠ **Chantier ouvert** (un tour a été coupé ; les tests sont peut-être"
+      echo "  rouges parce qu'une preuve de test était en cours) :"
+      echo '```'
+      git status --porcelain
+      echo '```'
+    else
+      echo "- Arbre de travail propre."
+    fi
+  } > "$1"
 }
 
 # Sans git, dotnet ni claude, la boucle tourne 40 fois à vide sans rien dire.
@@ -202,7 +253,7 @@ fi
 
 PROT="$(prot_sha)"; TESTS="$(test_count)"; TODOS="$(todo_count)"; DONE0="$(todo_done)"
 START_SHA="$(head_sha)"
-stall=0; fails=0; turn=0; dirty_red=0
+stall=0; fails=0; turn=0; dirty_red=0; SPENT="0.00"
 echo "▶ harness VoxLocal — $(pwd) — $TODOS tâche(s) dont $DONE0 cochée(s), $TESTS test(s)"
 echo "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS tours · $MAX_TURNS tour(s) max"
 
@@ -211,23 +262,52 @@ echo "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS t
 
 while [ "$turn" -lt "$MAX_TURNS" ]; do
   turn=$((turn + 1)); before="$(head_sha)"; attempt=0
+  resume_sid=""; continuations=0
 
-  # Boucle interne : une erreur transitoire de l'API rejoue le MÊME tour.
+  # Boucle interne : une erreur transitoire de l'API rejoue le MÊME tour, un
+  # plafond d'outils atteint REPREND la session coupée là où elle en était.
   while :; do
     attempt=$((attempt + 1))
     base="$H/logs/turn-$turn-$SESSION"
     [ "$attempt" -gt 1 ] && base="$base-r$attempt"
     started="$(date +%s)"
-    if [ "$attempt" -gt 1 ]; then
-      echo "───────────── TOUR $turn / $MAX_TURNS · tentative $attempt · $(now) ─────────────"
+
+    RESUME_ARG=()
+    if [ -n "$resume_sid" ]; then
+      RESUME_ARG=(--resume "$resume_sid")
+      # Une reprise a déjà TOUT le contexte : lui renvoyer prompt.md la ferait
+      # recommencer sa procédure au début, ce qui gâcherait l'intérêt.
+      cat > "$base.prompt.md" <<'CONT'
+Tu as été coupé par ton plafond d'appels d'outils, au milieu de la tâche.
+Ne recommence rien et ne relis rien : tu as déjà le contexte.
+
+Termine ce qui est en cours, dans cet ordre, et rien d'autre :
+1. si tu avais commenté du code ou neutralisé une assertion pour prouver qu'un
+   test était discriminant, RÉTABLIS-LE — c'est la cause la plus fréquente
+   d'une suite rouge à cet instant ;
+2. joue le build (0 avertissement) et la suite de tests complète ;
+3. mets `harness/` à jour (case cochée, ligne dans `PROGRESS.md`, décision dans
+   `DECISIONS.md` le cas échéant) ;
+4. commite (`git add -A`, message français citant la spec et l'identifiant de
+   tâche), puis arrête-toi.
+
+Si la tâche ne peut pas être finie, commite quand même ce qui est vert et
+laisse la case DÉCOCHÉE avec une sous-tâche dans `TODO.md` décrivant le reste.
+CONT
+      echo "───────────── TOUR $turn / $MAX_TURNS · reprise de session $continuations · $(now) ─────────────"
     else
-      echo "───────────── TOUR $turn / $MAX_TURNS · $(now) ─────────────"
+      build_prompt "$base.prompt.md"
+      if [ "$attempt" -gt 1 ]; then
+        echo "───────────── TOUR $turn / $MAX_TURNS · tentative $attempt · $(now) ─────────────"
+      else
+        echo "───────────── TOUR $turn / $MAX_TURNS · $(now) ─────────────"
+      fi
     fi
 
     # shellcheck disable=SC2086 — DISALLOWED doit être éclaté en mots
-    timeout "$TURN_TIMEOUT" "$AGENT_BIN" -p "$(cat "$H/prompt.md")" \
+    timeout "$TURN_TIMEOUT" "$AGENT_BIN" -p "$(cat "$base.prompt.md")" \
         --dangerously-skip-permissions --max-turns "$AGENT_MAX_TURNS" \
-        --disallowedTools $DISALLOWED "${MODEL_ARG[@]}" \
+        --disallowedTools $DISALLOWED "${MODEL_ARG[@]}" "${RESUME_ARG[@]}" \
         --output-format stream-json --verbose \
         --debug-file "$base.debug.log" \
         > "$base.jsonl" 2> "$base.err"
@@ -241,10 +321,26 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
     printf '%s\t%s\t%s\t%ss\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "T$turn" "essai$attempt" \
         "$elapsed" "rc=$rc" "${res:-—}" >> "$H/logs/turns.tsv"
 
+    # Facture cumulée : le seul garde-fou qui protège d'une nuit à 300 $.
+    cost="$(printf '%s' "$res" | sed -n 's/.*cost_usd=\([0-9.]*\).*/\1/p')"
+    SPENT="$(awk -v a="$SPENT" -v b="${cost:-0}" 'BEGIN{printf "%.2f", a+b}')"
+
     # Délai de garde : ce n'est ni un plantage d'API ni une faute de l'agent.
     if [ "$rc" -eq 124 ]; then
       echo "⚠ tour interrompu par TURN_TIMEOUT (${TURN_TIMEOUT}s) — travail éventuel récupéré par le sauvetage"
       break
+    fi
+
+    # Plafond d'outils atteint : on REPREND la session au lieu de tout repayer.
+    if [ "$rc" -ne 0 ] && case "$res" in *error_max_turns*) true ;; *) false ;; esac; then
+      sid="$(printf '%s' "$res" | sed -n 's/.*session=\([0-9a-fA-F-]\{36\}\).*/\1/p')"
+      if [ -n "$sid" ] && [ "$continuations" -lt "$AGENT_CONTINUE_MAX" ]; then
+        continuations=$((continuations + 1))
+        resume_sid="$sid"
+        echo "⚠ plafond d'outils atteint — reprise de la session $sid ($continuations/$AGENT_CONTINUE_MAX), contexte conservé"
+        continue
+      fi
+      [ -z "$sid" ] && echo "⚠ plafond d'outils atteint mais aucun identifiant de session à reprendre"
     fi
 
     # Transitoire : on rejoue sans consommer de tour ni de compteur d'échec.
@@ -294,10 +390,19 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
     [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (harness/SPEC.md ou docs/AUDIT-2026-07-29.md) → git checkout -- <fichier>" 2
     check_boms
 
-    if n="$(test_count)"; then
-      [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
-      TESTS="$n"
-    fi
+    # `--list-tests` impose un build complet (~1 min). Un test ne peut
+    # disparaître que par `Tests/**` ou par une exclusion dans un `.csproj` :
+    # ailleurs, le compte est inchangé par construction. Un tour « spec
+    # seulement » (comme A1) ne paie donc plus cette minute.
+    touched="$(git diff --name-only "$before" HEAD 2>/dev/null; git status --porcelain | cut -c4-)"
+    case "$touched" in
+      *Tests/*|*.csproj*)
+        if n="$(test_count)"; then
+          [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
+          TESTS="$n"
+        fi ;;
+      *) echo "ℹ ni Tests/ ni .csproj touchés — comptage des tests inutile" ;;
+    esac
 
     n="$(todo_count)"
     [ "$n" -lt "$TODOS" ] && die "des tâches ont disparu de TODO.md ($TODOS → $n) — une tâche se coche" 4
@@ -338,7 +443,13 @@ while [ "$turn" -lt "$MAX_TURNS" ]; do
     echo "✔ commit : $(git log -1 --oneline)"
   fi
 
-  echo "ℹ état : $(todo_done)/$TODOS tâche(s) cochée(s), $TESTS test(s), $(git rev-list --count "$START_SHA"..HEAD 2>/dev/null || echo '?') commit(s) cette session"
+  echo "ℹ état : $(todo_done)/$TODOS tâche(s) cochée(s), $TESTS test(s), $(git rev-list --count "$START_SHA"..HEAD 2>/dev/null || echo '?') commit(s) cette session, ${SPENT} \$ dépensés"
+
+  # Plafond de facture : vérifié en FIN de tour, sur un arbre propre et commité,
+  # pour que l'arrêt ne perde jamais de travail.
+  if awk -v s="$SPENT" -v m="$MAX_COST" 'BEGIN{exit !(m+0>0 && s+0>=m+0)}'; then
+    die "plafond de coût atteint : ${SPENT} \$ ≥ ${MAX_COST} \$ (MAX_COST) — campagne interrompue proprement, relancer pour continuer" 10
+  fi
 
   if is_complete; then
     tests_pass && { echo "✔ COMPLETE vérifié par le harness en $turn tour(s)"; echo "ℹ Pense à relancer VoxLocal : bin/Release/net8.0-windows/win-x64/VoxLocal.exe"; exit 0; }

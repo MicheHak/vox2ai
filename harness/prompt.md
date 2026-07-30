@@ -66,9 +66,12 @@ Procédure :
    Commite dès que la tâche est verte — n'enchaîne pas sur autre chose, tu te
    ferais couper avant d'avoir rien commité. Trois tours sans commit et le
    harness arrête la boucle.
-   Ton tour est borné à ~50 appels d'outils : c'est large pour UNE tâche, pas
-   pour deux. Si tu approches de la fin sans avoir commité, arrête d'améliorer
-   et commite ce qui est vert — le reste ira dans une sous-tâche de `TODO.md`.
+   Ton tour est borné en appels d'outils (le nombre exact t'est donné en fin de
+   consigne) : c'est large pour UNE tâche, pas pour deux. Si tu approches de la
+   fin sans avoir commité, arrête d'améliorer et commite ce qui est vert — le
+   reste ira dans une sous-tâche de `TODO.md`. Économise tes appels sur la
+   lecture : l'état courant (ta tâche, les derniers commits, le chantier
+   éventuellement ouvert) t'est injecté en fin de consigne, ne le recherche pas.
 8. Fin — seulement si tout est coché, que les tests passent à 100 % dans une
    exécution que tu as lancée dans CE tour (pas d'après `PROGRESS.md`), et que
    les critères de `harness/SPEC.md` sont remplis : écris `COMPLETE` dans

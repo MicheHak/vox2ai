@@ -3,7 +3,9 @@ description: Lance la boucle autonome du harness (état des lieux, préflight, l
 argument-hint: [MAX_TURNS=n] [MODEL=opus] [--check]
 ---
 
-Tu pilotes le lancement de la campagne du harness (`harness/loop.sh`). Arguments reçus : `$ARGUMENTS` — options reconnues : `MAX_TURNS=n`, `MODEL=<nom>`, `--check` (préflight seul, ne lance rien).
+Tu pilotes le lancement de la campagne du harness (`harness/loop.sh`). Arguments reçus : `$ARGUMENTS` — options reconnues : `MAX_TURNS=n`, `MODEL=<nom>`, `MAX_COST=<dollars>` (plafond de facture, arrêt propre en code 10), `--check` (préflight seul, ne lance rien).
+
+Ordre de grandeur mesuré pour conseiller l'utilisateur : **3 à 8 $ et 10 à 25 min par tâche de code** (A3 : 7,85 $, dont 5 $ d'essai coupé). Une session non bornée sur les 36 tâches restantes se chiffre en centaines de dollars — proposer `MAX_COST` dès que `MAX_TURNS` dépasse quelques tours.
 
 ## 1. État des lieux — avant tout lancement
 
@@ -43,7 +45,8 @@ Interprète le code de sortie de `loop.sh` :
 | 6 | limite de tours atteinte | normal si campagne longue — proposer de relancer |
 | 7 | l'agent plante en boucle, ou API indisponible après 4 tentatives | quota / réseau / auth — voir `turn-*.debug.log` |
 | 8 | BOM perdu sur ps1/iss | restaurer le BOM (UTF-8 avec BOM + CRLF) avant tout commit |
-| 9 | tour coupé, travail non commité **et tests rouges** | le sauvetage a refusé de commiter : `git status` / `git diff`, corriger à la main ou `git checkout -- .`, puis relancer |
+| 9 | **deux** tours de suite laissent un chantier rouge non commité | le sauvetage a refusé de commiter et la reprise a échoué : `git status` / `git diff`, corriger à la main ou `git checkout -- .`, puis relancer |
+| 10 | plafond de coût atteint (`MAX_COST`) | arrêt propre en fin de tour, rien de perdu — relancer pour continuer, ou relever le plafond |
 
 Puis rends le bilan : nombre de commits produits (`git log --oneline` depuis le sha de départ), tâches cochées avant/après, dernières lignes de `PROGRESS.md`, contenu nouveau de `BUGS.md` (défauts découverts + reste-à-faire humain). Rappelle systématiquement : **relancer VoxLocal** (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`) et relire les commits lot par lot.
 

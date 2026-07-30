@@ -64,6 +64,10 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
   que la campagne s'arrête (code 9).
 - Une erreur transitoire de l'API (529, 429, réseau) **ne consomme pas de tour** :
   le même tour est rejoué avec backoff (30 s, 60 s, 120 s), 3 tentatives.
+- Un agent coupé par son plafond d'outils est **repris** (`--resume`, contexte
+  intact), pas relancé de zéro : 2 reprises au plus par tour.
+- `MAX_COST=40` borne la facture d'une session : vérifié en fin de tour, sur un
+  arbre propre, donc l'arrêt (code 10) ne perd jamais de travail.
 
 ## Leçons de la session 1 (29/07/2026, 3 tours, 1 seul productif)
 
@@ -105,6 +109,21 @@ Le tour a réussi (A3 commitée, 277/277) mais a mis au jour trois choses :
    trouvé le défaut réel (appel branché sur une seule des deux surcharges de
    `SetAura`, donc gel jamais armé). D'où la règle actuelle : un chantier rouge
    est laissé au tour suivant, et seul un **deuxième** échec d'affilée arrête.
+
+Et trois optimisations tirées de la même trace, où **37 des 50 appels du tour
+coupé étaient de la lecture ou de la recherche** (`Read×25`, `Grep×12`, contre
+6 `Edit`) — un agent neuf repaie intégralement cette redécouverte :
+
+4. **Reprendre plutôt que relancer** : un plafond d'outils atteint déclenche
+   `--resume <session>` avec une consigne courte (« ne relis rien, termine et
+   commite ») au lieu d'un agent amnésique. Vérifié : `--resume` fonctionne en
+   mode `-p`, garde le contexte et repart avec un budget d'outils neuf.
+5. **Injecter l'état volatil** dans la consigne (tâche courante isolée,
+   3 derniers commits, chantier ouvert, budget réel) : autant d'appels d'outils
+   économisés, et plus d'ambiguïté sur « quelle est ma tâche ».
+6. **Ne compter les tests que si ça peut avoir changé** : `--list-tests` impose
+   un build (~1 min). Un test ne disparaît que via `Tests/**` ou un `.csproj` ;
+   un tour « spec seulement » comme A1 ne paie plus cette minute.
 
 ## À la fin de la campagne
 
