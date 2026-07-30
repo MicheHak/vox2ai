@@ -96,9 +96,17 @@
       vrai ; §7.15.4 redevient exact. Ligne « Activer la retouche IA » du §9.8
       amendée. Entrée **Annexe D 145** (§6 disait 143, faux — 143/144 pris).
       Spec seulement, aucun code touché.)
-- [ ] C2 — Dialogue à l'activation (motif exact d'`OnAutoCorrectChanged` :
+- [x] C2 — Dialogue à l'activation (motif exact d'`OnAutoCorrectChanged` :
       3 informations, refus = ni écriture ni journal) ; migration dans
       `Sanitize` (`Enabled` déjà vrai ⇒ `ConsentGiven` posé) ; tests.
+      (`OnAiEnabledChanged` : `MessageBox` de confirmation copié sur le bloc du
+      §7.15.4 avant tout changement d'état, `ConsentGiven=true` à l'acceptation ;
+      refus = `_initializing` posé, case décochée, aucun `Save()`, aucun journal
+      (Annexe D 82), rafraîchissement des deux légendes dépendantes. Migration
+      `Sanitize` : `if (Enabled && !ConsentGiven) ConsentGiven=true;` — garde
+      `Enabled` indispensable (miroir). 2 tests `AiSettingsTests` prouvés
+      discriminants (migration désactivée ⇒ « pose » rouge). Spec §7.12.1 déjà
+      amendée en C1, Annexe D 145 couvre S4 → code seul.)
 
 ## Lot D — un journal qui tient sa promesse (S2, S3)
 

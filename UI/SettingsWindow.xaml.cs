@@ -297,6 +297,41 @@ public partial class SettingsWindow : Window
         if (_initializing) return;
 
         bool enabled = AiEnabledBox.IsChecked == true;
+
+        // §7.12.1 (audit du 29/07/2026, S4) : cocher l'interrupteur ouvre un dialogue de
+        // consentement, sur le modèle EXACT du §7.15.4. Sans lui, le réglage au clic était
+        // MOINS protégé que la correction automatique — et `ai.consentGiven` restait un
+        // champ mort. Le dialogue dit trois choses : ce qui sort (le texte de la bulle ou
+        // la sélection + l'instruction dictée), quand (à chaque clic, jamais
+        // automatiquement), et que c'est facturé sur la clé de l'utilisateur.
+        if (enabled && !_settings.Current.Ai.ConsentGiven)
+        {
+            bool accepte = MessageBox.Show(
+                "Activer la retouche IA ?\n\n" +
+                "Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle " +
+                "(ou lancerez une retouche de la sélection), le texte concerné et " +
+                "l'instruction que vous dictez seront envoyés à Anthropic pour être " +
+                "retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.\n\n" +
+                "La transcription elle-même reste entièrement sur cette machine : c'est le " +
+                "texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.",
+                "VoxLocal — retouche IA",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+            if (!accepte)
+            {
+                // Annexe D 82 : une bascule refusée n'est PAS un changement d'état —
+                // ni sauvegarde, ni ligne de journal. Le drapeau évite que le retour à
+                // « décoché » ne rappelle ce gestionnaire.
+                _initializing = true;
+                AiEnabledBox.IsChecked = false;
+                _initializing = false;
+                RefreshSelectionRewriteUi();
+                RefreshAutoCorrectUi();
+                return;
+            }
+            _settings.Current.Ai.ConsentGiven = true;
+        }
+
         _settings.Current.Ai.Enabled = enabled;
         Save();
         _log.Info($"Retouche IA {(enabled ? "activée" : "désactivée")}.");

@@ -246,6 +246,38 @@ public class AiSettingsTests
         Assert.Contains(AiSettings.AvailableModels, m => m.Id == s.Ai.Model);
     }
 
+    // ─── §7.12.1 (audit 29/07/2026, S4) : migration du consentement ─────────────
+
+    /// <summary>Une installation d'avant le dialogue du §7.12.1 où la retouche IA était
+    /// déjà activée avait opté en substance : `Sanitize` pose `ConsentGiven` pour ne
+    /// jamais re-demander un consentement donné.</summary>
+    [Fact]
+    public void MigrationPoseLeConsentementSiLaRetoucheEtaitDejaActivee()
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Enabled = true;
+        s.Ai.ConsentGiven = false;   // champ mort d'avant ce lot
+
+        SettingsService.Sanitize(s);
+
+        Assert.True(s.Ai.ConsentGiven);
+    }
+
+    /// <summary>Le miroir indispensable : une installation où la retouche IA n'a jamais été
+    /// activée ne se voit JAMAIS armer un consentement qu'elle n'a pas donné. C'est la
+    /// garde `Enabled` de la migration qui le tient (§7.12.1, règle 1).</summary>
+    [Fact]
+    public void MigrationNArmeJamaisLeConsentementSiLaRetoucheEstDesactivee()
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Enabled = false;
+        s.Ai.ConsentGiven = false;
+
+        SettingsService.Sanitize(s);
+
+        Assert.False(s.Ai.ConsentGiven);
+    }
+
     [Fact]
     public void LesIdentifiantsDeModeleSontUniques()
     {

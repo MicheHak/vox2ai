@@ -147,6 +147,14 @@ public sealed class SettingsService
         // plus proche, et l'interface nomme la paire réelle.
         s.Ai.Effort = AiPower.SanitizeEffort(s.Ai.Effort);
 
+        // §7.12.1 (audit du 29/07/2026, S4) : migration du consentement. Une installation
+        // où la retouche IA était DÉJÀ activée avant l'ajout du dialogue (§7.12.1) avait
+        // opté en substance — on pose `ConsentGiven` sans jamais re-demander un consentement
+        // donné. Symétrique du champ mort d'avant ce lot : sans la garde `Enabled`, on
+        // armerait le consentement d'une installation qui n'a jamais rien activé.
+        if (s.Ai.Enabled && !s.Ai.ConsentGiven)
+            s.Ai.ConsentGiven = true;
+
         // Lot 20 (§7.15.5) : délai DÉDIÉ de la correction automatique, borné plus court
         // que celui de la retouche. Ici l'utilisateur attend son texte au curseur, pas
         // devant une bulle : au-delà d'une dizaine de secondes, un texte brut immédiat
