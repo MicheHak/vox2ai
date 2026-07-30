@@ -78,7 +78,14 @@
       (garde retiré ⇒ `InvalidOperationException` sur `HasExited`) sans lancer
       de processus externe. §7.14.4 déjà amendé en B1, Annexe D 144 couvre C5 →
       code seul.)
-- [ ] B7 — `BadgeWindow.OnClosed` : arrêter `_flashTimer`.
+- [x] B7 — `BadgeWindow.OnClosed` : arrêter `_flashTimer`.
+      (Ajout de `_flashTimer.Stop();` dans `OnClosed` — c'était le seul des cinq
+      minuteurs à survivre à la fermeture, son `Tick` (`ClearActivity`) touchant
+      une fenêtre morte. Sonde interne `IsFlashTimerRunning` + test
+      `FermerLeBadgeArreteLeMinuteurDuMessageBref` (HWND réalisé par
+      `EnsureHandle` pour garantir `Close→WmDestroy→OnClosed`, sans afficher la
+      fenêtre) prouvé discriminant. §7.13.5 déjà amendé + Annexe D 144 (B1)
+      couvre `_flashTimer` → code seul.)
 
 ## Lot C — le consentement du §7.12 (S4)
 

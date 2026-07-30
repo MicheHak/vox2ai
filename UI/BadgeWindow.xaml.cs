@@ -477,6 +477,10 @@ public partial class BadgeWindow : Window
         HideBadge();
     }
 
+    /// <summary>§7.13.5, B7 — sonde de test : le minuteur du message bref doit être
+    /// arrêté par <see cref="OnClosed"/>. Interne, jamais consultée par le produit.</summary>
+    internal bool IsFlashTimerRunning => _flashTimer.IsEnabled;
+
     private void RenderActivity()
     {
         if (_activityLabel is null) return;
@@ -892,6 +896,7 @@ public partial class BadgeWindow : Window
         _dotsTimer.Stop();
         _saveTimer.Stop();
         _hideTimer.Stop();
+        _flashTimer.Stop();   // §7.13.5 : le message bref pouvait survivre à la fermeture (B7)
         _state.StateChanged -= OnStateChanged;
         _session.PartialTextChanged -= OnPartialText;
         _session.AccumulatedTextChanged -= OnAccumulatedText;

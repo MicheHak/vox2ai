@@ -18,6 +18,7 @@
 // test ne « rougirait » pas — il ferait tomber l'hôte xUnit tout entier. C'est une
 // détection valable (la série échoue, bruyamment), et c'est la seule possible.
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Services;
@@ -178,6 +179,32 @@ public class BadgeStateSmokeTests
 
             state.Dispose();
             badge.Close();
+        });
+    }
+
+    /// <summary>§7.13.5, B7 — le minuteur du message bref (`_flashTimer`) était le seul
+    /// des cinq à ne pas être arrêté dans `OnClosed`. Un badge fermé pendant qu'un refus
+    /// s'affiche laissait donc une horloge armée, dont le `Tick` (`ClearActivity`)
+    /// touchait une fenêtre morte. On crée le HWND sans afficher la fenêtre pour que
+    /// `Close()` passe bien par `WmDestroy` → `OnClosed` (un `Close()` sur une fenêtre
+    /// jamais réalisée ne le garantit pas).</summary>
+    [Fact]
+    public void FermerLeBadgeArreteLeMinuteurDuMessageBref()
+    {
+        RunOnStaThread(() =>
+        {
+            var badge = NewBadge(out var state);
+            new WindowInteropHelper(badge).EnsureHandle();
+            Go(state, AppState.Idle);
+
+            badge.FlashActivity("Aucun texte sélectionné");   // arme _flashTimer (2,2 s)
+            Assert.True(badge.IsFlashTimerRunning, "FlashActivity doit armer le minuteur.");
+
+            badge.Close();
+            Assert.False(badge.IsFlashTimerRunning,
+                "OnClosed doit arrêter _flashTimer (B7, §7.13.5).");
+
+            state.Dispose();
         });
     }
 }
