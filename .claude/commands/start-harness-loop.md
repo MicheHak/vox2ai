@@ -47,10 +47,11 @@ Interprète le code de sortie de `loop.sh` :
 | 8 | BOM perdu sur ps1/iss | restaurer le BOM (UTF-8 avec BOM + CRLF) avant tout commit |
 | 9 | **deux** tours de suite laissent un chantier rouge non commité | le sauvetage a refusé de commiter et la reprise a échoué : `git status` / `git diff`, corriger à la main ou `git checkout -- .`, puis relancer |
 | 10 | plafond de coût atteint (`MAX_COST`) | arrêt propre en fin de tour, rien de perdu — relancer pour continuer, ou relever le plafond |
+| 11 | **deux** tours de suite laissent la suite de tests rouge | une régression a été commitée et le tour suivant n'a pas su la réparer : jouer les tests à la main, corriger, puis relancer |
 
 Puis rends le bilan : nombre de commits produits (`git log --oneline` depuis le sha de départ), tâches cochées avant/après, dernières lignes de `PROGRESS.md`, contenu nouveau de `BUGS.md` (défauts découverts + reste-à-faire humain). Rappelle systématiquement : **relancer VoxLocal** (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`) et relire les commits lot par lot.
 
 Signale toujours ces deux cas, qui ne sont pas des erreurs mais demandent une relecture humaine :
 
 - un **commit « sauvetage »** dans le journal : la boucle a commité elle-même le travail d'un tour coupé (tests verts, mais personne n'a relu la tâche — la case peut être cochée à tort) ;
-- `harness/logs/turns.tsv` : une ligne par tentative (durée, `rc`, motif d'arrêt, tours d'outils consommés). Un `subtype=error_max_turns` ⇒ relancer avec `AGENT_MAX_TURNS` plus haut ; des `essai2`/`essai3` ⇒ l'API était en surcharge, aucun tour n'a été perdu.
+- `harness/logs/turns.tsv` : une ligne par tentative (durée, `rc`, motif d'arrêt, tours d'outils consommés). Un `subtype=error_max_turns` ⇒ relancer avec `AGENT_MAX_TURNS` plus haut ; des `essai2`/`essai3` ⇒ l'API était en surcharge, aucun tour n'a été perdu ; une ligne `SANS-TEST` ⇒ ce commit livre du code sans test neuf, à relire en priorité.

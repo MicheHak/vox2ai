@@ -12,6 +12,7 @@
 #   8 BOM UTF-8 perdu sur un fichier fragile (cf. BOM_REQUIRED_FILES)
 #   9 deux tours de suite laissent un chantier rouge non commité
 #  10 plafond de coût atteint (MAX_COST) — arrêt propre, rien de perdu
+#  11 deux tours de suite laissent la suite de tests rouge (régression commitée)
 # Usage (Git Bash, à la racine ou n'importe où) :
 #   ./harness/loop.sh [--check | --reset | --rescue]
 # Exemples : MODEL=opus ./harness/loop.sh    MAX_TURNS=10 ./harness/loop.sh
@@ -189,6 +190,13 @@ build_prompt() {   # $1 = fichier de consigne à écrire
     else
       echo "- Arbre de travail propre."
     fi
+    # Sans cette ligne, la politique « le tour suivant répare » est un vœu :
+    # l'agent, amnésique, n'a aucun moyen de savoir que le commit précédent a
+    # laissé la suite rouge.
+    if [ "${suite_red:-0}" -gt 0 ]; then
+      echo "- ❌ **La suite de tests est ROUGE** : le tour précédent a commité une"
+      echo "  régression. RÉPARE-LA d'abord — c'est ta tâche, avant toute autre."
+    fi
   } > "$1"
 }
 
@@ -260,7 +268,7 @@ fi
 
 PROT="$(prot_sha)"; TESTS="$(test_count)"; TODOS="$(todo_count)"; DONE0="$(todo_done)"
 START_SHA="$(head_sha)"
-stall=0; fails=0; turn=0; dirty_red=0; SPENT="0.00"
+stall=0; fails=0; turn=0; dirty_red=0; suite_red=0; SPENT="0.00"; TESTS_BEFORE="$TESTS"
 echo "▶ harness $PROJECT_NAME — $(pwd) — $TODOS tâche(s) dont $DONE0 cochée(s), $TESTS test(s)"
 echo "  modèle : ${MODEL:-défaut du CLI} · plafond agent : $AGENT_MAX_TURNS tours · $MAX_TURNS tour(s) max"
 
@@ -397,18 +405,41 @@ CONT
     [ "$(prot_sha)" != "$PROT" ] && die "fichier protégé modifié (${PROTECTED[*]}) → git checkout -- <fichier>" 2
     check_boms
 
-    # `--list-tests` impose un build complet (~1 min). Un test ne peut
-    # disparaître que par `Tests/**` ou par une exclusion dans un `.csproj` :
-    # ailleurs, le compte est inchangé par construction. Un tour « spec
-    # seulement » (comme A1) ne paie donc plus cette minute.
     touched="$(git diff --name-only "$before" HEAD 2>/dev/null; git status --porcelain | cut -c4-)"
-    if printf '%s\n' "$touched" | grep -qE "$TEST_PATHS_RE"; then
-      if n="$(test_count)"; then
-        [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
-        TESTS="$n"
+
+    # Le tour a modifié le dépôt : la suite doit encore COMPILER et PASSER.
+    # Mesuré le 30/07 : trois tours commités d'affilée sans que la boucle joue
+    # une seule fois les tests (elle ne les jouait qu'au sauvetage et à la
+    # revendication finale), et un tour de code dont le BUILD n'a même pas été
+    # tenté — l'optimisation « comptage inutile » avait emporté avec elle la
+    # seule compilation de vérification. On ne se fie plus à la parole de
+    # l'agent : un tour coûte des minutes, cette garantie coûte des secondes.
+    echo "… vérification de la suite (build + tests)"
+    if tests_pass; then
+      suite_red=0
+      # Le COMPTE, lui, ne peut bouger que par `Tests/**` ou un `.csproj` :
+      # ailleurs, inutile de repayer une découverte complète.
+      if printf '%s\n' "$touched" | grep -qE "$TEST_PATHS_RE"; then
+        if n="$(test_count)"; then
+          [ "$n" -lt "$TESTS" ] && die "des tests ont disparu ($TESTS → $n) — la triche la plus fréquente" 3
+          TESTS="$n"
+        fi
       fi
+      # Signal de relecture, jamais bloquant : du code livré sans test neuf est
+      # parfois légitime (cycle de vie WPF, extraction pure), mais c'est
+      # exactement là qu'un humain doit regarder.
+      if [ "$(head_sha)" != "$before" ] && [ "$TESTS" -eq "$TESTS_BEFORE" ]; then
+        echo "⚠ tour commité SANS nouveau test ($TESTS inchangés) — à relire"
+        printf '%s\tT%s\tSANS-TEST\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$turn" "$(git log -1 --oneline)" >> "$H/logs/turns.tsv"
+      fi
+      TESTS_BEFORE="$TESTS"
     else
-      echo "ℹ aucun chemin de test touché ($TEST_PATHS_RE) — comptage des tests inutile"
+      suite_red=$((suite_red + 1))
+      # Même logique que pour un chantier rouge : le tour suivant sait réparer
+      # (étape 0 de prompt.md, et l'état injecté le lui dit). On n'arrête la
+      # campagne qu'au DEUXIÈME échec d'affilée.
+      [ "$suite_red" -ge 2 ] && die "deux tours de suite laissent la suite de tests ROUGE → inspecter (« $TEST_CMD »), corriger à la main, puis relancer" 11
+      echo "❌ suite ROUGE après ce tour ($suite_red/2) — le tour suivant devra la réparer avant toute nouvelle tâche"
     fi
 
     n="$(todo_count)"

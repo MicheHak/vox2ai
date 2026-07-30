@@ -126,6 +126,31 @@ coupé étaient de la lecture ou de la recherche** (`Read×25`, `Grep×12`, cont
    un build (~1 min). Un test ne disparaît que via `Tests/**` ou un `.csproj` ;
    un tour « spec seulement » comme A1 ne paie plus cette minute.
 
+## Leçons de la session 4 (30/07/2026, B2-B3-B4 — 3 tours sans incident)
+
+Une série parfaite (3 commits, 25/36/27 appels d'outils, 7,21 $) a pourtant
+révélé un trou et une régression que j'avais moi-même introduite :
+
+7. **La boucle ne jouait JAMAIS les tests sur un tour normal** — seulement au
+   sauvetage et à la revendication finale. Trois tours commités d'affilée sur
+   la seule parole de l'agent. Elle joue désormais `TEST_CMD` après tout tour
+   qui a modifié le dépôt ; rouge deux tours de suite ⇒ code 11. Une régression
+   commitée ne peut plus s'enfoncer sous cinq tâches suivantes.
+8. **L'optimisation « comptage inutile » avait emporté la seule compilation de
+   vérification** : un tour de code ne touchant pas `Tests/**` (B4, 39 lignes
+   d'`App.xaml.cs`) n'était même pas compilé par la boucle. Corrigé par le
+   point 7 — `TEST_CMD` compile ET exécute ; le *comptage* seul reste
+   conditionné aux chemins de test.
+9. **Un tour peut livrer du code sans aucun test** et personne ne le voyait
+   (B4 : 280 → 280). Ce n'est pas toujours illégitime — le cycle de vie WPF
+   n'est pas testable unitairement — donc c'est un **signal, jamais un
+   blocage** : avertissement en console et ligne `SANS-TEST` dans `turns.tsv`,
+   pour que la relecture humaine sache où regarder.
+
+Rappel de méthode : ces trois points ont été vérifiés sur le banc à faux agent
+(commit vert avec test, commit vert sans test, suite cassée, suite rouge deux
+fois de suite ⇒ 11) avant d'être commités. Aucun quota consommé.
+
 ## Porter ce harness sur un autre projet
 
 `loop.sh` et `digest.py` ne mentionnent aucun projet : on les copie **tels

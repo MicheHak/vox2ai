@@ -21,6 +21,9 @@ Procédure :
    - des fichiers sont malgré tout modifiés → les tests passent : termine la
      tâche, coche, commite ; les tests échouent ou l'état est incompréhensible :
      `git checkout -- .` pour repartir propre.
+   - l'état injecté en fin de consigne annonce une **suite ROUGE** → un tour
+     précédent a commité une régression. La réparer EST ta tâche de ce tour :
+     tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
 1. Lis dans cet ordre : `harness/CLAUDE.md`, `harness/SPEC.md`,
    `harness/PROGRESS.md`, `harness/TODO.md` — puis le `CLAUDE.md` de la racine
