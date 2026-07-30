@@ -417,8 +417,22 @@
 
 ## Lot K — les gros fichiers (O4) — APRÈS F et J
 
-- [ ] K1 — `SettingsWindow.Ai.cs` + `SettingsWindow.Actions.cs` (partial,
+- [x] K1 — `SettingsWindow.Ai.cs` + `SettingsWindow.Actions.cs` (partial,
       déplacement pur par régions `// ───`, constructeur INTACT).
+      (`SettingsWindow.xaml.cs` 1806 l. scindé par DÉPLACEMENT PUR : `SettingsWindow.Ai.cs`
+      (472 l. ; régions « Retouche IA §9.8 » / « §7.16 puissance » / « Correction auto §7.15 » /
+      « Retouche sélection §7.13 », l.258-702) + `SettingsWindow.Actions.cs` (415 l. ; région
+      « Actions §7.14/§9.9 », l.704-1092) ; principal ramené à 970 l. Extraction byte-exacte
+      `sed -n` (CRLF, sans BOM comme l'original), retrait du bloc par `head 257`+`tail +1094` —
+      aucune réécriture ; commentaires Annexe D (82/72) et champs propres (`_aiKeyEditing` ;
+      `_agentServers`/`_selectedServer`/`_busyWithAgent`) voyagent avec le code. Interdits O4
+      respectés : constructeur + `LoadValues` + `Save` INTACTS dans le principal ;
+      `_initializing` toujours initialisé avant `InitializeComponent` (champ non déplacé) ;
+      rien qui touche `WS_EX_NOACTIVATE`/`Focusable`/`SetWindowActivatable` (absents de ces
+      régions). Usings recopiés à l'identique (déplacement pur ; inutilisés muets — CS8019 hors
+      build sans EnforceCodeStyleInBuild, lot L). Tour SANS-TEST : le garde discriminant est
+      `SettingsWindowSmokeTests` (construit la fenêtre en positionnel, l.100) — une partial
+      cassée ferait échouer build + smoke. K1 = code seul ; la spec (§4.1 + Annexe D) est K3.)
 - [ ] K2 — `NoteBubbleWindow.Actions.cs` + `.Edit.cs` + `.Reveal.cs` (idem ;
       commentaires Annexe D transportés ; rien qui touche
       `WS_EX_NOACTIVATE`/`Focusable`).

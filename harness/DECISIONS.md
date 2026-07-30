@@ -79,6 +79,34 @@ quatre doublons O3 sont un *mapping* (libellé badge → taille) et une *formule
 - **3ᵉ « 1.2.0 » (`vpk`, build-velopack.ps1) reporté** en `BUGS.md` : `*.ps1`
   interdits à la campagne (BOM). Les deux autres homonymes commentés (csproj).
 
+## T32 (K1) — Split `partial` par `sed` byte-exact, usings entiers, garde = smoke test
+
+Le lot K impose un « déplacement pur, jamais de réécriture » des régions `// ───` de
+`SettingsWindow.xaml.cs` vers deux `partial class`.
+
+- **Choix d'exécution : `sed -n` byte-exact plutôt qu'une réécriture par Edit.** Les
+  régions (445 + 389 lignes) sont extraites telles quelles (`sed` préserve CRLF et
+  l'absence de BOM de l'original), le scaffold posé par `printf '%s\r\n'`, et le bloc
+  retiré du principal par `head -n 257`+`tail -n +1094`. Aucune ligne n'est retapée à la
+  main → zéro risque de dérive d'un caractère dans 836 lignes, et les commentaires Annexe D
+  embarqués voyagent mécaniquement. Alternative écartée : un `Edit` avec un `old_string` de
+  836 lignes — la moindre différence d'espace insécable ou de `─` ferait échouer le match,
+  et une reconstruction à la main corromprait silencieusement le code.
+- **Usings recopiés à l'identique dans les deux partials, pas triés.** « Déplacement
+  pur » = copie fidèle ; un tri des `using` inutilisés (`System.IO`, `NAudio.CoreAudioApi`…)
+  serait un refactor opportuniste (règle 4). Sûr côté build : un `using` inutile est
+  CS8019, **muet** tant que `EnforceCodeStyleInBuild` n'est pas posé (lot L) — 0 avertissement
+  préservé. Le tri des usings, s'il est voulu, appartient au lot L.
+- **Tour SANS-TEST, garde discriminant = `SettingsWindowSmokeTests`.** Un déplacement
+  structurel n'ouvre aucune couture unitaire neuve (précédents B4/D3/G4). Le test existant
+  qui construit `SettingsWindow` en positionnel (`SettingsWindowSmokeTests:100`) EST la
+  discrimination : une `partial` mal fermée, un `InitializeComponent` déwiré ou un handler
+  XAML devenu introuvable ferait échouer build + smoke. Ajouter un test « le fichier compile »
+  serait redondant avec la suite entière.
+- **Spec différée à K3.** L'audit range la note §4.1 + Annexe D dans une tâche K3 distincte
+  (le lot K couvre aussi K2/NoteBubbleWindow) : K1 est donc code seul, aucune amende spec,
+  aucun numéro d'Annexe D consommé.
+
 ## T9 (B6) — Prouver C5 sans lancer de processus externe
 
 Le cœur de C5 (`RunProcessAsync` tue l'arbre sur annulation, jamais sur le chemin
