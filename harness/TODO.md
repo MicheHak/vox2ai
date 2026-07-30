@@ -298,9 +298,27 @@
       StateMachine). **Annexe D 149** (§6 disait 147, faux — 143→148 pris). Version
       « v1.2 » alignée sur l'era des deux sections (précédent A1 §7.11.3). Spec
       seulement, aucun code touché — le code = G2/G3/G4.)
-- [ ] G2 — P4 : copie du partiel HORS de `_vadGate` (bornes lues sous verrou,
+- [x] G2 — P4 : copie du partiel HORS de `_vadGate` (bornes lues sous verrou,
       copie dehors) ; drain des segments hors de la boucle par bloc de 512
       (`AcceptWaveform` reste sérialisé — §5.4 intouchable).
+      (Deux changements dans `TranscriptionSession`, comportement préservé.
+      **P4-copie** : `PartialLoop` ne fige plus que `start`/`end` sous `_vadGate` ;
+      l'allocation + la copie (jusqu'à ~1,9 Mo à 30 s) sortent du verrou, portées
+      par la fonction PURE `internal static CopyPartialChunk(sessionAudio, start,
+      end)` — sûr car `_sessionAudio` n'est écrit que vers l'avant au-delà de
+      `end`, la tranche `[start;end)` est stable. **P4-drain** : `DrainClosedSegmentsLocked`
+      sort de la boucle `while (index < count)` — appelé UNE fois après la boucle,
+      AVANT `_sessionSamples += count` (donc `ExtractPaddedLocked` voit le même
+      « disponible », extraction identique) ; `AcceptWaveform`/blocs de 512
+      intouchés (§5.4), drain toujours sous `_vadGate` (vad.Front/Pop). Le 2ᵉ site
+      de drain (flush de fin de session, l.596) inchangé. 4 tests `PartialChunkTests`
+      (pure, aucun micro/modèle/réseau) : tranche copiée depuis `start` jusqu'à
+      `end` exclu au seuil pile 0,5 s ; < 0,5 s ⇒ null ; tampon indépendant de la
+      source ; bornes inversées ⇒ null sans exception. Discrimination PROUVÉE :
+      copie mutée `(int)start`→`0` ⇒ rouge (Expected 10, Actual 0), puis reverté.
+      §5.5.1 déjà amendé en G1, Annexe D 149 couvre P3/P4/C6 → code seul, aucune
+      amende spec, aucun numéro consommé. Reste du lot G : G3 (compaction LOH),
+      G4 (C6 sons marshalés).)
 - [ ] G3 — P3 : compaction LOH bornée en fin de session (`CompactOnce` +
       `GC.Collect` après `Array.Clear`). ⚠ Le « buffer réutilisé » est une
       impasse : `AcceptWaveform` consomme le tableau entier (§6, lot G).

@@ -318,18 +318,19 @@ public sealed class TranscriptionSession : IDisposable
             if (Interlocked.CompareExchange(ref _partialBusy, 1, 0) != 0) continue;
             try
             {
-                float[]? chunk = null;
+                // §5.5.1 (P4) : sous _vadGate on ne LIT que les bornes du segment
+                // ouvert ; l'allocation et la copie (jusqu'à ~1,9 Mo à 30 s) se font
+                // DEHORS. Sûr : _sessionAudio n'est écrit que vers l'avant, au-delà de
+                // `end`, donc la tranche [start ; end) est stable une fois les bornes
+                // figées, et le verrou ne couvre plus la copie (qui retardait le
+                // callback WASAPI → DiscardOnBufferOverflow).
+                long start, end;
                 lock (_vadGate)
                 {
-                    long start = Math.Max(0, _currentSegmentStart);
-                    long end = Math.Min(_sessionSamples, _sessionAudio.Length);
-                    int length = (int)(end - start);
-                    if (length >= SpeechEngine.SampleRate / 2)   // au moins 0,5 s
-                    {
-                        chunk = new float[length];
-                        Array.Copy(_sessionAudio, (int)start, chunk, 0, length);
-                    }
+                    start = Math.Max(0, _currentSegmentStart);
+                    end = Math.Min(_sessionSamples, _sessionAudio.Length);
                 }
+                float[]? chunk = CopyPartialChunk(_sessionAudio, start, end);
                 if (chunk is null) continue;
 
                 string? partial = _engine.DecodePartial(chunk);
@@ -350,6 +351,23 @@ public sealed class TranscriptionSession : IDisposable
                 Interlocked.Exchange(ref _partialBusy, 0);
             }
         }
+    }
+
+    /// <summary>
+    /// Copie la tranche [start ; end) de l'audio de session pour un décodage partiel,
+    /// ou null si le segment ouvert fait moins de 0,5 s (§5.5.1). Fonction PURE, appelée
+    /// HORS de _vadGate (P4) : les bornes sont figées sous verrou, l'allocation et la
+    /// copie restent dehors — _sessionAudio n'étant écrit que vers l'avant, [start ; end)
+    /// est stable. Des bornes inversées (segment ouvert au-delà de _sessionSamples)
+    /// donnent une longueur négative, donc null : jamais d'exception sur le fil audio.
+    /// </summary>
+    internal static float[]? CopyPartialChunk(float[] sessionAudio, long start, long end)
+    {
+        int length = (int)(end - start);
+        if (length < SpeechEngine.SampleRate / 2) return null;   // moins de 0,5 s
+        var chunk = new float[length];
+        Array.Copy(sessionAudio, (int)start, chunk, 0, length);
+        return chunk;
     }
 
     /// <summary>Fin volontaire (raccourci au lot 6, bouton en attendant). Immédiate : le VAD est forcé.</summary>
@@ -420,9 +438,14 @@ public sealed class TranscriptionSession : IDisposable
                                 $"parole détectée (RMS {_capture.RmsLevel:F3})");
                         }
                     }
-                    DrainClosedSegmentsLocked(vad);
                 }
             }
+            // §5.5.1 (P4) : les segments clos sont drainés UNE fois par lot de blocs,
+            // après la boucle — jamais par bloc de 512. `AcceptWaveform` reste sérialisé
+            // (§5.4) et le drain reste sous _vadGate (vad.Front/Pop) ; comme _sessionSamples
+            // n'est incrémenté qu'ensuite, ExtractPaddedLocked voit le même « disponible »
+            // qu'avant, donc l'extraction rembourrée est identique.
+            DrainClosedSegmentsLocked(vad);
             _sessionSamples += count;
         }
 
