@@ -244,16 +244,41 @@ public sealed class ClaudeCodeAgent
 
     private static string? Locate()
     {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var path = Environment.GetEnvironmentVariable("PATH");
+
+        foreach (var candidate in LocateCandidates(appData, path))
+        {
+            try { if (File.Exists(candidate)) return candidate; }
+            catch { /* chemin PATH invalide : on continue */ }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// §7.14.7, piège 6 — chemins candidats de l'exécutable <c>claude</c>, dans l'ordre
+    /// d'essai : d'abord l'installation npm globale (<c>%APPDATA%\npm\claude.{cmd,exe}</c>,
+    /// où npm pose le CLI), puis chaque entrée du PATH. À chaque emplacement, <c>.cmd</c>
+    /// AVANT <c>.exe</c> : npm installe un shim <c>.cmd</c> (piège 6), c'est lui qu'on veut
+    /// trouver en premier. Une entrée de PATH vide (chaîne, ou n'apparaissant qu'après un
+    /// <c>Trim</c>) est ignorée ; un <c>appData</c> vide ou nul n'ajoute aucun candidat npm.
+    ///
+    /// Fonction PURE (modèle exact de <see cref="Logger.CandidatePaths"/>) : elle seule
+    /// décide OÙ chercher, et un bouton « ⚡ Agir » invisible est une panne totale
+    /// silencieuse (le mode de l'Annexe D 93). Le seul contact disque — <see
+    /// cref="File.Exists"/> — reste chez <see cref="Locate"/>.
+    /// </summary>
+    internal static IReadOnlyList<string> LocateCandidates(string? appData, string? path)
+    {
         var candidates = new List<string>();
 
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (appData.Length > 0)
+        if (!string.IsNullOrEmpty(appData))
         {
             candidates.Add(Path.Combine(appData, "npm", "claude.cmd"));
             candidates.Add(Path.Combine(appData, "npm", "claude.exe"));
         }
 
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        foreach (var dir in (path ?? "").Split(';'))
         {
             var trimmed = dir.Trim();
             if (trimmed.Length == 0) continue;
@@ -261,12 +286,7 @@ public sealed class ClaudeCodeAgent
             candidates.Add(Path.Combine(trimmed, "claude.exe"));
         }
 
-        foreach (var candidate in candidates)
-        {
-            try { if (File.Exists(candidate)) return candidate; }
-            catch { /* chemin PATH invalide : on continue */ }
-        }
-        return null;
+        return candidates;
     }
 
     /// <summary>§7.14.4, règle 5 — répertoire de travail fixe et VIDE : ni CLAUDE.md, ni

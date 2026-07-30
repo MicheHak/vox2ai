@@ -266,8 +266,24 @@
       lecture seule rougit (Expected False, Actual True), 7 autres verts, reverté.
       §7.9.2 couvert par F1/Annexe D 148 → code seul, aucune amende spec, aucun
       numéro consommé.)
-- [ ] F6 — `ClaudeCodeAgent.LocateCandidates` pure (modèle :
+- [x] F6 — `ClaudeCodeAgent.LocateCandidates` pure (modèle :
       `Logger.CandidatePaths`) + tests.
+      (Dernière extraction du lot F (O2/T1) : la construction de la liste de
+      candidats de `ClaudeCodeAgent.Locate` (`:245-270`) était pure en substance
+      mais enfouie dans des `File.Exists`, ZÉRO test — un bouton « ⚡ Agir »
+      invisible est une panne totale silencieuse (Annexe D 93). Correctif
+      SANS changement de comportement : `internal static LocateCandidates(
+      string? appData, string? path)` (signature du §6/audit) rend la liste
+      ORDONNÉE — npm globale (`%APPDATA%\npm\claude.{cmd,exe}`) avant le PATH,
+      `.cmd` avant `.exe` (piège 6 : npm pose un shim `.cmd`), entrée de PATH
+      vide/blanche ignorée après `Trim`, appData vide/nul sans candidat npm ;
+      `Locate` lit `GetFolderPath`+`PATH` et itère `File.Exists` (seul contact
+      disque). 5 tests `ClaudeCodeAgentTests` (pure, aucun réseau/CLI/micro) :
+      npm avant PATH, `.cmd` avant `.exe`, appData vide/nul ⇒ 0 npm, chaque
+      dossier ⇒ 2 candidats ordonnés, entrée vide/blanche ignorée + `Trim` d'une
+      entrée réelle. Discrimination PROUVÉE : `.exe` avant `.cmd` dans le bloc npm
+      ⇒ 2 rouges, reverté. §7.13.4/§7.9.2 couverts par F1/Annexe D 148 → code seul,
+      aucune amende spec, aucun numéro consommé. **LOT F TERMINÉ** (F1→F6).)
 
 ## Lot G — le chemin chaud (P3, P4, C6)
 
