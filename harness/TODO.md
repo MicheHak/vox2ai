@@ -433,9 +433,23 @@
       build sans EnforceCodeStyleInBuild, lot L). Tour SANS-TEST : le garde discriminant est
       `SettingsWindowSmokeTests` (construit la fenêtre en positionnel, l.100) — une partial
       cassée ferait échouer build + smoke. K1 = code seul ; la spec (§4.1 + Annexe D) est K3.)
-- [ ] K2 — `NoteBubbleWindow.Actions.cs` + `.Edit.cs` + `.Reveal.cs` (idem ;
+- [x] K2 — `NoteBubbleWindow.Actions.cs` + `.Edit.cs` + `.Reveal.cs` (idem ;
       commentaires Annexe D transportés ; rien qui touche
       `WS_EX_NOACTIVATE`/`Focusable`).
+      (`NoteBubbleWindow.xaml.cs` 1550 l. scindé par DÉPLACEMENT PUR de trois
+      régions `// ───` NON contiguës, byte-exact (UTF-8 **avec BOM + LF**
+      préservés). `.Reveal.cs` (260 l.) ← « Actions révélées au survol §7.9.7 »
+      (l.365-604) ; `.Actions.cs` (304 l.) ← « Actions §7.14.5 » (l.861-1143,
+      commentaires Annexe D 98/100/103) ; `.Edit.cs` (199 l.) ← « Édition
+      directe §7.9.3 » (l.1297-1475, D88/120 + `SetWindowActivatable`).
+      Principal → 848 l. Interdits tenus : constructeur + `InitializeComponent`
+      + `OnSourceInitialized` (chemin `WS_EX_NOACTIVATE`) restent au principal ;
+      `SetWindowActivatable` voyage vers `.Edit.cs` (elle EST le §7.9.3) mais
+      **reste `private`** — l'interdit vise la visibilité, pas l'emplacement ;
+      `Focusable` absent du .cs (posé en XAML). Diffs région↔original et
+      principal↔`sed` VIDES, accolades équilibrées ×4. Tour SANS-TEST : gardes
+      discriminantes `NoteBubbleSmokeTests`/`NoteBubbleRestTests` (construction
+      positionnelle). K2 = code seul ; spec §4.1 + Annexe D = K3.)
 - [ ] K3 — Spec : note §4.1 + entrée Annexe D.
 
 ## Lot L — l'hygiène opposable (H1) — APRÈS B et G
