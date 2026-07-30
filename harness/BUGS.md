@@ -123,6 +123,12 @@
   réactiver TWAE sur le projet de tests. Non traité en L3 (règle 4 : hors périmètre
   de la tâche « TreatWarningsAsErrors + spec + Annexe D »).
 
-- [ ] **Relire le commit de sauvetage `0a35324`** (tour 2) : commité par la
+- [ ] **Relire le commit de sauvetage `f642caa`** (tour 2) : commité par la
       boucle, tests verts mais tâche non relue — vérifier que la case cochée
       correspond à un travail réellement fini.
+      (Le sha inscrit à l'origine, `0a35324`, était celui d'AVANT l'`--amend`
+      de la boucle : orphelin, absent de `git log`. Défaut corrigé dans
+      `loop.sh` — la dette est désormais un second commit, pas un amend.
+      Contenu réel de `f642caa` : `harness/BUGS.md` + `harness-monitor.html`,
+      aucun code produit ni test — M2 restait donc entièrement à faire, ce que
+      le tour suivant a confirmé.)

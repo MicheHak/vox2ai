@@ -163,9 +163,13 @@ rescue() {   # $1 = étiquette pour le message de commit
       # Le harness a vérifié que les tests passent, PAS que la tâche est bien
       # faite : la case peut être cochée à tort. La dette de relecture s'inscrit
       # d'elle-même, sinon elle ne dépend que de la vigilance de l'humain.
+      # SECOND commit, surtout pas un `--amend` : l'amend réécrit le commit et
+      # change son sha, donc celui qu'on vient d'inscrire dans BUGS.md désigne
+      # un commit ORPHELIN, visible par `git show` mais absent de `git log`.
+      # Constaté le 30/07 : la dette pointait sur `0a35324`, introuvable.
       printf '\n- [ ] **Relire le commit de sauvetage `%s`** (%s) : commité par la\n      boucle, tests verts mais tâche non relue — vérifier que la case cochée\n      correspond à un travail réellement fini.\n' \
         "$(git rev-parse --short HEAD)" "$1" >> "$H/BUGS.md"
-      git add "$H/BUGS.md" && git commit -q --amend --no-edit
+      git add "$H/BUGS.md" && git commit -q -m "audit : dette de relecture du sauvetage $(git rev-parse --short HEAD)"
       return 0
     fi
     say "❌ le commit de sauvetage a échoué"

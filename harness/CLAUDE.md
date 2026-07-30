@@ -171,6 +171,13 @@ ce qu'elle crie :
     par `CODE_PATHS_RE` (code produit, chemins de test retranchés) ; vide ⇒
     ancien comportement. La file de relecture redevient une file, pas du bruit.
 
+12. **La dette de relecture pointait sur un commit fantôme.** Le sauvetage
+    inscrivait le sha dans `BUGS.md` **puis** faisait `git commit --amend` — qui
+    change ce sha. La ligne « relire `0a35324` » désignait un commit orphelin,
+    visible par `git show` (le reflog le garde) mais absent de `git log` : la
+    seule dette que la boucle sait produire d'elle-même était intraçable. C'est
+    désormais un **second commit**, jamais un amend.
+
 Corollaire de portage : le verrou est maintenant pris **avant** le préflight
 (qui compile, ~1 min) — deux lancements coup sur coup ne peuvent plus se croiser
 pendant ce temps, et un préflight rouge rend le verrou par le trap.
