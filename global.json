@@ -1,0 +1,7 @@
+{
+  "//": "global.json — lot L de l'audit du 29/07/2026 (H1). Épingle la version du SDK .NET, jusqu'ici non épinglée alors que tous les NuGet le sont (§2-H1). Version = celle installée sur la machine (`& $dotnet --version` = 8.0.423). rollForward=latestFeature : accepte une mise à jour du SDK dans la ligne .NET 8 (bande de fonctionnalité ou correctif plus récent) sans casser le build, tout en refusant un saut de version majeure.",
+  "sdk": {
+    "version": "8.0.423",
+    "rollForward": "latestFeature"
+  }
+}

@@ -46,6 +46,18 @@
   aux `*.ps1` (leur BOM UTF-8 vital que l'outillage d'édition retire). Un humain
   ajoutera le commentaire à la main (éditeur préservant le BOM). Le commentaire
   csproj de J3 pointe déjà cet item.
+- **Heads-up L3 : le projet de TESTS émet des CA1707 hors des 54 sites (L1)** :
+  une fois les analyseurs activés (L1), `dotnet test` remonte des `CA1707`
+  (« supprimez les traits de soulignement du nom de membre ») sur les noms de
+  test français à underscores (`Un_outil_jamais_appele_rend_ToolFailed`…) — la
+  convention de nommage voulue du dépôt. Ces avertissements sont dans
+  `Tests/VoxLocal.Tests.csproj`, PAS dans les 54 sites de production que L2
+  traite ; ils sont inoffensifs tant que `TreatWarningsAsErrors` n'est pas posé.
+  **Avant L3**, il faudra les neutraliser côté projet de tests (p. ex.
+  `<NoWarn>CA1707</NoWarn>` ou `dotnet_diagnostic.CA1707.severity = none` sous
+  un bloc `[**/Tests/**.cs]` de l'`.editorconfig`) — sans quoi
+  `TreatWarningsAsErrors=true` casserait la compilation des tests. Noté ici, non
+  traité (hors périmètre L1/L2).
 - **Journaux pré-formatés avec `ex.Message`, hors filtre S2** (constaté en D3,
   non flaggé par l'audit) : ~7 appels `_log.Warn($"…{ex.Message}")` / `LogErr(…
   + ex.Message)` (App.xaml.cs:959/988/1000, SpeechEngine.cs:94,

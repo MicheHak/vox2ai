@@ -465,10 +465,26 @@
 
 ## Lot L — l'hygiène opposable (H1) — APRÈS B et G
 
-- [ ] L1 — `VoxLocal.sln` (2 projets), `global.json` (SDK installé),
+- [x] L1 — `VoxLocal.sln` (2 projets), `global.json` (SDK installé),
       `Directory.Build.props` (props communes + `AnalysisLevel=
       latest-recommended` + `EnforceCodeStyleInBuild`), `.editorconfig`
       minimal.
+      (Quatre fichiers d'hygiène créés (§6 lot L étape 1, H1). `VoxLocal.sln`
+      généré par `dotnet new sln`+`sln add` (GUID valides), les DEUX projets en
+      Any CPU→x64 → `dotnet build VoxLocal.sln` compile aussi les tests.
+      `global.json` épingle le SDK installé `8.0.423` (`rollForward=latestFeature`,
+      tolère une MAJ dans .NET 8). `Directory.Build.props` remonte les 3 props
+      communes dupliquées (`Nullable`/`ImplicitUsings`/`LangVersion`, RETIRÉES des
+      deux csproj) + active `AnalysisLevel=latest-recommended` +
+      `EnforceCodeStyleInBuild`. `.editorconfig` MINIMAL (utf-8, indent 4, aucune
+      règle de sévérité ni fin de ligne imposée — respecte LF-BOM/CRLF existants).
+      Les analyseurs sont désormais ACTIFS : la vague §2-H1 apparaît en
+      AVERTISSEMENTS (CA1305/CA1859/CA1806/CA1001/CA1826/CA1725… — le décompte
+      mesuré, ×2 par passe WPF), à traiter en L2 ; `TreatWarningsAsErrors` viendra
+      en L3 → la suite reste VERTE (353/353, 0 erreur). Tour SANS-TEST (fichiers de
+      build) : la garde est le build sln + les 353 tests existants. Le projet de
+      tests émet en prime des CA1707 (noms de test à underscores) → heads-up L3
+      dans BUGS.)
 - [ ] L2 — Traiter les 54 sites d'analyseurs (commencer par les 5 CA1001 ;
       CA1305 : `InvariantCulture` sur les interpolations de journal). Ne pas
       « corriger » mécaniquement les `!` de champs.

@@ -107,6 +107,42 @@ Le lot K impose un « déplacement pur, jamais de réécriture » des régions `
   (le lot K couvre aussi K2/NoteBubbleWindow) : K1 est donc code seul, aucune amende spec,
   aucun numéro d'Annexe D consommé.
 
+## T35 (L1) — Infra d'hygiène : `sln` généré, props communes minimales, analyseurs actifs dès L1
+
+Le lot L crée l'échafaudage (`.sln`/`global.json`/`Directory.Build.props`/`.editorconfig`)
+qui rend opposable une discipline déjà tenue à la main. Cinq choix « lecture la plus
+simple », notés pour L2/L3 :
+
+- **`.sln` généré par `dotnet new sln`+`sln add`, pas tapé.** Un `.sln` à la main exige des
+  GUID de projet inventés ; l'outil les produit valides et écrit la table
+  `ProjectConfigurationPlatforms` (Any CPU→x64) correcte du premier coup. Vérifié : build
+  Release de la sln = 0 erreur, les DEUX projets compilés.
+- **Seules 3 props remontées** dans `Directory.Build.props` (`Nullable`, `ImplicitUsings`,
+  `LangVersion`) — exactement celles que le §6 lot L nomme « retirées des deux csproj » et
+  qui y étaient *identiques*. `TargetFramework`/`UseWPF`/`Platforms`/`RuntimeIdentifier` sont
+  laissés dans chaque csproj : communs en valeur mais le reste des deux `PropertyGroup`
+  diverge (OutputType, SelfContained, PublishSingleFile…), les remonter serait du refactor
+  hors périmètre (règle 4).
+- **Analyseurs (`AnalysisLevel`+`EnforceCodeStyleInBuild`) activés DÈS L1**, donc la vague
+  des 54 sites remonte en avertissements immédiatement. C'est la tâche telle qu'écrite (L1
+  liste ces deux props ; L2 traite les sites ; L3 pose `TreatWarningsAsErrors`). La discipline
+  « 0 avertissement » du dépôt est donc temporairement rompue *par construction* du lot —
+  vérifié sans danger : le moteur du harness joue `dotnet test` (vert malgré les warnings) et
+  n'a aucune garde d'avertissement ; aucune revendication `COMPLETE` n'est faite ici.
+  Alternative écartée : différer les deux props à L2 — ce serait ne pas faire L1.
+- **`.editorconfig` volontairement inerte côté diagnostics.** Charset/indent seulement, aucun
+  `dotnet_diagnostic.*` ni `end_of_line`. Motif : (1) fixer une sévérité fausserait le
+  décompte des 54 sites que L2 doit traiter ; (2) le dépôt mêle LF (fichiers avec BOM) et
+  CRLF (sans BOM), imposer une fin de ligne réécrirait des fichiers hors tâche (et les
+  `*.ps1`/`*.iss` exigent leur BOM+CRLF). Confirmé : les 54 sites mesurés sont tous des CA
+  (aucun IDExxxx), donc les IDE-analyzers restent à leur défaut silencieux — l'`.editorconfig`
+  minimal n'ajoute aucun avertissement.
+- **`global.json` : `rollForward=latestFeature`.** Épingle `8.0.423` (installé) tout en
+  tolérant une mise à jour du SDK dans la ligne .NET 8 (sinon un `dotnet` légèrement plus
+  récent refuserait de construire). Alternative écartée : pin strict sans rollForward —
+  fragile au premier `dotnet` mis à jour, pour un gain nul (le but est d'épingler la *ligne*
+  SDK, pas d'interdire les correctifs).
+
 ## T9 (B6) — Prouver C5 sans lancer de processus externe
 
 Le cœur de C5 (`RunProcessAsync` tue l'arbre sur annulation, jamais sur le chemin

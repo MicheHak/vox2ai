@@ -1,0 +1,28 @@
+<Project>
+
+  <!-- Directory.Build.props — hygiène de construction opposable
+       (lot L de l'audit du 29/07/2026, constat H1 ; §2.3 de docs/SPEC.md).
+       MSBuild importe ce fichier avant CHAQUE .csproj du sous-arbre : c'est
+       le point unique des propriétés COMMUNES aux deux projets (VoxLocal et
+       VoxLocal.Tests). -->
+  <PropertyGroup>
+    <!-- Remontées ici depuis les deux .csproj, où elles étaient dupliquées à
+         l'identique (§6 lot L, étape 1). Retirées de VoxLocal.csproj et de
+         Tests/VoxLocal.Tests.csproj du même coup. -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+
+    <!-- H1 : rendre OPPOSABLE la discipline déjà tenue à la main dans tout le
+         dépôt (ConfigureAwait(false), StringComparison.Ordinal, NuGet épinglés,
+         zéro NoWarn). « latest-recommended » = le jeu d'analyseurs mesuré à
+         54 sites uniques au §2-H1 ; EnforceCodeStyleInBuild remonte les règles
+         de style IDE au moment du build.
+         Ces deux propriétés n'émettent pour l'instant que des AVERTISSEMENTS :
+         TreatWarningsAsErrors n'arrive qu'en L3, une fois les 54 sites traités
+         en L2. La suite de tests reste donc verte pendant tout le lot L. -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>
