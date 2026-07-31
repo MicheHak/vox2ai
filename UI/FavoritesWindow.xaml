@@ -144,28 +144,33 @@
         <DataTemplate x:Key="Board.SlotTemplate">
             <Grid x:Name="Slot" Height="158" Margin="{Binding SlotMargin}" Background="Transparent">
 
-                <!-- L'ANNEAU de la maquette : le halo coloré qui s'allume sous la case
-                     qu'on survole en glissant (`ringOpacity`). Là-bas c'est un dégradé
-                     conique en rotation ; ici un dégradé fixe aux mêmes cinq teintes,
-                     posé en trait et doublé d'une lueur — rien ne tourne au repos
-                     (§7.11.3), et il n'existe que pendant le geste. -->
-                <Rectangle x:Name="Ring" RadiusX="27" RadiusY="27" Margin="-5"
-                           IsHitTestVisible="False" StrokeThickness="2"
-                           Opacity="{Binding RingOpacity}">
-                    <Rectangle.Stroke>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#7C5CFF" Offset="0" />
-                            <GradientStop Color="#2EA6FF" Offset="0.28" />
-                            <GradientStop Color="#2FD9A0" Offset="0.52" />
-                            <GradientStop Color="#FFB03D" Offset="0.76" />
-                            <GradientStop Color="#F0447A" Offset="1" />
-                        </LinearGradientBrush>
-                    </Rectangle.Stroke>
-                    <Rectangle.Effect>
-                        <DropShadowEffect ShadowDepth="0" BlurRadius="22" Opacity="0.85"
-                                          Color="#7C5CFF" RenderingBias="Performance" />
-                    </Rectangle.Effect>
-                </Rectangle>
+                <!-- L'ANNEAU de la maquette (`ringOpacity`, Annexe D 158) : l'AURA
+                     conique qui s'allume sous la case visée (0,85) et, discrète, sous
+                     chaque place libre pendant le geste (0,3). Même recette que là-bas :
+                     la roue des cinq teintes (ConicWheel, §7.11.4) qui déborde de la
+                     case, floutée (`blur(11px)`), fondue aux bords par le masque radial.
+                     Elle ne TOURNE pas (§7.11.3 — et un transform de template est figé,
+                     §7.10.5), et elle SORT de l'arbre hors geste : un élément à opacité
+                     nulle se compose quand même, vingt flous invisibles ne sont pas
+                     gratuits. -->
+                <Grid x:Name="Ring" Margin="-14" IsHitTestVisible="False"
+                      Opacity="{Binding RingOpacity}"
+                      Visibility="{Binding RingVisible, Converter={StaticResource Visible}}">
+                    <Grid.Effect>
+                        <BlurEffect Radius="22" RenderingBias="Performance" />
+                    </Grid.Effect>
+                    <Grid.OpacityMask>
+                        <RadialGradientBrush RadiusX="0.66" RadiusY="0.78">
+                            <GradientStop Color="#FF000000" Offset="0.44" />
+                            <GradientStop Color="#00000000" Offset="0.82" />
+                        </RadialGradientBrush>
+                    </Grid.OpacityMask>
+                    <Rectangle Margin="11" RadiusX="26" RadiusY="26">
+                        <Rectangle.Fill>
+                            <ImageBrush ImageSource="{x:Static ui:FavoritesWindow.RingWheel}" />
+                        </Rectangle.Fill>
+                    </Rectangle>
+                </Grid>
 
                 <!-- Case vide. Un `Rectangle` et non un SquircleBorder : lui seul sait
                      faire un trait POINTILLÉ, et c'est le pointillé qui dit « place

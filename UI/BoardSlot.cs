@@ -43,7 +43,8 @@ public sealed class BoardSlot : INotifyPropertyChanged
     {
         get => _dragActive;
         set => Set(ref _dragActive, value, nameof(DragActive),
-                   nameof(EmptyOpacity), nameof(HintOpacity));
+                   nameof(EmptyOpacity), nameof(HintOpacity),
+                   nameof(RingOpacity), nameof(RingVisible));
     }
 
     /// <summary>Cette case-ci est sous le curseur pendant le glisser.</summary>
@@ -51,7 +52,8 @@ public sealed class BoardSlot : INotifyPropertyChanged
     {
         get => _isOver;
         set => Set(ref _isOver, value, nameof(IsOver),
-            nameof(EmptyOpacity), nameof(HintOpacity), nameof(RingOpacity), nameof(SlotMargin));
+            nameof(EmptyOpacity), nameof(HintOpacity),
+            nameof(RingOpacity), nameof(RingVisible), nameof(SlotMargin));
     }
 
     /// <summary>C'est la carte de cette case qu'on est en train de déplacer : elle
@@ -60,7 +62,8 @@ public sealed class BoardSlot : INotifyPropertyChanged
     public bool IsSource
     {
         get => _isSource;
-        set => Set(ref _isSource, value, nameof(IsSource), nameof(CardOpacity));
+        set => Set(ref _isSource, value, nameof(IsSource), nameof(CardOpacity),
+            nameof(RingOpacity), nameof(RingVisible), nameof(SlotMargin));
     }
 
     // ─── Ce que le XAML lie, mot pour mot d'après la maquette ────────────────
@@ -71,12 +74,21 @@ public sealed class BoardSlot : INotifyPropertyChanged
 
     public double HintOpacity => IsOver ? 1.0 : (DragActive ? 0.7 : 0.0);
 
-    public double RingOpacity => IsOver ? 1.0 : 0.0;
+    /// <summary>L'aura conique de la maquette (Annexe D 158), trois états : franche sur
+    /// la case visée (0,85 — jamais la case d'origine, y déposer serait un non-geste),
+    /// discrète sur chaque place libre pendant le geste (0,3), absente sinon.</summary>
+    public double RingOpacity => IsOver && !IsSource
+        ? 0.85
+        : DragActive && IsEmpty ? 0.3 : 0.0;
 
-    /// <summary>La case survolée GROSSIT (maquette : `scale(1.035)`). Par une marge, pas
-    /// par un transform : dans un template les Freezable sont figés (§7.10.5), et une
-    /// marge se règle sans animation.</summary>
-    public Thickness SlotMargin => IsOver
+    /// <summary>Hors geste, l'aura SORT de l'arbre visuel : un élément à opacité nulle
+    /// se compose quand même, et vingt effets de flou invisibles ne sont pas gratuits.</summary>
+    public bool RingVisible => RingOpacity > 0;
+
+    /// <summary>La case survolée GROSSIT (maquette : `scale(1.035)`, jamais la case
+    /// d'origine). Par une marge, pas par un transform : dans un template les Freezable
+    /// sont figés (§7.10.5), et une marge se règle sans animation.</summary>
+    public Thickness SlotMargin => IsOver && !IsSource
         ? new Thickness(-5, -5, 11, 11)
         : new Thickness(0, 0, 16, 16);
 

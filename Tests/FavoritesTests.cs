@@ -315,20 +315,56 @@ public class BoardSlotTests
         slot.DragActive = true;
         Assert.Equal(0.75, slot.EmptyOpacity);
         Assert.Equal(0.7, slot.HintOpacity);
+        // L'aura discrète de la maquette sur chaque place libre (Annexe D 158) : montrer
+        // où l'on PEUT déposer, pas seulement où l'on est.
+        Assert.Equal(0.3, slot.RingOpacity);
+        Assert.True(slot.RingVisible);
     }
 
     [Fact]
-    public void La_case_visee_allume_son_anneau_et_grossit()
+    public void La_case_visee_allume_son_aura_et_grossit()
     {
         var slot = new BoardSlot { Index = 0 };
         slot.DragActive = true;
         slot.IsOver = true;
         Assert.Equal(1.0, slot.EmptyOpacity);
         Assert.Equal(1.0, slot.HintOpacity);
-        Assert.Equal(1.0, slot.RingOpacity);
+        Assert.Equal(0.85, slot.RingOpacity);   // l'aura franche de la maquette (D 158)
+        Assert.True(slot.RingVisible);
         // Elle déborde de sa cellule : c'est le `scale(1.035)` de la maquette, rendu par
         // une marge (dans un template, un transform de Freezable est figé — §7.10.5).
         Assert.True(slot.SlotMargin.Left < 0, "La case visée doit grossir.");
+    }
+
+    [Fact]
+    public void La_case_dorigine_ne_sallume_jamais()
+    {
+        // Y déposer est un non-geste : s'allumer promettrait un dépôt qui ne range rien
+        // (maquette : `isOver && !isSource`, Annexe D 158).
+        var slot = new BoardSlot
+        {
+            Index = 0,
+            Entry = new FavoriteEntry { Id = "1", Text = "Bonjour", Label = "" },
+        };
+        slot.DragActive = true;
+        slot.IsSource = true;
+        slot.IsOver = true;
+        Assert.Equal(0.0, slot.RingOpacity);
+        Assert.False(slot.RingVisible);
+        Assert.Equal(0.0, slot.SlotMargin.Left);
+    }
+
+    [Fact]
+    public void Au_repos_laura_est_hors_de_larbre_visuel()
+    {
+        // Un élément à opacité nulle se compose quand même : vingt effets de flou
+        // invisibles ne sont pas gratuits (Annexe D 158) — hors geste, elle SORT.
+        var slot = new BoardSlot { Index = 0 };
+        Assert.False(slot.RingVisible);
+        slot.DragActive = true;
+        Assert.True(slot.RingVisible);
+        slot.DragActive = false;
+        Assert.False(slot.RingVisible);
     }
 
     [Fact]

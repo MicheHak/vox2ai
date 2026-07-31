@@ -55,6 +55,19 @@ public partial class FavoritesWindow : Window
         ("Brouillons",    "Non classés, en cours",         Color.FromRgb(0xF0, 0x44, 0x7A)),
     };
 
+    /// <summary>L'aura de la case visée pendant un glisser (Annexe D 158) : la roue
+    /// conique des cinq teintes de la maquette, mélangée en OKLab par ConicWheel
+    /// (§7.11.4). Peinte une fois, figée, partagée par toutes les cases — le
+    /// DataTemplate la lit par <c>x:Static</c>.</summary>
+    public static ImageSource RingWheel { get; } = ConicWheel.Get(new[]
+    {
+        Color.FromRgb(0xFF, 0x7A, 0x3D),
+        Color.FromRgb(0xF0, 0x44, 0x7A),
+        Color.FromRgb(0x7C, 0x5C, 0xFF),
+        Color.FromRgb(0x2E, 0xA6, 0xFF),
+        Color.FromRgb(0x2F, 0xD9, 0xA0),
+    });
+
     /// <summary>La carte qu'« Entrée » insère : le premier favori qui répond à la
     /// recherche. Sans liste sélectionnable, c'est le plateau qui la désigne.</summary>
     private BoardSlot? _best;

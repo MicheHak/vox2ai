@@ -10,6 +10,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Services;
@@ -196,6 +198,61 @@ public class FavoritesWindowSmokeTests : IDisposable
             Assert.All(lanes[5].Slots, s => Assert.True(s.IsEmpty));
             palette.Close();
         });
+    }
+
+    [Fact]
+    public void LAuraDeLaCaseViseeSeVoitDansLeRenduLuiMeme()
+    {
+        // Annexe D 158 — et leçon de l'Annexe D 157 : « un S_OK n'est pas un rendu ». On
+        // ne vérifie pas une liaison, on compte les PIXELS : le plateau au repos est
+        // quasi achromatique, l'aura conique de la case visée (0,85) et celles, discrètes,
+        // des places libres (0,3) doivent inonder le rendu de pixels colorés. Le rendu
+        // hors écran est probant ICI parce que l'aura n'emploie aucun DynamicResource —
+        // c'est l'exception au piège du §7.17.3, pas sa réfutation.
+        RunOnStaThread(() =>
+        {
+            var palette = NewPalette(out var favorites);
+            favorites.Pin("alpha");
+            palette.Show();
+            palette.UpdateLayout();
+
+            int repos = ChromaticPixels(Render(palette));
+
+            var slots = Slots(palette);
+            foreach (var s in slots) s.DragActive = true;
+            slots.First(s => s.IsEmpty).IsOver = true;
+            palette.UpdateLayout();
+            int geste = ChromaticPixels(Render(palette));
+
+            Assert.True(geste > repos + 5000,
+                $"L'aura ne se rend pas : {repos} pixels colorés au repos, {geste} pendant le geste.");
+            palette.Close();
+        });
+    }
+
+    private static RenderTargetBitmap Render(Window fenetre)
+    {
+        var rendu = new RenderTargetBitmap((int)fenetre.ActualWidth, (int)fenetre.ActualHeight,
+            96, 96, PixelFormats.Pbgra32);
+        rendu.Render(fenetre);
+        return rendu;
+    }
+
+    /// <summary>Pixels franchement COLORÉS d'un rendu : écart entre le canal le plus fort
+    /// et le plus faible au-delà de 50 — le verre achromatique et les textes n'en
+    /// produisent presque pas, une aura en produit des milliers.</summary>
+    private static int ChromaticPixels(BitmapSource bitmap)
+    {
+        var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+        bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+        int total = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int max = Math.Max(pixels[i], Math.Max(pixels[i + 1], pixels[i + 2]));
+            int min = Math.Min(pixels[i], Math.Min(pixels[i + 1], pixels[i + 2]));
+            if (max - min > 50) total++;
+        }
+        return total;
     }
 
     [Fact]
