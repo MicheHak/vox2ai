@@ -11,3 +11,4 @@
 <!-- Format : - **[A1]** description — tests : n/n verts — note éventuelle -->
 
 - **[A1]** `docs/SPEC.md` : encadré « Correction (plan 25, 27/08/2026) » en fin de §5.6 (recognizer lu SOUS son verrou) + Annexe D **159** (dernier pris : 158). Doc seule — tests 440/440, 0 avertissement. §C1 n'est porté par aucun § du corps : §5.6 retenu, il institue les verrous.
+- **[A2]** `SpeechEngine` : `DecodeFinal`/`DecodePartial` lisent le recognizer SOUS `_finalGate`/`_partialGate` (§5.6, Annexe D 159 prise en [A1]) ; commentaire de `Dispose` remis à jour. 2 tests dans `DisposeSafetyTests`, rouges sans le correctif — 442/442, 0 avertissement.

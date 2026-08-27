@@ -22,7 +22,7 @@
       référence au recognizer se lit désormais SOUS son verrou de décodage —
       plus une entrée d'Annexe D au prochain numéro réellement libre (vérifier
       DANS l'Annexe D). Tour de documentation : preuve = suite verte inchangée.
-- [ ] **[A2]** `Core/SpeechEngine.cs` : dans `DecodeFinal` et `DecodePartial`,
+- [x] **[A2]** `Core/SpeechEngine.cs` : dans `DecodeFinal` et `DecodePartial`,
       lire `_finalRecognizer`/`_partialRecognizer` SOUS `_finalGate`/
       `_partialGate` (champ null sous verrou ⇒ même comportement observable
       qu'aujourd'hui : exception « Moteur non chargé » / retour null). Étendre

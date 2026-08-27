@@ -295,10 +295,15 @@ public sealed class SpeechEngine : IDisposable
     /// <summary>Décodage final (source de vérité). Sérialisé par verrou : FIFO (§5.6).</summary>
     public string DecodeFinal(float[] samples)
     {
-        var recognizer = _finalRecognizer
-            ?? throw new InvalidOperationException("Moteur non chargé.");
         lock (_finalGate)
         {
+            // §5.6 (Annexe D 159) : la référence se lit SOUS le verrou. Dispose met le
+            // champ à null sous ce même verrou, donc la course au démontage disparaît par
+            // construction — au lieu de dépendre de l'attente bornée à 2 s de
+            // TranscriptionSession.Dispose. Comportement observable inchangé : moteur
+            // absent ou déjà libéré ⇒ « Moteur non chargé ».
+            var recognizer = _finalRecognizer
+                ?? throw new InvalidOperationException("Moteur non chargé.");
             using var stream = recognizer.CreateStream();
             stream.AcceptWaveform(SampleRate, samples);
             recognizer.Decode(stream);
@@ -312,10 +317,12 @@ public sealed class SpeechEngine : IDisposable
     /// </summary>
     public string? DecodePartial(float[] samples)
     {
-        var recognizer = _partialRecognizer;
-        if (recognizer is null) return null;
         lock (_partialGate)
         {
+            // §5.6 (Annexe D 159) : lecture SOUS le verrou, cf. DecodeFinal. Moteur absent
+            // (mémoire réduite) ou déjà libéré ⇒ null, l'appelant n'affiche pas d'aperçu.
+            var recognizer = _partialRecognizer;
+            if (recognizer is null) return null;
             using var stream = recognizer.CreateStream();
             stream.AcceptWaveform(SampleRate, samples);
             recognizer.Decode(stream);
@@ -350,11 +357,12 @@ public sealed class SpeechEngine : IDisposable
     {
         IsLoaded = false;
         // §C1 (Annexe D 144) : libérer chaque instance native SOUS son verrou de
-        // décodage. Un DecodeFinal/DecodePartial en vol a capturé la référence AVANT
-        // son lock ; disposer hors verrou tirerait le recognizer natif sous ses pieds
-        // (AccessViolationException non rattrapable, sans une ligne de journal). Ordre
-        // d'arrêt d'App.xaml.cs : la session est disposée d'abord et attend la fin de
-        // FinalizeSession — plus aucun décodage n'est en vol quand on prend les verrous.
+        // décodage — hors verrou, on tirerait le recognizer natif sous les pieds d'un
+        // décodage en vol (AccessViolationException non rattrapable, sans une ligne de
+        // journal). Depuis l'Annexe D 159, DecodeFinal/DecodePartial lisent le champ SOUS
+        // ce même verrou : le mettre à null ici suffit à faire échouer proprement tout
+        // décodage qui perd la course, sans dépendre de l'attente bornée à 2 s de
+        // TranscriptionSession.Dispose (ordre d'arrêt d'App.xaml.cs).
         lock (_finalGate)
         {
             _finalRecognizer?.Dispose();
