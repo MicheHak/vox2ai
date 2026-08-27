@@ -867,6 +867,13 @@ public partial class NoteBubbleWindow : Window
         _closing = true;
         _aiCts?.Cancel();
         _statusTimer.Stop();
+        // PLAN-25 §3.7 : les trois minuteries de la bulle s'auto-arrêtent en ≤ 1,1 s
+        // (garde `_closing` au tick, one-shot) — une fenêtre fermée survivait donc jusqu'à
+        // une seconde dans la file du Dispatcher. Les couper ici ferme le sujet : après
+        // OnClosed, plus aucune minuterie de cette bulle n'est armée.
+        StopStageClock();
+        _restTimer?.Stop();
+        _actionsTimer?.Stop();
         base.OnClosed(e);
     }
 }

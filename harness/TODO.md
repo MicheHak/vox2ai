@@ -46,7 +46,7 @@
       `MMDevice` est IDisposable en NAudio 2.2.1, `MMDeviceCollection` non.
       Matériel réel requis pour tester : preuve = suite verte ; SANS-TEST
       attendu.
-- [ ] **[A5]** `UI/NoteBubbleWindow.xaml.cs` (+ partiels) : arrêter
+- [x] **[A5]** `UI/NoteBubbleWindow.xaml.cs` (+ partiels) : arrêter
       explicitement `_stageClock`, `_restTimer` et `_actionsTimer` dans
       `OnClosed` (PLAN-25 §3.7). Test STA sur le motif de
       `Tests/NoteBubbleRestTests.cs` (InternalsVisibleTo) : après `Close()`,
