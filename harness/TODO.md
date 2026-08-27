@@ -16,7 +16,7 @@
 
 ## Lot A — cycle de vie natif et COM (PLAN-25 §3.1, §3.2, §3.3, §3.7)
 
-- [ ] **[A1]** Documenter dans `docs/SPEC.md` la fermeture de la course §C1 au
+- [x] **[A1]** Documenter dans `docs/SPEC.md` la fermeture de la course §C1 au
       démontage (PLAN-25 §3.2) : encadré « Correction (plan 25, 27/08/2026) »
       au paragraphe qui porte l'invariant §C1 (celui d'Annexe D 144) — la
       référence au recognizer se lit désormais SOUS son verrou de décodage —

@@ -9,3 +9,5 @@
 > anciennes en une ligne chacune (le volume compte, pas le nombre de lignes).
 
 <!-- Format : - **[A1]** description — tests : n/n verts — note éventuelle -->
+
+- **[A1]** `docs/SPEC.md` : encadré « Correction (plan 25, 27/08/2026) » en fin de §5.6 (recognizer lu SOUS son verrou) + Annexe D **159** (dernier pris : 158). Doc seule — tests 440/440, 0 avertissement. §C1 n'est porté par aucun § du corps : §5.6 retenu, il institue les verrous.
