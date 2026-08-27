@@ -67,7 +67,7 @@
       par blocs plutôt qu'octet à octet. Extraire l'accumulation en fonction
       interne testable sur `MemoryStream` : ligne nominale intacte ; > 64 Ko
       sans `\n` ⇒ null ; `\r` toujours filtré. PLAN-25 §3.4 point 1.
-- [ ] **[E3]** `Services/ClaudeCodeAgent.cs` : remplacer les deux
+- [x] **[E3]** `Services/ClaudeCodeAgent.cs` : remplacer les deux
       `ReadToEndAsync` (stdout/stderr) par une lecture bornée à 16 Mo cumulés ;
       dépassement ⇒ arbre tué (`TryKillTree`) + résultat d'erreur explicite
       « sortie de l'agent trop volumineuse », jamais d'exception non gérée.

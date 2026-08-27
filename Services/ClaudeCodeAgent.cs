@@ -200,6 +200,14 @@ public sealed class ClaudeCodeAgent
     /// <see cref="KillLiveProcesses"/> depuis <c>App.TeardownOnce</c>.</summary>
     internal static readonly ConcurrentDictionary<int, Process> LiveProcesses = new();
 
+    /// <summary>Plafond de VOLUME de la sortie du CLI (§7.14.4, Annexe D 161) : 16 Mo
+    /// CUMULÉS sur stdout + stderr, pas 16 Mo par flux. Le backstop du §7.14.4 bornait la
+    /// durée (240 s, arbre tué) et rien ne bornait ce qui s'accumulait pendant ce temps.
+    /// Compté en CARACTÈRES décodés : c'est la chaîne .NET qui pèse en mémoire, pas les
+    /// octets du tube — et le flux <c>stream-json</c> est quasi intégralement ASCII, où les
+    /// deux coïncident.</summary>
+    internal const int MaxOutputChars = 16 * 1024 * 1024;
+
     public ClaudeCodeAgent(Logger log) => _log = log;
 
     /// <summary>
@@ -313,7 +321,10 @@ public sealed class ClaudeCodeAgent
     {
         if (Executable is null) return Array.Empty<McpServerStatus>();
 
-        var (exit, stdout, _) = await RunProcessAsync(["mcp", "list"], null,
+        // Le dépassement de volume (§7.14.4) n'a pas besoin d'être nommé ici : il rend un
+        // `stdout` VIDE, donc zéro serveur relevé, que la garde du piège 14 ci-dessous
+        // traite déjà comme « relevé indisponible » — jamais comme « rien à refuser ».
+        var (exit, stdout, _, _) = await RunProcessAsync(["mcp", "list"], null,
             TimeSpan.FromSeconds(45), ct).ConfigureAwait(false);
 
         var servers = new List<McpServerStatus>();
@@ -402,9 +413,20 @@ public sealed class ClaudeCodeAgent
 
         try
         {
-            var (exit, stdout, stderr) = await RunProcessAsync(
+            var (exit, stdout, stderr, deborde) = await RunProcessAsync(
                 plan.Args, call.Prompt, TimeSpan.FromSeconds(Math.Clamp(call.TimeoutSeconds, 20, 600)), ct)
                 .ConfigureAwait(false);
+
+            // §7.14.4 (Annexe D 161) : plafond de volume franchi — l'arbre a déjà été tué
+            // par le chemin non nominal. Échec EXPLICITE, jamais une troncature silencieuse :
+            // un flux amputé rendrait un compte rendu d'apparence complète, la faute même
+            // que nomme le §7.14.9 (« du texte rendu n'est pas l'opération a eu lieu »).
+            if (deborde)
+            {
+                _log.Warn("Actions : sortie de l'agent trop volumineuse (plafond " +
+                          $"{MaxOutputChars / (1024 * 1024)} Mo cumulés) — arbre tué (§7.14.4).");
+                return AgentRunResult.Fail(AgentStatus.Unreadable, "Sortie de l'agent trop volumineuse.");
+            }
 
             double elapsed = (DateTime.UtcNow - started).TotalSeconds;
             var parsed = ReadStream(stdout, plan.Expected);
@@ -722,7 +744,7 @@ public sealed class ClaudeCodeAgent
     /// <c>|</c>, <c>^</c>… Les arguments restants sont des drapeaux et des noms d'outils
     /// validés par <see cref="McpToolPattern"/> — aucun caractère à réinterpréter.
     /// </summary>
-    private async Task<(int Exit, string Stdout, string Stderr)> RunProcessAsync(
+    private async Task<(int Exit, string Stdout, string Stderr, bool Overflow)> RunProcessAsync(
         IReadOnlyList<string> args, string? stdin, TimeSpan timeout, CancellationToken ct)
     {
         var exe = Executable!;
@@ -771,18 +793,30 @@ public sealed class ClaudeCodeAgent
                 if (stdin is not null) await input.WriteAsync(stdin.AsMemory(), ct).ConfigureAwait(false);
             }
 
-            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
-            var errTask = proc.StandardError.ReadToEndAsync(ct);
+            // §7.14.4 (Annexe D 161) : lecture BORNÉE en volume, sur un budget partagé par
+            // les deux flux — `ReadToEndAsync` avalait sans plafond pendant toute la durée
+            // autorisée.
+            var budget = new OutputBudget(MaxOutputChars);
+            var outTask = ReadBoundedAsync(proc.StandardOutput, budget, ct);
+            var errTask = ReadBoundedAsync(proc.StandardError, budget, ct);
 
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(timeout);
 
-            await proc.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+            // Attendre les LECTURES avant la sortie du processus : au-delà du plafond, le
+            // tube n'est plus vidé et le CLI se bloquerait à l'écriture jusqu'à l'échéance —
+            // l'échec serait rendu 240 s trop tard. Les lectures, elles, ont déjà la main.
+            await Task.WhenAll(outTask, errTask).WaitAsync(deadline.Token).ConfigureAwait(false);
 
-            string stdout = await outTask.ConfigureAwait(false);
-            string stderr = await errTask.ConfigureAwait(false);
+            var (stdout, debordeOut) = await outTask.ConfigureAwait(false);
+            var (stderr, debordeErr) = await errTask.ConfigureAwait(false);
+            // Sortie sans toucher à `ExitCode` : le processus n'a PAS fini, le lire lèverait.
+            // `nominal` reste faux, donc la finally tue l'arbre (comme sur l'échéance).
+            if (debordeOut || debordeErr) return (-1, string.Empty, string.Empty, true);
+
+            await proc.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             nominal = true;   // stdout intégralement lu : le chemin nominal ne tue pas
-            return (proc.ExitCode, stdout, stderr);
+            return (proc.ExitCode, stdout, stderr, false);
         }
         finally
         {
@@ -793,6 +827,43 @@ public sealed class ClaudeCodeAgent
             // avec ses outils. `throw` implicite : la finally ne mange pas l'exception,
             // et l'appelant distingue toujours délai (TimedOut) et annulation (Cancelled).
             if (!nominal) TryKillTree(proc);
+        }
+    }
+
+    /// <summary>Budget de lecture PARTAGÉ par stdout et stderr : le plafond du §7.14.4 est
+    /// cumulé sur les deux flux, jamais appliqué à chacun — un CLI bavard peut l'être sur
+    /// l'un comme sur l'autre, et c'est la somme qui pèse en mémoire. <c>Interlocked</c> :
+    /// les deux lectures avancent en parallèle.</summary>
+    internal sealed class OutputBudget
+    {
+        private int _restant;
+
+        public OutputBudget(int maxCaracteres) => _restant = maxCaracteres;
+
+        /// <summary>Retire <paramref name="compte"/> caractères ; rend <c>false</c> dès que
+        /// le plafond est franchi — et le reste pour les DEUX flux, le compteur ne remontant
+        /// jamais.</summary>
+        public bool TryConsume(int compte) => Interlocked.Add(ref _restant, -compte) >= 0;
+    }
+
+    /// <summary>Lit un flux de sortie du CLI en le bornant au budget partagé (§7.14.4,
+    /// Annexe D 161). Ne lève JAMAIS pour cause de volume : elle rend un drapeau que
+    /// l'appelant transforme en échec nommé — le §13 veut un message, pas un plantage. Sur
+    /// dépassement, ce qui a déjà été lu est ABANDONNÉ (aucune chaîne de 16 Mo n'est
+    /// matérialisée, et une sortie tronquée ne doit jamais être analysée comme complète,
+    /// §7.14.9) et le flux cesse d'être vidé : l'appelant tue l'arbre. Lecture PAR BLOCS,
+    /// testable sur un <c>MemoryStream</c> sans lancer le moindre processus.</summary>
+    internal static async Task<(string Texte, bool Deborde)> ReadBoundedAsync(
+        TextReader lecteur, OutputBudget budget, CancellationToken ct)
+    {
+        var bloc = new char[8192];
+        var accumule = new StringBuilder();
+        while (true)
+        {
+            int lus = await lecteur.ReadAsync(bloc.AsMemory(), ct).ConfigureAwait(false);
+            if (lus == 0) return (accumule.ToString(), false);
+            if (!budget.TryConsume(lus)) return (string.Empty, true);
+            accumule.Append(bloc, 0, lus);
         }
     }
 
