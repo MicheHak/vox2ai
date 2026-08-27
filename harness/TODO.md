@@ -54,7 +54,7 @@
 
 ## Lot E — bornes de volume et rétentions conditionnelles (PLAN-25 §3.4, §3.6.2, §3.7)
 
-- [ ] **[E1]** Documenter dans `docs/SPEC.md` les bornes de volume (PLAN-25
+- [x] **[E1]** Documenter dans `docs/SPEC.md` les bornes de volume (PLAN-25
       §3.4 ; constantes gelées par l'encadré « Décisions du 27/08/2026 » en
       tête du plan) : ligne du pipe MCP ≤ 64 Ko et délai d'inactivité de
       lecture de 10 s (section du serveur pipe, lot 14) ; sortie du CLI
