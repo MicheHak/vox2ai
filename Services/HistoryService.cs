@@ -65,6 +65,20 @@ public sealed class HistoryService
         }
     }
 
+    /// <summary>Applique le plafond à une liste tout juste désérialisée : conserve les
+    /// <paramref name="max"/> PREMIÈRES entrées de l'ordre du fichier — pour l'historique,
+    /// les plus récentes d'abord (§10.2) — et rend le nombre d'entrées écartées. Fonction
+    /// PURE (aucune E/S, aucun état) : c'est elle que la suite de tests éprouve
+    /// (plan 25 §3.7).</summary>
+    internal static int CapLoaded(List<HistoryEntry> entries, int max)
+    {
+        max = Math.Max(1, max);   // même garde qu'Add : un plafond nul viderait tout
+        if (entries.Count <= max) return 0;
+        int ecartees = entries.Count - max;
+        entries.RemoveRange(max, ecartees);
+        return ecartees;
+    }
+
     private void Load()
     {
         lock (_gate)
@@ -73,6 +87,12 @@ public sealed class HistoryService
             try
             {
                 _entries = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(_path), JsonOpts) ?? new();
+                // Plan 25 §3.7 : le plafond vaut AUSSI au chargement. Un fichier écrit sous un
+                // réglage plus élevé — ou à la main — restait sinon intégralement en mémoire, et
+                // était réécrit tel quel : la borne ne mordait qu'au prochain Add.
+                int ecartees = CapLoaded(_entries, _settings.Current.History.MaxEntries);
+                if (ecartees > 0)
+                    _log.Info($"§10.2 : {ecartees} entrée(s) d'historique au-delà du plafond écartée(s) au chargement.");
             }
             catch (Exception ex)
             {

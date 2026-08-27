@@ -79,7 +79,7 @@
       `_partialRecognizer`) et les remettre à null ; par sûreté structurelle,
       faire de même à l'ENTRÉE de `Load`. PLAN-25 §3.6.2. Pas de test sans
       modèle réel : preuve = suite verte ; SANS-TEST attendu.
-- [ ] **[E5]** `Services/HistoryService.cs` + `Services/FavoritesService.cs` :
+- [x] **[E5]** `Services/HistoryService.cs` + `Services/FavoritesService.cs` :
       appliquer les plafonds AU CHARGEMENT — fonction pure interne partagée ou
       dupliquée (p. ex. `CapLoaded(liste, max)`) appelée par chaque `Load()`
       après désérialisation, qui conserve les `max` PREMIÈRES entrées de

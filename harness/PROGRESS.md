@@ -20,3 +20,5 @@
 
 - **[E3]** `ClaudeCodeAgent` : `ReadBoundedAsync` + `OutputBudget` PARTAGÉ stdout/stderr, 16 Mo cumulés (§7.14.4, Annexe D 161 prise en [E1]) ⇒ arbre tué, échec `Unreadable` « Sortie de l'agent trop volumineuse ». Lectures attendues AVANT `WaitForExit`. 5 tests, 2 rouges sur sabotage — 454/454.
 - **[E4]** `SpeechEngine.Load` : libération des natifs (helper `LibererReconnaisseurs`, SOUS les verrous) à l'ENTRÉE et dans le `catch` — plus de rétention ~600-700 Mo quand le partiel échoue après le final ; `IsLoaded` remis à faux aux deux endroits. SANS-TEST assumé (Validate() lit un chemin fixe : un Load réel chargerait le modèle) — 454/454, 0 avertissement.
+
+- **[E5]** `CapLoaded(liste, max)` PURE dans `HistoryService` et `FavoritesService`, appelée par chaque `Load()` après désérialisation. Troncature en mémoire seule : fichier réécrit au prochain Add/Pin. 5 tests, 3 rouges sur sabotage — 459/459. Pas d'Annexe D (conforme au §10.2).

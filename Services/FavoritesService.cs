@@ -248,6 +248,19 @@ public sealed class FavoritesService
 
     // ─── Persistance ─────────────────────────────────────────────────────────
 
+    /// <summary>Applique le plafond à une liste tout juste désérialisée : conserve les
+    /// <paramref name="max"/> PREMIÈRES entrées de l'ordre du fichier — pour les favoris,
+    /// l'ordre d'épinglage — et rend le nombre d'entrées écartées. Fonction PURE (aucune
+    /// E/S, aucun état) : c'est elle que la suite de tests éprouve (plan 25 §3.7).</summary>
+    internal static int CapLoaded(List<FavoriteEntry> entries, int max)
+    {
+        max = Math.Max(1, max);   // un plafond nul viderait le plateau
+        if (entries.Count <= max) return 0;
+        int ecartees = entries.Count - max;
+        entries.RemoveRange(max, ecartees);
+        return ecartees;
+    }
+
     private void Load()
     {
         lock (_gate)
@@ -256,6 +269,13 @@ public sealed class FavoritesService
             try
             {
                 _entries = JsonSerializer.Deserialize<List<FavoriteEntry>>(File.ReadAllText(_path), JsonOpts) ?? new();
+                // Plan 25 §3.7 : le plafond vaut AUSSI au chargement. Un favorites.json écrit
+                // à la main restait sinon intégralement en mémoire, et réécrit tel quel : la
+                // borne ne mordait qu'au prochain Pin. Tronquer AVANT d'identifier et de ranger
+                // les cartes, pour ne rien calculer sur des entrées écartées.
+                int ecartees = CapLoaded(_entries, MaxEntries);
+                if (ecartees > 0)
+                    _log.Info($"§7.17 : {ecartees} favori(s) au-delà du plafond écarté(s) au chargement.");
                 // Un fichier écrit à la main peut arriver sans identifiant : sans lui, la
                 // carte serait impossible à retirer et à compter.
                 foreach (var entry in _entries.Where(e => string.IsNullOrWhiteSpace(e.Id)))
