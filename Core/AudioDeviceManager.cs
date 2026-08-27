@@ -53,7 +53,9 @@ public sealed class AudioDeviceManager : IDisposable
         string? defaultId = null;
         try
         {
-            defaultId = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console).ID;
+            // Wrapper COM interrogé pour son seul ID : libéré aussitôt (plan 25 §3.1).
+            using var def = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            defaultId = def.ID;
         }
         catch
         {
@@ -63,7 +65,12 @@ public sealed class AudioDeviceManager : IDisposable
         try
         {
             foreach (var d in _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
-                result.Add(new AudioDeviceInfo(d.ID, d.FriendlyName, d.ID == defaultId, IsAvailable: true));
+            {
+                // Aucun MMDevice n'est retenu ici — seules des données immuables sont
+                // recopiées : chaque wrapper est libéré dès sa lecture (plan 25 §3.1).
+                using var device = d;
+                result.Add(new AudioDeviceInfo(device.ID, device.FriendlyName, device.ID == defaultId, IsAvailable: true));
+            }
         }
         catch (Exception ex)
         {
@@ -89,7 +96,12 @@ public sealed class AudioDeviceManager : IDisposable
         try
         {
             var d = _enumerator.GetDevice(id);
-            return d is { State: DeviceState.Active } ? d : null;
+            if (d is { State: DeviceState.Active })
+                return d;
+            // Périphérique connu mais non actif : le wrapper n'est pas rendu à
+            // l'appelant, donc c'est ici qu'il se libère (plan 25 §3.1).
+            d?.Dispose();
+            return null;
         }
         catch
         {
@@ -129,6 +141,10 @@ public sealed class AudioDeviceManager : IDisposable
                     audio.DeviceId = d.ID;
                     return new DeviceResolution(d, DeviceResolutionKind.ByNameIdUpdated, null);
                 }
+                // Périphérique énuméré non choisi : libéré sur place (plan 25 §3.1).
+                // Ceux qui suivent le retour ci-dessus ne sont jamais créés (la
+                // collection NAudio instancie à la demande) et n'ont rien à libérer.
+                d.Dispose();
             }
         }
         catch (Exception ex)

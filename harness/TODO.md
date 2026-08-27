@@ -36,7 +36,7 @@
       Pas de test unitaire possible sans micro réel (la suite n'ouvre jamais le
       micro) : preuve = compilation 0 avertissement + suite verte ; signal
       SANS-TEST attendu (relecture humaine posée dans `BUGS.md`).
-- [ ] **[A4]** `Core/AudioDeviceManager.cs` + `Core/AudioCapture.cs` : disposer
+- [x] **[A4]** `Core/AudioDeviceManager.cs` + `Core/AudioCapture.cs` : disposer
       les `MMDevice` non retenus — dans `EnumerateCaptureDevices` (chaque
       élément énuméré ET l'endpoint par défaut interrogé pour son seul ID),
       dans `GetDeviceById` (wrapper d'un périphérique non actif), dans

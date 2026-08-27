@@ -36,6 +36,7 @@ public sealed class AudioCapture : IDisposable
     private volatile float _agcGain = 3f;
 
     private WasapiCapture? _capture;
+    private MMDevice? _device;
     private BufferedWaveProvider? _buffered;
     private ISampleProvider? _pipeline;
 
@@ -67,6 +68,12 @@ public sealed class AudioCapture : IDisposable
     /// <summary>Arrêt inattendu (périphérique retiré, erreur pilote). Exception nulle si arrêt système propre.</summary>
     public event Action<Exception?>? CaptureStopped;
 
+    /// <summary>
+    /// Ouvre la capture sur <paramref name="device"/>. La capture PREND POSSESSION du
+    /// wrapper COM : il est libéré par <see cref="Stop"/> (après la capture) ou par le
+    /// nettoyage d'un démarrage raté — l'appelant ne doit plus le disposer ni le
+    /// réutiliser après cet appel (plan 25 §3.1).
+    /// </summary>
     public void Start(MMDevice device)
     {
         Stop();
@@ -107,12 +114,16 @@ public sealed class AudioCapture : IDisposable
             capture.DataAvailable -= OnDataAvailable;
             capture.RecordingStopped -= OnRecordingStopped;
             try { capture.Dispose(); } catch { }
+            // Possession déjà transférée : le périphérique se libère ici, après la
+            // capture qui s'y appuyait — sinon il fuit à chaque micro occupé (plan 25 §3.1).
+            try { device.Dispose(); } catch { }
             _buffered = null;
             _pipeline = null;
             throw;
         }
 
         _capture = capture;
+        _device = device;
         IsCapturing = true;
         CurrentDeviceId = device.ID;
         _log.Info($"Capture démarrée : {device.FriendlyName} " +
@@ -124,7 +135,9 @@ public sealed class AudioCapture : IDisposable
         var capture = _capture;
         if (capture is null) return;
 
+        var device = _device;
         _capture = null;
+        _device = null;
         IsCapturing = false;
         CurrentDeviceId = null;
         try
@@ -141,6 +154,10 @@ public sealed class AudioCapture : IDisposable
         {
             try { capture.Dispose(); } catch { }
         }
+        // APRÈS la capture, jamais avant : l'audio client WASAPI s'appuie sur le
+        // périphérique jusqu'à sa propre libération, et WasapiCapture.Dispose() ne
+        // libère pas le MMDevice reçu au constructeur (plan 25 §3.1).
+        try { device?.Dispose(); } catch { }
         _buffered = null;
         _pipeline = null;
         ResetRms();

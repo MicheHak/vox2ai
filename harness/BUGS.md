@@ -41,3 +41,10 @@
 ## Défauts découverts hors tâche
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
+
+- [ ] **`MMDevice` abandonné au démarrage** (`App.xaml.cs:343`) — la résolution
+      du périphérique n'y sert qu'à journaliser `FriendlyName` : le wrapper COM
+      n'est ni passé à `AudioCapture.Start()` ni disposé. Fuite unique par
+      lancement, hors des sites listés par [A4] et par le PLAN-25 §3.1 : laissée
+      en l'état, à trancher par un humain (disposer sur place, ou ne lire que le
+      `Kind`).
