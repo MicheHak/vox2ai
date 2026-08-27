@@ -32,6 +32,13 @@ public sealed class McpPipeServer : IDisposable
     private const int MaxServerInstances = 4;
     private const int DefaultTimeoutMs = 120_000;
 
+    // §2.5 (correction du plan 25 §3.4, Annexe D 160) : la ligne est bornée en VOLUME et en
+    // INACTIVITÉ, pas seulement par la durée de vie du serveur. Une requête nominale pèse
+    // ~100 octets — 64 Ko laissent un rapport de 600.
+    internal const int MaxLineBytes = 64 * 1024;
+    internal static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(10);
+    private const int ReadBlockBytes = 4096;
+
     private readonly DictationBroker _broker;
     private readonly Logger _log;
     private readonly CancellationTokenSource _cts = new();
@@ -114,7 +121,7 @@ public sealed class McpPipeServer : IDisposable
         // connexion par tools/call). Lecture en octets bruts (pas de StreamReader)
         // pour pouvoir ensuite surveiller la déconnexion sur le même flux sans
         // conflit de buffer.
-        string? line = await ReadLineRawAsync(server, ct).ConfigureAwait(false);
+        string? line = await ReadLineRawAsync(server, ReadIdleTimeout, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(line)) return;
 
         // Annulation liée : soit l'arrêt du serveur (ct), soit la déconnexion du
@@ -169,21 +176,55 @@ public sealed class McpPipeServer : IDisposable
         }
     }
 
-    /// <summary>Lit une ligne UTF-8 (jusqu'à \n) en octets bruts. null si déconnexion immédiate.</summary>
-    private static async Task<string?> ReadLineRawAsync(Stream stream, CancellationToken ct)
+    /// <summary>
+    /// Lit une ligne UTF-8 (jusqu'à \n) en octets bruts, PAR BLOCS et sous deux bornes
+    /// (§2.5, correction du plan 25 §3.4 — Annexe D 160) : <see cref="MaxLineBytes"/> octets
+    /// au plus, et <paramref name="idleTimeout"/> sans le moindre octet reçu. Le dépassement
+    /// de l'une ou l'autre vaut fin de flux : retour null, la connexion est refermée SANS
+    /// réponse — un client qui n'a pas terminé sa ligne n'a rien demandé. null aussi sur
+    /// déconnexion immédiate.
+    /// Le protocole est d'UNE ligne par connexion : les octets lus au-delà du \n sont
+    /// ignorés — la suite du flux ne sert plus qu'à détecter la déconnexion.
+    /// <paramref name="idleTimeout"/> est un paramètre pour rendre la borne testable : la
+    /// production passe toujours <see cref="ReadIdleTimeout"/>.
+    /// </summary>
+    internal static async Task<string?> ReadLineRawAsync(Stream stream, TimeSpan idleTimeout, CancellationToken ct)
     {
         var buffer = new List<byte>(256);
-        var one = new byte[1];
+        var block = new byte[ReadBlockBytes];
+
+        // Un seul jeton lié, RÉ-ARMÉ avant chaque lecture : c'est bien un délai d'INACTIVITÉ
+        // (un client lent a le droit de l'être, pas d'être muet), jamais un délai global.
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
         while (true)
         {
-            int n = await stream.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
+            int n;
+            idle.CancelAfter(idleTimeout);
+            try
+            {
+                n = await stream.ReadAsync(block.AsMemory(0, block.Length), idle.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                ct.ThrowIfCancellationRequested();   // arrêt du serveur : remonte comme avant
+                return null;                         // muet trop longtemps : traité comme une fin de flux
+            }
+
             if (n == 0)   // fin de flux
                 return buffer.Count == 0 ? null : Utf8NoBom.GetString(buffer.ToArray());
-            if (one[0] == (byte)'\n') break;
-            if (one[0] == (byte)'\r') continue;
-            buffer.Add(one[0]);
+
+            for (int i = 0; i < n; i++)
+            {
+                byte b = block[i];
+                if (b == (byte)'\n')
+                    return Utf8NoBom.GetString(buffer.ToArray());
+                if (b == (byte)'\r') continue;
+                if (buffer.Count == MaxLineBytes)   // 64 Ko sans terminateur : ligne abandonnée
+                    return null;
+                buffer.Add(b);
+            }
         }
-        return Utf8NoBom.GetString(buffer.ToArray());
     }
 
     /// <summary>

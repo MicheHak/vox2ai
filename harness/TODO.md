@@ -61,7 +61,7 @@
       d'actions plafonnée à 16 Mo cumulés ⇒ échec explicite de l'action
       (§7.14). Encadrés + entrées d'Annexe D (numéros libres vérifiés sur
       place). Tour de documentation : preuve = suite verte inchangée.
-- [ ] **[E2]** `Services/McpPipeServer.cs` : borner `ReadLineRawAsync` — 64 Ko
+- [x] **[E2]** `Services/McpPipeServer.cs` : borner `ReadLineRawAsync` — 64 Ko
       max par ligne, délai d'inactivité de 10 s par lecture (dépassement de
       l'un ou l'autre ⇒ retour null, connexion fermée sans réponse), et lecture
       par blocs plutôt qu'octet à octet. Extraire l'accumulation en fonction
