@@ -76,24 +76,41 @@ public sealed class AudioCapture : IDisposable
             ShareMode = AudioClientShareMode.Shared,   // impératif : jamais exclusif (§5.2)
         };
 
-        var native = capture.WaveFormat;
-        _buffered = new BufferedWaveProvider(native)
+        WaveFormat native;
+        try
         {
-            ReadFully = false,                 // sinon lectures complétées de silence
-            DiscardOnBufferOverflow = true,
-            BufferDuration = TimeSpan.FromSeconds(5),
-        };
+            native = capture.WaveFormat;
+            _buffered = new BufferedWaveProvider(native)
+            {
+                ReadFully = false,                 // sinon lectures complétées de silence
+                DiscardOnBufferOverflow = true,
+                BufferDuration = TimeSpan.FromSeconds(5),
+            };
 
-        ISampleProvider provider = _buffered.ToSampleProvider();
-        if (native.Channels > 1)
-            provider = new AnyToMonoSampleProvider(provider);   // moyenne des canaux (§5.2)
-        if (provider.WaveFormat.SampleRate != TargetSampleRate)
-            provider = new WdlResamplingSampleProvider(provider, TargetSampleRate);
-        _pipeline = provider;
+            ISampleProvider provider = _buffered.ToSampleProvider();
+            if (native.Channels > 1)
+                provider = new AnyToMonoSampleProvider(provider);   // moyenne des canaux (§5.2)
+            if (provider.WaveFormat.SampleRate != TargetSampleRate)
+                provider = new WdlResamplingSampleProvider(provider, TargetSampleRate);
+            _pipeline = provider;
 
-        capture.DataAvailable += OnDataAvailable;
-        capture.RecordingStopped += OnRecordingStopped;
-        capture.StartRecording();
+            capture.DataAvailable += OnDataAvailable;
+            capture.RecordingStopped += OnRecordingStopped;
+            capture.StartRecording();
+        }
+        catch
+        {
+            // Échec après la création du WasapiCapture — micro occupé ou retiré (§5.2).
+            // Sans ce nettoyage, la capture reste abonnée et non disposée, et le tampon
+            // de 5 s survit à l'échec : le catch de TranscriptionSession.TryStart ne
+            // détache que SES propres abonnés, jamais ceux posés ici.
+            capture.DataAvailable -= OnDataAvailable;
+            capture.RecordingStopped -= OnRecordingStopped;
+            try { capture.Dispose(); } catch { }
+            _buffered = null;
+            _pipeline = null;
+            throw;
+        }
 
         _capture = capture;
         IsCapturing = true;

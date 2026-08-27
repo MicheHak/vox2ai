@@ -29,7 +29,7 @@
       `Tests/DisposeSafetyTests.cs` sur son motif existant : un `Dispose()`
       concurrent d'un décodage se termine proprement, sans AV ni blocage.
       PLAN-25 §3.2.
-- [ ] **[A3]** `Core/AudioCapture.cs` : si `Start()` échoue après la création
+- [x] **[A3]** `Core/AudioCapture.cs` : si `Start()` échoue après la création
       du `WasapiCapture` (`StartRecording` peut jeter), détacher
       `DataAvailable`/`RecordingStopped`, disposer la capture, remettre
       `_buffered`/`_pipeline` à null, puis relancer l'exception. PLAN-25 §3.3.
