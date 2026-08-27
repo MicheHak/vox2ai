@@ -11,6 +11,12 @@
 > **vérifiable dans le tour même** par un test qui échoue sans elle, et **assez
 > petite** pour tenir en une vingtaine d'appels d'outils. Ce qui ne rentre pas
 > dans ce moule va dans `BUGS.md`, pas ici.
+>
+> ⚠ Une tâche ne laisse **jamais la suite rouge** derrière elle : la preuve (le
+> test qui échoue) et le correctif qui la verdit tiennent dans la MÊME tâche.
+> Un tour qui commite une suite rouge est traité comme une régression — le tour
+> suivant doit la réparer avant de prendre une nouvelle case, et deux tours
+> rouges d'affilée arrêtent la campagne.
 
 - [ ] **[T1]** <!-- verbe à l'infinitif, fichier(s) visé(s), preuve attendue -->
 - [ ] **[T2]**

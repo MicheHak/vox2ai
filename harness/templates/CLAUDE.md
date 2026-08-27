@@ -8,7 +8,7 @@ Le mode d'emploi du **moteur** — invariants, codes de sortie, portage, banc de
 validation — est dans `README.md`. Ce fichier-ci ne décrit que **cette
 campagne**.
 
-## ⚠ Les deux règles absolues — avant toute modification du harness
+## ⚠ Les trois règles absolues — avant toute modification du harness
 
 1. **GÉNÉRICITÉ** — aucune modification ne doit rendre le harness dépendant du
    projet. Le moteur et les gabarits ne nomment jamais @@PROJECT@@, ni ses
@@ -16,6 +16,12 @@ campagne**.
    `project.sh` ou dans la campagne.
 2. **PORTABILITÉ** — toute modification doit rester valable sous Windows
    (Git Bash), macOS (bash 3.2, outils BSD) et Linux (GNU).
+3. **SOURCE UNIQUE** — le moteur ne se corrige **qu'à sa source**. Si
+   `ENGINE.manifest` existe ici, cette installation est une **copie** : y
+   corriger le moteur perd le changement au prochain portage et le fait diverger
+   en silence de tous les autres projets. Le manifeste nomme la source. Un
+   défaut du moteur constaté ici se **signale dans `BUGS.md`**, il ne se corrige
+   pas sur place.
 
 Vérifiées mécaniquement par `./@@HARNESS@@/lint.sh`, joué par le banc (qui
 échoue) et par le préflight (qui prévient). Une exception se déclare en clair

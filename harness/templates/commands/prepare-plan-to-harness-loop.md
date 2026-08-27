@@ -18,6 +18,7 @@ Une étape est COMPATIBLE harness seulement si TOUTES ces conditions tiennent :
 - c'est une modification de code, de tests ou de documentation DU DÉPÔT ;
 - elle est vérifiable dans le tour même par les commandes de `@@HARNESS@@/project.sh` (`BUILD_CMD` puis `TEST_CMD`) — idéalement par un test qui échoue sans le changement et passe avec ;
 - elle tient en un tour d'agent — sinon découpe-la en sous-tâches qui tiennent chacune en un tour ;
+- elle ne laisse pas la suite ROUGE derrière elle : la preuve (le test qui échoue) et le correctif qui la verdit vont dans la MÊME tâche. Isoler « écrire le test qui échoue » dans sa propre tâche fait commiter une suite rouge — la boucle y voit une régression, impose sa réparation au tour suivant avant toute nouvelle tâche, et arrête la campagne si elle dure deux tours ;
 - aucune décision produit non tranchée dedans : une tâche n'est jamais un choix ouvert ;
 - aucun appel réseau, aucune publication, aucune commande qui facture, aucune interaction avec une application lancée ;
 - elle ne touche aucun fichier de `PROTECTED_FILES` ni de `BOM_REQUIRED_FILES` (`project.sh`).

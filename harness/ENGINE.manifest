@@ -1,0 +1,37 @@
+# Empreintes du MOTEUR, posées par « init.sh --export ». Ne pas éditer.
+#
+# LA PRÉSENCE DE CE FICHIER SIGNIFIE : CETTE INSTALLATION EST UNE COPIE.
+# Le moteur ne se corrige qu'à sa SOURCE (règle 3). Corrigé ici, un
+# changement se perd au prochain portage et diverge en silence.
+# Marche à suivre : porter le changement à la source, y rejouer
+# lint.sh puis selftest.sh, et redéployer par init.sh --export.
+#
+# source  : /c/Users/miche/Desktop/skill_agent_harness-/harness-loop
+# remote  : https://github.com/MicheHak/skill_agent_harness-.git
+# version : 1.6.0+g2328e3d
+84e704c812a56d7fd9256abaefbca700a29a33f15b486b44efecc4388e176c1f  loop.sh
+5a9d71ffff31469a70b76a8697e47c8dc2ea0b6ab4f62332c479af1d6229df6f  digest.py
+a306c3414ebc621c9f1c47fb4a6d2071748956b82973b43045217edf5c5f4b54  init.sh
+52b22e1ac69460f63cb11844f91d84b51ee5cc5f8f7096b5a6c0d8d31678d7a6  lint.sh
+2afa17ed15241449333275cec33cc0aae401a8ccf381acd18397f97735875cce  fake-agent.sh
+92e3a0557c35972f5f97ad3a08dfa898c0b68d7791539e83fc5de00183bc99dd  selftest.sh
+701806a5a20883201af4ffdc2ef2e091f48116b9782ed42695c011657bf3edb8  monitor-test.js
+e0659c1675a957c1636a3feca34c653378d1f238d1b8f6c40433d1b1684afc38  harness-monitor.html
+cf888c4f0501cac5af1796182b37b22fc8b9f69cd208d34106248d0b41352220  README.md
+da6a80123fb9d0964af888e642fc1947a16ad4b402b6330f0ce12dca038025bb  PORTAGE.md
+b66fa0ecd08bf44666ee016c5280950f8caeb424468384c984b3a6342c17f0f2  VERSION
+1558f783815b5031108b5dad5af15a423ded03639bd2199aa4486ad4c41d13ac  .gitattributes
+9aa88a1d2248f7232ad5624a2fe23e19558ccb639297c3ad75239bc37f958d32  templates/BUGS.md
+3408972661fe49cebf49fde951c9c2a382fbb2230519e4daed8ec54c45aac6c9  templates/CLAUDE.md
+5d66ef3c2306a0fa24823fef93cb1771ee002821fdb623708af6401e34953082  templates/DECISIONS.md
+71e0151acbfc38c6c2ae6cd29f666885a6b5c6a1a1e9246a0a7b599866595d11  templates/PROGRESS.md
+5a6194308f6b7abf02c5908e5003da73b0b0898a2b8c83eb35296c9ba060e3c2  templates/SPEC.md
+7b00454ed7d5c3569f9e800d3eff20c26733569c0687dfeb248323a7eb8365d0  templates/TODO.md
+2cfb40c07029f56bf6283f9249e73ce26ff6400859462b737ea93c36de4686da  templates/commands/finish-harness-campaign.md
+cd61016c782a522779a21cf4f981e9db2670bf356edb1daf1544f99508210257  templates/commands/harness-status.md
+4e565f593513efa4ed4a44161d61dcb315b344859afe86a3b12b812251282dd8  templates/commands/new-harness-campaign.md
+996afc94528dc99ed8b40e9c14ec9610051b7f8dc69bfa6162105204a31eaf8a  templates/commands/prepare-plan-to-harness-loop.md
+0559d938ba3bebc7b17c1fbdee6686dd9d2fd47f24937db67312cf3c183f4e34  templates/commands/start-harness-loop.md
+ecf39ed4d9e9a65be22f1c0c14de3cff73ce03ec37b18eb845322cc103f2c6f9  templates/commands/stop-harness-loop.md
+7af3b3b280cd011c95205bd9d8e9f0b67983a8254647ca2a5c4c3079f54d57d2  templates/prompt.md
+e71bc0eaa15721503f743483f87e2ff09dc41b068e4072a1fde15a8e6866d3f0  ci/github-actions.yml

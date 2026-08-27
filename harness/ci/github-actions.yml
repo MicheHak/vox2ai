@@ -1,0 +1,61 @@
+# Intégration continue du MOTEUR du harness.
+#
+# ⚠ Ce fichier n'a RIEN à faire dans le `.github/` d'un projet hôte : il éprouve
+#   le harness, pas le projet. Sa place est le dépôt DU HARNESS, et là seulement.
+#
+# Installation (dans le dépôt du harness, pas ailleurs) :
+#     mkdir -p .github/workflows
+#     git mv ci/github-actions.yml .github/workflows/harness.yml
+#
+# Une Action ne se déclenche PAS depuis un sous-dossier : laissé dans `ci/`, ce
+# fichier n'est qu'un gabarit inerte. C'est le déplacement qui l'arme.
+#
+# Il suppose que le moteur est à la RACINE du dépôt (`./lint.sh`, `./selftest.sh`,
+# tels que `init.sh --export` les dépose). Si le moteur vit dans un sous-dossier
+# (`harness/`), ajouter sous `banc:` :
+#     defaults:
+#       run:
+#         working-directory: harness
+
+name: harness
+
+on: [push, pull_request]
+
+jobs:
+  banc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # `monitor-test.js` éprouve la logique du tableau de bord ; sans node, le
+      # banc le SAUTE en silence et l'on croit avoir tout vérifié.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # `digest.py` rend lisible le flux d'un tour ; sans python, le moteur se
+      # rabat sur les traces brutes — le banc passerait, mais moins couvert.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Le banc monte un dépôt git jetable par cas et commite dedans. Sans
+      # identité globale, `git commit` refuse et chaque cas échoue en cascade.
+      - name: identité git pour les dépôts jetables
+        run: |
+          git config --global user.email "banc@harness.local"
+          git config --global user.name  "Banc du harness"
+          git config --global init.defaultBranch main
+
+      # Un `git clone` sous Windows perd volontiers le bit exécutable ; on ne
+      # dépend pas de ce que le dépôt a mémorisé.
+      - name: bits exécutables
+        run: chmod +x ./*.sh
+
+      # Les DEUX RÈGLES ABSOLUES d'abord : inutile d'éprouver le comportement
+      # d'un moteur qui a déjà cessé d'être générique ou portable.
+      - name: règles absolues (généricité, portabilité)
+        run: ./lint.sh
+
+      - name: banc (faux agent, aucun quota consommé)
+        run: ./selftest.sh

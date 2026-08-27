@@ -13,6 +13,15 @@
      s'il y en a un (plan, audit, ticket) — et ajoute-le à PROTECTED_FILES dans
      project.sh pour qu'il soit gelé lui aussi. -->
 
+<!-- ⚠ CAMPAGNES EN SÉRIE SUR UN MÊME PLAN (backend puis mobile puis web…) :
+     GELER LE CONTRAT D'INTERFACE dans un fichier dédié (routes, payloads,
+     événements — écrit par la première campagne, listé dans PROTECTED_FILES
+     des suivantes), et exiger dans chaque TODO une tâche « test de conformité
+     au contrat » qui lit CE fichier, pas le plan. Vécu : trois campagnes aux
+     suites vertes, et 8 dérives de contrat découvertes au premier test
+     d'interopérabilité — chaque côté mockait l'autre d'après la prose du
+     plan, et les mocks dérivent ensemble. -->
+
 ## Critères d'acceptation (tous nécessaires pour `COMPLETE`)
 
 1. Toutes les cases de `TODO.md` sont cochées.

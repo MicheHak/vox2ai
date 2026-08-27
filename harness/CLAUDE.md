@@ -13,7 +13,7 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 > Ce fichier-ci ne garde que ce qui est propre à VoxLocal et à cette campagne,
 > et il est **relu par l'agent à chaque tour : le garder maigre**.
 
-## ⚠ Les deux règles absolues — avant toute modification du harness
+## ⚠ Les trois règles absolues — avant toute modification du harness
 
 1. **GÉNÉRICITÉ** — aucune modification ne doit rendre le harness dépendant du
    projet. Le moteur (`loop.sh`, `digest.py`) et les gabarits ne nomment jamais
@@ -22,6 +22,14 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
    `PROTECTED_FILES`, `BOM_REQUIRED_FILES`…) ou dans la campagne.
 2. **PORTABILITÉ** — toute modification doit rester valable sous Windows
    (Git Bash), macOS (bash 3.2, outils BSD) et Linux (GNU).
+3. **LE MOTEUR NE SE CORRIGE QU'À SA SOURCE** — `ENGINE.manifest` est présent
+   ici : cette installation est une **copie** du kit
+   `MicheHak/skill_agent_harness-` (moteur v1.6.0). Un défaut du moteur se note
+   dans `BUGS.md`, il ne se corrige pas sur place — la correction se perdrait au
+   prochain portage et divergerait en silence des autres projets. Se corrige à
+   la source, puis se redéploie ici par
+   `bash <source>/init.sh --export <ce dépôt>/harness` (il remplace le moteur et
+   laisse `project.sh`, la campagne et `logs/` intacts).
 
 Vérifiées mécaniquement par `./harness/lint.sh`, joué par le banc (qui échoue)
 et par le préflight (qui prévient). Une exception se déclare en clair, dans le
@@ -49,6 +57,8 @@ fichier, entre `# lint-ignore-begin : <raison>` et `# lint-ignore-end`.
 | `monitor-test.js` | éprouve la logique du tableau de bord (joué par le banc) | personne |
 | `digest.py` | rend lisible le flux `stream-json` d'un tour | personne |
 | `harness-monitor.html` | tableau de bord (servir `harness/` en HTTP, cf. `/start-harness-loop`) | personne |
+| `ENGINE.manifest` + `VERSION` | l'empreinte du moteur et sa source (règle 3) | `init.sh --export` |
+| `PORTAGE.md` | la marche à suivre pour brancher le moteur sur un autre dépôt | personne |
 | `logs/` | traces de chaque tour (hors git) : `turn-N.jsonl` brut **qui grossit en direct**, `turn-N.log` digest lisible, `turn-N.debug.log` couche API (retries, 529), `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide | la boucle |
 
 ## Lancer
@@ -105,11 +115,24 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
   chaque tour : au-delà de `CONTEXT_BUDGET` (60 Ko par défaut), la boucle nomme
   les fichiers à résumer — signal, jamais blocage.
 
-## Porter ce harness ailleurs
+## Porter ce harness ailleurs, ou le mettre à jour ici
 
-Voir `README.md`. En trois gestes : copier le dossier, `./harness/init.sh`,
-remplir `SPEC.md` et `TODO.md`. Et rejouer `./harness/selftest.sh` après **toute**
-modification du moteur — c'est gratuit et c'est la seule preuve.
+Voir `README.md` et `PORTAGE.md`. En trois gestes : copier le dossier,
+`./harness/init.sh`, remplir `SPEC.md` et `TODO.md`.
+
+**Monter de version ici** (le moteur vit dans son propre dépôt, cf. règle 3) :
+
+```bash
+bash /c/Users/miche/Desktop/skill_agent_harness-/harness-loop/init.sh \
+     --export /c/Users/miche/Desktop/SpeachToText/harness
+./harness/lint.sh && ./harness/selftest.sh && ./harness/loop.sh --check
+```
+
+Il remplace le moteur seul ; `project.sh`, la campagne et `logs/` ne bougent
+pas. En revanche `prompt.md` et ce fichier-ci sont à **relire à la main** : les
+gabarits (`templates/`) évoluent, mais eux appartiennent au projet et ne sont
+jamais écrasés. Et rejouer `./harness/selftest.sh` après **toute** modification
+du moteur — c'est gratuit et c'est la seule preuve.
 
 ## À la fin de la campagne
 

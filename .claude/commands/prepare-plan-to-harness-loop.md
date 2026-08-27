@@ -8,7 +8,7 @@ Tu convertis un document du dépôt (plan, audit, ticket) en lot de tâches exé
 ## 0. Garde-fous avant tout
 
 - Si `harness/.lock` existe : une boucle tourne — ne modifie AUCUN fichier de `harness/`. STOP.
-- Lis, dans l'ordre : le document visé, `harness/SPEC.md`, `harness/prompt.md`, `harness/TODO.md` — les `CLAUDE.md` (racine et `harness/`) sont chargés automatiquement, ne les relis pas. Le format et les invariants du harness font foi (`harness/README.md`).
+- Lis, dans l'ordre : le document visé, `harness/SPEC.md`, `harness/prompt.md`, `harness/TODO.md` — les `CLAUDE.md` (racine et `harness/`, s'ils existent) sont chargés automatiquement, ne les relis pas. Le format et les invariants du harness font foi (`harness/README.md`).
 - ⚠ Vérifie que le document n'est pas caduc ou déjà livré (encadré de tête, journal du dépôt, git log) AVANT de convertir quoi que ce soit.
 
 ## 1. La grille de compatibilité
@@ -18,6 +18,7 @@ Une étape est COMPATIBLE harness seulement si TOUTES ces conditions tiennent :
 - c'est une modification de code, de tests ou de documentation DU DÉPÔT ;
 - elle est vérifiable dans le tour même par les commandes de `harness/project.sh` (`BUILD_CMD` puis `TEST_CMD`) — idéalement par un test qui échoue sans le changement et passe avec ;
 - elle tient en un tour d'agent — sinon découpe-la en sous-tâches qui tiennent chacune en un tour ;
+- elle ne laisse pas la suite ROUGE derrière elle : la preuve (le test qui échoue) et le correctif qui la verdit vont dans la MÊME tâche. Isoler « écrire le test qui échoue » dans sa propre tâche fait commiter une suite rouge — la boucle y voit une régression, impose sa réparation au tour suivant avant toute nouvelle tâche, et arrête la campagne si elle dure deux tours ;
 - aucune décision produit non tranchée dedans : une tâche n'est jamais un choix ouvert ;
 - aucun appel réseau, aucune publication, aucune commande qui facture, aucune interaction avec une application lancée ;
 - elle ne touche aucun fichier de `PROTECTED_FILES` ni de `BOM_REQUIRED_FILES` (`project.sh`).

@@ -98,6 +98,16 @@ case "$scenario" in
     git add -A >/dev/null 2>&1 && git commit -q -m "faux agent : régression [T$n]" >/dev/null 2>&1
     result success false 0.28 ;;
 
+  # ── Régression dans la SECONDE suite d'un dépôt polyglotte ── invisible pour
+  # un TEST_CMD mono-suite, vue par un TEST_CMD composé. Le banc joue le même
+  # scénario dans les deux configurations pour montrer la différence.
+  break-sub)
+    tool Edit sub/spec/spec_a.sh
+    printf '#!/usr/bin/env bash\nfalse\n' > sub/spec/spec_a.sh
+    tick_one
+    git add -A >/dev/null 2>&1 && git commit -q -m "faux agent : régression dans la seconde suite [T$n]" >/dev/null 2>&1
+    result success false 0.28 ;;
+
   # ── Le tour suivant répare la régression (politique « rouge ≠ perdu ») ──
   repair)
     tool Edit src/app.sh
@@ -157,6 +167,12 @@ case "$scenario" in
     echo COMPLETE > harness/status.txt
     git add -A >/dev/null 2>&1 && git commit -q -m "faux agent : COMPLETE menteur" >/dev/null 2>&1
     result success false 0.15 ;;
+  complete-costly)   # finit la campagne ET crève le plafond dans le MÊME tour :
+    # la certification (gratuite) doit passer AVANT l'arrêt code 10.
+    tick_all
+    echo COMPLETE > harness/status.txt
+    git add -A >/dev/null 2>&1 && git commit -q -m "faux agent : campagne terminée, tour cher" >/dev/null 2>&1
+    result success false 25.00 ;;
 
   # ── Incidents ──
   costly)
@@ -171,6 +187,16 @@ case "$scenario" in
     exit 1 ;;
   api-error)
     echo "API Error: 529 Overloaded" >&2
+    exit 1 ;;
+  quota-error)   # quota épuisé (fenêtre d'abonnement) : la boucle doit DORMIR, pas mourir
+    echo "API Error: 429 usage limit reached" >&2
+    exit 1 ;;
+  quota-nu)   # MÊME épuisement, libellé SANS code HTTP — la forme que le CLI
+    # emploie pour la fenêtre d'abonnement. Elle ne matche AUCUN motif réseau :
+    # tant que la détection du quota dépendait de TRANSIENT_RE, ce cas partait
+    # dans le chemin « l'agent plante » sans la moindre attente. Le fixture
+    # `quota-error` masquait le trou en écrivant les deux libellés à la fois.
+    echo "Claude usage limit reached · your limit will reset at 10pm" >&2
     exit 1 ;;
   crash)
     echo "boom" >&2

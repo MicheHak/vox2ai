@@ -52,6 +52,18 @@ def main():
     result = {}
     lines = 0
 
+    # Un même événement `system` se répète parfois des centaines de fois de
+    # suite (mesuré le 31/07/2026 : 231 lignes « thinking_tokens » sur les 308
+    # d'un tour, soit 75 % du digest — le travail réel était noyé dedans). On
+    # garde la PREMIÈRE, qui est le signe de vie, et on résume les suivantes en
+    # une ligne : rien n'est perdu du compte, la trace redevient lisible.
+    state = {"sub": None, "run": 0}
+
+    def flush_system():
+        if state["run"] > 1:
+            print("·  … {} ×{} d'affilée".format(state["sub"], state["run"]))
+        state["sub"], state["run"] = None, 0
+
     with open(sys.argv[1], encoding="utf-8", errors="replace") as stream:
         for raw in stream:
             raw = raw.strip()
@@ -64,13 +76,23 @@ def main():
                 # Le CLI peut mourir en imprimant du texte brut au milieu du
                 # flux (« API Error: 529 … ») : on le laisse passer tel quel,
                 # c'est précisément la ligne qu'on cherchera.
+                flush_system()
                 print("!  " + short(raw, 300))
                 continue
 
             kind = event.get("type")
             if kind == "system":
-                print("·  système : " + short(event.get("subtype", ""), 60))
-            elif kind == "assistant":
+                sub = short(event.get("subtype", ""), 60)
+                if sub == state["sub"]:
+                    state["run"] += 1
+                    continue
+                flush_system()
+                print("·  système : " + sub)
+                state["sub"], state["run"] = sub, 1
+                continue
+
+            flush_system()
+            if kind == "assistant":
                 for block in event.get("message", {}).get("content", []) or []:
                     if block.get("type") == "text":
                         text = block.get("text", "").strip()
@@ -98,6 +120,7 @@ def main():
                 # cherche quand un tour se comporte mal.
                 print("·  {} : {}".format(kind, short(json.dumps(event, ensure_ascii=False), 200)))
 
+    flush_system()   # une série d'événements système en toute fin de flux
     print("─" * 60)
     if tools:
         print("outils : " + ", ".join("{}×{}".format(n, c) for n, c in tools.most_common()))
