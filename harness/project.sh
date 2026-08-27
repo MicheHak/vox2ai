@@ -14,7 +14,7 @@ PROJECT_NAME="${PROJECT_NAME:-VoxLocal}"
 
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
 # dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
-COMMIT_PREFIX="${COMMIT_PREFIX:-audit}"
+COMMIT_PREFIX="${COMMIT_PREFIX:-perf}"
 
 # Commande à jouer AVANT toute compilation. Ici l'app est en instance unique et
 # verrouille ses propres DLL : un build échoue tant qu'elle tourne. Sur un
@@ -77,7 +77,7 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/AUDIT-2026-07-29.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-25-AUDIT-MEMOIRE-PERF.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui

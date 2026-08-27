@@ -1,7 +1,8 @@
-# harness/ — pilotage de la campagne de correction (audit du 29/07/2026)
+# harness/ — pilotage de la campagne « mémoire-perf » (plan 25, 27/08/2026)
 
-Ce dossier pilote l'exécution en boucle autonome des lots de
-`docs/AUDIT-2026-07-29.md` (§3 : plan ; §6 : mode d'emploi par lot). Il est
+Ce dossier pilote l'exécution en boucle autonome des lots **A** et **E** de
+`docs/PLAN-25-AUDIT-MEMOIRE-PERF.md` (§3 : constats et actions ; §2 : ce qui
+est SAIN et ne se « corrige » pas ; §6 : verdicts du contre-audit). Il est
 volontairement **hors** de l'arborescence §4.1 de la spec : c'est de
 l'outillage de campagne, pas du produit — à retirer une fois la campagne finie.
 
@@ -92,7 +93,7 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
 
 ## Invariants tenus par la boucle
 
-- `harness/SPEC.md` et `docs/AUDIT-2026-07-29.md` sont immuables (sha).
+- `harness/SPEC.md` et `docs/PLAN-25-AUDIT-MEMOIRE-PERF.md` sont immuables (sha).
 - Le nombre de tests découverts ne descend jamais.
 - Le nombre de lignes-cases de `TODO.md` ne descend jamais.
 - BOM UTF-8 intact sur `scripts/*.ps1` et `installer/VoxLocal.iss`.
@@ -137,7 +138,7 @@ du moteur — c'est gratuit et c'est la seule preuve.
 ## À la fin de la campagne
 
 1. Relire les commits lot par lot (`git log --oneline`, identifiants `[A2]`…).
-2. Dérouler le reste-à-faire humain listé dans `BUGS.md` (lots H et I,
-   vérifications manuelles).
+2. Dérouler le reste-à-faire humain listé dans `BUGS.md` (lot B du plan 25,
+   relecture des tâches SANS-TEST, vérifications manuelles).
 3. Relancer VoxLocal, dérouler une recette rapide au micro.
 4. Supprimer `harness/` (ou le garder pour une campagne future).
