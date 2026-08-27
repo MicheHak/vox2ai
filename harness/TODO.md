@@ -74,7 +74,7 @@
       Extraire la lecture bornée en fonction interne testable sur
       `MemoryStream` (nominal intact ; dépassement détecté). PLAN-25 §3.4
       point 2.
-- [ ] **[E4]** `Core/SpeechEngine.cs` : dans le `catch` de `Load`, disposer
+- [x] **[E4]** `Core/SpeechEngine.cs` : dans le `catch` de `Load`, disposer
       SOUS leurs verrous les instances déjà créées (`_finalRecognizer`,
       `_partialRecognizer`) et les remettre à null ; par sûreté structurelle,
       faire de même à l'ENTRÉE de `Load`. PLAN-25 §3.6.2. Pas de test sans

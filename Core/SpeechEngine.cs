@@ -197,6 +197,13 @@ public sealed class SpeechEngine : IDisposable
     /// </summary>
     public bool Load(Settings settings)
     {
+        // Plan 25 §3.6.2 (sûreté structurelle) : aucun résidu d'un chargement précédent ne
+        // survit à l'entrée. Le seul re-Load d'aujourd'hui (SettingsWindow §9.7) dispose le
+        // moteur d'abord — l'invariant devient vrai par construction, sans dépendre de
+        // l'appelant. IsLoaded suit : sans instance native, se dire chargé serait un mensonge.
+        IsLoaded = false;
+        LibererReconnaisseurs();
+
         try
         {
             var validation = Validate();
@@ -246,6 +253,14 @@ public sealed class SpeechEngine : IDisposable
             // complet, celui d'une dépendance native expose une trace de bibliothèque.
             LoadFailureMessage = "Échec du chargement du modèle de transcription.";
             _log.Error("Échec du chargement du modèle", ex);
+            // Plan 25 §3.6.2 : un chargement partiellement réussi ne retient plus ses natifs.
+            // Cas nominal : le partiel échoue APRÈS un final réussi — sans cette libération,
+            // ~600-700 Mo restaient alloués en état d'échec, sans aucune utilité (IsLoaded
+            // est faux, plus personne ne décode). IsLoaded remis à faux ici aussi : un
+            // abonné de LoadCompleted(true) qui lève passerait par ce catch après l'avoir
+            // mis à vrai, et se dirait chargé sans instance.
+            IsLoaded = false;
+            LibererReconnaisseurs();
             LoadCompleted?.Invoke(false);
             return false;
         }
@@ -356,6 +371,16 @@ public sealed class SpeechEngine : IDisposable
     public void Dispose()
     {
         IsLoaded = false;
+        LibererReconnaisseurs();
+    }
+
+    /// <summary>
+    /// Libère les deux instances natives, chacune SOUS son verrou de décodage, et remet les
+    /// champs à null. Partagé par <see cref="Dispose"/> et par <see cref="Load"/> (entrée et
+    /// échec, plan 25 §3.6.2) : une même séquence, un seul endroit à relire.
+    /// </summary>
+    private void LibererReconnaisseurs()
+    {
         // §C1 (Annexe D 144) : libérer chaque instance native SOUS son verrou de
         // décodage — hors verrou, on tirerait le recognizer natif sous les pieds d'un
         // décodage en vol (AccessViolationException non rattrapable, sans une ligne de

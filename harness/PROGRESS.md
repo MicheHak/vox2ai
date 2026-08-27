@@ -19,3 +19,4 @@
 - **[E2]** `McpPipeServer.ReadLineRawAsync` : lecture PAR BLOCS (4 Ko) bornée à 64 Ko/ligne et 10 s d'inactivité (jeton lié ré-armé) ⇒ null, connexion fermée sans réponse ; `internal` + délai en paramètre pour le test. 6 tests (`McpPipeLineTests`), 2 rouges sur code saboté — 449/449, 0 avertissement.
 
 - **[E3]** `ClaudeCodeAgent` : `ReadBoundedAsync` + `OutputBudget` PARTAGÉ stdout/stderr, 16 Mo cumulés (§7.14.4, Annexe D 161 prise en [E1]) ⇒ arbre tué, échec `Unreadable` « Sortie de l'agent trop volumineuse ». Lectures attendues AVANT `WaitForExit`. 5 tests, 2 rouges sur sabotage — 454/454.
+- **[E4]** `SpeechEngine.Load` : libération des natifs (helper `LibererReconnaisseurs`, SOUS les verrous) à l'ENTRÉE et dans le `catch` — plus de rétention ~600-700 Mo quand le partiel échoue après le final ; `IsLoaded` remis à faux aux deux endroits. SANS-TEST assumé (Validate() lit un chemin fixe : un Load réel chargerait le modèle) — 454/454, 0 avertissement.
