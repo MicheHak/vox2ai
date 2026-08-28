@@ -109,7 +109,7 @@
       nouveau) : forme du corps et rôles, barre finale absente/présente,
       extraction sur JSON nu / dans un bloc de code / précédé de prose / illisible
       ⇒ faux.
-- [ ] **[O2]** `OpenAiCompatProvider` : `TryReadChatOutput(json, out text,
+- [x] **[O2]** `OpenAiCompatProvider` : `TryReadChatOutput(json, out text,
       out finishReason)` lisant `choices[0].message.content` et `finish_reason` ;
       `MapStatus(HttpStatusCode) → (AiRewriteStatus, string message)` selon
       §2.1.7 (401/403 `NoKey`, 429 `RateLimited`, 404 `Failed` « modèle

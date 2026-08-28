@@ -14,6 +14,7 @@
 //   3. la lecture tolérante — JSON nu, en bloc de code, précédé de prose, illisible.
 //
 // Aucun de ces tests n'atteint le réseau : aucun n'instancie de client HTTP.
+using System.Net;
 using System.Text.Json;
 using VoxLocal.Services;
 using Xunit;
@@ -159,5 +160,120 @@ public class OpenAiCompatProviderTests
     {
         Assert.False(OpenAiCompatProvider.ExtractJsonObject(brut, out var json));
         Assert.Equal("", json);
+    }
+
+    // ─── 4. La lecture de la réponse (§7.18.4.3) ───
+
+    [Fact]
+    public void La_reponse_nominale_rend_le_contenu_et_la_raison_d_arret()
+    {
+        var reponse = """
+            {"id":"x","choices":[{"index":0,"message":{"role":"assistant",
+             "content":"{\"text\":\"bonjour\"}"},"finish_reason":"stop"}]}
+            """;
+
+        Assert.True(OpenAiCompatProvider.TryReadChatOutput(reponse, out var texte, out var raison));
+        Assert.Equal("""{"text":"bonjour"}""", texte);
+        Assert.Equal("stop", raison);
+    }
+
+    [Theory]
+    [InlineData("""{"choices":[]}""")]                                  // 200 sans rien produire
+    [InlineData("""{"id":"x"}""")]                                      // pas de `choices`
+    [InlineData("""{"choices":{"index":0}}""")]                         // `choices` non tableau
+    [InlineData("""{"choices":[{"index":0}]}""")]                       // pas de `message`
+    [InlineData("""{"choices":[{"message":{"role":"assistant"}}]}""")]  // pas de `content`
+    [InlineData("""{"choices":[{"message":{"content":"   "}}]}""")]     // contenu blanc
+    [InlineData("""{"choices":[{"message":{"content":["a"]}}]}""")]     // contenu non textuel
+    [InlineData("pas du JSON du tout")]
+    [InlineData("")]
+    public void Une_reponse_sans_contenu_exploitable_est_refusee(string reponse)
+    {
+        Assert.False(OpenAiCompatProvider.TryReadChatOutput(reponse, out var texte, out _));
+        Assert.Equal("", texte);
+    }
+
+    [Fact]
+    public void La_raison_d_arret_est_lue_meme_quand_le_contenu_manque()
+    {
+        // C'est ce qui distingue « le fournisseur n'a rien produit » de « la réponse a
+        // été coupée sur la limite de longueur » : deux messages différents (§7.18.5).
+        Assert.False(OpenAiCompatProvider.TryReadChatOutput(
+            """{"choices":[{"message":{"role":"assistant"},"finish_reason":"length"}]}""",
+            out _, out var raison));
+        Assert.Equal("length", raison);
+    }
+
+    // ─── 5. Le mapping des erreurs (§7.18.5) ───
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, AiRewriteStatus.NoKey)]
+    [InlineData(HttpStatusCode.Forbidden, AiRewriteStatus.NoKey)]
+    [InlineData(HttpStatusCode.TooManyRequests, AiRewriteStatus.RateLimited)]
+    [InlineData(HttpStatusCode.NotFound, AiRewriteStatus.Failed)]
+    [InlineData(HttpStatusCode.InternalServerError, AiRewriteStatus.Failed)]
+    [InlineData(HttpStatusCode.BadGateway, AiRewriteStatus.Failed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, AiRewriteStatus.Failed)]
+    [InlineData(HttpStatusCode.BadRequest, AiRewriteStatus.Failed)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, AiRewriteStatus.Failed)]
+    public void Chaque_code_HTTP_donne_le_statut_attendu(HttpStatusCode code, AiRewriteStatus attendu)
+    {
+        var (statut, message) = OpenAiCompatProvider.MapStatus(code);
+
+        Assert.Equal(attendu, statut);
+        Assert.False(string.IsNullOrWhiteSpace(message));
+    }
+
+    [Fact]
+    public void Le_401_et_le_403_ne_donnent_pas_le_meme_message()
+    {
+        // Une clé refusée et une clé sans accès à CE modèle appellent deux gestes
+        // différents de l'utilisateur — les confondre l'envoie chercher au mauvais
+        // endroit, comme chez Anthropic (§7.18.3).
+        Assert.NotEqual(OpenAiCompatProvider.MapStatus(HttpStatusCode.Unauthorized).Message,
+                        OpenAiCompatProvider.MapStatus(HttpStatusCode.Forbidden).Message);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public void Aucun_message_ne_porte_le_corps_de_la_reponse_ni_de_jargon(HttpStatusCode code)
+    {
+        // §13 : jamais le corps de la réponse (il peut porter l'URL appelée, donc parfois
+        // la clé), jamais de jargon HTTP à l'écran. Le mapping ne reçoit QUE le code —
+        // c'est la garantie structurelle ; ce test vérifie qu'elle n'est pas contournée
+        // par un message qui recopierait le code ou une adresse.
+        var message = OpenAiCompatProvider.MapStatus(code).Message;
+
+        Assert.DoesNotContain(((int)code).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            message, StringComparison.Ordinal);
+        Assert.DoesNotContain("http", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("{", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bearer", message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("length")]
+    [InlineData("LENGTH")]
+    public void Une_sortie_tronquee_est_un_echec_jamais_un_succes_partiel(string raison)
+    {
+        var anomalie = OpenAiCompatProvider.MapFinishReason(raison);
+
+        Assert.NotNull(anomalie);
+        Assert.Equal(AiRewriteStatus.Failed, anomalie!.Value.Status);
+        Assert.False(string.IsNullOrWhiteSpace(anomalie.Value.Message));
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("")]
+    [InlineData("une-raison-inconnue")]
+    public void Une_raison_d_arret_normale_ou_inconnue_n_est_pas_une_erreur(string raison)
+    {
+        Assert.Null(OpenAiCompatProvider.MapFinishReason(raison));
     }
 }

@@ -11,6 +11,7 @@
 // n'est jamais la preuve de quoi que ce soit. Les prompts et les schémas restent sur la
 // façade AiRewriteService, partagés par tous les prestataires (§7.18.2).
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -153,4 +154,100 @@ public sealed class OpenAiCompatProvider
         }
         return false;
     }
+
+    /// <summary>
+    /// §7.18.4.3 — lit la réponse d'un <c>chat/completions</c> : le texte rendu et la
+    /// raison d'arrêt. Tolérante par construction — le fournisseur derrière la base URL
+    /// est inconnu au moment où ce code est écrit, et la seule chose sur laquelle on
+    /// puisse compter est la forme canonique <c>choices[0].message.content</c>.
+    ///
+    /// Rend FAUX plutôt que de deviner : JSON illisible, <c>choices</c> absent ou vide
+    /// (le fournisseur a répondu 200 sans rien produire), <c>content</c> absent, non
+    /// textuel (appel d'outil) ou blanc. <paramref name="finishReason"/> est renseignée
+    /// DÈS QU'ELLE EST LISIBLE, y compris sur un retour faux : c'est elle qui distingue
+    /// une réponse vide d'une réponse tronquée, et l'appelant a un message différent
+    /// pour chacune (§7.18.5).
+    /// </summary>
+    internal static bool TryReadChatOutput(string json, out string text, out string finishReason)
+    {
+        text = "";
+        finishReason = "";
+        if (string.IsNullOrWhiteSpace(json)) return false;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("choices", out var choix)
+                || choix.ValueKind != JsonValueKind.Array
+                || choix.GetArrayLength() == 0)
+                return false;
+
+            var premier = choix[0];
+            if (premier.TryGetProperty("finish_reason", out var raison)
+                && raison.ValueKind == JsonValueKind.String)
+                finishReason = raison.GetString() ?? "";
+
+            if (!premier.TryGetProperty("message", out var message)
+                || message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("content", out var contenu)
+                || contenu.ValueKind != JsonValueKind.String)
+                return false;
+
+            var valeur = contenu.GetString();
+            if (string.IsNullOrWhiteSpace(valeur)) return false;
+
+            text = valeur;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// §7.18.5 — le mapping PUR d'un code HTTP vers l'issue affichable, pendant exact du
+    /// <c>Classify()</c> d'Anthropic : même enum à l'arrivée, mêmes tournures françaises,
+    /// pour que l'utilisateur ne voie aucune différence selon son prestataire.
+    ///
+    /// Le message ne peut pas fuiter le corps de la réponse : il n'entre pas ici. C'est
+    /// délibéré (§13) — un corps d'erreur de fournisseur inconnu peut porter l'URL
+    /// appelée, donc parfois la clé, et il finirait à l'écran ou au journal. De même,
+    /// aucun code HTTP n'est cité : le §13 proscrit le jargon dans l'interface.
+    ///
+    /// Le cas par défaut (400, 422, 413…) est volontairement large : un fournisseur
+    /// « compatible » refuse la demande de façons qu'on ne peut pas énumérer d'avance, et
+    /// la cause utile est presque toujours la même — modèle ou adresse mal saisis.
+    /// </summary>
+    internal static (AiRewriteStatus Status, string Message) MapStatus(HttpStatusCode code)
+        => (int)code switch
+        {
+            401 => (AiRewriteStatus.NoKey,
+                "Clé API refusée — vérifiez-la dans Paramètres → IA."),
+            403 => (AiRewriteStatus.NoKey,
+                "Cette clé n'a pas accès à ce modèle."),
+            429 => (AiRewriteStatus.RateLimited,
+                "Limite d'appels atteinte — réessayez dans un instant."),
+            404 => (AiRewriteStatus.Failed,
+                "Modèle indisponible — vérifiez le modèle et l'adresse du service dans Paramètres → IA."),
+            >= 500 and <= 599 => (AiRewriteStatus.Failed,
+                "Service momentanément indisponible."),
+            _ => (AiRewriteStatus.Failed,
+                "Demande refusée par le service — vérifiez le modèle et l'adresse dans Paramètres → IA."),
+        };
+
+    /// <summary>
+    /// §7.18.5 — une réponse arrêtée sur la limite de longueur est un ÉCHEC, pas un
+    /// succès partiel : le JSON attendu est alors coupé au milieu, et le peu de texte
+    /// récupérable serait une retouche amputée injectée à la place de celle de
+    /// l'utilisateur. Mieux vaut ne rien rendre et le dire.
+    ///
+    /// Rend <c>null</c> quand la raison d'arrêt n'est pas une anomalie (<c>stop</c>,
+    /// absente, inconnue) : ce qu'on ne comprend pas n'est pas transformé en erreur.
+    /// </summary>
+    internal static (AiRewriteStatus Status, string Message)? MapFinishReason(string finishReason)
+        => string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
+            ? (AiRewriteStatus.Failed,
+                "Réponse incomplète — la sortie a été tronquée ; raccourcissez le texte.")
+            : null;
 }
