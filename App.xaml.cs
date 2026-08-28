@@ -162,7 +162,12 @@ public partial class App : Application
         // créés même quand la fonctionnalité est désactivée — ils ne coûtent rien tant
         // qu'on ne les sollicite pas, et les Paramètres en ont besoin pour saisir la clé.
         _credentials = new CredentialStore(_log);
-        _aiRewrite = new AiRewriteService(_log, _settings, _credentials);
+        // Plan 27 (§7.18.2) : le registre des prestataires. `anthropic` est posé d'office
+        // par la façade — il EST le repli —, on n'enregistre donc ici que le second.
+        // Le construire toujours ne coûte rien : il ne tient ni client HTTP ni clé tant
+        // que `ai.provider` ne le désigne pas.
+        _aiRewrite = new AiRewriteService(_log, _settings, _credentials,
+            new IAiProvider[] { new OpenAiCompatProvider(_log, _settings, _credentials) });
         // §7.16 : le cran de puissance, partagé par les bulles, le badge et les Paramètres.
         // Un seul porteur de la politique — deux anti-rebonds concurrents donneraient une
         // course à l'écriture de settings.json.
@@ -475,7 +480,10 @@ public partial class App : Application
             var settings = new SettingsService(log);
             settings.Load();
             var credentials = new CredentialStore(log);
-            var service = new AiRewriteService(log, settings, credentials);
+            // §7.18.2 : même registre qu'au démarrage normal — un auto-test qui câblerait
+            // Anthropic malgré `ai.provider` mesurerait autre chose que l'installation.
+            var service = new AiRewriteService(log, settings, credentials,
+                new IAiProvider[] { new OpenAiCompatProvider(log, settings, credentials) });
             Shutdown(CorrectionSelfTest.Run(service, settings, credentials, reportPath));
         }
         catch (Exception ex)
@@ -503,7 +511,10 @@ public partial class App : Application
             var settings = new SettingsService(log);
             settings.Load();
             var credentials = new CredentialStore(log);
-            var service = new AiRewriteService(log, settings, credentials);
+            // §7.18.2 : même registre qu'au démarrage normal — un auto-test qui câblerait
+            // Anthropic malgré `ai.provider` mesurerait autre chose que l'installation.
+            var service = new AiRewriteService(log, settings, credentials,
+                new IAiProvider[] { new OpenAiCompatProvider(log, settings, credentials) });
             Shutdown(PowerSelfTest.Run(service, settings, credentials, reportPath));
         }
         catch (Exception ex)

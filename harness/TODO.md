@@ -134,7 +134,7 @@
       avec le texte extrait et `kind` lu ; 401 ⇒ `NoKey` ; 429 ⇒ `RateLimited` ;
       handler qui lève ⇒ `Offline` ; handler qui traîne au-delà du délai ⇒
       `TimedOut` ; sans clé, aucun en-tête `Authorization` n'est envoyé.
-- [ ] **[O4]** `Models/Settings.cs` : `AiSettings.Compat` (classe
+- [x] **[O4]** `Models/Settings.cs` : `AiSettings.Compat` (classe
       `CompatProviderSettings` : `Preset` ∈ {`openai`, `mistral`, `groq`,
       `openrouter`, `ollama`, `custom`}, `BaseUrl`, `Model`, `FastModel`) ;
       `Models/SettingsBounds.cs` : table des préréglages (identifiant, nom

@@ -301,6 +301,23 @@ public sealed class AiSettings
 /// </summary>
 public sealed class CompatProviderSettings
 {
+    /// <summary>
+    /// §7.18.4.1 — le préréglage : l'un des cinq de
+    /// <see cref="SettingsBounds.CompatPresets"/>, ou
+    /// <see cref="SettingsBounds.CompatPresetCustom"/>. Borné par
+    /// <see cref="Services.SettingsService.Sanitize"/> : inconnu ⇒ « Personnalisé ».
+    ///
+    /// <para>Il n'est PAS une simple étiquette : hors « Personnalisé », c'est lui qui
+    /// fait foi et Sanitize réécrit <see cref="BaseUrl"/> depuis la table. Sinon deux
+    /// sources de vérité pour une même valeur, et un utilisateur qui édite une URL que
+    /// le prochain chargement réécrira sous lui (§9.8).</para>
+    ///
+    /// <para>Défaut « Personnalisé », avec une base URL vide : aucun fournisseur tiers
+    /// n'est désigné à la place de l'utilisateur, et un settings.json d'avant le plan 27
+    /// ne se voit pas écrire une URL qu'il n'a jamais demandée.</para>
+    /// </summary>
+    public string Preset { get; set; } = SettingsBounds.CompatPresetCustom;
+
     /// <summary>Racine du service, telle que saisie ou remplie par un préréglage —
     /// <c>…/v1</c>. L'appel y ajoute <c>/chat/completions</c> après normalisation de la
     /// barre finale (<see cref="Services.OpenAiCompatProvider.BuildEndpoint"/>).</summary>

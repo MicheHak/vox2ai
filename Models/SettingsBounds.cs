@@ -62,4 +62,58 @@ internal static class SettingsBounds
     /// non-régression écrite une fois : un settings.json qui ignore `ai.provider` est
     /// une installation Anthropic.</summary>
     internal const string DefaultProvider = "anthropic";
+
+    /// <summary>§7.18.4.1 : le préréglage « Personnalisé » — le SEUL identifiant admis
+    /// hors table, et le repli de tout ce qui n'y figure pas. C'est aussi le défaut :
+    /// avec une base URL vide, il ne prétend rien, là où un préréglage par défaut
+    /// écrirait l'URL d'un fournisseur tiers dans le settings.json de tout le parc.</summary>
+    internal const string CompatPresetCustom = "custom";
+
+    /// <summary>Libellé du préréglage « Personnalisé » — l'onglet IA (§9.8) le présente
+    /// à la suite des cinq autres. Ici parce que la liste déroulante et la table ne
+    /// doivent pas diverger d'un nom (§2-O3).</summary>
+    internal const string CompatPresetCustomLabel = "Personnalisé";
+
+    /// <summary>
+    /// §7.18.4.1 (plan 27, §2.1.1 GELÉ) : les CINQ préréglages du prestataire compatible
+    /// — identifiant, nom d'affichage, base URL. Un préréglage remplit <b>l'URL seule</b> :
+    /// ni modèle, ni clé, ni réglage caché.
+    ///
+    /// <para>Aucun identifiant de MODÈLE n'apparaît ici, et c'est la décision §7.18.6 :
+    /// les catalogues des fournisseurs bougent, le modèle est un champ texte saisi.
+    /// Les base URL, elles, sont des racines d'API stables, vérifiables d'un coup d'œil
+    /// et corrigibles par « Personnalisé ».</para>
+    /// </summary>
+    internal static readonly (string Id, string Label, string BaseUrl)[] CompatPresets =
+    {
+        ("openai",     "OpenAI",         "https://api.openai.com/v1"),
+        ("mistral",    "Mistral",        "https://api.mistral.ai/v1"),
+        ("groq",       "Groq",           "https://api.groq.com/openai/v1"),
+        ("openrouter", "OpenRouter",     "https://openrouter.ai/api/v1"),
+        ("ollama",     "Ollama (local)", "http://localhost:11434/v1"),
+    };
+
+    /// <summary>§7.18.4.1 : la base URL d'un préréglage, ou <c>null</c> si l'identifiant
+    /// est « Personnalisé », inconnu, vide ou d'une casse inattendue. Deux appelants
+    /// (Sanitize, l'onglet IA) : la table ne se relit pas à la main.</summary>
+    internal static string? CompatPresetBaseUrl(string? preset)
+    {
+        foreach (var p in CompatPresets)
+            if (string.Equals(p.Id, preset, StringComparison.Ordinal))
+                return p.BaseUrl;
+        return null;
+    }
+
+    /// <summary>§7.18.4 : longueur maximale d'un identifiant de modèle saisi. Généreuse —
+    /// les noms d'OpenRouter portent l'éditeur (<c>fournisseur/modèle-date</c>) — mais
+    /// bornée : au-delà, c'est un collage accidentel, pas un modèle.</summary>
+    internal const int CompatModelMaxLength = 100;
+
+    /// <summary>§7.18.4 : trim + plafond d'un identifiant de modèle — deux appelants
+    /// (le modèle et le modèle rapide de Sanitize).</summary>
+    internal static string ClampCompatModel(string? model)
+    {
+        var t = (model ?? "").Trim();
+        return t.Length <= CompatModelMaxLength ? t : t[..CompatModelMaxLength];
+    }
 }

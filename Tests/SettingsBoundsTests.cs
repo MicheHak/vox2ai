@@ -2,6 +2,7 @@
 // formules et défauts qui vivaient en double/triple exemplaire. Fonctions PURES : aucun
 // réseau, aucun micro, aucune fenêtre. La discrimination se prouve en mutant une constante
 // de `SettingsBounds` (le défaut O3 exact : une copie corrigée, pas les autres).
+using System.Text.Json;
 using VoxLocal.Models;
 using VoxLocal.Services;
 using Xunit;
@@ -10,6 +11,15 @@ namespace VoxLocal.Tests;
 
 public class SettingsBoundsTests
 {
+    /// <summary>CA1861/CA1869 : les valeurs attendues et les options de désérialisation
+    /// sont hissées en champs — un tableau littéral ou un `JsonSerializerOptions` neuf à
+    /// chaque appel est refusé par les analyseurs (le build reste à 0 avertissement).</summary>
+    private static readonly string[] IdentifiantsDesPrereglages =
+        { "openai", "mistral", "groq", "openrouter", "ollama" };
+    private static readonly string[] LeSeulPrereglageEnBoucleLocale = { "ollama" };
+    private static readonly JsonSerializerOptions JsonCamel =
+        new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
     // ─── §9.4 : taille de police du badge (deux appelants : badge + aperçu Apparence) ───
 
     [Theory]
@@ -77,5 +87,151 @@ public class SettingsBoundsTests
 
         Assert.Equal(SettingsBounds.BubbleMaxVisibleMax, s.Bubble.MaxVisible);
         Assert.Equal(SettingsBounds.AutoStopFloor(1200), s.Transcription.AutoStopSilenceMs);
+    }
+
+    // ─── §7.18.4.1 (plan 27) : la table des préréglages du prestataire compatible ───
+
+    [Fact]
+    public void La_table_porte_les_cinq_prereglages_du_plan()
+    {
+        // Les cinq du §2.1.1, GELÉS. Ce test est la sentinelle : les base URL sont la
+        // SEULE donnée de fournisseur écrite en dur du lot (§7.18.6 interdit les modèles),
+        // et l'agent qui les a posées n'avait pas le réseau pour les vérifier.
+        Assert.Equal(5, SettingsBounds.CompatPresets.Length);
+        Assert.Equal(IdentifiantsDesPrereglages, SettingsBounds.CompatPresets.Select(p => p.Id));
+        Assert.Equal("https://api.openai.com/v1", SettingsBounds.CompatPresetBaseUrl("openai"));
+        Assert.Equal("https://api.mistral.ai/v1", SettingsBounds.CompatPresetBaseUrl("mistral"));
+        Assert.Equal("https://api.groq.com/openai/v1", SettingsBounds.CompatPresetBaseUrl("groq"));
+        Assert.Equal("https://openrouter.ai/api/v1", SettingsBounds.CompatPresetBaseUrl("openrouter"));
+        Assert.Equal("http://localhost:11434/v1", SettingsBounds.CompatPresetBaseUrl("ollama"));
+
+        // Chaque entrée est nommée ET postable : une URL relative ou un schéma exotique
+        // ne serait vu qu'au premier appel réel.
+        foreach (var p in SettingsBounds.CompatPresets)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(p.Label));
+            Assert.True(Uri.TryCreate(p.BaseUrl, UriKind.Absolute, out var u));
+            Assert.True(u!.Scheme is "http" or "https");
+        }
+
+        // Seul Ollama est en boucle locale : c'est ce terme qui autorise l'absence de clé
+        // (§7.18.4.2). Un préréglage distant qui y tomberait ouvrirait un envoi nu.
+        Assert.Equal(
+            LeSeulPrereglageEnBoucleLocale,
+            SettingsBounds.CompatPresets.Where(p => OpenAiCompatProvider.IsLoopbackBase(p.BaseUrl))
+                                        .Select(p => p.Id));
+    }
+
+    [Theory]
+    [InlineData("custom")]      // « Personnalisé » n'a pas d'URL de table
+    [InlineData("OpenAI")]      // casse inattendue : la résolution est ORDINALE
+    [InlineData("gemini")]      // inconnu
+    [InlineData("")]
+    [InlineData(null)]
+    public void CompatPresetBaseUrl_rend_null_hors_table(string? preset)
+        => Assert.Null(SettingsBounds.CompatPresetBaseUrl(preset));
+
+    [Theory]
+    [InlineData("  mon-modele  ", "mon-modele")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void ClampCompatModel_trime(string? entree, string attendu)
+        => Assert.Equal(attendu, SettingsBounds.ClampCompatModel(entree));
+
+    [Fact]
+    public void ClampCompatModel_plafonne_a_cent_caracteres()
+        => Assert.Equal(100, SettingsBounds.ClampCompatModel(new string('m', 250)).Length);
+
+    // ─── §7.18.4.1 : Sanitize borne le prestataire compatible ───
+
+    [Fact]
+    public void Sanitize_ramene_un_prereglage_inconnu_sur_personnalise()
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Compat.Preset = "gemini";
+        s.Ai.Compat.BaseUrl = "https://exemple.test/v1";
+        SettingsService.Sanitize(s);
+
+        Assert.Equal(SettingsBounds.CompatPresetCustom, s.Ai.Compat.Preset);
+        // « Personnalisé » : l'URL saisie reste la seule vérité, on ne la remplace pas.
+        Assert.Equal("https://exemple.test/v1", s.Ai.Compat.BaseUrl);
+    }
+
+    [Fact]
+    public void Sanitize_force_la_base_url_du_prereglage()
+    {
+        // Le préréglage fait foi hors « Personnalisé » : une URL bricolée à la main dans
+        // settings.json est écrasée, sinon deux sources de vérité pour une même valeur.
+        var s = Settings.CreateDefault();
+        s.Ai.Compat.Preset = "groq";
+        s.Ai.Compat.BaseUrl = "https://un-autre-service.test/v1";
+        SettingsService.Sanitize(s);
+
+        Assert.Equal("groq", s.Ai.Compat.Preset);
+        Assert.Equal("https://api.groq.com/openai/v1", s.Ai.Compat.BaseUrl);
+    }
+
+    [Theory]
+    [InlineData("  https://exemple.test/v1  ", "https://exemple.test/v1")]  // trim
+    [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1")]  // Ollama saisi à la main
+    [InlineData("exemple.test/v1", "")]                                     // pas absolue
+    [InlineData("/v1", "")]                                                 // chemin nu
+    [InlineData("ftp://exemple.test/v1", "")]                               // schéma exotique
+    [InlineData("file:///C:/v1", "")]
+    [InlineData("", "")]
+    public void Sanitize_vide_une_base_url_qui_n_est_pas_http_absolue(string saisie, string attendue)
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Compat.Preset = SettingsBounds.CompatPresetCustom;
+        s.Ai.Compat.BaseUrl = saisie;
+        SettingsService.Sanitize(s);
+        Assert.Equal(attendue, s.Ai.Compat.BaseUrl);
+    }
+
+    [Fact]
+    public void Sanitize_trime_et_plafonne_les_deux_modeles()
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Compat.Model = "  un-modele  ";
+        s.Ai.Compat.FastModel = new string('r', 250);
+        SettingsService.Sanitize(s);
+
+        Assert.Equal("un-modele", s.Ai.Compat.Model);
+        Assert.Equal(SettingsBounds.CompatModelMaxLength, s.Ai.Compat.FastModel.Length);
+    }
+
+    // ─── Critère 5 de la campagne : le parc existant ne bouge pas ───
+
+    [Fact]
+    public void Un_settings_json_d_avant_le_plan_27_se_charge_en_anthropic()
+    {
+        // Un fichier ANTÉRIEUR au plan 27 : ni `provider`, ni `compat`. Il doit produire
+        // exactement le câblage d'avant — prestataire `anthropic`, donc mêmes
+        // destinataires, donc aucun re-consentement à demander au parc (§2.1.9 du plan).
+        const string json = """
+        {
+          "ai": {
+            "enabled": true,
+            "consentGiven": true,
+            "model": "claude-opus-5",
+            "timeoutSeconds": 45
+          }
+        }
+        """;
+        var s = JsonSerializer.Deserialize<Settings>(json, JsonCamel)!;
+        SettingsService.Sanitize(s);
+
+        Assert.Equal(SettingsBounds.DefaultProvider, s.Ai.Provider);
+        Assert.Equal("anthropic", s.Ai.Provider);
+        // Les réglages Anthropic du fichier sont servis tels quels.
+        Assert.Equal("claude-opus-5", s.Ai.Model);
+        Assert.Equal(45, s.Ai.TimeoutSeconds);
+        // `Compat` existe et est NEUTRE : rien n'a été inventé sous l'utilisateur — en
+        // particulier aucune base URL de fournisseur tiers écrite dans son fichier.
+        Assert.NotNull(s.Ai.Compat);
+        Assert.Equal(SettingsBounds.CompatPresetCustom, s.Ai.Compat.Preset);
+        Assert.Equal("", s.Ai.Compat.BaseUrl);
+        Assert.Equal("", s.Ai.Compat.Model);
+        Assert.Equal("", s.Ai.Compat.FastModel);
     }
 }

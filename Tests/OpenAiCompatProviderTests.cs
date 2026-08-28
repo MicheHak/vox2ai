@@ -21,6 +21,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using VoxLocal.Models;
 using VoxLocal.Services;
 using Xunit;
 
@@ -97,6 +98,40 @@ public class OpenAiCompatProviderTests : IDisposable
 
         using var doc = JsonDocument.Parse(corps);
         Assert.Equal(brut, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
+    }
+
+    // ─── 1 bis. La disponibilité (§7.18.4.2) — la fonction PURE qui autorise un envoi ───
+
+    [Theory]
+    // (activé, modèle, base URL, clé) → utilisable ?
+    [InlineData(true,  "m", "https://api.exemple.test/v1", true,  true)]   // distant AVEC clé
+    [InlineData(true,  "m", "https://api.exemple.test/v1", false, false)]  // distant SANS clé : jamais
+    [InlineData(true,  "m", "http://localhost:11434/v1",   false, true)]   // Ollama sans clé : le cas du §2.1.1
+    [InlineData(true,  "m", "http://localhost:11434/v1",   true,  true)]   // Ollama avec clé : toléré
+    [InlineData(true,  "",  "http://localhost:11434/v1",   true,  false)]  // sans modèle, rien à demander
+    [InlineData(true,  "   ", "http://127.0.0.1:8080/v1",  true,  false)]  // modèle blanc = pas de modèle
+    [InlineData(false, "m", "http://localhost:11434/v1",   true,  false)]  // IA désactivée : primauté du §7.12.1
+    [InlineData(true,  "m", "",                            false, false)]  // rien de configuré
+    [InlineData(true,  "m", "pas-une-url",                 false, false)]  // base illisible ⇒ PAS locale
+    public void IsUsable_exige_un_modele_et_une_cle_sauf_en_boucle_locale(
+        bool active, string modele, string baseUrl, bool cle, bool attendu)
+    {
+        var ai = new AiSettings { Enabled = active };
+        ai.Compat.Model = modele;
+        ai.Compat.BaseUrl = baseUrl;
+        Assert.Equal(attendu, OpenAiCompatProvider.IsUsable(ai, cle));
+    }
+
+    [Fact]
+    public void Les_capacites_du_prestataire_compatible_sont_celles_du_plan()
+    {
+        // §2.1.5 (gelé) : ni échelle de puissance, ni sortie structurée garantie ; clé
+        // FACULTATIVE. Ces trois booléens pilotent la molette (§7.16) et l'affichage des
+        // Paramètres : les figer ici évite qu'un lot suivant les retourne par mégarde.
+        var p = new OpenAiCompatProvider(_log, _settings, _credentials);
+        Assert.False(p.Capabilities.SupportsPowerScale);
+        Assert.False(p.Capabilities.GuaranteedStructuredOutput);
+        Assert.True(p.Capabilities.KeyOptional);
     }
 
     // ─── 2. La base URL (§7.18.4.1) ───

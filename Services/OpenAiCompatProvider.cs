@@ -18,6 +18,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using VoxLocal.Models;
 
 namespace VoxLocal.Services;
 
@@ -85,16 +86,23 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// laisser partir une requête nue vers un service distant, où l'absence de clé n'est
     /// jamais un choix mais un oubli.
     /// </summary>
-    public bool IsAvailable
-    {
-        get
-        {
-            var compat = _settings.Current.Ai.Compat;
-            return _settings.Current.Ai.Enabled
-                && !string.IsNullOrWhiteSpace(compat.Model)
-                && (_credentials.HasKey(ProviderId) || IsLoopbackBase(compat.BaseUrl));
-        }
-    }
+    public bool IsAvailable => IsUsable(_settings.Current.Ai, _credentials.HasKey(ProviderId));
+
+    /// <summary>
+    /// §7.18.4.2 — la disponibilité en fonction PURE : les deux seules entrées sont les
+    /// réglages et « une clé existe-t-elle ». Elle est extraite d'<see cref="IsAvailable"/>
+    /// parce que c'est elle qui décide d'un ENVOI RÉSEAU — la règle du dépôt veut qu'une
+    /// telle décision se prenne en défaut sans clé, sans magasin et sans réseau
+    /// (doctrine <c>BuildInvocation</c>, Annexe D 92/93).
+    ///
+    /// <para>Le terme « boucle locale » est ce qui rend Ollama utilisable sans clé sans
+    /// pour autant laisser partir une requête nue vers un service distant, où l'absence
+    /// de clé n'est jamais un choix mais un oubli.</para>
+    /// </summary>
+    internal static bool IsUsable(AiSettings ai, bool hasKey)
+        => ai.Enabled
+           && !string.IsNullOrWhiteSpace(ai.Compat.Model)
+           && (hasKey || IsLoopbackBase(ai.Compat.BaseUrl));
 
     /// <summary>
     /// §7.18.4.2 — la base URL désigne-t-elle la machine de l'utilisateur ? Fonction

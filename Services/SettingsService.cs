@@ -141,6 +141,8 @@ public sealed class SettingsService
         if (!AiSettings.AvailableProviders.Contains(s.Ai.Provider, StringComparer.Ordinal))
             s.Ai.Provider = SettingsBounds.DefaultProvider;
 
+        SanitizeCompat(s.Ai.Compat);
+
         // Lot 17 (§7.12) : délai de la retouche IA. En dessous de 5 s aucun appel
         // n'aboutit ; au-delà de 120 s l'utilisateur croit l'application figée.
         s.Ai.TimeoutSeconds = Math.Clamp(s.Ai.TimeoutSeconds, 5, 120);
@@ -191,6 +193,52 @@ public sealed class SettingsService
             .Where(t => t.Length > 0 && seen.Add(t))
             .ToList();
     }
+
+    /// <summary>
+    /// Plan 27 (§7.18.4.1) : les réglages du prestataire « compatible OpenAI ».
+    ///
+    /// <para>Le PRÉRÉGLAGE fait foi hors « Personnalisé » : la base URL est réécrite
+    /// depuis la table à chaque chargement. C'est délibéré — deux sources de vérité pour
+    /// une même valeur donneraient un champ que l'utilisateur croit avoir modifié et que
+    /// le prochain démarrage réécrit sous lui (§9.8). Sur « Personnalisé », l'URL saisie
+    /// est la seule vérité : on la nettoie sans jamais la remplacer.</para>
+    ///
+    /// <para>Une base URL qui n'est pas une adresse http(s) ABSOLUE est vidée plutôt que
+    /// gardée : <c>BuildEndpoint</c> en ferait une requête qui échoue au premier appel,
+    /// avec un message de transport incompréhensible ; vide, c'est un prestataire non
+    /// configuré, ce que les Paramètres savent dire. Les schémas exotiques
+    /// (<c>file:</c>, <c>ftp:</c>) sont refusés au même titre.</para>
+    /// </summary>
+    private static void SanitizeCompat(CompatProviderSettings c)
+    {
+        // Préréglage inconnu, absent ou d'une casse inattendue ⇒ « Personnalisé ».
+        var presetUrl = SettingsBounds.CompatPresetBaseUrl(c.Preset);
+        if (presetUrl is null && !string.Equals(c.Preset, SettingsBounds.CompatPresetCustom, StringComparison.Ordinal))
+            c.Preset = SettingsBounds.CompatPresetCustom;
+
+        if (presetUrl is not null)
+        {
+            c.BaseUrl = presetUrl;              // le préréglage fait foi
+        }
+        else
+        {
+            var url = (c.BaseUrl ?? "").Trim();
+            c.BaseUrl = IsAbsoluteHttpUrl(url) ? url : "";
+        }
+
+        // §7.18.6 : des identifiants SAISIS, jamais un catalogue en dur — donc bornés
+        // comme n'importe quelle saisie libre.
+        c.Model = SettingsBounds.ClampCompatModel(c.Model);
+        c.FastModel = SettingsBounds.ClampCompatModel(c.FastModel);
+    }
+
+    /// <summary>§7.18.4.1 : une base URL exploitable est absolue et en http(s) — rien
+    /// d'autre ne peut être posté par <c>HttpClient</c>. Fonction pure, testée avec
+    /// <see cref="SanitizeCompat"/>.</summary>
+    private static bool IsAbsoluteHttpUrl(string value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+           && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
+               || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal));
 
     /// <summary>
     /// Lot 19 (§7.14, §9.9) : droits accordés aux outils. Depuis la décision D1′ il n'y a

@@ -47,3 +47,26 @@ n'auraient rien à poster. `Models/Settings.cs` reçoit donc `CompatProviderSett
 contourner l'ordre des tâches, qui aurait laissé deux sources de vérité à réconcilier
 en [O4]. Écarté aussi de porter `Preset` dès maintenant : il ne sert qu'à l'UI (§9.8)
 et à `Sanitize`, aucun des deux n'étant de ce tour.
+
+
+## [O4] `Preset` par défaut = « Personnalisé », et non un fournisseur
+**Choix** : `CompatProviderSettings.Preset` vaut `custom` à la création, base URL vide.
+La tâche ne tranchait pas le défaut, et le critère 5 de `SPEC.md` demande un `Compat`
+« par défaut » pour un settings.json d'avant la campagne — la lecture la plus simple est
+« neutre ». Conséquence directe : Sanitize forçant la base URL du préréglage, un défaut
+`openai` aurait écrit `https://api.openai.com/v1` dans le settings.json de TOUT le parc
+au premier chargement, en désignant un fournisseur tiers à la place de l'utilisateur.
+**Écarté** : défaut `openai` (liste déroulante pré-remplie, plus accueillante) — le
+prestataire compatible est de toute façon inutilisable sans modèle saisi, donc le
+pré-remplissage ne fait gagner qu'un clic dans les Paramètres ([U1] le rendra).
+
+## [O4] `OpenAiCompatProvider` enregistré sur les TROIS sites, pas deux
+**Choix** : la tâche cite « les deux sites de `new AiRewriteService` » ; il y en a trois
+dans `App.xaml.cs` (démarrage normal, `--selftest-correction`, `--selftest-puissance`).
+Le prestataire est enregistré aux trois : un auto-test qui câblerait Anthropic malgré
+`ai.provider` mesurerait autre chose que l'installation réelle, et donnerait un rapport
+faux en silence. Le garde-fou voulu par le §2.1.8 (auto-tests réservés à Anthropic) est
+la tâche [F1] — un arrêt explicite, pas un repli muet.
+**Écarté** : ne pas enregistrer sur les sites d'auto-test — c'est précisément le repli
+silencieux, et il consommerait la clé Claude de l'utilisateur sans le lui dire.
+
