@@ -50,7 +50,7 @@
 
 ## Lot P — l'interface, la façade, les clés (PLAN-27 §2.1.4, §2.1.6, §4)
 
-- [ ] **[P1]** `Services/AiProvider.cs` (nouveau) : interface `IAiProvider`
+- [x] **[P1]** `Services/AiProvider.cs` (nouveau) : interface `IAiProvider`
       { `string Id`, `string DisplayName`, `bool IsAvailable`,
       `AiProviderCapabilities Capabilities`, `RewriteAsync(text, instruction, ct)`,
       `AskAsync(question, ct)`, `CorrectAsync(text, ct)`,

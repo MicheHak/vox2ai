@@ -248,20 +248,52 @@ public sealed class AiRewriteService
     private readonly SettingsService _settings;
     private readonly CredentialStore _credentials;
 
+    /// <summary>§7.18.2 : les prestataires enregistrés, par identifiant. Vide sur le
+    /// constructeur historique — la façade sert alors elle-même, comme avant le plan 27.</summary>
+    private readonly Dictionary<string, IAiProvider> _providers;
+
     private readonly object _clientGate = new();
     private AnthropicClient? _client;
     private string? _clientKey;      // clé ayant servi à construire _client (invalidation)
 
     public AiRewriteService(Logger log, SettingsService settings, CredentialStore credentials)
+        : this(log, settings, credentials, Array.Empty<IAiProvider>())
+    {
+    }
+
+    /// <summary>
+    /// §7.18.2 (plan 27) — même service, avec un REGISTRE de prestataires. La façade
+    /// route vers celui dont l'identifiant vaut <c>ai.provider</c> ; aucun enregistré
+    /// sous cet identifiant ⇒ le chemin Anthropic historique de ce fichier, inchangé.
+    /// C'est la non-régression : tant que personne n'enregistre rien, l'application se
+    /// comporte exactement comme avant.
+    /// </summary>
+    public AiRewriteService(Logger log, SettingsService settings, CredentialStore credentials,
+        IEnumerable<IAiProvider> providers)
     {
         _log = log;
         _settings = settings;
         _credentials = credentials;
+
+        _providers = new Dictionary<string, IAiProvider>(StringComparer.Ordinal);
+        foreach (var p in providers)
+            _providers[p.Id] = p;   // indexeur, pas ToDictionary : un doublon remplace, il ne jette pas
     }
 
+    /// <summary>Le prestataire enregistré sous <c>ai.provider</c>, ou <c>null</c> —
+    /// auquel cas les quatre appels suivent le chemin Anthropic de ce fichier (§7.18.2).
+    /// La résolution est ORDINALE : Sanitize a déjà ramené tout identifiant inattendu à
+    /// <c>anthropic</c>, la casse n'a plus à être devinée ici.</summary>
+    private IAiProvider? Prestataire
+        => _providers.TryGetValue(_settings.Current.Ai.Provider ?? string.Empty, out var p) ? p : null;
+
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1) :
-    /// activé ET clé présente. Sans les deux, la fonctionnalité est invisible.</summary>
-    public bool IsAvailable => _settings.Current.Ai.Enabled && _credentials.HasKey;
+    /// activé ET clé présente. Sans les deux, la fonctionnalité est invisible.
+    /// Un prestataire enregistré répond pour lui-même : sa disponibilité n'est pas
+    /// forcément « une clé existe » (§2.1.1 — Ollama local n'en a pas).</summary>
+    public bool IsAvailable => Prestataire is { } prestataire
+        ? prestataire.IsAvailable
+        : _settings.Current.Ai.Enabled && _credentials.HasKey;
 
     /// <summary>Une clé est ENREGISTRÉE (§10.4). Ne dit rien de sa validité : une clé
     /// refusée par l'API revient en <see cref="AiRewriteStatus.NoKey"/> à l'appel, et
@@ -418,6 +450,11 @@ public sealed class AiRewriteService
     /// </summary>
     public async Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
     {
+        // §7.18.2 : routage AVANT toute garde locale — un prestataire décide lui-même de
+        // sa disponibilité, de ses messages et de son mapping d'erreurs (§7.18.5).
+        if (Prestataire is { } prestataire)
+            return await prestataire.RewriteAsync(text, instruction, ct).ConfigureAwait(false);
+
         if (!_settings.Current.Ai.Enabled)
             return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
         if (string.IsNullOrWhiteSpace(text))
@@ -574,6 +611,10 @@ public sealed class AiRewriteService
     /// </summary>
     public async Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
     {
+        // §7.18.2 : routage AVANT toute garde locale (cf. RewriteAsync).
+        if (Prestataire is { } prestataire)
+            return await prestataire.AskAsync(question, ct).ConfigureAwait(false);
+
         if (!_settings.Current.Ai.Enabled)
             return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
         if (string.IsNullOrWhiteSpace(question))
@@ -681,6 +722,11 @@ public sealed class AiRewriteService
     /// distinguer une clé fausse d'un problème réseau AVANT le premier usage réel.</summary>
     public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
     {
+        // §7.18.2 : routage AVANT toute garde locale — la clé FACULTATIVE du prestataire
+        // compatible (§2.1.1) interdit de refuser ici sur une saisie vide.
+        if (Prestataire is { } prestataire)
+            return await prestataire.TestKeyAsync(apiKey, model, ct).ConfigureAwait(false);
+
         if (string.IsNullOrWhiteSpace(apiKey))
             return new(AiRewriteStatus.NoKey, Message: "Saisissez d'abord une clé API.");
 
@@ -878,6 +924,11 @@ public sealed class AiRewriteService
     /// </summary>
     public async Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
     {
+        // §7.18.2 : routage AVANT toute garde locale (cf. RewriteAsync). Le fail-open
+        // silencieux du §7.15 ne change pas : il lit le STATUT, jamais le prestataire.
+        if (Prestataire is { } prestataire)
+            return await prestataire.CorrectAsync(text, ct).ConfigureAwait(false);
+
         var ai = _settings.Current.Ai;
         if (!ai.Enabled || !ai.AutoCorrect)
             return new(AiRewriteStatus.Disabled, Message: "La correction automatique est désactivée.");

@@ -133,6 +133,14 @@ public sealed class SettingsService
         s.Bubble.MaxVisible = SettingsBounds.ClampMaxVisible(s.Bubble.MaxVisible);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
 
+        // Plan 27 (§7.18.2) : le PRESTATAIRE. Comparaison ordinale contre les deux
+        // identifiants connus — absent, vide, inconnu ou d'une casse inattendue ⇒
+        // `anthropic`. C'est la règle de non-régression écrite une fois : un
+        // settings.json qui ignore ce champ est une installation Anthropic. Un
+        // identifiant bricolé à la main ne doit PAS laisser la façade sans prestataire.
+        if (!AiSettings.AvailableProviders.Contains(s.Ai.Provider, StringComparer.Ordinal))
+            s.Ai.Provider = SettingsBounds.DefaultProvider;
+
         // Lot 17 (§7.12) : délai de la retouche IA. En dessous de 5 s aucun appel
         // n'aboutit ; au-delà de 120 s l'utilisateur croit l'application figée.
         s.Ai.TimeoutSeconds = Math.Clamp(s.Ai.TimeoutSeconds, 5, 120);

@@ -182,6 +182,19 @@ public sealed class AppearanceSettings
 public sealed class AiSettings
 {
     public bool Enabled { get; set; }               // défaut FALSE — non négociable (§7.12.1)
+
+    /// <summary>
+    /// §7.18.2 (plan 27) — le PRESTATAIRE d'IA : <c>anthropic</c> (défaut) ou
+    /// <c>openai-compat</c>. Borné par <see cref="Services.SettingsService.Sanitize"/> :
+    /// absent, vide, inconnu ou d'une casse inattendue ⇒ <c>anthropic</c>.
+    ///
+    /// Le défaut n'est pas un goût, c'est la NON-RÉGRESSION : un <c>settings.json</c>
+    /// d'avant ce lot n'a pas ce champ, il vaut donc « anthropic » et produit exactement
+    /// le câblage d'avant — mêmes destinataires, donc aucun re-consentement à demander
+    /// au parc existant (§2.1.9 du plan).
+    /// </summary>
+    public string Provider { get; set; } = SettingsBounds.DefaultProvider;
+
     public string Model { get; set; } = SettingsBounds.DefaultModel;   // §2-O3 : défaut déclaré une fois
     public bool ConsentGiven { get; set; }          // confirmation du tout premier envoi
     public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
@@ -249,6 +262,13 @@ public sealed class AiSettings
     /// 300 ms de latence pour trois mots est le meilleur moyen de faire décocher le
     /// réglage.</summary>
     public const int AutoCorrectMinChars = 15;
+
+    /// <summary>§7.18.2 : les identifiants de prestataire ADMIS, dans l'ordre où les
+    /// Paramètres les proposent. Tout ce qui n'y figure pas — à la casse près — retombe
+    /// sur <see cref="SettingsBounds.DefaultProvider"/> dans Sanitize. Le nom AFFICHÉ
+    /// n'est pas ici : il vient de <see cref="Services.IAiProvider.DisplayName"/>, seule
+    /// source de vérité des consentements (§7.18.8).</summary>
+    public static readonly string[] AvailableProviders = { "anthropic", "openai-compat" };
 
     /// <summary>Modèles proposés (§7.12.3). Le libellé porte le tarif : c'est la clé de
     /// l'utilisateur, il doit pouvoir arbitrer coût/qualité en connaissance de cause.</summary>

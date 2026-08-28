@@ -1,4 +1,4 @@
-// Models/SettingsBounds.cs — bornes, formules et défauts déclarés UNE fois (§2-O3, audit du 29/07/2026).
+﻿// Models/SettingsBounds.cs — bornes, formules et défauts déclarés UNE fois (§2-O3, audit du 29/07/2026).
 namespace VoxLocal.Models;
 
 /// <summary>
@@ -56,4 +56,10 @@ internal static class SettingsBounds
     // puissance §7.16) sont HORS du périmètre O3, qui ne liste que ces quatre sites.
     internal const string DefaultModel = "claude-sonnet-5";
     internal const string DefaultAutoCorrectModel = "claude-haiku-4-5";
+
+    /// <summary>§7.18.2 : prestataire par défaut — valeur initiale ET repli d'un
+    /// identifiant absent, vide, inconnu ou d'une casse inattendue. C'est la règle de
+    /// non-régression écrite une fois : un settings.json qui ignore `ai.provider` est
+    /// une installation Anthropic.</summary>
+    internal const string DefaultProvider = "anthropic";
 }

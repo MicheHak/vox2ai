@@ -1,0 +1,69 @@
+// Services/AiProvider.cs — le contrat d'un prestataire d'IA (§7.18.1, plan 27).
+//
+// Tout ce que le reste de l'application voit d'un prestataire tient ici, et rien
+// d'autre : les trois usages (retouche §7.12/§7.13, question §7.13, correction
+// §7.15), le bouton « Tester la clé » des Paramètres (§9.8), la disponibilité et
+// les capacités. L'invariant de la section : AUCUN consommateur n'apprend jamais
+// quel prestataire a répondu — le type de retour reste AiRewriteResult et ses neuf
+// statuts, inchangés.
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace VoxLocal.Services;
+
+/// <summary>
+/// §7.18.1 — ce qu'un prestataire sait faire. Le code appelant demande une CAPACITÉ,
+/// jamais « est-ce Anthropic ? » : un test par identifiant se périme au prestataire
+/// suivant, une capacité se déclare une fois.
+/// </summary>
+/// <param name="SupportsPowerScale">L'échelle de puissance et la molette (§7.16)
+/// s'appliquent. Faux sur le prestataire compatible, où le modèle est un champ SAISI
+/// et où il n'existe aucun réglage d'effort à déplacer (§2.1.5 du plan).</param>
+/// <param name="GuaranteedStructuredOutput">L'API garantit la forme de la sortie
+/// (schéma JSON imposé). Faux ⇒ la consigne JSON passe par le prompt système et la
+/// lecture doit être tolérante (§7.18.4) ; les gardes existantes
+/// (<see cref="AiRewriteService.TryReadOutput"/>,
+/// <see cref="AiRewriteService.IsPlausibleCorrection"/>) restent le dernier filet.</param>
+/// <param name="KeyOptional">Une clé n'est pas obligatoire (§2.1.1 : Ollama local n'en
+/// a pas). Vrai ⇒ l'en-tête d'autorisation ne part que si une clé existe.</param>
+public sealed record AiProviderCapabilities(
+    bool SupportsPowerScale,
+    bool GuaranteedStructuredOutput,
+    bool KeyOptional);
+
+/// <summary>
+/// §7.18.1 — un prestataire d'IA. Il ne porte que trois choses : le transport, le
+/// mapping des erreurs (§7.18.5) et l'extraction du texte de la réponse. Les prompts,
+/// les schémas et les fonctions pures restent sur la façade
+/// <see cref="AiRewriteService"/>, partagés par tous (§7.18.2).
+/// </summary>
+public interface IAiProvider
+{
+    /// <summary>Identifiant stable, celui qu'écrit <c>ai.provider</c> dans
+    /// <c>settings.json</c> et celui du fichier de clé (§7.18.7).</summary>
+    string Id { get; }
+
+    /// <summary>Nom montré à l'utilisateur — c'est lui qui apparaît dans les
+    /// consentements (§7.18.8), jamais l'identifiant.</summary>
+    string DisplayName { get; }
+
+    /// <summary>Utilisable MAINTENANT : activé et configuré. Sans cela le bouton IA
+    /// des bulles n'apparaît pas (§7.12.1).</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Ce qu'il sait faire — cf. <see cref="AiProviderCapabilities"/>.</summary>
+    AiProviderCapabilities Capabilities { get; }
+
+    /// <summary>Retouche d'un texte selon une instruction (§7.12, §7.13).</summary>
+    Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct);
+
+    /// <summary>Question sans texte d'entrée (§7.13.7).</summary>
+    Task<AiRewriteResult> AskAsync(string question, CancellationToken ct);
+
+    /// <summary>Relecture mécanique d'une dictée (§7.15).</summary>
+    Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct);
+
+    /// <summary>« Tester la clé » des Paramètres (§9.8) : la clé et le modèle sont
+    /// ceux de la SAISIE en cours, jamais ceux enregistrés.</summary>
+    Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct);
+}
