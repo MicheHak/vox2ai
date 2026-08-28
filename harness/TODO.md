@@ -37,7 +37,7 @@
       Anthropic — §2.1.6). Une entrée d'Annexe D au prochain numéro RÉELLEMENT
       libre (vérifier dans l'Annexe D). Tour de documentation : preuve = suite
       verte inchangée.
-- [ ] **[S2]** `docs/SPEC.md` : encadrés « Correction (plan 27, 28/08/2026) » aux
+- [x] **[S2]** `docs/SPEC.md` : encadrés « Correction (plan 27, 28/08/2026) » aux
       §7.12 (transport = le prestataire choisi ; le consentement nomme le
       prestataire par son nom d'affichage ; aucun re-consentement du parc,
       §2.1.9), §7.13 (idem), §7.15 (modèle de correction : `AutoCorrectModel`

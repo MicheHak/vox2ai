@@ -2038,6 +2038,28 @@ C'est le seul moment du parcours où l'utilisateur **regarde** son texte avant d
 servir — donc le seul moment où « change-moi ça » a un sens. Un bouton **IA** y
 déclenche une retouche par l'API Claude.
 
+> **Correction (plan 27, 28/08/2026) — le transport est le prestataire CHOISI, plus
+> Claude en dur.** « Une retouche par l'API Claude », ci-dessus, décrit désormais un
+> **défaut** et non une exclusivité : le bouton ✨ IA appelle le prestataire nommé par
+> `ai.provider` (§7.18), `anthropic` par défaut. Rien d'autre dans cette section ne bouge —
+> les **quatre règles** du §7.12.1 tiennent mot pour mot (désactivée par défaut, rien sans
+> geste explicite, ce qui sort est exactement le texte de la bulle et l'instruction dictée,
+> journal muet §13), et le bandeau « RETOUCHÉ PAR IA » reste la marque visible qu'un texte a
+> quitté la machine. Deux précisions sur le consentement :
+>
+> - le dialogue de l'encadré v1.7 ci-dessous nomme le destinataire par son **nom
+>   d'affichage** (`IAiProvider.DisplayName`, §7.18.1) au lieu d'écrire « Claude » : « ce qui
+>   sort, **vers qui** » n'a de valeur que si le « qui » est exact ;
+> - **aucun re-consentement n'est demandé au parc existant** (§2.1.9 du plan, gelé) : une
+>   installation d'avant le plan 27 est une installation `anthropic` — mêmes destinataires
+>   qu'avant, `ai.consentGiven` garde tout son sens. Redemander un consentement déjà donné
+>   pour un changement qui ne change rien chez cet utilisateur dévaluerait le dialogue.
+>
+> Changer de prestataire dans les Paramètres n'ouvre pas non plus de nouveau dialogue : le
+> consentement porte sur « du texte part sur le réseau », pas sur l'identité du fournisseur —
+> laquelle est sous les yeux, en clair, dans l'onglet IA (§9.8) au moment où on la choisit.
+> Annexe D 163.
+
 #### 7.12.1 La frontière de confidentialité
 
 C'est la **seule** fonctionnalité de VoxLocal qui transmet le contenu de
@@ -2270,6 +2292,23 @@ raccourci (§6.7)  →  garde console  →  capture de la sélection (Ctrl+C sim
 Aucune brique d'appel n'est réécrite : `AiRewriteService`, `DictationBroker`,
 `TextInjector` et `FocusProbe` sont réutilisés **inchangés**. La seule pièce neuve est
 la capture de la sélection (§7.13.3).
+
+> **Correction (plan 27, 28/08/2026) — même transport, même règle.** Le §7.13 réutilise
+> `AiRewriteService` **inchangé** ; il hérite donc, sans une ligne de plus, du routage par
+> prestataire du §7.18 : la retouche de la sélection comme la question sans sélection
+> (§7.13.7) partent chez le prestataire nommé par `ai.provider`, `anthropic` par défaut. Ce
+> qui est propre à cette section ne bouge pas d'un iota : la garde console (§7.13.2), la
+> sentinelle de capture (§7.13.3), le plafond `selectionRewrite.maxCharacters`, la
+> **discipline de prompt** (le texte capturé est une donnée délimitée, jamais une consigne —
+> Annexe D 108), le refus qu'une rédaction remplace la sélection, le badge en `ShowActivity`
+> pendant l'appel (§7.13.5) et la vérification de la cible au retour (§7.13.6).
+>
+> Une seule nuance technique : la **sortie structurée** dont dépend le tri `kind` du §7.13.4
+> n'est *garantie* que chez `anthropic`. Sur un prestataire compatible, la consigne JSON
+> passe dans le prompt système et la lecture est tolérante (§7.18.4) — ce qui rend aux gardes
+> existantes le rôle pour lequel elles ont été écrites : ne pas croire le schéma, `kind`
+> valant « retouche » par défaut. Le consentement (§7.12.1) nomme le prestataire par son nom
+> d'affichage et **n'est pas redemandé** au parc existant (§2.1.9 du plan). Annexe D 163.
 
 #### 7.13.1 Frontière de confidentialité
 
@@ -3195,6 +3234,30 @@ FinalizeSession → redécodage intégral → TranscriptPostProcessor (lot 16)
                → HistoryService → TextInjector / bulle
 ```
 
+> **Correction (plan 27, 28/08/2026) — « relue par Claude » devient « relue par le
+> prestataire choisi », et le modèle rapide se choisit par prestataire.** La correction
+> tourne à **chaque** dictée : elle a besoin d'un modèle petit et rapide, et le §7.16.1 la
+> tient délibérément à l'écart de l'échelle de puissance. Cette exigence est portable,
+> l'identifiant ne l'est pas. Le modèle employé est donc rendu par une **fonction pure**
+> (`ModelForCorrection`), par prestataire :
+>
+> - `anthropic` : `ai.autoCorrectModel` — **inchangé**, Haiku par défaut, et la latence
+>   médiane mesurée (1 229 ms, Annexe D 114) reste la référence ;
+> - `openai-compat` : `ai.compat.fastModel` s'il est renseigné, **sinon repli sur**
+>   `ai.compat.model`. Aucun identifiant tiers en dur (§7.18.6, §2.1.2 du plan) : les deux
+>   champs sont saisis par l'utilisateur, et un prestataire compatible sans modèle n'est pas
+>   *disponible* — donc ne corrige rien, plutôt que d'échouer en 404 à chaque dictée.
+>
+> Tout le reste de la section est inchangé : le prompt dédié (décision D2) et ses exemples
+> négatifs, la liste des termes de l'utilisateur, le délai dédié borné 5..30 s, et surtout le
+> **fail-open silencieux** — une correction qui échoue livre le texte brut, quel que soit le
+> prestataire, et seule une clé refusée remonte, une fois par exécution. La garde
+> `ShouldAutoCorrect` (§7.15.2) teste désormais la **disponibilité du prestataire courant**
+> au lieu de la seule présence d'une clé : chez `anthropic`, c'est strictement la même
+> condition. Le consentement `ai.autoCorrectConsentGiven` (§7.15.4) nomme le prestataire par
+> son nom d'affichage et **n'est pas redemandé** au parc existant (§2.1.9 du plan).
+> Annexe D 163.
+
 #### 7.15.1 La rupture de promesse, dite en toutes lettres
 
 C'est la **troisième** fonctionnalité réseau de VoxLocal, après la vérification de mises à
@@ -3422,6 +3485,28 @@ thinking adaptatif pour la retouche, `Effort.Low` + thinking coupé pour la corr
 test de clé). Le lot 22 met ce cadran **sous la main** : la molette, en survolant une bulle
 de note ou le badge, monte ou descend une **échelle de puissance à cinq crans**, et un
 indicateur dit en permanence où l'on se situe.
+
+> **Correction (plan 27, 28/08/2026) — l'échelle de puissance appartient au prestataire
+> `anthropic`.** Les cinq crans du §7.16.2 sont un **catalogue de modèles Claude** doublé
+> d'un vocabulaire d'**effort** propre à l'API Anthropic (`SupportsEffort` ; Haiku 4.5 refuse
+> `effort`, Annexe D 113). Ni l'un ni l'autre ne se traduit sur un prestataire compatible, où
+> le modèle est un champ **saisi** (§7.18.6) et où il n'existe aucun réglage d'effort
+> standard. Décision gelée du plan (§2.1.5) :
+>
+> - toute cette section — l'échelle, le geste `Ctrl` + `Alt` + molette, la bulle dédiée,
+>   l'indicateur, la persistance et le plancher de délai — ne vaut que lorsque `ai.provider`
+>   vaut `anthropic` ;
+> - sur tout autre prestataire, **la molette est inactive** : le hook `WH_MOUSE_LL` ne
+>   **consomme pas** l'événement, qui repart intact vers l'application dessous (le zoom du
+>   navigateur, le défilement — ce que l'utilisateur attend d'une combinaison que VoxLocal
+>   n'utilise pas), et le pas-à-pas de Paramètres → IA est **masqué** plutôt que grisé
+>   (§9.8) : un cadran qui ne commande rien est un mensonge d'interface ;
+> - le cran reste **déduit, jamais persisté** (§7.16.3), et rien n'est écrit au changement de
+>   prestataire : revenir à `anthropic` retrouve exactement le cran d'avant.
+>
+> Une échelle générique, résolue par prestataire, est **reportée** (§5.5 du plan, hors
+> campagne) : elle demande une correspondance modèle ↔ cran que seul l'utilisateur peut
+> établir, faute de catalogue vérifiable. Annexe D 163.
 
 #### 7.16.1 Un réglage GLOBAL, et pourquoi
 
@@ -4489,6 +4574,26 @@ vide) plutôt qu'en info-bulle — une info-bulle ne se lit qu'après avoir hés
 
 Réglages de la retouche IA (§7.12). L'onglet **s'ouvre sur ce qui sort et vers qui**,
 avant tout réglage : c'est le seul endroit de VoxLocal où quelque chose part sur le
+> **Correction (plan 27, 28/08/2026) — l'onglet nomme d'abord le DESTINATAIRE.** « Ce qui
+> sort et vers qui » : depuis le plan 27, le « vers qui » est un **choix** (§7.18). Un
+> sélecteur ouvre donc l'onglet, avant la clé et avant tout autre réglage. Les contrôles
+> suivants s'ajoutent aux tableaux de cette section :
+>
+> | Contrôle | Comportement |
+> |---|---|
+> | **Prestataire** | `ai.provider`, liste fermée **Claude (Anthropic)** / **Compatible OpenAI**, défaut **Claude**. Premier contrôle de l'onglet. Valeur absente ou inconnue dans `settings.json` ⇒ `anthropic` (§7.18.2) : le parc existant, qui ignore ce champ, est inchangé. Changer de prestataire ne redemande **aucun consentement** (§2.1.9 du plan) — il porte sur « du texte part sur le réseau », et le nom du destinataire est ici sous les yeux. |
+> | **Préréglage** *(compatible)* | `ai.compat.preset` : OpenAI, Mistral, Groq, OpenRouter, Ollama local, **Personnalisé**. Remplit **la base URL seule** (§7.18.4) : ni modèle, ni clé, ni réglage caché. |
+> | **Base URL** *(compatible)* | `ai.compat.baseUrl`, **en lecture seule** tant que le préréglage n'est pas « Personnalisé » : sinon deux sources de vérité pour une même valeur, et un utilisateur qui édite une URL que le prochain `Sanitize` réécrira sous lui. |
+> | **Modèle** *(compatible)* | `ai.compat.model`, **champ texte** : aucune liste, aucun défaut — aucun identifiant tiers n'est écrit dans le binaire (§7.18.6). Vide ⇒ le prestataire **n'est pas disponible**, et la légende le dit, plutôt que de laisser une retouche échouer en 404. |
+> | **Modèle rapide** *(compatible)* | `ai.compat.fastModel`, **facultatif** : le modèle de la correction automatique (§7.15). Vide ⇒ repli sur **Modèle**. |
+> | **Clé API** | **Une clé par prestataire** (§10.4) : le champ, son masque, « Modifier » et « Effacer la clé » portent sur le prestataire **sélectionné**, jamais sur l'autre — passer de l'un à l'autre n'efface ni ne révèle rien. Sur le prestataire compatible elle est **facultative** (Ollama en local n'en a pas) et la légende le dit. |
+> | **Tester la clé** | Route par la façade, donc **teste le prestataire sélectionné**, avec sa base URL et son modèle — pas Claude. C'est le seul moyen de distinguer une base URL fautive, un modèle inconnu (404) et une clé refusée (401) **avant** le premier usage réel. |
+> | **Puissance de l'IA** | **Masquée** hors `anthropic` (§7.16, §2.1.5 du plan) : l'échelle est un catalogue de modèles Claude, elle ne commanderait rien ailleurs. |
+>
+> Le panneau des quatre réglages « compatible » n'apparaît **que** si ce prestataire est
+> sélectionné : l'utilisateur par défaut, sur Claude, ne doit pas voir un champ « base URL »
+> dont il n'a que faire. Tout passe par `SettingsWindow.Save()` (§9.7). Annexe D 163.
+
 réseau au nom de l'utilisateur, il ne doit pas l'apprendre après coup.
 
 | Contrôle | Comportement |
@@ -5425,6 +5530,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 160 | **Le tube MCP avait une durée bornée et un volume libre — un déni de service local à quatre tampons (audit mémoire/perf du 27/08/2026, plan 25 §3.4, point 1).** `McpPipeServer.ReadLineRawAsync` lisait **octet par octet** dans une `List<byte>` sans plafond, et le jeton d'annulation qu'elle reçoit ne tombe qu'à l'**arrêt du serveur** : une connexion ouverte qui n'envoie jamais de `\n` n'est jamais interrompue. Le tube n'accepte que quatre instances de serveur (une par session de Claude Code, §2.5) ; un processus local du **même utilisateur** — l'ACL du tube borne la sévérité à ce seul cas, il n'y a pas de surface distante — pouvait donc les occuper toutes les quatre, faire croître quatre tampons indéfiniment et priver les vrais ponts de toute acceptation, sans qu'aucune ligne de journal ne le dise. Bornes gelées avant l'implémentation : **64 Ko par ligne** (une requête nominale — `{"op":"dictate",…}` — pèse ~100 octets, le rapport est de 600) et **10 s d'inactivité de lecture** par lecture, jamais un délai global (un client légitime a le droit d'être lent, pas d'être muet). Le dépassement de l'une ou l'autre est traité comme une **fin de flux** : retour `null`, connexion fermée **sans réponse** — répondre supposerait une requête, et on n'en a jamais lu une complète. Au passage, lecture par blocs : le coût par octet d'un `ReadAsync` d'un octet sur un `NamedPipeServerStream` n'était pas la faille, mais il n'avait aucune raison d'être. Enseignement : une entrée dont la **durée** est bornée peut rester non bornée en **volume**, et c'est la borne qu'on oublie de vérifier — le contrôle de flux d'un protocole texte tient dans le terminateur, or c'est précisément ce que l'attaquant refuse d'envoyer | §2.5, §7.14 |
 | 161 | **Le backstop de l'agent plafonnait le temps, pas ce qui s'accumulait pendant ce temps (audit mémoire/perf du 27/08/2026, plan 25 §3.4, point 2).** `ClaudeCodeAgent.RunProcessAsync` protégeait déjà de l'agent *trop long* (240 s, arbre tué — entrée 144) et de l'agent *orphelin* ; il ne protégeait de rien du côté du volume. `stdout` et `stderr` étaient chacun avalés par un `ReadToEndAsync` pendant toute la durée autorisée, puis `ReadStream` re-`Split('\n')` et reconstruisait — pic transitoire à ~2-3× le volume lu. Un CLI ou un connecteur MCP bavard (un outil de lecture rendant un gros document, une boucle de journalisation) faisait donc grossir deux chaînes sans plafond, à la merci d'un tiers dont le contenu n'est ni choisi ni connu de VoxLocal. Rétention **transitoire** — libérée à la fin de l'action, jamais une fuite — mais rien ne la bornait. Plafond gelé : **16 Mo cumulés** stdout + stderr ; au-delà, l'arbre est tué (chemin non nominal, `TryKillTree`, comme pour l'échéance) et l'action rend un **échec explicite** « sortie de l'agent trop volumineuse ». Deux issues écartées à dessein : l'exception non gérée (le §13 veut un message, pas un plantage) et surtout la **troncature silencieuse**, qui rendrait un compte rendu d'apparence complète à partir d'un flux amputé — la faute même que le §7.14.9 nomme, « du texte rendu n'est pas l'opération a eu lieu ». Enseignement : un backstop se définit par la dimension qu'il borne ; en nommer une (la durée) donne l'illusion que le processus est encadré, alors que chaque dimension non nommée reste ouverte — et la mémoire est celle qu'on ne voit pas venir, puisqu'elle ne se manifeste par aucune lenteur | §7.14.4, §7.14.9 |
 | 162 | **L'IA de VoxLocal n'avait qu'un fournisseur possible, et rien ne l'exigeait (plan 27, décision utilisateur du 28/08/2026).** Les trois chemins de texte (§7.12, §7.13, §7.15) étaient câblés en dur sur le SDK Anthropic : exceptions typées de `Classify()`, sortie structurée `output_config`, vocabulaire d'effort, catalogue de trois modèles Claude, clé unique dans `credentials.dat`. Or l'acquis réel de ces trois lots — les prompts, la délimitation par nonce, `TryReadOutput`, `IsPlausibleCorrection`, `ShouldAutoCorrect`, et l'enum `AiRewriteStatus` que le badge et les bulles consomment — est **portable tel quel** ; seul le transport ne l'est pas. Un utilisateur déjà équipé d'une clé OpenAI, Mistral, Groq ou OpenRouter, ou faisant tourner un modèle en local avec Ollama — le positionnement même de VoxLocal — devait ouvrir un compte Anthropic. D'où le contrat `IAiProvider`, la façade `AiRewriteService` qui route sur `ai.provider` (**défaut `anthropic`**, borné par `Sanitize`), et un second prestataire **générique « compatible OpenAI »** (`chat/completions` en `HttpClient` nu, aucune dépendance nouvelle, clé facultative pour Ollama, jamais de `response_format`, `max_tokens`, lecture JSON tolérante) plutôt que trois intégrations natives : un seul transport en couvre cinq. **Non-régression absolue** : un `settings.json` d'avant le plan produit exactement les mêmes requêtes qu'avant, sans re-consentement (mêmes destinataires possibles, seul le choix s'élargit) et sans renommage de `credentials.dat`. **Aucun identifiant de modèle tiers en dur** : invalide à la publication suivante du fournisseur et invisible avant le premier 404, c'est un champ saisi. Les actions dictées (§7.14), le serveur MCP `ask_user` et l'échelle de puissance (§7.16, qui reste Anthropic) sont hors périmètre | §7.18, §4.1, §10.4 |
+| 163 | **Cinq sections décrivaient encore « l'API Claude » là où il n'y a plus qu'« un prestataire » (plan 27, tâche [S2]).** Suite de la ligne 162 : le §7.18 pose le contrat, mais les sections qui l'emploient continuaient de nommer un fournisseur unique — et une spec qui se contredit d'un § à l'autre laisse le code choisir. **§7.12 et §7.13** — le transport est celui de `ai.provider` (défaut `anthropic`) ; les quatre règles de confidentialité, la discipline de prompt (Annexe D 108), la sentinelle de capture et les gardes de lecture sont **inchangées** ; le consentement nomme le prestataire par son **nom d'affichage**, et **aucun re-consentement** n'est demandé — ni au parc existant (§2.1.9 du plan : prestataire implicite `anthropic`, mêmes destinataires qu'avant), ni au changement de prestataire dans les Paramètres, où le nom est sous les yeux. La sortie structurée n'étant garantie que chez `anthropic`, `kind` = « retouche » par défaut redevient un vrai filet. **§7.15** — le « modèle rapide » de la correction automatique est rendu par une fonction pure : `ai.autoCorrectModel` chez `anthropic`, `ai.compat.fastModel` sinon, **repli sur** `ai.compat.model` ; `ShouldAutoCorrect` teste la **disponibilité du prestataire** au lieu de la seule présence d'une clé (condition identique chez `anthropic`) ; fail-open silencieux, prompt dédié D2 et délai 5..30 s inchangés. **§7.16** — l'échelle de puissance et la molette restent **propres à `anthropic`** (§2.1.5, gelé) : cinq crans de modèles Claude et un vocabulaire d'effort qui n'existe nulle part ailleurs. Hors Anthropic, le hook ne consomme pas l'événement (il repart intact vers l'application dessous) et le pas-à-pas est **masqué plutôt que grisé** ; le cran restant déduit et jamais persisté, revenir à Claude le retrouve intact. **§9.8** — l'onglet nomme d'abord le destinataire : sélecteur en tête, panneau conditionnel (préréglage → base URL en lecture seule sauf « Personnalisé », modèle, modèle rapide facultatif), clé et « Tester la clé » portant sur le prestataire **sélectionné**, puissance masquée hors Anthropic. Tour de documentation : aucune ligne de code, suite verte inchangée. |
 
 ## Annexe E — Positionnement face à Superwhisper
 

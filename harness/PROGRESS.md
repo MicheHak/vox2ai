@@ -11,3 +11,4 @@
 <!-- Format : - **[S1]** description — tests : n/n verts — note éventuelle -->
 
 - **[S1]** `docs/SPEC.md` : section **§7.18** « Prestataire d'IA enfichable » (numéro retenu, à citer par les tâches suivantes) + amendements §4.1 (3 fichiers) et §10.4 (clés par prestataire). **Annexe D 162** consommée. Tour de doc : 459/459 verts, inchangés.
+- **[S2]** Encadrés « Correction (plan 27) » aux §7.12, §7.13, §7.15, §7.16 et §9.8 (onglet IA) + **Annexe D 163**. Lecture retenue faute de question possible : changer de prestataire dans les Paramètres ne redemande **aucun** consentement (§2.1.9 muet). Tour de doc : 459/459 verts, inchangés.
