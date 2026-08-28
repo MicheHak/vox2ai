@@ -73,11 +73,13 @@ public sealed class AiPowerController
         => settings.Ai.PowerWheelGlobal
            && prestataire is { IsAvailable: true, Capabilities.SupportsPowerScale: true };
 
-    /// <summary>Le cran courant, DÉDUIT de la paire (modèle, effort) — jamais stocké
-    /// (Annexe D 120).</summary>
-    public int Level => AiPower.LevelOf(_settings.Current.Ai.Model, _settings.Current.Ai.Effort);
+    /// <summary>Le cran courant, DÉDUIT de la paire (modèle, effort) du prestataire EN
+    /// SERVICE — jamais stocké (Annexe D 120). Claude ou, depuis la révision du 28/08/2026,
+    /// le préréglage OpenAI du compatible (§7.16.2) : c'est <see cref="AiPower"/> qui sait
+    /// quelle paire porte le cran, le contrôleur ne le demande à personne.</summary>
+    public int Level => AiPower.CurrentLevel(_settings.Current.Ai);
 
-    public AiRung Current => AiPower.Rung(Level);
+    public AiRung Current => AiPower.RungFor(_settings.Current.Ai, Level);
 
     /// <summary>Le cran a changé. Immédiat : c'est le signal des indicateurs.</summary>
     public event Action<AiRung>? LevelChanged;
@@ -96,8 +98,8 @@ public sealed class AiPowerController
     public bool TryStep(int notches, string origine, out AiRung rung)
     {
         var cible = AiPower.Step(Level, notches);
-        rung = AiPower.Rung(cible);
-        if (!AiPower.Apply(_settings.Current.Ai, cible)) return false;
+        rung = AiPower.RungFor(_settings.Current.Ai, cible);
+        if (!AiPower.ApplyFor(_settings.Current.Ai, cible)) return false;
 
         _origine = origine;
         // Le plancher de délai est figé à la construction du client (§7.16.8) : franchir
@@ -131,8 +133,11 @@ public sealed class AiPowerController
         // du contenu. Jamais le texte de la bulle, ni sa longueur, ni l'instruction : un
         // changement de réglage n'est pas une opération sur un texte. Une ligne par valeur
         // STABILISÉE, pas une par encoche.
-        _log.Info($"§7.16 : puissance IA → cran {AiPower.LevelOf(ai.Model, ai.Effort)} " +
-                  $"({ai.Model}, effort {AiPower.EffortFor(ai.Model, ai.Effort) ?? "omis"}), " +
+        // La paire du prestataire EN SERVICE, modèle masqué s'il a la forme d'une clé
+        // (§7.18.5 — sur le compatible, c'est une saisie libre).
+        var (modele, effort) = AiPower.PairFor(ai);
+        _log.Info($"§7.16 : puissance IA → cran {AiPower.CurrentLevel(ai)} " +
+                  $"({modele}, effort {effort ?? "omis"}), " +
                   $"origine {_origine}.");
         Saved?.Invoke();
     }

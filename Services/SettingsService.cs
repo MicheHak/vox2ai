@@ -231,10 +231,20 @@ public sealed class SettingsService
             c.BaseUrl = IsAbsoluteHttpUrl(url) ? url : "";
         }
 
-        // §7.18.6 : des identifiants SAISIS, jamais un catalogue en dur — donc bornés
-        // comme n'importe quelle saisie libre.
+        // §7.18.6 (révision du 28/08/2026, Annexe D 164) : une saisie qui a la FORME d'une
+        // clé n'est pas un modèle — elle est VIDÉE, jamais gardée : sinon la clé reste en
+        // clair dans settings.json (vécu à la recette du 28/08). Puis un champ vide reçoit
+        // le défaut VÉRIFIÉ du préréglage, s'il en a un — c'est ce qui rend « coller la
+        // clé » suffisant sur OpenAI. Un modèle saisi par l'utilisateur n'est jamais écrasé.
+        var (modeleParDefaut, rapideParDefaut) = SettingsBounds.CompatPresetDefaultModels(c.Preset);
         c.Model = SettingsBounds.ClampCompatModel(c.Model);
+        if (SettingsBounds.LooksLikeSecret(c.Model)) c.Model = "";
+        if (c.Model.Length == 0) c.Model = modeleParDefaut;
         c.FastModel = SettingsBounds.ClampCompatModel(c.FastModel);
+        if (SettingsBounds.LooksLikeSecret(c.FastModel)) c.FastModel = "";
+        if (c.FastModel.Length == 0) c.FastModel = rapideParDefaut;
+        // §7.16.2 : le vocabulaire de l'effort, comme chez Claude — jamais « snappé ».
+        c.Effort = AiPower.SanitizeEffort(c.Effort);
     }
 
     /// <summary>§7.18.4.1 : une base URL exploitable est absolue et en http(s) — rien

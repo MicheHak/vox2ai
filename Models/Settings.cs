@@ -331,6 +331,14 @@ public sealed class CompatProviderSettings
     /// vide, la correction retombe sur <see cref="Model"/> (Annexe D 163). Le pendant
     /// d'<see cref="AiSettings.AutoCorrectModel"/> côté Anthropic.</summary>
     public string FastModel { get; set; } = "";
+
+    /// <summary>§7.16.2 (révision du 28/08/2026) — l'effort du cran sur le préréglage
+    /// OpenAI (<c>reasoning_effort</c>), pendant d'<see cref="AiSettings.Effort"/> côté
+    /// Claude ; borné par <see cref="Services.AiPower.SanitizeEffort"/>. Avec
+    /// <see cref="Model"/>, il forme la paire que la molette déplace — DISTINCTE de la paire
+    /// Claude, pour qu'un aller-retour entre prestataires n'écrase rien. Ignoré, et jamais
+    /// envoyé, par les préréglages sans échelle.</summary>
+    public string Effort { get; set; } = "medium";
 }
 
 /// <summary>

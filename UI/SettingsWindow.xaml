@@ -568,7 +568,7 @@
                                        Margin="0,0,0,8" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                        MaxWidth="620" HorizontalAlignment="Left"
-                                       Text="Un préréglage remplit la base URL, et rien d'autre : ni modèle, ni clé. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste." />
+                                       Text="Un préréglage remplit la base URL et pré-remplit les modèles ; il ne reste qu'à coller la clé plus bas. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste." />
                             <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="Préréglage du prestataire compatible"
                                       HorizontalAlignment="Left" MinWidth="300"
                                       SelectionChanged="OnCompatPresetChanged" />
@@ -579,23 +579,35 @@
                                      MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                      LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
 
-                            <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}"
-                                       Margin="0,20,0,8" />
-                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
-                                       MaxWidth="620" HorizontalAlignment="Left"
-                                       Text="L'identifiant exact du modèle, tel que votre fournisseur le nomme. VoxLocal n'en propose aucun : les catalogues changent, et une liste figée serait fausse dès la prochaine publication. Sans modèle, le prestataire n'est pas utilisable." />
-                            <TextBox x:Name="CompatModelBox" AutomationProperties.Name="Modèle du prestataire compatible"
-                                     MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
-                                     LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+                            <!-- §9.8 (révision du 28/08/2026, Annexe D 164) : les modèles sont
+                                 PRÉ-REMPLIS par le préréglage et, sur OpenAI, commandés par la
+                                 molette — ils n'ont donc rien à faire sous les yeux de qui ne
+                                 fait que coller sa clé. Panneau replié, ouvert d'office seulement
+                                 quand le préréglage n'a pas de défaut (OpenRouter, Ollama,
+                                 Personnalisé). -->
+                            <Button x:Name="CompatAdvancedToggle" Content="Avancé : modèles ▸" Margin="0,20,0,0"
+                                    HorizontalAlignment="Left" Style="{StaticResource Glass.Button.Ghost}"
+                                    AutomationProperties.Name="Afficher ou masquer les modèles du prestataire compatible"
+                                    Click="OnCompatAdvancedToggle" />
+                            <StackPanel x:Name="CompatAdvancedPanel" Visibility="Collapsed">
+                                <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}"
+                                           Margin="0,12,0,8" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
+                                           MaxWidth="620" HorizontalAlignment="Left"
+                                           Text="Pré-rempli d'après le préréglage (vérifié sur la documentation du fournisseur). Sur OpenAI, c'est l'échelle de puissance ci-dessous — ou Ctrl + Alt + molette — qui le choisit. Ne le modifiez que si votre fournisseur nomme ses modèles autrement. Jamais une clé ici : la clé va dans le champ « Clé API » plus bas." />
+                                <TextBox x:Name="CompatModelBox" AutomationProperties.Name="Modèle du prestataire compatible"
+                                         MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
+                                         LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
 
-                            <TextBlock Text="Modèle rapide (facultatif)" Style="{StaticResource Glass.SectionTitle}"
-                                       Margin="0,20,0,8" />
-                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
-                                       MaxWidth="620" HorizontalAlignment="Left"
-                                       Text="Le modèle de la correction automatique des dictées, qui tourne à chaque phrase : un modèle plus petit y gagne en latence et en facture. Laissé vide, la correction emploie le modèle ci-dessus." />
-                            <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="Modèle rapide du prestataire compatible"
-                                     MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
-                                     LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+                                <TextBlock Text="Modèle rapide (facultatif)" Style="{StaticResource Glass.SectionTitle}"
+                                           Margin="0,20,0,8" />
+                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
+                                           MaxWidth="620" HorizontalAlignment="Left"
+                                           Text="Le modèle de la correction automatique des dictées, qui tourne à chaque phrase : un modèle plus petit y gagne en latence et en facture. Laissé vide, la correction emploie le modèle ci-dessus." />
+                                <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="Modèle rapide du prestataire compatible"
+                                         MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
+                                         LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+                            </StackPanel>
 
                             <TextBlock x:Name="CompatHint" Style="{StaticResource Glass.Caption}"
                                        MaxWidth="620" HorizontalAlignment="Left" Margin="0,12,0,0"
@@ -672,9 +684,10 @@
                              serait inatteignable au clavier et pour un lecteur d'écran.
                              Un pas-à-pas et non une liste : le §9.7 réserve le pas-à-pas
                              aux nombres bornés à petit pas, et c'en est un. -->
-                        <!-- §2.1.5 du plan 27 : l'échelle est un catalogue de modèles Claude
-                             et un réglage d'effort propre à cette API. Hors Anthropic elle ne
-                             commanderait RIEN — elle est donc masquée, pas grisée (§7.18.4). -->
+                        <!-- §7.16.2 (révision du 28/08/2026) : l'échelle suit le prestataire en
+                             service — celle de Claude, ou celle du préréglage OpenAI du
+                             compatible. Sur les préréglages sans échelle elle ne commanderait
+                             RIEN — elle est donc masquée, pas grisée (§7.18.4). -->
                         <StackPanel x:Name="AiPowerSection">
                         <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
                         <StackPanel Orientation="Horizontal">
@@ -699,7 +712,7 @@
                             <TextBlock x:Name="AiPowerLabel" Style="{StaticResource Glass.Caption}"
                                        Margin="16,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                        <TextBlock x:Name="AiPowerScaleCaption" Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
                                    Text="Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente." />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"

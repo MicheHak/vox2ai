@@ -31,6 +31,25 @@ public partial class SettingsWindow
     /// jamais une clé enregistrée en clair (§10.4).</summary>
     private bool _aiKeyEditing;
 
+    /// <summary>§9.8 — le panneau « Avancé » du prestataire compatible est ouvert par
+    /// l'utilisateur. Replié par défaut : sur un préréglage à défauts vérifiés il n'y a
+    /// RIEN à y faire — et c'est là qu'une clé s'est retrouvée collée (Annexe D 164).</summary>
+    private bool _compatAdvancedOpen;
+
+    /// <summary>§7.16.2 — la légende de l'échelle, propre au prestataire affiché : deux
+    /// textes pour un même TextBlock, une seule source (même règle que la clé).</summary>
+    private const string LegendeEchelleClaude =
+        "Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · "
+        + "Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort "
+        + "moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. "
+        + "Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente.";
+
+    private const string LegendeEchelleOpenAi =
+        "Cinq crans, du plus rapide au plus soigné : GPT-5.6 Luna en effort faible (corrections mécaniques) puis moyen · "
+        + "GPT-5.6 Terra en effort moyen — c'est le réglage par défaut · GPT-5.6 Sol en effort moyen, puis élevé, le plus "
+        + "capable mais le plus cher (4 $ / 20 $ le million de jetons, contre 0,20 $ / 1,20 $ pour Luna). Noms et tarifs "
+        + "vérifiés sur la documentation d'OpenAI le 28/08/2026 ; le modèle du panneau « Avancé » suit la molette.";
+
     // ─── Prestataire d'IA (§7.18, §9.8 — plan 27) ────────────────────────
 
     /// <summary>Le prestataire COURANT, borné : tout ce qui n'est pas admis est une
@@ -119,9 +138,11 @@ public partial class SettingsWindow
         bool compat = IsCompatProvider;
 
         CompatPanel.Visibility = compat ? Visibility.Visible : Visibility.Collapsed;
-        // Masquée et non grisée : un contrôle grisé promet qu'il servira un jour, celui-ci
-        // ne sert JAMAIS hors Anthropic.
-        AiPowerSection.Visibility = compat ? Visibility.Collapsed : Visibility.Visible;
+        // §7.16.2 (révision du 28/08/2026) : l'échelle suit le prestataire EN SERVICE —
+        // Claude, ou le préréglage OpenAI du compatible. Masquée et non grisée ailleurs : un
+        // contrôle grisé promet qu'il servira un jour, celui-ci ne commanderait rien.
+        AiPowerSection.Visibility = AiPower.HasScaleFor(_settings.Current.Ai)
+            ? Visibility.Visible : Visibility.Collapsed;
 
         AiRewriteTitle.Text = compat ? "Retouche d'une note par l'IA" : "Retouche d'une note par Claude";
         // §7.18.8 : la légende nomme le destinataire réel, pas celui d'origine.
@@ -134,6 +155,7 @@ public partial class SettingsWindow
         RefreshAiKeyUi();
         RefreshAutoCorrectUi();
         RefreshSelectionRewriteUi();
+        RefreshAiPowerUi();   // §7.16.2 : l'échelle et sa légende changent avec le prestataire
     }
 
     /// <summary>§7.18.4.1 — la base URL n'est saisissable QUE sous « Personnalisé » : hors
@@ -146,13 +168,26 @@ public partial class SettingsWindow
         var compat = _settings.Current.Ai.Compat;
         CompatBaseUrlBox.IsReadOnly = SettingsBounds.CompatPresetBaseUrl(compat.Preset) is not null;
 
+        // §9.8 (révision du 28/08/2026) : le panneau « Avancé » est REPLIÉ tant que le
+        // préréglage a des défauts vérifiés (§7.18.6) — il n'y a rien à y faire, et c'est là
+        // qu'une clé s'est retrouvée collée. Ouvert d'office, et non repliable, quand le
+        // préréglage n'a pas de défaut : il faut bien saisir un modèle.
+        bool sansDefaut = SettingsBounds.CompatPresetDefaultModels(compat.Preset).Model.Length == 0;
+        bool ouvert = _compatAdvancedOpen || sansDefaut;
+        CompatAdvancedPanel.Visibility = ouvert ? Visibility.Visible : Visibility.Collapsed;
+        CompatAdvancedToggle.Content = ouvert ? "Avancé : modèles ▾" : "Avancé : modèles ▸";
+        CompatAdvancedToggle.IsEnabled = !sansDefaut;
+        // Les champs reflètent ce qui est RETENU — la molette a pu déplacer le modèle (§7.16.2).
+        CompatModelBox.Text = compat.Model;
+        CompatFastModelBox.Text = compat.FastModel;
+
         // La légende dit ce qui MANQUE, dans l'ordre où l'on s'en aperçoit : un prestataire
         // incomplet ne fait apparaître le bouton IA d'aucune bulle (§7.12.1), et sans cette
         // phrase l'utilisateur chercherait la panne ailleurs.
         CompatHint.Text = string.IsNullOrWhiteSpace(compat.BaseUrl)
             ? "Renseignez la base URL du service : c'est la racine de son API, elle finit en général par /v1."
             : string.IsNullOrWhiteSpace(compat.Model)
-                ? "Renseignez un modèle : sans lui ce prestataire n'est pas utilisable, et le bouton IA n'apparaît dans aucune bulle."
+                ? "Renseignez un modèle dans « Avancé » : ce préréglage n'en propose pas par défaut, et sans lui le bouton IA n'apparaît dans aucune bulle."
                 : _credentials.HasKey(OpenAiCompatProvider.ProviderId)
                     ? "Prestataire configuré. « Tester la clé » vérifie d'un coup la base URL, le modèle et la clé, avant le premier usage réel."
                     : OpenAiCompatProvider.IsLoopbackBase(compat.BaseUrl)
@@ -195,11 +230,30 @@ public partial class SettingsWindow
         if (url is not null) compat.BaseUrl = url;
         CompatBaseUrlBox.Text = compat.BaseUrl;
 
+        // Révision du 28/08/2026 (§7.18.4.1, §7.18.6) : le préréglage pré-remplit AUSSI les
+        // deux modèles, vérifiés — les identifiants sont propres à chaque fournisseur, ceux
+        // de l'ancien préréglage n'ont aucun sens sous le nouveau. Un préréglage sans défaut
+        // laisse les champs tels quels : c'est à l'utilisateur de saisir, dans « Avancé ».
+        var (modele, rapide) = SettingsBounds.CompatPresetDefaultModels(id);
+        if (modele.Length > 0)
+        {
+            compat.Model = modele;
+            compat.FastModel = rapide;
+            compat.Effort = "medium";   // le cran 3 de l'échelle, s'il y en a une (§7.16.2)
+        }
+
         Save();
         _ai.InvalidateClient();
+        // Tout l'onglet suit : le panneau, l'échelle (visible ou non selon le préréglage),
+        // la clé et les légendes.
+        RefreshProviderUi();
+    }
+
+    /// <summary>§9.8 — replie ou déplie le panneau « Avancé » du prestataire compatible.</summary>
+    private void OnCompatAdvancedToggle(object sender, RoutedEventArgs e)
+    {
+        _compatAdvancedOpen = !_compatAdvancedOpen;
         RefreshCompatUi();
-        RefreshAutoCorrectUi();
-        RefreshSelectionRewriteUi();
     }
 
     /// <summary>Les trois champs texte du prestataire compatible s'enregistrent à la sortie
@@ -214,6 +268,19 @@ public partial class SettingsWindow
         var url = CompatBaseUrlBox.IsReadOnly ? compat.BaseUrl : CompatBaseUrlBox.Text.Trim();
         var modele = SettingsBounds.ClampCompatModel(CompatModelBox.Text);
         var rapide = SettingsBounds.ClampCompatModel(CompatFastModelBox.Text);
+
+        // §7.18.6 (Annexe D 164) : une clé n'est pas un modèle — refusée ICI, avant toute
+        // écriture, sinon elle finirait en clair dans settings.json et au journal (vécu à
+        // la recette du 28/08). Le champ reprend la valeur retenue, la légende renvoie au
+        // bon champ.
+        if (SettingsBounds.LooksLikeSecret(modele) || SettingsBounds.LooksLikeSecret(rapide))
+        {
+            CompatModelBox.Text = compat.Model;
+            CompatFastModelBox.Text = compat.FastModel;
+            CompatHint.Text = "Ceci ressemble à une clé API : elle se colle dans le champ « Clé API » plus bas, jamais ici. "
+                            + "Un modèle est un nom court, par exemple gpt-5.6-terra.";
+            return;
+        }
 
         if (url == compat.BaseUrl && modele == compat.Model && rapide == compat.FastModel) return;
 
@@ -333,15 +400,21 @@ public partial class SettingsWindow
     private void RefreshAiPowerUi()
     {
         var ai = _settings.Current.Ai;
-        var niveau = AiPower.LevelOf(ai.Model, ai.Effort);
-        var rung = AiPower.Rung(niveau);
+        // §7.16.2 : la paire du prestataire EN SERVICE — Claude, ou le préréglage OpenAI du
+        // compatible. Le contrôleur et l'onglet lisent la même échelle.
+        var niveau = AiPower.CurrentLevel(ai);
+        var rung = AiPower.RungFor(ai, niveau);
+        var (modele, effort) = AiPower.PairFor(ai);
         AiPowerMeter.Level = niveau;
         AiPowerValue.Text = $"{niveau}/{AiPower.MaxLevel}";
         AiPowerLabel.Text = $"{rung.ShortLabel} — {rung.Label}";
         AiPowerMeter.ToolTip = $"Puissance de l'IA : {niveau}/{AiPower.MaxLevel} — "
-                             + $"{ai.Model}, effort {AiPower.EffortFor(ai.Model, ai.Effort) ?? "aucun"}. "
+                             + $"{modele}, effort {effort ?? "aucun"}. "
                              + "Ctrl + Alt + molette pour changer.";
+        AiPowerScaleCaption.Text = IsCompatProvider ? LegendeEchelleOpenAi : LegendeEchelleClaude;
         PowerWheelBox.IsChecked = ai.PowerWheelGlobal;
+        // La molette a pu déplacer le modèle du compatible : le panneau « Avancé » le suit.
+        if (IsCompatProvider) CompatModelBox.Text = ai.Compat.Model;
     }
 
     /// <summary>§7.16.4 : le geste global s'installe et se retire à chaud — le hook vit

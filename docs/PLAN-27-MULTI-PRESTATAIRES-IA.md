@@ -100,6 +100,23 @@ l'API à périmètre égal, il se garde ou il se supprime (§2, décision 3).
 10. **Actions et `ask_user` intouchés** (décision 3 du §2, confirmée). **Budget de la
     boucle : `MAX_COST=80`.**
 
+> **Révision du 28/08/2026 au soir, après la recette (session interactive, hors boucle) —
+> les décisions 2, 3 et 5 sont AMENDÉES.** Constat de l'utilisateur : « je dois juste
+> mettre la clé, le modèle se sélectionne avec Ctrl+Alt+molette ». Il avait raison, et la
+> décision 2 contredisait l'objectif n° 1 (§2) : elle protégeait la *boucle* (sans réseau)
+> au prix de l'*utilisateur* (taper un nom de modèle). Le réseau revenu, les noms sont
+> vérifiés sur la documentation des fournisseurs (OpenAI, Groq, Mistral) le 28/08/2026 :
+> — **2 bis** : des identifiants tiers **vérifiés** peuvent être en dur, comme **défauts**
+> pré-remplis par le préréglage ; le champ reste éditable dans un panneau « Avancé » ; une
+> saisie à forme de clé est refusée, vidée par Sanitize et masquée au journal (SPEC §7.18.6,
+> §7.18.5, Annexe D 164) ;
+> — **3 bis** : sur le préréglage OpenAI le budget est `max_completion_tokens` (les modèles à
+> raisonnement refusent `max_tokens`) et `reasoning_effort` part avec le cran ; `max_tokens`
+> et aucun effort partout ailleurs (SPEC §7.18.4) ;
+> — **5 bis** : le préréglage OpenAI porte **sa propre échelle de cinq crans** (GPT-5.6
+> luna/terra/sol, SPEC §7.16.2), sur la paire `ai.compat.model` + `ai.compat.effort` ; la
+> molette reste inactive sur les autres préréglages.
+
 ## 3. L'audit — les huit couplages Anthropic à faire passer derrière l'interface
 
 Tout le couplage vit dans quatre fichiers (`AiRewriteService`, `AiPower`,

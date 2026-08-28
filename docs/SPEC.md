@@ -3548,6 +3548,31 @@ floue que l'original**. Le cran existe parce que le bout bon marché de l'échel
 réel (corriger des fautes, traduire), mais il s'annonce « corrections mécaniques, pas de
 réécriture » plutôt que « le plus rapide ». Le §7.16.10 le mesure avant publication.
 
+> **Correction (plan 27, révision du 28/08/2026 au soir).** L'échelle n'est plus propre à
+> Claude : le prestataire compatible OpenAI (§7.18.4) porte **sa propre échelle** dès que
+> son préréglage est **OpenAI** — cinq crans sur la famille GPT-5.6, noms et tarifs
+> **vérifiés sur la documentation d'OpenAI le 28/08/2026** (ce qui lève l'interdit du
+> §7.18.6 : il visait les identifiants *non vérifiables*, pas les identifiants vérifiés) :
+>
+> | cran | modèle | `reasoning_effort` | tarif (entrée / sortie, par million de jetons) |
+> |---|---|---|---|
+> | 5 | `gpt-5.6-sol` | `high` | 4 $ / 20 $ |
+> | 4 | `gpt-5.6-sol` | `medium` | 4 $ / 20 $ |
+> | **3** | `gpt-5.6-terra` | `medium` | 2 $ / 12 $ |
+> | 2 | `gpt-5.6-luna` | `medium` | 0,20 $ / 1,20 $ |
+> | 1 | `gpt-5.6-luna` | `low` | 0,20 $ / 1,20 $ |
+>
+> Même geste, mêmes trois surfaces, même invariant (`CompatLevelOf(CompatRung(n)) == n`,
+> cran jamais stocké — §7.16.3) : la paire vit dans `ai.compat.model` +
+> `ai.compat.effort`, **distincte** de la paire Claude, si bien qu'un aller-retour entre
+> prestataires n'écrase rien. Le budget suit l'effort comme chez Claude (`MaxTokensFor`),
+> en `max_completion_tokens` (§7.18.4). Les autres préréglages (Mistral, Groq, OpenRouter,
+> Ollama, Personnalisé) n'ont **pas** d'échelle : la molette y reste inactive et le modèle
+> est celui du panneau « Avancé » (§9.8). Motif : la recette du 28/08 — l'utilisateur a
+> collé sa clé dans le champ « Modèle », parce que pour lui « le modèle se choisit à la
+> molette ». C'était la bonne attente, et l'objectif n° 1 du plan 27 (l'utilisateur non
+> technique : **coller la clé, et rien d'autre**) l'exige. Annexe D 164.
+
 #### 7.16.3 Le modèle de données : le cran est DÉDUIT, jamais stocké
 
 `ai.model` et `ai.effort` restent la seule vérité ; le cran est une **dérivation pure**
@@ -4210,10 +4235,13 @@ trois modèles Claude, clé lue dans `credentials.dat`. `IsAvailable` reste « I
 ET clé présente ». Capacités : effort **oui**, sortie structurée garantie **oui**,
 catalogue fixe **oui**, clé **obligatoire**.
 
-**L'échelle de puissance et la molette (§7.16) restent propres à ce prestataire** dans ce
-plan : sur `openai-compat` le geste est inactif — le hook global ne consomme pas
-l'événement, il repart intact vers l'application dessous — et le modèle employé est celui
-que l'utilisateur a saisi. Une échelle générique par prestataire est reportée.
+**L'échelle de puissance et la molette (§7.16)** : propres à ce prestataire dans la
+première version du plan, elles valent aussi, depuis la révision du 28/08/2026 au soir,
+pour le préréglage **OpenAI** du prestataire compatible (§7.16.2, encadré). Sur les autres
+préréglages le geste reste inactif — le hook global ne consomme pas l'événement, il
+repart intact vers l'application dessous — et le modèle employé est celui du panneau
+« Avancé ». La question se pose toujours en **capacité** (`SupportsPowerScale`), jamais en
+identifiant : c'est le prestataire qui la déclare, d'après son préréglage.
 
 #### 7.18.4 `openai-compat` — un transport, beaucoup de fournisseurs
 
@@ -4221,11 +4249,17 @@ que l'utilisateur a saisi. Une échelle générique par prestataire est reporté
 **aucune dépendance NuGet nouvelle**. Un seul transport couvre OpenAI, Mistral, Groq,
 OpenRouter — et Ollama en local.
 
-1. **Préréglages de base URL, et rien d'autre.** OpenAI `https://api.openai.com/v1`,
-   Mistral `https://api.mistral.ai/v1`, Groq `https://api.groq.com/openai/v1`,
-   OpenRouter `https://openrouter.ai/api/v1`, Ollama local `http://localhost:11434/v1`,
-   plus « Personnalisé ». Choisir un préréglage remplit **l'URL seule** : ni modèle, ni
-   clé, ni réglage caché.
+1. **Préréglages : base URL et modèles par défaut** (révision du 28/08/2026). OpenAI
+   `https://api.openai.com/v1`, Mistral `https://api.mistral.ai/v1`, Groq
+   `https://api.groq.com/openai/v1`, OpenRouter `https://openrouter.ai/api/v1`, Ollama
+   local `http://localhost:11434/v1`, plus « Personnalisé ». Choisir un préréglage remplit
+   l'URL **et pré-remplit le modèle et le modèle rapide** quand le fournisseur en a de
+   vérifiés (§7.18.6) — OpenAI `gpt-5.6-terra` / `gpt-5.6-luna` (et l'échelle du §7.16.2
+   commande alors le modèle), Mistral `mistral-small-latest` pour les deux, Groq
+   `openai/gpt-oss-120b` / `openai/gpt-oss-20b` ; OpenRouter et Ollama n'en ont pas (le
+   catalogue dépend du compte ou de ce qui est installé) : le panneau « Avancé » s'ouvre
+   de lui-même. Ni clé, ni réglage caché. **Sur OpenAI, l'utilisateur ne fait qu'une
+   chose : coller sa clé.**
 2. **La clé est facultative** — Ollama n'en a pas. L'en-tête `Authorization: Bearer …`
    n'est ajouté **que** si une clé existe. D'où la disponibilité : `IsAvailable` = IA
    activée **ET** modèle non vide **ET** (clé présente **OU** base URL en boucle locale).
@@ -4235,14 +4269,21 @@ OpenRouter — et Ollama en local.
    passe par `TryReadOutput`. Les gardes existantes restent le dernier filet : elles ont
    été écrites pour ne pas croire le schéma **même quand il est garanti** (§7.13.4) —
    `kind` vaut « retouche » par défaut, une correction invraisemblable est refusée.
-4. **Budget : `max_tokens`**, le nom le plus largement accepté ; jamais
-   `max_completion_tokens`. **Pas de `temperature`** : un défaut de fournisseur bien
-   réglé vaut mieux qu'une valeur choisie à l'aveugle pour cinq API différentes.
+4. **Budget : `max_completion_tokens` sur le préréglage OpenAI, `max_tokens` partout
+   ailleurs** (révision du 28/08/2026). Les modèles à raisonnement d'OpenAI refusent
+   `max_tokens` ; les autres implémentations compatibles comprennent le nom historique,
+   le plus largement accepté. `reasoning_effort` n'est envoyé **que** sur OpenAI — la
+   valeur du cran (§7.16.2), `low` pour la correction automatique — et jamais ailleurs
+   (un 400 chez qui ne le connaît pas). Le plafond suit l'effort comme chez Claude
+   (`AiPower.MaxTokensFor`) ; 4096 sans effort. **Pas de `temperature`** : un défaut de
+   fournisseur bien réglé vaut mieux qu'une valeur choisie à l'aveugle pour cinq API
+   différentes.
 5. `finish_reason = "length"` ⇒ réponse **tronquée** ⇒ échec : un JSON coupé n'est pas
    une retouche, et le rendre à l'utilisateur serait pire que ne rien rendre.
 
-Capacités : effort **non**, sortie structurée garantie **non**, catalogue fixe **non**,
-clé **facultative**.
+Capacités : échelle de puissance **oui sur le préréglage OpenAI, non ailleurs** (déclarée
+par le prestataire d'après son préréglage — révision du 28/08/2026), sortie structurée
+garantie **non**, catalogue fixe **non**, clé **facultative**.
 
 #### 7.18.5 Les erreurs — un mapping PUR, le même enum à l'arrivée
 
@@ -4262,18 +4303,38 @@ suite de tests n'atteint jamais le réseau (faux `HttpMessageHandler`). Les mess
 en français et sans jargon HTTP (§13) ; **jamais le corps de la réponse, jamais la clé,
 jamais une URL portant une clé** — ni à l'écran, ni au journal (§10.3, §13).
 
-#### 7.18.6 Aucun identifiant de modèle tiers en dur
+**Le modèle journalisé est borné** (révision du 28/08/2026, `MaskModelForLog`) : sur ce
+prestataire le modèle est une saisie libre, et le 28/08 une clé collée dans ce champ a
+fui dans le journal du jour. Un identifiant qui a la **forme d'une clé** — préfixe `sk-`
+`gsk_` ou `AIza`, ou 32 caractères et plus sans aucun séparateur (`-`, `/`, `.`, `_`, `:` —
+une clé Mistral est une suite nue de 32 caractères) — s'écrit « (modèle masqué) », et `Sanitize` le vide
+du fichier avant même le premier appel (§7.18.6).
 
-Les seuls identifiants de modèle écrits dans le binaire restent ceux de Claude
-(§7.16.2). Pour `openai-compat`, le **modèle** et le **modèle rapide** de la correction
-automatique (§7.15.3) sont des **champs texte saisis par l'utilisateur** : aucune liste
-déroulante, aucun défaut inventé. Deux raisons, l'une de justesse et l'autre de
-vieillissement : un identifiant qu'on ne peut pas vérifier est une panne silencieuse
-(404 à la première retouche), et un catalogue figé dans le binaire est faux dès la
-prochaine publication du fournisseur — or ils publient plus souvent que VoxLocal.
+#### 7.18.6 Aucun identifiant de modèle tiers **non vérifié** en dur
 
-Corollaire : `openai-compat` **sans modèle saisi n'est pas disponible**. Les Paramètres
-le disent, et aucun appel n'est tenté.
+> **Correction (plan 27, révision du 28/08/2026 au soir).** La première rédaction
+> interdisait *tout* identifiant tiers dans le binaire, parce que l'agent de la campagne
+> n'avait pas le réseau et ne pouvait rien vérifier — une décision d'outillage, pas de
+> produit. Elle imposait à l'utilisateur de *taper* un nom de modèle, ce qui contredit
+> l'objectif n° 1 du plan (l'utilisateur non technique) : à la recette, l'utilisateur a
+> collé sa clé dans ce champ. L'interdit vise désormais ce qu'il visait vraiment.
+
+Un identifiant de modèle tiers ne s'écrit dans le binaire que **vérifié sur la
+documentation du fournisseur au moment de l'écriture**, avec la date et, s'il en a, ses
+tarifs consignés dans la spec (§7.16.2 pour OpenAI, §7.18.4 pour les autres). Il sert de
+**défaut** — pré-rempli par le préréglage, jamais imposé : le champ reste éditable dans le
+panneau « Avancé » (§9.8), pour qui a un modèle personnalisé ou un catalogue qui a bougé.
+Un catalogue vieillit ; un défaut périmé échoue alors *visiblement* (404 → « Modèle
+indisponible — vérifiez le modèle… »), l'utilisateur le corrige dans « Avancé » ou met
+VoxLocal à jour. C'est le même contrat que pour les trois modèles Claude.
+
+**Une saisie qui a la forme d'une clé n'est pas un modèle.** `Sanitize` la **vide** (puis
+remet le défaut du préréglage), le panneau « Avancé » la **refuse** avant toute écriture,
+et le journal la **masque** (§7.18.5). Sans cela, la clé finit en clair dans
+`settings.json` — ce que le §10.4 interdit — et au journal.
+
+Corollaire : un préréglage sans défaut (OpenRouter, Ollama, Personnalisé) et sans modèle
+saisi **n'est pas disponible**. Les Paramètres le disent, et aucun appel n'est tenté.
 
 Un bouton « Actualiser » qui interrogerait `GET {baseUrl}/models` à l'exécution reste
 possible plus tard : c'est une commodité, pas une condition.
@@ -4315,8 +4376,8 @@ version antérieure doit retrouver sa clé exactement là où il l'a laissée.
 
 #### 7.18.10 Hors périmètre
 
-- L'échelle de puissance générique, un jeu de cinq crans par prestataire (§7.16) —
-  reportée ; la molette reste Anthropic.
+- L'échelle de puissance pour les préréglages **autres qu'OpenAI** (Mistral, Groq…) :
+  la molette y reste inactive (§7.16.2, révision du 28/08/2026).
 - Le streaming des réponses.
 - Un service VoxLocal qui porterait la clé à la place de l'utilisateur.
 - Le bouton « Actualiser » du catalogue de modèles (§7.18.6).
@@ -4582,13 +4643,13 @@ avant tout réglage : c'est le seul endroit de VoxLocal où quelque chose part s
 > | Contrôle | Comportement |
 > |---|---|
 > | **Prestataire** | `ai.provider`, liste fermée **Claude (Anthropic)** / **Compatible OpenAI**, défaut **Claude**. Premier contrôle de l'onglet. Valeur absente ou inconnue dans `settings.json` ⇒ `anthropic` (§7.18.2) : le parc existant, qui ignore ce champ, est inchangé. Changer de prestataire ne redemande **aucun consentement** (§2.1.9 du plan) — il porte sur « du texte part sur le réseau », et le nom du destinataire est ici sous les yeux. |
-> | **Préréglage** *(compatible)* | `ai.compat.preset` : OpenAI, Mistral, Groq, OpenRouter, Ollama local, **Personnalisé**. Remplit **la base URL seule** (§7.18.4) : ni modèle, ni clé, ni réglage caché. |
+> | **Préréglage** *(compatible)* | `ai.compat.preset` : OpenAI, Mistral, Groq, OpenRouter, Ollama local, **Personnalisé**. Remplit la base URL **et pré-remplit les deux modèles** quand le fournisseur en a de vérifiés (§7.18.4, révision du 28/08/2026) ; ni clé, ni réglage caché. |
 > | **Base URL** *(compatible)* | `ai.compat.baseUrl`, **en lecture seule** tant que le préréglage n'est pas « Personnalisé » : sinon deux sources de vérité pour une même valeur, et un utilisateur qui édite une URL que le prochain `Sanitize` réécrira sous lui. |
-> | **Modèle** *(compatible)* | `ai.compat.model`, **champ texte** : aucune liste, aucun défaut — aucun identifiant tiers n'est écrit dans le binaire (§7.18.6). Vide ⇒ le prestataire **n'est pas disponible**, et la légende le dit, plutôt que de laisser une retouche échouer en 404. |
-> | **Modèle rapide** *(compatible)* | `ai.compat.fastModel`, **facultatif** : le modèle de la correction automatique (§7.15). Vide ⇒ repli sur **Modèle**. |
+> | **Avancé : modèles** *(compatible)* | Un panneau **replié** (bouton « Avancé »), ouvert d'office seulement quand le préréglage n'a pas de défaut (OpenRouter, Ollama, Personnalisé). `ai.compat.model`, champ texte **pré-rempli** par le préréglage (§7.18.6) ; sur OpenAI il est **commandé par l'échelle de puissance** (§7.16.2). Une saisie qui a la **forme d'une clé** (préfixe `sk-`, `gsk_` ou `AIza`, ou 32 caractères et plus sans séparateur) est **refusée** avec un message qui renvoie au champ « Clé API » — vécu à la recette du 28/08. Vide ⇒ le prestataire **n'est pas disponible**, et la légende le dit. |
+> | **Modèle rapide** *(compatible, dans « Avancé »)* | `ai.compat.fastModel`, **pré-rempli** par le préréglage (OpenAI `gpt-5.6-luna`) : le modèle de la correction automatique (§7.15). Vide ⇒ repli sur **Modèle**. Même refus des saisies à forme de clé. |
 > | **Clé API** | **Une clé par prestataire** (§10.4) : le champ, son masque, « Modifier » et « Effacer la clé » portent sur le prestataire **sélectionné**, jamais sur l'autre — passer de l'un à l'autre n'efface ni ne révèle rien. Sur le prestataire compatible elle est **facultative** (Ollama en local n'en a pas) et la légende le dit. |
 > | **Tester la clé** | Route par la façade, donc **teste le prestataire sélectionné**, avec sa base URL et son modèle — pas Claude. C'est le seul moyen de distinguer une base URL fautive, un modèle inconnu (404) et une clé refusée (401) **avant** le premier usage réel. |
-> | **Puissance de l'IA** | **Masquée** hors `anthropic` (§7.16, §2.1.5 du plan) : l'échelle est un catalogue de modèles Claude, elle ne commanderait rien ailleurs. |
+> | **Puissance de l'IA** | Visible sur Claude **et sur le préréglage OpenAI** du prestataire compatible (§7.16.2, révision du 28/08/2026), où elle commande `ai.compat.model` + `ai.compat.effort` ; sa légende décrit l'échelle du prestataire affiché. **Masquée** sur les autres préréglages : elle ne commanderait rien. |
 >
 > Le panneau des quatre réglages « compatible » n'apparaît **que** si ce prestataire est
 > sélectionné : l'utilisateur par défaut, sur Claude, ne doit pas voir un champ « base URL »
@@ -5531,6 +5592,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 161 | **Le backstop de l'agent plafonnait le temps, pas ce qui s'accumulait pendant ce temps (audit mémoire/perf du 27/08/2026, plan 25 §3.4, point 2).** `ClaudeCodeAgent.RunProcessAsync` protégeait déjà de l'agent *trop long* (240 s, arbre tué — entrée 144) et de l'agent *orphelin* ; il ne protégeait de rien du côté du volume. `stdout` et `stderr` étaient chacun avalés par un `ReadToEndAsync` pendant toute la durée autorisée, puis `ReadStream` re-`Split('\n')` et reconstruisait — pic transitoire à ~2-3× le volume lu. Un CLI ou un connecteur MCP bavard (un outil de lecture rendant un gros document, une boucle de journalisation) faisait donc grossir deux chaînes sans plafond, à la merci d'un tiers dont le contenu n'est ni choisi ni connu de VoxLocal. Rétention **transitoire** — libérée à la fin de l'action, jamais une fuite — mais rien ne la bornait. Plafond gelé : **16 Mo cumulés** stdout + stderr ; au-delà, l'arbre est tué (chemin non nominal, `TryKillTree`, comme pour l'échéance) et l'action rend un **échec explicite** « sortie de l'agent trop volumineuse ». Deux issues écartées à dessein : l'exception non gérée (le §13 veut un message, pas un plantage) et surtout la **troncature silencieuse**, qui rendrait un compte rendu d'apparence complète à partir d'un flux amputé — la faute même que le §7.14.9 nomme, « du texte rendu n'est pas l'opération a eu lieu ». Enseignement : un backstop se définit par la dimension qu'il borne ; en nommer une (la durée) donne l'illusion que le processus est encadré, alors que chaque dimension non nommée reste ouverte — et la mémoire est celle qu'on ne voit pas venir, puisqu'elle ne se manifeste par aucune lenteur | §7.14.4, §7.14.9 |
 | 162 | **L'IA de VoxLocal n'avait qu'un fournisseur possible, et rien ne l'exigeait (plan 27, décision utilisateur du 28/08/2026).** Les trois chemins de texte (§7.12, §7.13, §7.15) étaient câblés en dur sur le SDK Anthropic : exceptions typées de `Classify()`, sortie structurée `output_config`, vocabulaire d'effort, catalogue de trois modèles Claude, clé unique dans `credentials.dat`. Or l'acquis réel de ces trois lots — les prompts, la délimitation par nonce, `TryReadOutput`, `IsPlausibleCorrection`, `ShouldAutoCorrect`, et l'enum `AiRewriteStatus` que le badge et les bulles consomment — est **portable tel quel** ; seul le transport ne l'est pas. Un utilisateur déjà équipé d'une clé OpenAI, Mistral, Groq ou OpenRouter, ou faisant tourner un modèle en local avec Ollama — le positionnement même de VoxLocal — devait ouvrir un compte Anthropic. D'où le contrat `IAiProvider`, la façade `AiRewriteService` qui route sur `ai.provider` (**défaut `anthropic`**, borné par `Sanitize`), et un second prestataire **générique « compatible OpenAI »** (`chat/completions` en `HttpClient` nu, aucune dépendance nouvelle, clé facultative pour Ollama, jamais de `response_format`, `max_tokens`, lecture JSON tolérante) plutôt que trois intégrations natives : un seul transport en couvre cinq. **Non-régression absolue** : un `settings.json` d'avant le plan produit exactement les mêmes requêtes qu'avant, sans re-consentement (mêmes destinataires possibles, seul le choix s'élargit) et sans renommage de `credentials.dat`. **Aucun identifiant de modèle tiers en dur** : invalide à la publication suivante du fournisseur et invisible avant le premier 404, c'est un champ saisi. Les actions dictées (§7.14), le serveur MCP `ask_user` et l'échelle de puissance (§7.16, qui reste Anthropic) sont hors périmètre | §7.18, §4.1, §10.4 |
 | 163 | **Cinq sections décrivaient encore « l'API Claude » là où il n'y a plus qu'« un prestataire » (plan 27, tâche [S2]).** Suite de la ligne 162 : le §7.18 pose le contrat, mais les sections qui l'emploient continuaient de nommer un fournisseur unique — et une spec qui se contredit d'un § à l'autre laisse le code choisir. **§7.12 et §7.13** — le transport est celui de `ai.provider` (défaut `anthropic`) ; les quatre règles de confidentialité, la discipline de prompt (Annexe D 108), la sentinelle de capture et les gardes de lecture sont **inchangées** ; le consentement nomme le prestataire par son **nom d'affichage**, et **aucun re-consentement** n'est demandé — ni au parc existant (§2.1.9 du plan : prestataire implicite `anthropic`, mêmes destinataires qu'avant), ni au changement de prestataire dans les Paramètres, où le nom est sous les yeux. La sortie structurée n'étant garantie que chez `anthropic`, `kind` = « retouche » par défaut redevient un vrai filet. **§7.15** — le « modèle rapide » de la correction automatique est rendu par une fonction pure : `ai.autoCorrectModel` chez `anthropic`, `ai.compat.fastModel` sinon, **repli sur** `ai.compat.model` ; `ShouldAutoCorrect` teste la **disponibilité du prestataire** au lieu de la seule présence d'une clé (condition identique chez `anthropic`) ; fail-open silencieux, prompt dédié D2 et délai 5..30 s inchangés. **§7.16** — l'échelle de puissance et la molette restent **propres à `anthropic`** (§2.1.5, gelé) : cinq crans de modèles Claude et un vocabulaire d'effort qui n'existe nulle part ailleurs. Hors Anthropic, le hook ne consomme pas l'événement (il repart intact vers l'application dessous) et le pas-à-pas est **masqué plutôt que grisé** ; le cran restant déduit et jamais persisté, revenir à Claude le retrouve intact. **§9.8** — l'onglet nomme d'abord le destinataire : sélecteur en tête, panneau conditionnel (préréglage → base URL en lecture seule sauf « Personnalisé », modèle, modèle rapide facultatif), clé et « Tester la clé » portant sur le prestataire **sélectionné**, puissance masquée hors Anthropic. Tour de documentation : aucune ligne de code, suite verte inchangée. |
+| 164 | **Le prestataire compatible obligeait l'utilisateur à TAPER un nom de modèle, et son journal écrivait ce champ libre en clair (recette du 28/08/2026, 13 h 39-13 h 53).** La campagne du plan 27 avait gelé « aucun identifiant de modèle tiers en dur » (§7.18.6) et « molette réservée à Anthropic » (§7.18.3) parce que l'agent de la boucle n'avait pas le réseau et ne pouvait vérifier aucun nom — une décision d'**outillage** prise pour une contrainte de **produit**. Résultat mesuré à la première recette : l'utilisateur, pour qui « le modèle se choisit à la molette », a collé sa clé OpenAI dans le champ « Modèle » ; le prestataire restait indisponible (aucune clé au magasin), Ctrl+& ne produisait qu'une notification muette, puis — clé enregistrée mais modèle toujours égal à la clé — trois 404 d'affilée, et la ligne « Question IA démarrée (… modèle sk-proj-…) » a **écrit la clé dans le journal du jour**, en plus de `settings.json` : deux violations du §10.4/§13, et une clé à régénérer. Trois correctifs, tous en fonctions pures testées : (1) le préréglage pré-remplit les modèles, **vérifiés sur la documentation du fournisseur le 28/08/2026** (OpenAI famille GPT-5.6 avec tarifs, Groq, Mistral), et le préréglage OpenAI reçoit **sa propre échelle de cinq crans** (§7.16.2) sur la paire `ai.compat.model` + `ai.compat.effort` — sur OpenAI, l'utilisateur ne fait que coller sa clé ; le budget passe en `max_completion_tokens` et `reasoning_effort` part avec le cran (les modèles à raisonnement d'OpenAI refusent `max_tokens`, §7.18.4) ; (2) le champ « Modèle » passe dans un panneau « Avancé » replié, et une saisie à **forme de clé** (préfixe `sk-`, `gsk_` ou `AIza`, ou 32 caractères et plus sans séparateur) est refusée par l'onglet, vidée par `Sanitize` et remplacée par le défaut du préréglage ; (3) le modèle journalisé est **masqué** dès qu'il a cette forme (`MaskModelForLog`). Enseignement, double : une règle posée pour protéger la boucle autonome ne doit pas survivre telle quelle au retour en session interactive — le réseau revenu, « non vérifiable » redevient « vérifié à telle date » ; et tout champ **libre** qui atteint le journal est une fuite en attente, quel que soit son nom — le §13 ne se vérifie pas sur ce qu'un champ est censé contenir, mais sur ce qu'un utilisateur pressé peut y coller | §7.16.2, §7.18.4, §7.18.5, §7.18.6, §9.8 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

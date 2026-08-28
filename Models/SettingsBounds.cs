@@ -116,4 +116,74 @@ internal static class SettingsBounds
         var t = (model ?? "").Trim();
         return t.Length <= CompatModelMaxLength ? t : t[..CompatModelMaxLength];
     }
+
+    /// <summary>
+    /// §7.18.4.1, §7.18.6 (révision du 28/08/2026) — les modèles PAR DÉFAUT d'un
+    /// préréglage : le principal (retouche, question) et le rapide (correction). Chacun a
+    /// été VÉRIFIÉ sur la documentation du fournisseur le 28/08/2026, jamais deviné :
+    /// OpenAI (famille GPT-5.6, tarifs au §7.16.2), Groq (modèles de production), Mistral
+    /// (alias stable <c>-latest</c>). OpenRouter et Ollama n'y figurent pas — leur catalogue
+    /// dépend du compte ou de ce qui est installé, c'est le panneau « Avancé » qui sert.
+    /// </summary>
+    internal static readonly (string Id, string Model, string FastModel)[] CompatPresetDefaults =
+    {
+        ("openai",  "gpt-5.6-terra",        "gpt-5.6-luna"),
+        ("mistral", "mistral-small-latest", "mistral-small-latest"),
+        ("groq",    "openai/gpt-oss-120b",  "openai/gpt-oss-20b"),
+    };
+
+    /// <summary>Les défauts d'un préréglage, ou deux chaînes vides s'il n'en a pas. Trois
+    /// appelants (Sanitize, l'onglet IA au changement de préréglage, les tests).</summary>
+    internal static (string Model, string FastModel) CompatPresetDefaultModels(string? preset)
+    {
+        foreach (var d in CompatPresetDefaults)
+            if (string.Equals(d.Id, preset, StringComparison.Ordinal))
+                return (d.Model, d.FastModel);
+        return ("", "");
+    }
+
+    /// <summary>§7.18.4.4 — le préréglage OpenAI parle à des modèles à RAISONNEMENT, qui
+    /// refusent <c>max_tokens</c> et exigent <c>max_completion_tokens</c> ; les autres
+    /// implémentations compatibles comprennent <c>max_tokens</c>, le nom historique.</summary>
+    internal static bool CompatPresetUsesCompletionTokens(string? preset)
+        => string.Equals(preset, "openai", StringComparison.Ordinal);
+
+    /// <summary>Une suite d'au moins autant de caractères SANS AUCUN séparateur n'est pas un
+    /// identifiant de modèle (ils portent tous un <c>-</c>, un <c>/</c>, un <c>.</c> ou un
+    /// <c>_</c>) : c'est la forme d'une clé sans préfixe connu — Mistral en émet de 32
+    /// caractères alphanumériques nus. Un identifiant long mais structuré
+    /// (<c>éditeur/modèle-date:variante</c>, OpenRouter) reste un modèle.</summary>
+    private const int SecretBareLengthThreshold = 32;
+
+    private static readonly char[] ModelSeparators = { '-', '/', '.', '_', ':' };
+
+    /// <summary>Préfixes de clés connus : OpenAI et OpenRouter (<c>sk-</c>, qui couvre
+    /// aussi <c>sk-ant-</c> et <c>sk-or-</c>), Groq (<c>gsk_</c>), Google (<c>AIza</c>).</summary>
+    private static readonly string[] SecretPrefixes = { "sk-", "gsk_", "AIza" };
+
+    /// <summary>
+    /// §7.18.6, §10.4 (Annexe D 164) — une saisie qui a la FORME d'une clé n'est pas un
+    /// modèle. Vécu à la recette du 28/08/2026 : la clé OpenAI collée dans le champ
+    /// « Modèle » a fini en clair dans <c>settings.json</c> et au journal. Fonction PURE ;
+    /// trois appelants : <c>Sanitize</c> (vide le champ), l'onglet IA (refuse la saisie) et
+    /// <see cref="MaskModelForLog"/> (masque au journal). Une chaîne vide n'est pas une
+    /// clé : c'est « pas de modèle », que la disponibilité traite ailleurs.
+    /// </summary>
+    internal static bool LooksLikeSecret(string? value)
+    {
+        var v = (value ?? "").Trim();
+        if (v.Length == 0) return false;
+        foreach (var prefix in SecretPrefixes)
+            if (v.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+        return v.Length >= SecretBareLengthThreshold && v.IndexOfAny(ModelSeparators) < 0;
+    }
+
+    /// <summary>Ce que le journal écrit à la place d'un modèle à forme de clé (§7.18.5).</summary>
+    internal const string MaskedModelLabel = "(modèle masqué)";
+
+    /// <summary>§7.18.5, §13 — le modèle tel qu'il peut être JOURNALISÉ : lui-même, ou le
+    /// masque s'il a la forme d'une clé. Sur le prestataire compatible ce champ est une
+    /// saisie libre, et tout champ libre qui atteint le journal est une fuite en attente.</summary>
+    internal static string MaskModelForLog(string? model)
+        => LooksLikeSecret(model) ? MaskedModelLabel : (model ?? "").Trim();
 }

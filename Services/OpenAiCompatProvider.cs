@@ -77,11 +77,15 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
     public string DisplayName => ProviderDisplayName;
 
-    /// <summary>§7.18.4 — effort NON (§2.1.5 : la molette reste Anthropic), sortie
-    /// structurée garantie NON (d'où <see cref="WithJsonInstruction"/> et
-    /// <see cref="ExtractJsonObject"/>), clé FACULTATIVE (Ollama n'en a pas).</summary>
-    public AiProviderCapabilities Capabilities { get; } = new(
-        SupportsPowerScale: false, GuaranteedStructuredOutput: false, KeyOptional: true);
+    /// <summary>§7.18.4 — échelle de puissance OUI sur le seul préréglage qui en porte une
+    /// (OpenAI, §7.16.2 — révision du 28/08/2026), NON ailleurs ; sortie structurée
+    /// garantie NON (d'où <see cref="WithJsonInstruction"/> et
+    /// <see cref="ExtractJsonObject"/>) ; clé FACULTATIVE (Ollama n'en a pas). Calculée à
+    /// chaque lecture : le préréglage change dans les Paramètres sans reconstruire le
+    /// prestataire, et c'est ce prédicat que la molette consulte (§7.16.4).</summary>
+    public AiProviderCapabilities Capabilities => new(
+        SupportsPowerScale: AiPower.HasCompatScale(_settings.Current.Ai.Compat.Preset),
+        GuaranteedStructuredOutput: false, KeyOptional: true);
 
     /// <summary>
     /// §7.18.4.2 — activé ET modèle saisi ET (clé présente OU base URL en boucle locale).
@@ -132,6 +136,24 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     internal static string ModelForCorrection(CompatProviderSettings compat)
         => string.IsNullOrWhiteSpace(compat.FastModel) ? compat.Model : compat.FastModel;
+
+    /// <summary>§7.16.2 — l'effort réellement envoyé pour la retouche et la question :
+    /// celui du cran sur le préréglage OpenAI, RIEN ailleurs (un <c>reasoning_effort</c>
+    /// fait répondre 400 à qui ne le connaît pas). Fonction pure, pendant exact
+    /// d'<see cref="AiPower.EffortFor"/> chez Anthropic.</summary>
+    internal static string? EffortFor(CompatProviderSettings compat)
+        => AiPower.CompatEffortFor(compat.Preset, compat.Effort);
+
+    /// <summary>§7.15.3 (D3) — la correction tourne à chaque dictée : l'effort le plus bas
+    /// de l'échelle, jamais celui de la molette ; omis sans échelle.</summary>
+    internal static string? CorrectionEffortFor(CompatProviderSettings compat)
+        => AiPower.HasCompatScale(compat.Preset) ? "low" : null;
+
+    /// <summary>§7.18.4.4 — le plafond de sortie suit l'effort comme chez Claude (le
+    /// raisonnement compte dans <c>max_completion_tokens</c>, un cran élevé rendrait sinon un
+    /// JSON coupé) ; sans effort, le plafond historique.</summary>
+    internal static int BudgetFor(string? effort)
+        => effort is null ? MaxTokensParDefaut : AiPower.MaxTokensFor(effort);
 
     /// <summary>§7.18.2 — la clé ou la base URL vient de changer : le client mis en cache
     /// tient un pool de connexions vers l'ANCIEN service. L'oublier sans le libérer
@@ -191,12 +213,17 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// - pas de <c>response_format</c> : son support est inégal et certains fournisseurs
     ///   répondent 400 ; la consigne JSON passe par le prompt système
     ///   (<see cref="WithJsonInstruction"/>) ;
-    /// - <c>max_tokens</c> et jamais <c>max_completion_tokens</c> : c'est le nom le plus
-    ///   largement accepté par les implémentations compatibles ;
+    /// - <c>max_tokens</c>, le nom le plus largement accepté par les implémentations
+    ///   compatibles — SAUF sur le préréglage OpenAI (<paramref name="completionTokens"/>),
+    ///   dont les modèles à raisonnement le refusent et exigent
+    ///   <c>max_completion_tokens</c> (révision du 28/08/2026) ;
+    /// - <c>reasoning_effort</c> seulement quand <paramref name="reasoningEffort"/> est
+    ///   renseigné, c'est-à-dire sur un préréglage à échelle (§7.16.2) ;
     /// - pas de <c>temperature</c> : un défaut de fournisseur bien réglé vaut mieux
     ///   qu'une valeur choisie à l'aveugle pour cinq API différentes.
     /// </summary>
-    internal static string BuildChatBody(string model, string system, string user, int maxTokens)
+    internal static string BuildChatBody(string model, string system, string user, int maxTokens,
+        bool completionTokens = false, string? reasoningEffort = null)
     {
         using var flux = new MemoryStream();
         using (var ecrivain = new Utf8JsonWriter(flux))
@@ -215,7 +242,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
             ecrivain.WriteEndObject();
             ecrivain.WriteEndArray();
 
-            ecrivain.WriteNumber("max_tokens", maxTokens);
+            ecrivain.WriteNumber(completionTokens ? "max_completion_tokens" : "max_tokens", maxTokens);
+            if (reasoningEffort is not null)
+                ecrivain.WriteString("reasoning_effort", reasoningEffort);
             ecrivain.WriteEndObject();
         }
         return Encoding.UTF8.GetString(flux.ToArray());
@@ -405,10 +434,12 @@ public sealed class OpenAiCompatProvider : IAiProvider
             return new(AiRewriteStatus.Failed, Message: "Aucune instruction n'a été comprise.");
 
         var modele = ai.Compat.Model;
+        var effort = EffortFor(ai.Compat);
         var debut = DateTime.UtcNow;
-        // §13 : longueurs et modèle — JAMAIS le texte, l'instruction, la clé ou l'URL.
-        _log.Info($"Retouche IA démarrée (prestataire {ProviderId}, modèle {modele}, " +
-                  $"texte {text.Length} car., instruction {instruction.Length} car.).");
+        // §13 : longueurs, modèle MASQUÉ s'il a la forme d'une clé (§7.18.5, Annexe D 164)
+        // et effort — JAMAIS le texte, l'instruction, la clé ou l'URL.
+        _log.Info($"Retouche IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
+                  $"effort {effort ?? "omis"}, texte {text.Length} car., instruction {instruction.Length} car.).");
 
         // §7.18.2 : prompt et schéma viennent de la façade, identiques à ceux d'Anthropic.
         // Seule la CONSIGNE de format s'y ajoute, faute de sortie structurée garantie.
@@ -416,7 +447,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             WithJsonInstruction(AiRewriteService.SystemPrompt, AiRewriteService.RewriteSchemaJson),
             // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel.
             AiRewriteService.BuildRewriteMessage(text, instruction, AiRewriteService.NewNonce()),
-            MaxTokensParDefaut, ai.TimeoutSeconds, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         if (!TryReadStructured(reponse.Text ?? "", out var retouche, out var nature))
@@ -442,16 +473,17 @@ public sealed class OpenAiCompatProvider : IAiProvider
             return new(AiRewriteStatus.Failed, Message: "Aucune question n'a été comprise.");
 
         var modele = ai.Compat.Model;
+        var effort = EffortFor(ai.Compat);
         var debut = DateTime.UtcNow;
-        _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {modele}, " +
-                  $"question {question.Length} car.).");
+        _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
+                  $"effort {effort ?? "omis"}, question {question.Length} car.).");
 
         var reponse = await PostAsync("Question IA", modele,
             WithJsonInstruction(AiRewriteService.AskSystemPrompt, AiRewriteService.AskSchemaJson),
             // La question EST la consigne de l'utilisateur : pas de bloc délimité ici,
             // il n'existe aucun tiers dont il faudrait neutraliser le texte (§7.13.7).
             question,
-            MaxTokensParDefaut, ai.TimeoutSeconds, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
@@ -481,6 +513,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
 
         var modele = ModelForCorrection(ai.Compat);
+        var effort = CorrectionEffortFor(ai.Compat);
         // §7.15.5 : délai dédié, court — au-delà, un texte brut immédiat vaut mieux qu'un
         // texte parfait en retard. Borné comme chez Anthropic, même si Sanitize l'a déjà fait.
         int delai = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
@@ -490,7 +523,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         var reponse = await PostAsync("Correction IA", modele,
             WithJsonInstruction(AiRewriteService.CorrectorSystemPrompt, AiRewriteService.CorrectorSchemaJson),
             AiRewriteService.BuildCorrectorMessage(text, termes, AiRewriteService.NewNonce()),
-            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         if (!TryReadStructured(reponse.Text ?? "", out var corrige, out _))
@@ -509,7 +542,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         }
 
         _log.Info($"Correction IA : {text.Length} → {corrige.Length} caractères en " +
-                  $"{(DateTime.UtcNow - debut).TotalMilliseconds:F0} ms (Ok, modèle {modele}, " +
+                  $"{(DateTime.UtcNow - debut).TotalMilliseconds:F0} ms (Ok, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
                   $"{termes.Count} termes).");
         return AiRewriteResult.Ok(corrige);
     }
@@ -524,12 +557,15 @@ public sealed class OpenAiCompatProvider : IAiProvider
     {
         var reponse = await PostAsync("Test du prestataire", model,
             "Tu es un service de vérification.", "Réponds exactement : OK",
-            // 16 jetons : le strict nécessaire pour distinguer une clé refusée d'un
-            // service injoignable AVANT le premier usage réel.
-            maxTokens: 16, _settings.Current.Ai.TimeoutSeconds, apiKey, ct).ConfigureAwait(false);
+            // Un ping, mais 256 jetons et non 16 : sur un modèle à raisonnement, le
+            // raisonnement compte dans le plafond, et un « OK » étranglé à 16 jetons rendait
+            // un contenu VIDE — donc « clé fausse » sur une clé bonne (même piège que
+            // l'Annexe D 113, transposé). L'effort le plus bas, quand il existe.
+            maxTokens: 256, _settings.Current.Ai.TimeoutSeconds, apiKey,
+            CorrectionEffortFor(_settings.Current.Ai.Compat), ct).ConfigureAwait(false);
 
         if (reponse.Status == AiRewriteStatus.Ok)
-            _log.Info($"Test du prestataire {ProviderId} réussi (modèle {model}).");
+            _log.Info($"Test du prestataire {ProviderId} réussi (modèle {SettingsBounds.MaskModelForLog(model)}).");
         // La réponse est du texte libre : aucun schéma n'est attendu d'un ping.
         return reponse;
     }
@@ -546,7 +582,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// refusé là où l'absence d'en-tête est acceptée.
     /// </summary>
     private async Task<AiRewriteResult> PostAsync(string quoi, string model, string system, string user,
-        int maxTokens, int timeoutSeconds, string? apiKey, CancellationToken ct)
+        int maxTokens, int timeoutSeconds, string? apiKey, string? reasoningEffort, CancellationToken ct)
     {
         var adresse = BuildEndpoint(_settings.Current.Ai.Compat.BaseUrl);
         if (adresse.Length == 0)
@@ -571,7 +607,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
         using var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
         {
-            Content = new StringContent(BuildChatBody(model, system, user, maxTokens),
+            // §7.18.4.4 : le NOM du budget dépend du préréglage, l'effort du cran (ou rien).
+            Content = new StringContent(
+                BuildChatBody(model, system, user, maxTokens,
+                    SettingsBounds.CompatPresetUsesCompletionTokens(_settings.Current.Ai.Compat.Preset),
+                    reasoningEffort),
                 Encoding.UTF8, "application/json"),
         };
         if (!string.IsNullOrWhiteSpace(apiKey))

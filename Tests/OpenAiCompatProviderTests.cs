@@ -125,13 +125,20 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public void Les_capacites_du_prestataire_compatible_sont_celles_du_plan()
     {
-        // §2.1.5 (gelé) : ni échelle de puissance, ni sortie structurée garantie ; clé
-        // FACULTATIVE. Ces trois booléens pilotent la molette (§7.16) et l'affichage des
-        // Paramètres : les figer ici évite qu'un lot suivant les retourne par mégarde.
+        // Ni sortie structurée garantie, clé FACULTATIVE ; et depuis la révision du
+        // 28/08/2026 (§7.16.2), l'échelle de puissance suit le PRÉRÉGLAGE : oui sur OpenAI,
+        // non ailleurs (Personnalisé par défaut). Ces booléens pilotent la molette (§7.16)
+        // et l'affichage des Paramètres : les figer ici évite qu'un lot suivant les
+        // retourne par mégarde.
         var p = new OpenAiCompatProvider(_log, _settings, _credentials);
         Assert.False(p.Capabilities.SupportsPowerScale);
         Assert.False(p.Capabilities.GuaranteedStructuredOutput);
         Assert.True(p.Capabilities.KeyOptional);
+
+        _settings.Current.Ai.Compat.Preset = "openai";
+        Assert.True(p.Capabilities.SupportsPowerScale);
+        _settings.Current.Ai.Compat.Preset = "ollama";
+        Assert.False(p.Capabilities.SupportsPowerScale);
     }
 
     // ─── 2. La base URL (§7.18.4.1) ───

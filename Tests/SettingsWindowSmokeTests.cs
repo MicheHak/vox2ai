@@ -207,12 +207,14 @@ public class SettingsWindowSmokeTests
             var legende = (TextBlock)window.FindName("AiPowerLabel");
 
             var ai = settings.Current.Ai;
-            var niveau = AiPower.LevelOf(ai.Model, ai.Effort);
+            // §7.16.2 (révision du 28/08/2026) : le cran du prestataire EN SERVICE — cette
+            // fenêtre lit le vrai settings.json, qui peut être sur le compatible OpenAI.
+            var niveau = AiPower.CurrentLevel(ai);
             Assert.Equal(niveau, meter.Level);
             Assert.Equal($"{niveau}/{AiPower.MaxLevel}", valeur.Text);
-            Assert.Contains(AiPower.Rung(niveau).ShortLabel, legende.Text);
+            Assert.Contains(AiPower.RungFor(ai, niveau).ShortLabel, legende.Text);
             // L'info-bulle nomme la PAIRE réelle, pas le libellé du cran (§7.16.3).
-            Assert.Contains(ai.Model, (string)meter.ToolTip);
+            Assert.Contains(AiPower.PairFor(ai).Model, (string)meter.ToolTip);
 
             Assert.Null(window.FindName("AiModelCombo"));
 

@@ -193,7 +193,10 @@ public class SettingsBoundsTests
     {
         var s = Settings.CreateDefault();
         s.Ai.Compat.Model = "  un-modele  ";
-        s.Ai.Compat.FastModel = new string('r', 250);
+        // Un identifiant à séparateur (éditeur/modèle) : le plafond le tronque, mais il
+        // n'a PAS la forme d'une clé — une suite nue de 250 lettres, elle, serait vidée
+        // comme telle (§7.18.6, révision du 28/08/2026).
+        s.Ai.Compat.FastModel = "fournisseur/" + new string('r', 250);
         SettingsService.Sanitize(s);
 
         Assert.Equal("un-modele", s.Ai.Compat.Model);

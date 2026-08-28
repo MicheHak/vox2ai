@@ -249,4 +249,140 @@ public static class AiPower
     public static int ClientTimeoutSeconds(int rewriteSeconds, int autoCorrectSeconds, int level)
         => Math.Clamp(
             Math.Max(Math.Max(rewriteSeconds, autoCorrectSeconds), TimeoutFloorFor(level)), 5, 120);
+
+    // ─── §7.16.2 (révision du 28/08/2026) : l'échelle du prestataire compatible ────────
+    //
+    // Le seul préréglage du prestataire compatible qui porte une échelle est OpenAI. Les
+    // noms et les tarifs de la famille GPT-5.6 ont été VÉRIFIÉS sur la documentation
+    // d'OpenAI le 28/08/2026 (§7.18.6) — jamais devinés, c'est la condition qui lève
+    // l'interdit des identifiants tiers en dur. Même invariant que l'échelle Claude
+    // (CompatLevelOf(CompatRung(n)) == n, testé), même « chemin, pas une cage ».
+
+    private const string PresetOpenAi = "openai";
+    private const string ModelLuna = "gpt-5.6-luna";
+    private const string ModelTerra = "gpt-5.6-terra";
+    private const string ModelSol = "gpt-5.6-sol";
+
+    /// <summary>Tous les crans portent un effort : ce sont des modèles à raisonnement, et
+    /// <c>reasoning_effort</c> y est accepté partout — le cran 1 n'a donc pas l'omission
+    /// forcée de Haiku (Annexe D 113), il a l'effort le plus bas.</summary>
+    private static readonly AiRung[] OpenAiScale =
+    {
+        new(1, ModelLuna,  "low",    "GPT-5.6 Luna · effort faible — corrections mécaniques", "Minimal"),
+        new(2, ModelLuna,  "medium", "GPT-5.6 Luna · effort moyen",  "Rapide"),
+        new(3, ModelTerra, "medium", "GPT-5.6 Terra · effort moyen", "Équilibré"),
+        new(4, ModelSol,   "medium", "GPT-5.6 Sol · effort moyen",   "Soigné"),
+        new(5, ModelSol,   "high",   "GPT-5.6 Sol · effort élevé",   "Maximal"),
+    };
+
+    private static AiRung[]? CompatScale(string? preset)
+        => string.Equals(preset, PresetOpenAi, StringComparison.Ordinal) ? OpenAiScale : null;
+
+    /// <summary>Ce préréglage a-t-il une échelle ? C'est ce que le prestataire compatible
+    /// déclare en capacité (<c>SupportsPowerScale</c>) — la molette n'interroge jamais un
+    /// identifiant (§7.18.1).</summary>
+    public static bool HasCompatScale(string? preset) => CompatScale(preset) is not null;
+
+    /// <summary>Le cran d'un préréglage à échelle, borné. Sans échelle : un cran NEUTRE
+    /// (niveau par défaut, modèle vide, libellé explicite) — jamais une exception, jamais
+    /// un modèle Claude servi par erreur à un autre fournisseur.</summary>
+    public static AiRung CompatRung(string? preset, int level)
+    {
+        var scale = CompatScale(preset);
+        if (scale is null) return new AiRung(DefaultLevel, "", null, "Pas d'échelle sur ce préréglage", "—");
+        return scale[Math.Clamp(level, MinLevel, MaxLevel) - 1];
+    }
+
+    /// <summary>Le cran le plus PROCHE de la paire compatible — même règle que
+    /// <see cref="LevelOf(string?, string?)"/> : une paire hors échelle rend un cran
+    /// affichable, à égalité le plus bas. Sans échelle, le cran par défaut.</summary>
+    public static int CompatLevelOf(string? preset, string? model, string? effort)
+    {
+        var scale = CompatScale(preset);
+        if (scale is null) return DefaultLevel;
+
+        var score = CompatScore(scale, model, effort);
+        var best = DefaultLevel;
+        var bestDistance = int.MaxValue;
+        for (var n = MinLevel; n <= MaxLevel; n++)
+        {
+            var d = Math.Abs(CompatScore(scale, scale[n - 1].Model, scale[n - 1].Effort) - score);
+            if (d < bestDistance) { bestDistance = d; best = n; }   // strict : l'égalité garde le plus bas
+        }
+        return best;
+    }
+
+    /// <summary>Position sur l'échelle : rang du modèle (ordre d'apparition — Luna 0,
+    /// Terra 1, Sol 2 ; inconnu ⇒ le milieu, comme un modèle inconnu chez Claude) fois
+    /// trois, plus le rang de l'effort.</summary>
+    private static int CompatScore(AiRung[] scale, string? model, string? effort)
+    {
+        var m = (model ?? string.Empty).Trim();
+        int rank = -1, distinct = 0;
+        string? precedent = null;
+        foreach (var r in scale)
+        {
+            if (string.Equals(r.Model, precedent, StringComparison.Ordinal)) continue;
+            if (string.Equals(r.Model, m, StringComparison.OrdinalIgnoreCase)) rank = distinct;
+            distinct++;
+            precedent = r.Model;
+        }
+        if (rank < 0) rank = distinct / 2;
+        return rank * 3 + SanitizeEffort(effort) switch { "low" => 0, "high" => 2, _ => 1 };
+    }
+
+    /// <summary>Écrit le cran dans la paire compatible — le modèle et l'effort, JAMAIS le
+    /// modèle rapide (la correction garde le sien, §7.15.3). Faux si le préréglage n'a pas
+    /// d'échelle ou si rien ne change.</summary>
+    public static bool CompatApply(CompatProviderSettings compat, int level)
+    {
+        var scale = CompatScale(compat.Preset);
+        if (scale is null) return false;
+        var r = scale[Math.Clamp(level, MinLevel, MaxLevel) - 1];
+        if (compat.Model == r.Model && compat.Effort == r.Effort) return false;
+        compat.Model = r.Model;
+        compat.Effort = r.Effort!;
+        return true;
+    }
+
+    /// <summary>L'effort RÉELLEMENT envoyé au prestataire compatible : celui du cran sur un
+    /// préréglage à échelle, <c>null</c> (champ omis) partout ailleurs — un
+    /// <c>reasoning_effort</c> fait répondre 400 à qui ne le connaît pas (§7.18.4).</summary>
+    public static string? CompatEffortFor(string? preset, string? effort)
+        => HasCompatScale(preset) ? SanitizeEffort(effort) : null;
+
+    // ─── Les surcharges « réglages » : QUELLE paire porte le cran ───────────────────
+    //
+    // Ce n'est pas « est-ce Anthropic ? » posé à un prestataire — ce que le §7.18.1
+    // proscrit — c'est une propriété du modèle de données : la paire Claude vit dans
+    // (ai.model, ai.effort), celle du compatible dans (ai.compat.model, ai.compat.effort),
+    // et ai.provider dit laquelle est en service. Le contrôleur de la molette et l'onglet
+    // IA ne connaissent que ces quatre fonctions.
+
+    private static bool UsesCompatPair(AiSettings ai)
+        => string.Equals(ai.Provider, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal);
+
+    /// <summary>Le prestataire en service a-t-il une échelle ? Claude toujours ; le
+    /// compatible selon son préréglage.</summary>
+    public static bool HasScaleFor(AiSettings ai)
+        => !UsesCompatPair(ai) || HasCompatScale(ai.Compat.Preset);
+
+    public static int CurrentLevel(AiSettings ai)
+        => UsesCompatPair(ai)
+            ? CompatLevelOf(ai.Compat.Preset, ai.Compat.Model, ai.Compat.Effort)
+            : LevelOf(ai.Model, ai.Effort);
+
+    public static AiRung RungFor(AiSettings ai, int level)
+        => UsesCompatPair(ai) ? CompatRung(ai.Compat.Preset, level) : Rung(level);
+
+    public static bool ApplyFor(AiSettings ai, int level)
+        => UsesCompatPair(ai) ? CompatApply(ai.Compat, level) : Apply(ai, level);
+
+    /// <summary>La paire RÉELLE en service, prête pour le journal : le modèle est MASQUÉ
+    /// s'il a la forme d'une clé (§7.18.5 — sur le compatible c'est une saisie libre), et
+    /// l'effort est celui qui part (ou <c>null</c> s'il est omis).</summary>
+    public static (string Model, string? Effort) PairFor(AiSettings ai)
+        => UsesCompatPair(ai)
+            ? (SettingsBounds.MaskModelForLog(ai.Compat.Model), CompatEffortFor(ai.Compat.Preset, ai.Compat.Effort))
+            : (ai.Model, EffortFor(ai.Model, ai.Effort));
 }
