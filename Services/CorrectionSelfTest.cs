@@ -97,13 +97,19 @@ public static class CorrectionSelfTest
 
     /// <summary>
     /// Déroule le corpus et écrit un rapport Markdown. Rend un code de sortie :
-    /// 0 = déroulé complet, 2 = configuration manquante (clé ou IA désactivée),
-    /// 1 = échec inattendu.
+    /// 0 = déroulé complet, 2 = configuration manquante (prestataire non pris en charge
+    /// (§7.18.8), clé absente ou IA désactivée), 1 = échec inattendu.
     /// </summary>
     public static int Run(AiRewriteService service, SettingsService settings,
                           CredentialStore credentials, string reportPath)
     {
         var ai = settings.Current.Ai;
+
+        // §7.18.8 — AVANT tout le reste, et avant toute lecture de clé : le corpus, les
+        // seuils et le modèle de ce harnais sont ceux de Claude. Sur un autre prestataire
+        // il n'y a rien à mesurer, donc rien à facturer.
+        if (!SelfTestGuard.IsSupported(settings.Current))
+            return Echec(reportPath, SelfTestGuard.MessageRefus);
 
         // On EXIGE ce qui relève d'un choix de l'utilisateur — la clé et « activer la
         // retouche IA » — et on ne force QUE l'interrupteur sous test. Forcer Ai.Enabled

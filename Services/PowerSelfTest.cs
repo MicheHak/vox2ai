@@ -57,12 +57,19 @@ public static class PowerSelfTest
 
     /// <summary>
     /// Déroule le corpus aux cinq crans et écrit un rapport Markdown. Rend un code de
-    /// sortie : 0 = déroulé complet, 2 = configuration manquante, 1 = échec inattendu.
+    /// sortie : 0 = déroulé complet, 2 = configuration manquante (prestataire non pris en
+    /// charge (§7.18.8), clé absente ou IA désactivée), 1 = échec inattendu.
     /// </summary>
     public static int Run(AiRewriteService service, SettingsService settings,
                           CredentialStore credentials, string reportPath)
     {
         var ai = settings.Current.Ai;
+
+        // §7.18.8 — AVANT tout le reste : les cinq crans sont des modèles Claude et des
+        // réglages d'effort Claude (§2.1.5). Sur un autre prestataire l'échelle n'existe
+        // pas, on s'arrête sans appeler personne.
+        if (!SelfTestGuard.IsSupported(settings.Current))
+            return Echec(reportPath, SelfTestGuard.MessageRefus);
 
         if (!credentials.HasKey())
             return Echec(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");

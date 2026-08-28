@@ -24,7 +24,7 @@ $dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
 Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 & $dotnet build VoxLocal.csproj -c Release --no-restore
 
-& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 269 tests
+& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 590 tests
 
 .\scripts\build.ps1                               # exe single-file + installeur Inno léger (§3.2)
 .\scripts\build-velopack.ps1 -Version X.Y.Z       # packaging auto-update (§12.5), publie EN DOSSIER
@@ -33,6 +33,8 @@ Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 #   --transcribe fichier.wav sortie.txt            (les WAV de test : modèle, dossier test_wavs\)
 #   --selftest-correction rapport.md               (lot 20, appels réseau réels)
 #   --selftest-puissance rapport.md                (lot 22, appels réseau réels)
+#   ^ les deux exigent le prestataire Anthropic : ailleurs, refus en une ligne et
+#     code 2 SANS réseau (SelfTestGuard.IsSupported, §7.18.8)
 
 # Journal du jour — états, métriques, RMS, gain AGC ; JAMAIS de texte transcrit
 Get-Content "$env:LOCALAPPDATA\VoxLocal\logs\voxlocal-$(Get-Date -Format 'yyyy-MM-dd').log"
@@ -97,13 +99,15 @@ Produit — la justification est au § cité, ne pas « simplifier » sans le li
 - `FocusProbe` : `ValuePattern` tranche, `TextPattern` seulement sur `Document`/`Text` (§7.9) — lire le journal avant toute retouche.
 - Glass : `Border.CornerRadius` proscrit → `SquircleBorder` ; couches fond → réfraction → givre ; verre **achromatique**, seule l'aura change (§7.10-§7.11) ; badge et bulles toujours **clairs** (§7.10.11) ; jamais animer un transform de `ControlTemplate` (Freezable figés).
 - Paramètres : tout passe par `SettingsWindow.Save()`, jamais `_settings.Save()` (§9.7).
-- Clé API : DPAPI dans `credentials.dat`, **jamais** `settings.json` ; déchiffrement raté = « pas de clé », pas une exception (§7.12.2).
+- **Prestataire d'IA enfichable (§7.18)** : `AiRewriteService` n'est plus qu'une **façade** — elle route sur `ai.provider` (`anthropic` par défaut et comportement de référence, `openai-compat` sinon) vers un `IAiProvider`. Trois fichiers : `Services/AiProvider.cs` (contrat + `AiProviderCapabilities`), `AnthropicApiProvider.cs`, `OpenAiCompatProvider.cs` ; prompts, schémas et fonctions pures restent sur la façade, partagés. On demande une **capacité** (`SupportsPowerScale`…), jamais « est-ce Anthropic ? ».
+- **Aucun identifiant de modèle tiers en dur** (§7.18.6) : le modèle et le « modèle rapide » du prestataire compatible sont des champs **saisis** — un identifiant inventé est une panne silencieuse. Seuls les identifiants Claude existants sont en dur. Idem : ni `response_format` ni `temperature` sur ce transport, budget `max_tokens`, lecture tolérante du premier objet `{…}` (§7.18.4).
+- Clé API : DPAPI, **jamais** `settings.json` ; **une clé par prestataire** — `anthropic` (et les appels sans identifiant) gardent `credentials.dat` et son entropie, les autres vont dans `credentials-{id}.dat` / `VoxLocal.{id}.ApiKey.v1`, sans aucune migration (§7.18.7) ; déchiffrement raté = « pas de clé », pas une exception (§7.12.2).
 - IA : le texte utilisateur est une **donnée délimitée**, jamais une consigne — seule l'INSTRUCTION a autorité ; une rédaction ne remplace jamais la sélection (§7.13, Annexe D 108) ; un prompt **dédié** par usage (retouche / question / correction).
 - `TranscriptionSession.IsInstruction` = l'inverse d'`addToHistory` — pas de « mode action » séparé (§7.11.3) ; la correction auto ne corrige jamais une instruction (§7.15).
 - Correction auto : **fail-open silencieux**, seule une clé refusée remonte, une fois par exécution (§7.15).
 - Badge pendant un appel réseau : `ShowActivity`/`FlashActivity`, jamais `Error` ni `Processing` (§7.13.5) ; un refus s'affiche sur le badge, pas en notification.
 - Actions (§7.14) : la barrière est le **refus nominal** `--disallowedTools` (l'allowlist pré-approuve, le reçu `init` est aveugle au MCP) ; tout refusé sauf `ToolSearch` ; `mcp__voxlocal__*` jamais (interblocage) ; `claude` via `cmd.exe`, prompt par **stdin** ; jamais `--strict-mcp-config`.
-- Puissance (§7.16) : le cran n'est **jamais persisté** (déduit de `ai.model` + `ai.effort`) ; cran 3 = comportement d'avant ; `SupportsEffort` avant tout appel — **Haiku 4.5 refuse `effort`** (Annexe D 113).
+- Puissance et molette : **Anthropic seulement** (`Capabilities.SupportsPowerScale`) — ailleurs la molette ne consomme rien et l'échelle est masquée dans les Paramètres (§7.18.1, §7.16.4). Sur Anthropic : le cran n'est **jamais persisté** (déduit de `ai.model` + `ai.effort`) ; cran 3 = comportement d'avant ; `SupportsEffort` avant tout appel — **Haiku 4.5 refuse `effort`** (Annexe D 113).
 - Journal : un refus d'ouverture est un **signal** → repli `…-pid{n}.log`, jamais `FileShare.ReadWrite` (§10.3).
 - Ce qui décide d'un envoi réseau ou d'un écrasement de texte est une **fonction pure testée** (`BuildInvocation`, `ShouldAutoCorrect`, `TryReadOutput`, `WheelNotch`…) — la suite de tests n'atteint jamais le réseau, le micro ni un processus externe.
 

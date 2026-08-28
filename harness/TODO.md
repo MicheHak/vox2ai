@@ -185,7 +185,7 @@
 
 ## Lot F — finition (PLAN-27 §2.1.8, §5.8)
 
-- [ ] **[F1]** `Services/CorrectionSelfTest.cs` et `Services/PowerSelfTest.cs` :
+- [x] **[F1]** `Services/CorrectionSelfTest.cs` et `Services/PowerSelfTest.cs` :
       garde pure `SelfTestGuard.IsSupported(Settings)` (vrai seulement si
       `Provider == "anthropic"`) ; sinon rapport d'une ligne « auto-test réservé
       au prestataire Anthropic » et code de sortie 2, sans aucun réseau.
