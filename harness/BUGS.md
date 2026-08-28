@@ -19,11 +19,19 @@
       clé », molette — pour la NON-RÉGRESSION ; puis sur un prestataire compatible
       réel (clé OpenAI, Mistral ou Groq, ou Ollama local sans clé) : les mêmes
       gestes. L'agent n'a pas le réseau : rien de cela n'est vérifié par la boucle.
+      **Fait le 28/08 (14 h 26 – 14 h 54) sur OpenAI**, clé seule collée, aucun autre
+      réglage : correction auto ×2 (`gpt-5.6-luna`, 1,9 s et 2,7 s, Ok, injectées) et
+      question Ctrl+& (`gpt-5.6-terra`, effort medium, 2,4 s, Ok). **Restent** : la
+      retouche de sélection, la molette Ctrl+Alt, « Tester la clé » sur OpenAI ; et
+      toute la non-régression Anthropic.
 - [ ] **Vérifier les cinq base URL de préréglage** (PLAN-27 §2.1.1) au premier usage
-      réel — elles sont écrites de mémoire, sans réseau.
-- [ ] Relecture des commits de la campagne (`git log --oneline`, identifiants
+      réel — elles sont écrites de mémoire, sans réseau. OpenAI vérifiée en réel le
+      28/08 ; Mistral, Groq, Ollama, « personnalisé » restent à voir.
+- [x] Relecture des commits de la campagne (`git log --oneline`, identifiants
       `[P2]`…), relecture ciblée des tours signalés SANS-TEST, relance de VoxLocal
-      (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`).
+      (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`). **Clôture du 28/08** :
+      15 commits (13 tâches + armement + révision Annexe D 164), 0 SANS-TEST,
+      0 sauvetage, 0 `essai2`, suite rejouée avant le merge dans `main`.
 - [ ] **Décisions produit reportées** (PLAN-27 §7 et §2.1) : échelle de puissance
       par prestataire (§5.5 du plan) ; `response_format` json_schema en option pour
       les prestataires qui le supportent ; bouton « Actualiser » interrogeant
