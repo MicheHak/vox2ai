@@ -12,9 +12,11 @@
 //
 // Rien ici n'atteint le réseau : ce sont des fonctions pures, exactement comme
 // `SupportsEffort`, `ShouldAutoCorrect` et `BuildInvocation`.
+using System.IO;
 using System.Text.Json;
 using VoxLocal.Models;
 using VoxLocal.Services;
+using VoxLocal.UI;
 using VoxLocal.UI.Glass;
 using Xunit;
 
@@ -424,5 +426,143 @@ public class AiPowerTests
         // Le pire cas d'un pilote qui s'emballe.
         var (enorme, _) = WheelNotch.Accumulate(int.MaxValue, int.MaxValue, reprise: false);
         Assert.Equal(5, AiPower.Step(3, enorme));
+    }
+
+    // ─── §7.18.8 (plan 27) : la molette et les libellés suivent le prestataire ───
+
+    /// <summary>
+    /// Les DEUX prestataires réels, rendus disponibles sans le moindre appel réseau :
+    /// Anthropic avec une clé chiffrée dans un dossier temporaire (jamais %APPDATA%, qui
+    /// contient la vraie clé de qui lance la suite), le compatible avec une base URL en
+    /// BOUCLE LOCALE, où la clé est facultative (§7.18.4.2).
+    ///
+    /// <para>Les rendre tous deux disponibles n'est pas un détail : sans cela, « la molette
+    /// ne s'applique pas au compatible » passerait pour la mauvaise raison — un prestataire
+    /// incomplet — et ne prouverait rien de la CAPACITÉ, qui est la seule chose testée
+    /// ici.</para>
+    /// </summary>
+    private static (SettingsService Reglages, IAiProvider Anthropic, IAiProvider Compat, string Dossier)
+        Prestataires()
+    {
+        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dossier);
+
+        var log = TestLog.Create();
+        var reglages = new SettingsService(log, dossier);
+        reglages.Current.Ai.Enabled = true;
+        reglages.Current.Ai.Compat.BaseUrl = "http://localhost:11434/v1";
+        reglages.Current.Ai.Compat.Model = "modele-local";   // §7.18.6 : jamais d'identifiant tiers en dur
+
+        var cles = new CredentialStore(log, dossier);
+        cles.Save("sk-ant-api03-EXEMPLE-pour-le-test-0123456789");
+
+        return (reglages,
+                new AnthropicApiProvider(log, reglages, cles),
+                new OpenAiCompatProvider(log, reglages, cles),
+                dossier);
+    }
+
+    private static void Nettoyer(string dossier)
+    {
+        try { Directory.Delete(dossier, recursive: true); } catch { /* best-effort */ }
+    }
+
+    /// <summary>
+    /// §7.18.8, §2.1.5 du plan — le hook global est le SEUL endroit du projet qui avale une
+    /// entrée : il ne doit consommer Ctrl+Alt+molette que là où les cinq crans commandent
+    /// réellement quelque chose. Chez le prestataire compatible, le modèle est un champ
+    /// saisi et il n'y a pas d'effort à déplacer : la molette repart intacte vers
+    /// l'application dessous, sinon elle serait confisquée pour rien.
+    /// </summary>
+    [Fact]
+    public void La_molette_ne_s_applique_qu_au_prestataire_qui_porte_l_echelle()
+    {
+        var (reglages, anthropic, compat, dossier) = Prestataires();
+        try
+        {
+            // Les deux sont DISPONIBLES : ce qui suit ne peut donc parler que de capacité.
+            Assert.True(anthropic.IsAvailable);
+            Assert.True(compat.IsAvailable);
+
+            Assert.True(AiPowerController.WheelApplies(reglages.Current, anthropic));
+            Assert.False(AiPowerController.WheelApplies(reglages.Current, compat));
+            // Aucun prestataire (service pas encore construit) : on ne confisque rien.
+            Assert.False(AiPowerController.WheelApplies(reglages.Current, null));
+
+            // §7.16.4 : le réglage global reste le premier terme — le couper suffit.
+            reglages.Current.Ai.PowerWheelGlobal = false;
+            Assert.False(AiPowerController.WheelApplies(reglages.Current, anthropic));
+        }
+        finally { Nettoyer(dossier); }
+    }
+
+    /// <summary>§7.12.1 — un prestataire indisponible n'a pas de puissance à régler, quelle
+    /// que soit sa capacité : c'est la règle d'avant le plan 27, elle ne bouge pas.</summary>
+    [Fact]
+    public void La_molette_ne_s_applique_pas_sans_prestataire_disponible()
+    {
+        var (reglages, _, _, dossier) = Prestataires();
+        try
+        {
+            var log = TestLog.Create();
+            var eteint = new SettingsService(log, dossier);
+            eteint.Current.Ai.Enabled = false;          // retouche IA non activée
+            var anthropic = new AnthropicApiProvider(log, eteint, new CredentialStore(log, dossier));
+
+            Assert.False(anthropic.IsAvailable);
+            Assert.False(AiPowerController.WheelApplies(reglages.Current, anthropic));
+        }
+        finally { Nettoyer(dossier); }
+    }
+
+    /// <summary>
+    /// §7.18.8 — un consentement qui annonce le mauvais destinataire n'est pas un
+    /// consentement. Les deux dialogues (§7.12.4, §7.15.4) et la légende de la carte
+    /// nomment le prestataire CHOISI, par son nom d'affichage et jamais par son
+    /// identifiant.
+    /// </summary>
+    [Fact]
+    public void Les_libelles_de_consentement_nomment_le_prestataire_choisi()
+    {
+        const string claude = AnthropicApiProvider.ProviderDisplayName;
+        const string autre = OpenAiCompatProvider.ProviderDisplayName;
+
+        foreach (var texte in new[]
+                 {
+                     SettingsWindow.TexteConsentementRetouche(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.TexteConsentementCorrection(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.LegendeRetouche(AnthropicApiProvider.ProviderId),
+                 })
+        {
+            Assert.Contains(claude, texte, StringComparison.Ordinal);
+            Assert.DoesNotContain(autre, texte, StringComparison.Ordinal);
+        }
+
+        foreach (var texte in new[]
+                 {
+                     SettingsWindow.TexteConsentementRetouche(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.TexteConsentementCorrection(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.LegendeRetouche(OpenAiCompatProvider.ProviderId),
+                 })
+        {
+            Assert.Contains(autre, texte, StringComparison.Ordinal);
+            // Le point qui compte : plus une trace du destinataire d'origine.
+            Assert.DoesNotContain("Anthropic", texte, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>§7.18.2 — même repli que partout : un identifiant absent, vide ou inconnu
+    /// est une installation Anthropic. Un libellé ne doit jamais rester sans destinataire
+    /// nommé.</summary>
+    [Fact]
+    public void Un_prestataire_inconnu_nomme_le_prestataire_de_reference()
+    {
+        foreach (var id in new string?[] { null, "", "  ", "ANTHROPIC", "inconnu" })
+        {
+            Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
+                SettingsWindow.TexteConsentementRetouche(id), StringComparison.Ordinal);
+            Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
+                SettingsWindow.TexteConsentementCorrection(id), StringComparison.Ordinal);
+        }
     }
 }

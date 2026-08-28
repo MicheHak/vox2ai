@@ -173,7 +173,7 @@
       choisir « Compatible OpenAI » + préréglage `groq` + un modèle, sauver ⇒
       `Provider == "openai-compat"` et `BaseUrl` = celle de la table ; revenir
       sur Claude et sauver ⇒ `anthropic`.
-- [ ] **[U2]** Libellés et consentements : les dialogues §7.12 et §7.15 nomment le
+- [x] **[U2]** Libellés et consentements : les dialogues §7.12 et §7.15 nomment le
       prestataire choisi par son `DisplayName` (fonction pure rendant le texte,
       testée) ; `Services/AiPowerController.cs` : la molette ne consomme
       l'événement que si le prestataire courant expose

@@ -66,6 +66,48 @@ public partial class SettingsWindow
         + "fichier distinct de celle d'Anthropic — changer de prestataire n'efface ni ne dévoile "
         + "l'autre.";
 
+    // ─── §7.18.8 : les libellés qui NOMMENT le destinataire ──────────────────
+    //
+    // Trois textes disent où part le texte de l'utilisateur : la légende de la carte
+    // « retouche » et les deux dialogues de consentement (§7.12.4, §7.15.4). Ils nommaient
+    // Anthropic en dur — sur un autre prestataire, ils annonçaient donc le mauvais
+    // destinataire, ce qui vide un consentement de sa substance.
+    //
+    // Ce sont des fonctions PURES, testées, et pas des chaînes construites à la volée dans
+    // le gestionnaire d'événement : un consentement est une promesse, et une promesse se
+    // vérifie sans ouvrir de fenêtre (même doctrine que `BuildInvocation`, Annexe D 92-93).
+    // Elles prennent l'IDENTIFIANT et non le nom, pour que l'appelant n'ait jamais à
+    // résoudre le repli « tout ce qui n'est pas connu est Anthropic » lui-même (§7.18.2).
+
+    /// <summary>§7.12 — la légende de la carte « retouche », qui dit ce qui sort et quand.</summary>
+    internal static string LegendeRetouche(string? providerId) =>
+        "La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la "
+        + "seule exception : quand vous demandez une retouche depuis une bulle de note, le texte "
+        + "de la bulle et l'instruction que vous dictez sont envoyés à "
+        + AiRewriteService.DisplayNameOf(providerId) + " pour être traités. Rien d'autre ne sort "
+        + "jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.";
+
+    /// <summary>§7.12.4 — le consentement du tout premier envoi : ce qui sort, vers qui,
+    /// et qu'il faut cliquer à chaque fois.</summary>
+    internal static string TexteConsentementRetouche(string? providerId) =>
+        "Activer la retouche IA ?\n\n"
+        + "Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle "
+        + "(ou lancerez une retouche de la sélection), le texte concerné et l'instruction "
+        + "que vous dictez seront envoyés à " + AiRewriteService.DisplayNameOf(providerId)
+        + " pour être retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.\n\n"
+        + "La transcription elle-même reste entièrement sur cette machine : c'est le texte "
+        + "déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.";
+
+    /// <summary>§7.15.4 — le consentement de l'envoi AUTOMATIQUE, distinct du précédent :
+    /// il porte sur une promesse différente, il se demande donc à part.</summary>
+    internal static string TexteConsentementCorrection(string? providerId) =>
+        "Activer la correction automatique ?\n\n"
+        + "Tant que ce réglage est activé, CHAQUE dictée sera envoyée à "
+        + AiRewriteService.DisplayNameOf(providerId) + " pour être corrigée, sans autre "
+        + "confirmation et sans que vous ayez rien à cliquer.\n\n"
+        + "La transcription elle-même reste entièrement sur cette machine : c'est le texte "
+        + "déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.";
+
     /// <summary>
     /// §7.18.4, §9.8 — le prestataire commande l'onglet : le panneau « compatible »
     /// n'apparaît que pour lui, l'échelle de puissance disparaît pour lui (§2.1.5 du plan :
@@ -82,6 +124,8 @@ public partial class SettingsWindow
         AiPowerSection.Visibility = compat ? Visibility.Collapsed : Visibility.Visible;
 
         AiRewriteTitle.Text = compat ? "Retouche d'une note par l'IA" : "Retouche d'une note par Claude";
+        // §7.18.8 : la légende nomme le destinataire réel, pas celui d'origine.
+        AiRewriteCaption.Text = LegendeRetouche(AiProviderId);
         AiKeyTitle.Text = compat ? "Clé API du prestataire" : "Clé API Anthropic";
         AiKeyCaption.Text = compat ? LegendeCleCompat : LegendeCleAnthropic;
         AiKeyPlaceholder.Text = compat ? "clé du fournisseur (facultative en local)" : "sk-ant-…";
@@ -247,13 +291,7 @@ public partial class SettingsWindow
         if (enabled && !_settings.Current.Ai.ConsentGiven)
         {
             bool accepte = MessageBox.Show(
-                "Activer la retouche IA ?\n\n" +
-                "Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle " +
-                "(ou lancerez une retouche de la sélection), le texte concerné et " +
-                "l'instruction que vous dictez seront envoyés à Anthropic pour être " +
-                "retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.\n\n" +
-                "La transcription elle-même reste entièrement sur cette machine : c'est le " +
-                "texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.",
+                TexteConsentementRetouche(AiProviderId),
                 "VoxLocal — retouche IA",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
@@ -462,13 +500,7 @@ public partial class SettingsWindow
         if (enabled && !_settings.Current.Ai.AutoCorrectConsentGiven)
         {
             bool accepte = MessageBox.Show(
-                "Activer la correction automatique ?\n\n" +
-                "Tant que ce réglage est activé, CHAQUE dictée sera envoyée à Anthropic " +
-                "pour être corrigée, sans autre confirmation et sans que vous ayez rien " +
-                "à cliquer.\n\n" +
-                "La transcription elle-même reste entièrement sur cette machine : c'est " +
-                "le texte déjà transcrit qui est relu. Les appels sont facturés sur votre " +
-                "clé API.",
+                TexteConsentementCorrection(AiProviderId),
                 "VoxLocal — correction automatique",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 

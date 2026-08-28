@@ -608,7 +608,7 @@
                             <StackPanel>
                                 <TextBlock x:Name="AiRewriteTitle" Text="Retouche d'une note par Claude"
                                            Style="{StaticResource Glass.SectionTitle}" />
-                                <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
+                                <TextBlock x:Name="AiRewriteCaption" Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
                                            Text="La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle." />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="AiEnabledBox" Style="{StaticResource Glass.Switch}"

@@ -277,10 +277,11 @@ public partial class App : Application
         // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
         // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
         // dictée. Il ne consomme l'événement que si le réglage est actif ET la retouche IA
-        // réellement utilisable — sinon la molette repart intacte vers l'application
-        // dessous, et rien n'est confisqué à personne (§7.12.1).
+        // réellement utilisable chez un prestataire qui PORTE l'échelle de puissance
+        // (§7.18.8) — sinon la molette repart intacte vers l'application dessous, et rien
+        // n'est confisqué à personne (§7.12.1). La décision est une fonction PURE, testée.
         _wheelHook = new WheelHook(_log, _hotkeys.Handle,
-            () => _settings!.Current.Ai.PowerWheelGlobal && _aiPower?.IsAvailable == true);
+            () => AiPowerController.WheelApplies(_settings!.Current, _aiRewrite?.CurrentProvider));
         _hotkeys.WheelNotched += OnGlobalWheelNotch;
         _wheelHook.Install();
 

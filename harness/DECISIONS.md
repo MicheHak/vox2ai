@@ -89,3 +89,15 @@ l'Annexe D 81 interdit. Grisé et non masqué : contrairement à l'échelle de p
 il redevient utile dès le retour sur Claude, et la légende dit quel modèle sert.
 **Écarté** : le masquer (l'utilisateur croirait le réglage disparu) ; le laisser
 actif (réglage mort).
+
+## [U2] `AiPowerController.IsAvailable` exige aussi la CAPACITÉ du prestataire
+**Choix** : le prédicat de disponibilité du contrôleur devient
+`prestataire.IsAvailable && Capabilities.SupportsPowerScale`. La molette a trois
+surfaces (hook global, badge, bulle de note) et les deux dernières ne consultent
+que ce prédicat : le corriger là le corrige partout, d'une seule écriture, sans
+qu'aucune surface n'ait à savoir quel prestataire répond (§7.18.1). Le hook
+global, lui, passe par la fonction pure `WheelApplies`, qui ajoute le réglage
+`PowerWheelGlobal` — terme propre à lui seul, que le badge et la bulle ne doivent
+surtout pas hériter (ils sont le REPLI de qui a coupé le geste global).
+**Écarté** : ne toucher que le hook — le badge et la bulle auraient continué de
+déplacer des crans Claude sur le prestataire compatible, silencieusement.

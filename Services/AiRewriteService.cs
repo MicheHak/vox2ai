@@ -292,6 +292,14 @@ public sealed class AiRewriteService
             ? p
             : _providers[AnthropicApiProvider.ProviderId];
 
+    /// <summary>§7.18.1 — le prestataire COURANT, pour les décisions qui dépendent d'une
+    /// CAPACITÉ et non d'une réponse : l'échelle de puissance et la molette du §7.16, qui
+    /// n'ont de sens que là où il existe un catalogue de modèles et un réglage d'effort
+    /// (§2.1.5 du plan). Jamais null — <c>anthropic</c> est toujours au registre. Ce
+    /// n'est PAS une porte pour demander « est-ce Anthropic ? » : on interroge
+    /// <see cref="IAiProvider.Capabilities"/>, jamais <see cref="IAiProvider.Id"/>.</summary>
+    public IAiProvider CurrentProvider => Prestataire;
+
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1). Chaque
     /// prestataire répond pour lui-même : « disponible » ne veut pas partout dire « une clé
     /// existe » (§2.1.1 — Ollama local n'en a pas). Chez <c>anthropic</c>, c'est bien

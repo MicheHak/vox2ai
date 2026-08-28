@@ -48,8 +48,30 @@ public sealed class AiPowerController
 
     /// <summary>§7.12.1 — sans clé ni consentement, la puissance n'a aucun sens et le geste
     /// doit rester MUET : une fonctionnalité en ligne ne s'annonce pas d'elle-même sur une
-    /// installation qui n'a rien demandé.</summary>
-    public bool IsAvailable => _ai.IsAvailable;
+    /// installation qui n'a rien demandé.
+    ///
+    /// <para>§7.18.8 (plan 27, §2.1.5) — « aucun sens » vaut aussi chez un prestataire qui
+    /// n'a PAS d'échelle de puissance : sur le compatible OpenAI le modèle est un champ
+    /// saisi et il n'existe aucun réglage d'effort à déplacer, donc les cinq crans ne
+    /// commanderaient rien. La question se pose en CAPACITÉ, jamais en identifiant
+    /// (§7.18.1). C'est ce même prédicat qui rend muettes les trois surfaces du geste —
+    /// badge, bulle et Paramètres — d'une seule écriture.</para></summary>
+    public bool IsAvailable
+        => _ai.CurrentProvider is { IsAvailable: true, Capabilities.SupportsPowerScale: true };
+
+    /// <summary>
+    /// §7.16.4 + §7.18.8 — le hook global consomme-t-il ce cran de Ctrl+Alt+molette ?
+    /// Fonction PURE, et il le faut : c'est le SEUL endroit du projet qui avale une entrée,
+    /// et un « oui » de trop confisque la molette à toutes les applications du bureau.
+    ///
+    /// <para>Deux termes, et rien d'autre : le réglage global (§7.16.4, défaut vrai) et le
+    /// prestataire courant, qui doit être utilisable ET porter l'échelle de puissance.
+    /// Aucun prestataire — service pas encore construit — vaut « non », comme avant :
+    /// l'événement repart intact vers l'application dessous (§7.12.1).</para>
+    /// </summary>
+    public static bool WheelApplies(Settings settings, IAiProvider? prestataire)
+        => settings.Ai.PowerWheelGlobal
+           && prestataire is { IsAvailable: true, Capabilities.SupportsPowerScale: true };
 
     /// <summary>Le cran courant, DÉDUIT de la paire (modèle, effort) — jamais stocké
     /// (Annexe D 120).</summary>
