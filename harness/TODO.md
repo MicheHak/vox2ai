@@ -20,7 +20,7 @@
 
 ## Lot S — la spec d'abord (PLAN-27 §2.1, règle n° 1 du dépôt)
 
-- [ ] **[S1]** `docs/SPEC.md` : créer la section « Prestataire d'IA enfichable »
+- [x] **[S1]** `docs/SPEC.md` : créer la section « Prestataire d'IA enfichable »
       au prochain numéro libre de §7 (vérifier DANS la table des matières ET le
       corps du texte ; noter le numéro retenu dans `PROGRESS.md`, les tâches
       suivantes le citeront). Contenu : le contrat `IAiProvider`

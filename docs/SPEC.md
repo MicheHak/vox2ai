@@ -344,6 +344,9 @@ VoxLocal/
 │   ├── SettingsService.cs       // persistance JSON atomique
 │   ├── HistoryService.cs
 │   ├── FavoritesService.cs      // favorites.json + classement/recherche PURS (§7.17.2)
+│   ├── AiProvider.cs            // contrat IAiProvider + capacités (§7.18.1)
+│   ├── AnthropicApiProvider.cs  // prestataire de référence, SDK Anthropic (§7.18.3)
+│   ├── OpenAiCompatProvider.cs  // chat/completions, HttpClient nu (§7.18.4)
 │   ├── ModelDownloader.cs       // secours uniquement
 │   └── Logger.cs
 ├── UI/
@@ -404,6 +407,17 @@ VoxLocal/
 > et `SetWindowActivatable` — bien que déplacée vers `.Edit.cs`, la région §7.9.3
 > qu'elle habite — **reste `private`** (l'interdit vise la visibilité, pas
 > l'emplacement). Journal : Annexe D 151.
+
+> **Correction (plan 27, 28/08/2026) — trois fichiers pour le prestataire d'IA
+> enfichable.** Les trois chemins de texte de l'IA (§7.12, §7.13, §7.15) passaient tous
+> par `Services/AiRewriteService.cs`, seul et directement câblé sur le SDK Anthropic. Le
+> transport se sépare du reste en trois fichiers frères : `Services/AiProvider.cs` (le
+> contrat `IAiProvider` et sa table de capacités `AiProviderCapabilities`),
+> `Services/AnthropicApiProvider.cs` (l'existant **déplacé, pas réécrit** — prestataire
+> de référence et défaut) et `Services/OpenAiCompatProvider.cs` (`chat/completions` en
+> `HttpClient` nu, aucune dépendance NuGet nouvelle). `AiRewriteService` reste la
+> **façade** — signatures publiques inchangées — et garde les prompts, les schémas et les
+> fonctions pures, communs à tous les prestataires. Détail : §7.18. Annexe D 162.
 
 ### 4.2 Flux de données
 
@@ -4032,6 +4046,198 @@ exécutions, et le chargement réel du XAML du plateau.
 
 ---
 
+### 7.18 Prestataire d'IA enfichable (plan 27)
+
+> **Correction (plan 27, 28/08/2026).** Les trois chemins de texte de l'IA — retouche
+> d'une bulle (§7.12), retouche et question sur la sélection (§7.13), correction
+> automatique des dictées (§7.15) — étaient câblés en dur sur **un seul** prestataire :
+> le SDK `Anthropic` et ses exceptions typées, sa sortie structurée `output_config`, son
+> vocabulaire d'effort, son catalogue de trois modèles Claude et sa clé unique. Rien dans
+> le produit n'exige cette exclusivité. Ce qui a de la valeur — les trois prompts
+> systèmes, la délimitation du texte utilisateur par nonce (§7.12.2), les gardes de
+> lecture (`TryReadOutput`, `IsPlausibleCorrection`), la garde de déclenchement
+> (`ShouldAutoCorrect`) et l'enum `AiRewriteStatus` que le badge, les bulles et le
+> fail-open du §7.15 consomment — est **portable tel quel** ; seul le transport est
+> propre au fournisseur. Un utilisateur qui a déjà une clé OpenAI, Mistral, Groq ou
+> OpenRouter, ou qui fait tourner un modèle en local avec Ollama, devait ouvrir un compte
+> Anthropic pour trois fonctionnalités dont l'API n'est qu'un tuyau — et Ollama en local
+> est exactement le positionnement de VoxLocal. La présente section pose le point
+> d'enfichage. **Anthropic reste le défaut et le comportement de référence** : un
+> `settings.json` d'avant ce plan se charge en prestataire `anthropic` et produit
+> exactement les mêmes requêtes qu'avant, sans assistant de migration, sans renommage de
+> fichier et sans re-consentement. Annexe D 162.
+
+#### 7.18.1 Le contrat — ce que le reste de l'application voit
+
+`IAiProvider` (`Services/AiProvider.cs`) porte ce dont les trois usages ont besoin, et
+rien d'autre :
+
+| Membre | Rôle |
+|---|---|
+| `RewriteAsync(text, instruction, ct)` | retouche d'un texte selon une instruction (§7.12, §7.13) |
+| `AskAsync(question, ct)` | question sans texte d'entrée (§7.13) |
+| `CorrectAsync(text, ct)` | relecture mécanique d'une dictée (§7.15) |
+| `TestKeyAsync(apiKey, model, ct)` | « Tester la clé » des Paramètres (§9.8) — n'utilise pas la clé enregistrée |
+| `IsAvailable` | le prestataire est-il utilisable **maintenant** (activé et configuré) |
+| `Capabilities` | ce qu'il sait faire — `AiProviderCapabilities` |
+
+**Le type de retour ne change pas** : `AiRewriteResult` (statut, texte, message français
+prêt à afficher, `AiOutputKind`), avec l'enum `AiRewriteStatus` inchangé — `Ok`, `NoKey`,
+`Disabled`, `Refused`, `RateLimited`, `Offline`, `TimedOut`, `Cancelled`, `Failed`. C'est
+l'invariant de la section : **aucun consommateur n'apprend jamais quel prestataire a
+répondu**. Le badge (§7.13.5), les toasts des bulles (§7.9.7) et le fail-open silencieux
+du §7.15 continuent de ne connaître que ces neuf issues.
+
+`AiProviderCapabilities` remplace les tests par identifiant de prestataire : le code
+appelant demande une **capacité**, jamais « est-ce Anthropic ? ». Elle déclare au moins
+le nom d'affichage (celui qui apparaît dans les consentements, §7.18.8), la prise en
+charge de l'effort de raisonnement (§7.16), l'existence d'une sortie structurée
+**garantie** par l'API, celle d'un catalogue de modèles fixe, et le caractère obligatoire
+ou non de la clé.
+
+#### 7.18.2 La façade — `AiRewriteService` ne change pas de signature
+
+`AiRewriteService` reste le point d'entrée unique et garde ses signatures publiques :
+ses porteurs (bulles, retouche de sélection, session de transcription, Paramètres) ne
+sont pas touchés. Elle **route** vers le prestataire et garde ce qui est commun :
+
+- les trois prompts systèmes, les schémas de sortie et `NewNonce()` ;
+- les fonctions pures `BuildRewriteMessage`, `BuildCorrectorMessage`,
+  `CollectVocabularyTerms`, `TryReadOutput`, `IsPlausibleCorrection`,
+  `ShouldAutoCorrect` — une seule implémentation, une seule suite de tests, quel que
+  soit le prestataire (doctrine « ce qui décide d'un envoi réseau est une fonction pure
+  testée », Annexe D 92-93).
+
+Un prestataire ne porte donc que trois choses : le transport, le mapping des erreurs
+(§7.18.5) et l'extraction du texte de la réponse.
+
+**Le routage** se fait sur `AiSettings.Provider`, chaîne bornée par `Sanitize` à
+`anthropic` | `openai-compat`, **défaut `anthropic`**. Absente, vide, inconnue ou d'une
+casse inattendue ⇒ `anthropic`. C'est la règle de non-régression écrite une fois : un
+`settings.json` qui ignore ce champ est une installation Anthropic.
+
+#### 7.18.3 `anthropic` — le prestataire de référence
+
+`AnthropicApiProvider` est l'existant **déplacé, pas réécrit** : SDK `Anthropic`,
+`output_config.format` + schéma JSON, `Classify()` sur les exceptions typées, thinking
+adaptatif et `SupportsEffort` (Haiku 4.5 refuse `effort` — Annexe D 113), catalogue des
+trois modèles Claude, clé lue dans `credentials.dat`. `IsAvailable` reste « IA activée
+ET clé présente ». Capacités : effort **oui**, sortie structurée garantie **oui**,
+catalogue fixe **oui**, clé **obligatoire**.
+
+**L'échelle de puissance et la molette (§7.16) restent propres à ce prestataire** dans ce
+plan : sur `openai-compat` le geste est inactif — le hook global ne consomme pas
+l'événement, il repart intact vers l'application dessous — et le modèle employé est celui
+que l'utilisateur a saisi. Une échelle générique par prestataire est reportée.
+
+#### 7.18.4 `openai-compat` — un transport, beaucoup de fournisseurs
+
+`OpenAiCompatProvider` poste sur `{baseUrl}/chat/completions` en `HttpClient` nu :
+**aucune dépendance NuGet nouvelle**. Un seul transport couvre OpenAI, Mistral, Groq,
+OpenRouter — et Ollama en local.
+
+1. **Préréglages de base URL, et rien d'autre.** OpenAI `https://api.openai.com/v1`,
+   Mistral `https://api.mistral.ai/v1`, Groq `https://api.groq.com/openai/v1`,
+   OpenRouter `https://openrouter.ai/api/v1`, Ollama local `http://localhost:11434/v1`,
+   plus « Personnalisé ». Choisir un préréglage remplit **l'URL seule** : ni modèle, ni
+   clé, ni réglage caché.
+2. **La clé est facultative** — Ollama n'en a pas. L'en-tête `Authorization: Bearer …`
+   n'est ajouté **que** si une clé existe. D'où la disponibilité : `IsAvailable` = IA
+   activée **ET** modèle non vide **ET** (clé présente **OU** base URL en boucle locale).
+3. **Jamais de `response_format`.** Son support est inégal et certains fournisseurs
+   répondent 400. La consigne JSON passe dans le **prompt système** ; la lecture extrait
+   le premier objet `{…}` équilibré (le motif éprouvé d'`ActionService.TryReadJson`) puis
+   passe par `TryReadOutput`. Les gardes existantes restent le dernier filet : elles ont
+   été écrites pour ne pas croire le schéma **même quand il est garanti** (§7.13.4) —
+   `kind` vaut « retouche » par défaut, une correction invraisemblable est refusée.
+4. **Budget : `max_tokens`**, le nom le plus largement accepté ; jamais
+   `max_completion_tokens`. **Pas de `temperature`** : un défaut de fournisseur bien
+   réglé vaut mieux qu'une valeur choisie à l'aveugle pour cinq API différentes.
+5. `finish_reason = "length"` ⇒ réponse **tronquée** ⇒ échec : un JSON coupé n'est pas
+   une retouche, et le rendre à l'utilisateur serait pire que ne rien rendre.
+
+Capacités : effort **non**, sortie structurée garantie **non**, catalogue fixe **non**,
+clé **facultative**.
+
+#### 7.18.5 Les erreurs — un mapping PUR, le même enum à l'arrivée
+
+| Ce qui arrive | `AiRewriteStatus` |
+|---|---|
+| 401, 403 | `NoKey` — clé absente, invalide ou refusée |
+| 429 | `RateLimited` |
+| 404 | `Failed` — modèle inconnu du fournisseur, ou base URL erronée |
+| 5xx | `Failed` |
+| Échec réseau (DNS, connexion refusée, TLS) | `Offline` |
+| Délai dépassé | `TimedOut` |
+| Jeton d'annulation déclenché | `Cancelled` |
+| `finish_reason = "length"` | `Failed` |
+
+Le mapping est une **fonction pure testée**, comme `Classify()` l'est pour Anthropic : la
+suite de tests n'atteint jamais le réseau (faux `HttpMessageHandler`). Les messages sont
+en français et sans jargon HTTP (§13) ; **jamais le corps de la réponse, jamais la clé,
+jamais une URL portant une clé** — ni à l'écran, ni au journal (§10.3, §13).
+
+#### 7.18.6 Aucun identifiant de modèle tiers en dur
+
+Les seuls identifiants de modèle écrits dans le binaire restent ceux de Claude
+(§7.16.2). Pour `openai-compat`, le **modèle** et le **modèle rapide** de la correction
+automatique (§7.15.3) sont des **champs texte saisis par l'utilisateur** : aucune liste
+déroulante, aucun défaut inventé. Deux raisons, l'une de justesse et l'autre de
+vieillissement : un identifiant qu'on ne peut pas vérifier est une panne silencieuse
+(404 à la première retouche), et un catalogue figé dans le binaire est faux dès la
+prochaine publication du fournisseur — or ils publient plus souvent que VoxLocal.
+
+Corollaire : `openai-compat` **sans modèle saisi n'est pas disponible**. Les Paramètres
+le disent, et aucun appel n'est tenté.
+
+Un bouton « Actualiser » qui interrogerait `GET {baseUrl}/models` à l'exécution reste
+possible plus tard : c'est une commodité, pas une condition.
+
+#### 7.18.7 Les clés — un fichier par prestataire
+
+Voir §10.4. `anthropic` — et tout appel qui ne nomme aucun prestataire — continue de lire
+et d'écrire `credentials.dat` avec l'entropie `VoxLocal.ClaudeApiKey.v1` **inchangée**.
+Les autres identifiants (`[a-z0-9-]{1,32}`) vont dans `credentials-{id}.dat`, entropie
+`VoxLocal.{id}.ApiKey.v1`. **Aucune migration, aucun renommage** : un retour à une
+version antérieure doit retrouver sa clé exactement là où il l'a laissée.
+
+#### 7.18.8 Consentements, auto-tests
+
+- Les consentements des §7.12.4 et §7.15.4 nomment le prestataire choisi par son **nom
+  d'affichage** (`Capabilities`) : ce qui sort, vers qui, et ce que ça change. En
+  revanche **aucun re-consentement n'est demandé au parc existant** — prestataire
+  implicite `anthropic`, mêmes destinataires qu'avant. La promesse du §1.1 ne change
+  pas : ce sont toujours **trois** fonctionnalités réseau, toujours du texte **déjà
+  transcrit**, jamais l'audio ; seul le choix du destinataire s'élargit.
+- Les auto-tests facturés `--selftest-correction` (§7.15.7) et `--selftest-puissance`
+  (§7.16.10) restent **Anthropic**. Sur un autre prestataire ils s'arrêtent avec un
+  message d'une ligne et un code de sortie non nul, **sans aucun appel réseau** : ils
+  mesurent des crans et des modèles Claude, leurs seuils n'ont aucun sens ailleurs.
+
+#### 7.18.9 Ce qui ne change pas
+
+1. **Les actions dictées (§7.14) et le serveur MCP `ask_user` (lot 14) sont intouchés.**
+   Autre transport (CLI `claude -p`, tube nommé), autre besoin : la valeur des actions
+   EST le compte et les connecteurs de l'utilisateur. Elles ne se portent pas sur une API
+   à périmètre égal.
+2. **La discipline de prompt** (§7.13, Annexe D 108) : le texte utilisateur est une
+   donnée délimitée, jamais une consigne ; un prompt dédié par usage ; une rédaction ne
+   remplace jamais la sélection. Le prestataire change, la règle non.
+3. Le fail-open **silencieux** de la correction automatique (§7.15), sa garde
+   `ShouldAutoCorrect` et son délai borné 5-30 s.
+4. Le badge pendant un appel réseau : `ShowActivity`/`FlashActivity`, jamais `Error` ni
+   `Processing` (§7.13.5).
+
+#### 7.18.10 Hors périmètre
+
+- L'échelle de puissance générique, un jeu de cinq crans par prestataire (§7.16) —
+  reportée ; la molette reste Anthropic.
+- Le streaming des réponses.
+- Un service VoxLocal qui porterait la clé à la place de l'utilisateur.
+- Le bouton « Actualiser » du catalogue de modèles (§7.18.6).
+
+---
+
 ## 8. Injection du texte
 
 ### 8.1 Méthode : presse-papiers + Ctrl+V
@@ -4522,6 +4728,25 @@ attaquant qui a déjà la session.
 **Un déchiffrement qui échoue équivaut à « pas de clé »** : profil Windows différent,
 fichier restauré d'une autre machine, corruption. L'application repart proprement et
 l'onglet IA invite à ressaisir la clé, plutôt que de jeter une exception au démarrage.
+
+> **Correction (plan 27, 28/08/2026) — une clé par prestataire, sans migration.** Le
+> magasin était mono-clé : un fichier, une entropie, un fournisseur. Le §7.18 en ouvre
+> plusieurs. `CredentialStore` prend désormais un **identifiant de prestataire** :
+>
+> - `anthropic` — et tout appel qui n'en nomme aucun — continue de lire et d'écrire
+>   `credentials.dat`, entropie `VoxLocal.ClaudeApiKey.v1` : rien ne bouge pour le parc
+>   existant, et c'est la condition de la non-régression du §7.18 ;
+> - tout autre identifiant, borné à `[a-z0-9-]{1,32}`, va dans `credentials-{id}.dat`,
+>   entropie `VoxLocal.{id}.ApiKey.v1`. L'entropie est versée par prestataire pour la
+>   même raison qu'elle l'est par application : un blob ne se déchiffre pas par erreur
+>   dans le mauvais contexte.
+>
+> **Aucune migration, aucun renommage de fichier.** Un retour à une version antérieure de
+> VoxLocal doit retrouver sa clé Anthropic exactement là où il l'a laissée ; déplacer
+> `credentials.dat` la lui prendrait sans qu'il puisse le savoir. Tout le reste du §10.4
+> vaut inchangé pour chaque fichier : DPAPI `CurrentUser`, écriture atomique, un
+> déchiffrement raté équivaut à « pas de clé », jamais de clé dans `settings.json` ni au
+> journal (§13). Annexe D 162.
 
 ### 10.5 Aucun secret tiers côté VoxLocal (lot 19)
 
@@ -5199,6 +5424,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 159 | **L'invariant §C1 avait une porte de sortie : la référence native était lue AVANT le verrou censé la protéger (audit mémoire/perf du 27/08/2026, plan 25 §3.2).** L'entrée 144 (a) avait fermé le côté *destructeur* de la course — `SpeechEngine.Dispose` libère `_finalRecognizer` puis `_partialRecognizer` **sous** `_finalGate`/`_partialGate` — et adossé l'invariant à une attente : `TranscriptionSession.Dispose` attend la fin de `FinalizeSession` avant que `TeardownOnce` ne dispose le moteur, « plus aucun décodage n'est en vol quand on prend les verrous ». Deux détails la rouvraient. (1) Côté *lecteur*, `DecodeFinal` et `DecodePartial` capturaient le champ **avant** leur `lock` : entre la capture et l'entrée dans le verrou, la référence n'est protégée par rien. (2) L'attente est **bornée à ~2 s** — elle doit l'être (hors verrou, sinon interblocage : `FinalizeSession` prend `_finalGate` via `DecodeFinal`), alors qu'une fin de session légitime peut durer bien plus (drain de la chaîne de décodage sur 30 s de parole, appel réseau de correction §7.15). Passé le délai, le journal écrit « libération forcée » et le moteur est disposé : un décodage encore en vol appelait `CreateStream()` sur un objet natif détruit → `AccessViolationException` non rattrapable, sans une ligne de journal — exactement le symptôme que §C1 devait faire disparaître, et que le diagnostic du §2.5/§10.3 aurait imputé à un `Stop-Process` externe. Correctif (quatre lignes, aucun coût) : la lecture du champ descend **sous** le verrou dans les deux décodages ; `Dispose` y met déjà le champ à `null` sous le même verrou, donc un décodage qui gagne la course lit une référence vivante et un décodage qui la perd lit `null` — comportement observable inchangé (`InvalidOperationException` « Moteur non chargé » côté final, `null` sans aperçu côté partiel). Enseignement : un verrou ne protège que ce qui est **lu** sous lui ; adosser un invariant de durée de vie à une attente *bornée* en fait un filet de sécurité, jamais une garantie — la garantie doit tenir même quand le filet cède, et ici elle ne coûtait que de déplacer une ligne | §5.6, §5.8 |
 | 160 | **Le tube MCP avait une durée bornée et un volume libre — un déni de service local à quatre tampons (audit mémoire/perf du 27/08/2026, plan 25 §3.4, point 1).** `McpPipeServer.ReadLineRawAsync` lisait **octet par octet** dans une `List<byte>` sans plafond, et le jeton d'annulation qu'elle reçoit ne tombe qu'à l'**arrêt du serveur** : une connexion ouverte qui n'envoie jamais de `\n` n'est jamais interrompue. Le tube n'accepte que quatre instances de serveur (une par session de Claude Code, §2.5) ; un processus local du **même utilisateur** — l'ACL du tube borne la sévérité à ce seul cas, il n'y a pas de surface distante — pouvait donc les occuper toutes les quatre, faire croître quatre tampons indéfiniment et priver les vrais ponts de toute acceptation, sans qu'aucune ligne de journal ne le dise. Bornes gelées avant l'implémentation : **64 Ko par ligne** (une requête nominale — `{"op":"dictate",…}` — pèse ~100 octets, le rapport est de 600) et **10 s d'inactivité de lecture** par lecture, jamais un délai global (un client légitime a le droit d'être lent, pas d'être muet). Le dépassement de l'une ou l'autre est traité comme une **fin de flux** : retour `null`, connexion fermée **sans réponse** — répondre supposerait une requête, et on n'en a jamais lu une complète. Au passage, lecture par blocs : le coût par octet d'un `ReadAsync` d'un octet sur un `NamedPipeServerStream` n'était pas la faille, mais il n'avait aucune raison d'être. Enseignement : une entrée dont la **durée** est bornée peut rester non bornée en **volume**, et c'est la borne qu'on oublie de vérifier — le contrôle de flux d'un protocole texte tient dans le terminateur, or c'est précisément ce que l'attaquant refuse d'envoyer | §2.5, §7.14 |
 | 161 | **Le backstop de l'agent plafonnait le temps, pas ce qui s'accumulait pendant ce temps (audit mémoire/perf du 27/08/2026, plan 25 §3.4, point 2).** `ClaudeCodeAgent.RunProcessAsync` protégeait déjà de l'agent *trop long* (240 s, arbre tué — entrée 144) et de l'agent *orphelin* ; il ne protégeait de rien du côté du volume. `stdout` et `stderr` étaient chacun avalés par un `ReadToEndAsync` pendant toute la durée autorisée, puis `ReadStream` re-`Split('\n')` et reconstruisait — pic transitoire à ~2-3× le volume lu. Un CLI ou un connecteur MCP bavard (un outil de lecture rendant un gros document, une boucle de journalisation) faisait donc grossir deux chaînes sans plafond, à la merci d'un tiers dont le contenu n'est ni choisi ni connu de VoxLocal. Rétention **transitoire** — libérée à la fin de l'action, jamais une fuite — mais rien ne la bornait. Plafond gelé : **16 Mo cumulés** stdout + stderr ; au-delà, l'arbre est tué (chemin non nominal, `TryKillTree`, comme pour l'échéance) et l'action rend un **échec explicite** « sortie de l'agent trop volumineuse ». Deux issues écartées à dessein : l'exception non gérée (le §13 veut un message, pas un plantage) et surtout la **troncature silencieuse**, qui rendrait un compte rendu d'apparence complète à partir d'un flux amputé — la faute même que le §7.14.9 nomme, « du texte rendu n'est pas l'opération a eu lieu ». Enseignement : un backstop se définit par la dimension qu'il borne ; en nommer une (la durée) donne l'illusion que le processus est encadré, alors que chaque dimension non nommée reste ouverte — et la mémoire est celle qu'on ne voit pas venir, puisqu'elle ne se manifeste par aucune lenteur | §7.14.4, §7.14.9 |
+| 162 | **L'IA de VoxLocal n'avait qu'un fournisseur possible, et rien ne l'exigeait (plan 27, décision utilisateur du 28/08/2026).** Les trois chemins de texte (§7.12, §7.13, §7.15) étaient câblés en dur sur le SDK Anthropic : exceptions typées de `Classify()`, sortie structurée `output_config`, vocabulaire d'effort, catalogue de trois modèles Claude, clé unique dans `credentials.dat`. Or l'acquis réel de ces trois lots — les prompts, la délimitation par nonce, `TryReadOutput`, `IsPlausibleCorrection`, `ShouldAutoCorrect`, et l'enum `AiRewriteStatus` que le badge et les bulles consomment — est **portable tel quel** ; seul le transport ne l'est pas. Un utilisateur déjà équipé d'une clé OpenAI, Mistral, Groq ou OpenRouter, ou faisant tourner un modèle en local avec Ollama — le positionnement même de VoxLocal — devait ouvrir un compte Anthropic. D'où le contrat `IAiProvider`, la façade `AiRewriteService` qui route sur `ai.provider` (**défaut `anthropic`**, borné par `Sanitize`), et un second prestataire **générique « compatible OpenAI »** (`chat/completions` en `HttpClient` nu, aucune dépendance nouvelle, clé facultative pour Ollama, jamais de `response_format`, `max_tokens`, lecture JSON tolérante) plutôt que trois intégrations natives : un seul transport en couvre cinq. **Non-régression absolue** : un `settings.json` d'avant le plan produit exactement les mêmes requêtes qu'avant, sans re-consentement (mêmes destinataires possibles, seul le choix s'élargit) et sans renommage de `credentials.dat`. **Aucun identifiant de modèle tiers en dur** : invalide à la publication suivante du fournisseur et invisible avant le premier 404, c'est un champ saisi. Les actions dictées (§7.14), le serveur MCP `ask_user` et l'échelle de puissance (§7.16, qui reste Anthropic) sont hors périmètre | §7.18, §4.1, §10.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
