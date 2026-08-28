@@ -13,16 +13,43 @@
 //   2. la normalisation de la base URL — le double slash fait répondre 404 ;
 //   3. la lecture tolérante — JSON nu, en bloc de code, précédé de prose, illisible.
 //
-// Aucun de ces tests n'atteint le réseau : aucun n'instancie de client HTTP.
+// Quatrième famille depuis le lot O3 : le TRANSPORT lui-même, exercé sur un faux
+// `HttpMessageHandler` à réponses préenregistrées. Aucun de ces tests n'atteint le
+// réseau — le seul client HTTP construit ici parle à un handler en mémoire.
+using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using VoxLocal.Services;
 using Xunit;
 
 namespace VoxLocal.Tests;
 
-public class OpenAiCompatProviderTests
+public class OpenAiCompatProviderTests : IDisposable
 {
+    private readonly string _dir;
+    private readonly Logger _log = TestLog.Create();
+    private readonly SettingsService _settings;
+    private readonly CredentialStore _credentials;
+
+    public OpenAiCompatProviderTests()
+    {
+        _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_dir);
+        // Jamais Load() ni Save() : on part des défauts, le fichier réel de
+        // l'utilisateur n'est ni lu ni écrit (motif d'AiProviderRoutingTests).
+        _settings = new SettingsService(_log);
+        _credentials = new CredentialStore(_log, _dir);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { /* best-effort */ }
+        // CA1816 : neutraliser le finaliseur d'un éventuel dérivé (motif des tests voisins).
+        GC.SuppressFinalize(this);
+    }
+
     // ─── 1. La forme du corps (§7.18.4.4) ───
 
     [Fact]
@@ -275,5 +302,198 @@ public class OpenAiCompatProviderTests
     public void Une_raison_d_arret_normale_ou_inconnue_n_est_pas_une_erreur(string raison)
     {
         Assert.Null(OpenAiCompatProvider.MapFinishReason(raison));
+    }
+
+    // ─── 4. Le transport (§7.18.4, §7.18.5) ───
+
+    /// <summary>
+    /// Faux transport : il rend des réponses PRÉENREGISTRÉES et retient ce qu'on lui a
+    /// demandé. Aucun octet ne quitte la machine — c'est la condition de ces tests, et la
+    /// seule façon de vérifier ce prestataire : le fournisseur derrière la base URL est
+    /// inconnu, et personne ici n'a de service à interroger.
+    /// </summary>
+    private sealed class FauxTransport : HttpMessageHandler
+    {
+        private readonly Func<CancellationToken, Task<HttpResponseMessage>> _repondre;
+
+        public FauxTransport(HttpStatusCode code, string corps)
+            => _repondre = _ => Task.FromResult(new HttpResponseMessage(code)
+            {
+                Content = new StringContent(corps, Encoding.UTF8, "application/json"),
+            });
+
+        public FauxTransport(Func<CancellationToken, Task<HttpResponseMessage>> repondre)
+            => _repondre = repondre;
+
+        /// <summary>L'en-tête d'autorisation TEL QU'ENVOYÉ. Retenu ici et pas lu après
+        /// coup : le message de requête est libéré dès le retour de l'appel.</summary>
+        public string? Autorisation { get; private set; }
+
+        public bool Appele { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Appele = true;
+            Autorisation = request.Headers.Authorization?.ToString();
+            return _repondre(cancellationToken);
+        }
+    }
+
+    /// <summary>Une réponse `chat/completions` canonique, dont le contenu est ce que le
+    /// modèle aurait « dit » — texte libre, JSON ou non.</summary>
+    private static string Completion(string contenu, string raison = "stop")
+        => JsonSerializer.Serialize(new
+        {
+            choices = new[]
+            {
+                new { finish_reason = raison, message = new { role = "assistant", content = contenu } },
+            },
+        });
+
+    /// <summary>Un prestataire configuré comme un Ollama local : base en boucle locale,
+    /// modèle saisi, aucune clé (§2.1.1 du plan).</summary>
+    private OpenAiCompatProvider Prestataire(HttpMessageHandler transport, int delaiSecondes = 30)
+    {
+        var ai = _settings.Current.Ai;
+        ai.Enabled = true;
+        ai.Provider = OpenAiCompatProvider.ProviderId;
+        ai.TimeoutSeconds = delaiSecondes;
+        ai.Compat.BaseUrl = "http://localhost:11434/v1";
+        ai.Compat.Model = "modele-saisi";
+        return new OpenAiCompatProvider(_log, _settings, _credentials, transport);
+    }
+
+    [Fact]
+    public async Task Une_reponse_200_rend_Ok_avec_le_texte_extrait_et_sa_nature()
+    {
+        // Le cas NORMAL sans sortie structurée garantie : le modèle encadre son JSON de
+        // prose et d'un bloc de code (§7.18.4.3). Le `kind` est lu, donc la remise du
+        // §7.13.4 continue de fonctionner sur ce prestataire.
+        var transport = new FauxTransport(HttpStatusCode.OK, Completion(
+            "Voici le résultat :\n```json\n{\"text\":\"Bonjour à tous\",\"kind\":\"redaction\"}\n```"));
+
+        var r = await Prestataire(transport).RewriteAsync("bonjur a tous", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.Equal("Bonjour à tous", r.Text);
+        Assert.Equal(AiOutputKind.Draft, r.Kind);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, AiRewriteStatus.NoKey)]
+    [InlineData(HttpStatusCode.TooManyRequests, AiRewriteStatus.RateLimited)]
+    public async Task Un_refus_du_service_devient_l_issue_du_mapping(HttpStatusCode code, AiRewriteStatus attendu)
+    {
+        var transport = new FauxTransport(code, """{"error":{"message":"clé sk-secrete refusée sur https://exemple/v1"}}""");
+
+        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(attendu, r.Status);
+        // §13 : le corps de la réponse ne remonte JAMAIS — il peut porter la clé ou l'URL.
+        Assert.DoesNotContain("sk-secrete", r.Message ?? "", StringComparison.Ordinal);
+        Assert.DoesNotContain("exemple", r.Message ?? "", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Un_service_injoignable_rend_Offline()
+    {
+        // DNS, connexion refusée, TLS — et le cas le plus fréquent en local : Ollama
+        // n'est pas lancé.
+        var transport = new FauxTransport(new Func<CancellationToken, Task<HttpResponseMessage>>(
+            _ => throw new HttpRequestException("connexion refusée sur http://localhost:11434/v1")));
+
+        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Offline, r.Status);
+        Assert.DoesNotContain("http", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Un_service_qui_traine_au_dela_du_delai_rend_TimedOut()
+    {
+        // Le handler respecte le jeton, comme le ferait une pile HTTP réelle. Le délai
+        // vient d'`ai.timeoutSeconds` et non du client (dont le Timeout est INFINI) :
+        // sans ce jeton, l'appel ne reviendrait jamais.
+        var transport = new FauxTransport(async ct =>
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        var r = await Prestataire(transport, delaiSecondes: 1)
+            .RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.TimedOut, r.Status);
+    }
+
+    [Fact]
+    public async Task Une_annulation_de_l_appelant_rend_Cancelled_et_non_TimedOut()
+    {
+        // Échap pendant l'attente (§7.15.6, piège 1) : les deux arrivent en
+        // OperationCanceledException, seul l'état du jeton d'origine les distingue.
+        using var appelant = new CancellationTokenSource();
+        var transport = new FauxTransport(async ct =>
+        {
+            await appelant.CancelAsync();
+            await Task.Delay(TimeSpan.FromMinutes(1), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", appelant.Token);
+
+        Assert.Equal(AiRewriteStatus.Cancelled, r.Status);
+    }
+
+    [Fact]
+    public async Task Sans_cle_aucun_en_tete_Authorization_n_est_envoye()
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK,
+            Completion("""{"text":"un texte","kind":"retouche"}"""));
+
+        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.True(transport.Appele);
+        // §2.1.1 : un « Bearer » vide serait REFUSÉ là où l'absence d'en-tête est acceptée.
+        Assert.Null(transport.Autorisation);
+    }
+
+    [Fact]
+    public async Task Avec_une_cle_l_en_tete_Authorization_porte_le_jeton()
+    {
+        // Le pendant du test précédent : sans lui, un prestataire qui n'enverrait JAMAIS
+        // d'en-tête passerait pour correct.
+        Assert.True(_credentials.Save(OpenAiCompatProvider.ProviderId, "sk-de-test"));
+        var transport = new FauxTransport(HttpStatusCode.OK,
+            Completion("""{"text":"un texte","kind":"retouche"}"""));
+
+        await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal("Bearer sk-de-test", transport.Autorisation);
+    }
+
+    [Fact]
+    public void Sans_modele_saisi_le_prestataire_n_est_pas_disponible()
+    {
+        // §7.18.6 : aucun défaut inventé, donc aucun appel tenté — les Paramètres le
+        // disent plutôt que de laisser une retouche échouer en 404.
+        var prestataire = Prestataire(new FauxTransport(HttpStatusCode.OK, Completion("{}")));
+        Assert.True(prestataire.IsAvailable);          // base locale, modèle saisi, sans clé
+
+        _settings.Current.Ai.Compat.Model = "   ";
+        Assert.False(prestataire.IsAvailable);
+    }
+
+    [Fact]
+    public void Hors_boucle_locale_une_cle_est_exigee_pour_etre_disponible()
+    {
+        // §7.18.4.2 : sans clé, seule la machine de l'utilisateur est une destination
+        // légitime — ailleurs, l'absence de clé est un oubli, jamais un choix.
+        var prestataire = Prestataire(new FauxTransport(HttpStatusCode.OK, Completion("{}")));
+        _settings.Current.Ai.Compat.BaseUrl = "https://api.exemple.test/v1";
+        Assert.False(prestataire.IsAvailable);
+
+        Assert.True(_credentials.Save(OpenAiCompatProvider.ProviderId, "sk-de-test"));
+        Assert.True(prestataire.IsAvailable);
     }
 }

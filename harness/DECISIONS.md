@@ -35,3 +35,15 @@ jour de SYNTAXE, aucune assertion touchée, aucun test retiré (critère 5 de `S
 préservé). `Load`/`Save`/`Clear` sont, eux, de vraies surcharges : rien n'a bougé.
 **Écarté** : garder la propriété et nommer la méthode `HasKeyFor(string)` — zéro churn,
 mais un nom qui n'est dans aucun document et que les tâches [O*]/[U*] ne connaissent pas.
+
+
+## [O3] `AiSettings.Compat` posé ICI, une tâche avant [O4]
+**Choix** : le transport ne compile pas sans base URL ni modèle — les quatre appels
+n'auraient rien à poster. `Models/Settings.cs` reçoit donc `CompatProviderSettings`
+(`BaseUrl`, `Model`, `FastModel`) et `AiSettings.Compat`, le strict nécessaire.
+[O4] garde tout le reste de sa matière : `Preset`, la table des cinq préréglages de
+`SettingsBounds`, les bornes de `Sanitize` et le test de non-régression du parc.
+**Écarté** : injecter la configuration par un délégué au constructeur — un détour pour
+contourner l'ordre des tâches, qui aurait laissé deux sources de vérité à réconcilier
+en [O4]. Écarté aussi de porter `Preset` dès maintenant : il ne sert qu'à l'UI (§9.8)
+et à `Sanitize`, aucun des deux n'étant de ce tour.

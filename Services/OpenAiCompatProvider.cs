@@ -5,28 +5,142 @@
 // change d'un fournisseur à l'autre est une base URL et un identifiant de modèle SAISI :
 // aucun identifiant tiers n'est écrit en dur ici (§7.18.6).
 //
-// Ce fichier ne porte, à ce stade, que des fonctions PURES — la forme de la requête et
-// la lecture tolérante de la réponse. C'est la doctrine du dépôt : ce qui décide de la
-// forme d'un envoi réseau se teste sans réseau (Annexe D 92/93), l'appel HTTP lui-même
-// n'est jamais la preuve de quoi que ce soit. Les prompts et les schémas restent sur la
-// façade AiRewriteService, partagés par tous les prestataires (§7.18.2).
+// L'essentiel du fichier est en fonctions PURES — la forme de la requête et la lecture
+// tolérante de la réponse. C'est la doctrine du dépôt : ce qui décide de la forme d'un
+// envoi réseau se teste sans réseau (Annexe D 92/93), l'appel HTTP lui-même n'est jamais
+// la preuve de quoi que ce soit. Les prompts et les schémas restent sur la façade
+// AiRewriteService, partagés par tous les prestataires (§7.18.2).
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace VoxLocal.Services;
 
 /// <summary>
-/// §7.18.4 — le transport générique « compatible OpenAI ». Ce tour ne livre que les
-/// fonctions pures de mise en forme ; le transport et l'implémentation d'<see
-/// cref="IAiProvider"/> suivent.
+/// §7.18.4 — le transport générique « compatible OpenAI » : un POST sur
+/// <c>{base}/chat/completions</c>, une clé FACULTATIVE, aucun identifiant de modèle en
+/// dur. Les fonctions pures de mise en forme et de lecture sont juste en dessous ; les
+/// quatre appels d'<see cref="IAiProvider"/> les enchaînent, et rien de plus.
 /// </summary>
-public sealed class OpenAiCompatProvider
+// CA1001 — même motif qu'AnthropicApiProvider : ce type est détenu par le singleton
+// AiRewriteService, lui-même référencé sans possession par six types. Le rendre
+// IDisposable propagerait CA1001 à la façade puis à chacun d'eux. _client vit le temps du
+// processus (reconstruit au changement de clé ou de base URL, cf. InvalidateClient).
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Détenu par le singleton AiRewriteService (six porteurs sans possession) : IDisposable cascaderait CA1001 sur chacun. _client vit le temps du processus.")]
+public sealed class OpenAiCompatProvider : IAiProvider
 {
     /// <summary>L'identifiant de <c>ai.provider</c> et celui du fichier de clé
     /// (§7.18.7) — un seul, quel que soit le fournisseur derrière la base URL.</summary>
     public const string ProviderId = "openai-compat";
+
+    /// <summary>
+    /// Plafond de sortie commun aux trois usages (§7.18.4.4). Ni effort ni raisonnement
+    /// n'existent ici : le budget ne se partage avec rien, et une dictée plafonne à 55 s
+    /// de parole (§4.4). 4096 couvre très largement — c'est déjà le plafond de la
+    /// correction chez Anthropic, où il n'a jamais tronqué.
+    /// </summary>
+    private const int MaxTokensParDefaut = 4096;
+
+    private readonly Logger _log;
+    private readonly SettingsService _settings;
+    private readonly CredentialStore _credentials;
+    /// <summary>Injecté par les TESTS uniquement (§7.18.5 : la suite n'atteint jamais le
+    /// réseau). Nul en production ⇒ pile HTTP par défaut.</summary>
+    private readonly HttpMessageHandler? _handler;
+
+    private readonly object _clientGate = new();
+    private HttpClient? _client;
+
+    public OpenAiCompatProvider(Logger log, SettingsService settings, CredentialStore credentials,
+        HttpMessageHandler? handler = null)
+    {
+        _log = log;
+        _settings = settings;
+        _credentials = credentials;
+        _handler = handler;
+    }
+
+    public string Id => ProviderId;
+
+    /// <summary>§7.18.8 — le nom que lisent les consentements. Il ne nomme AUCUN
+    /// fournisseur : derrière la même base URL il y a OpenAI, Mistral, Groq, OpenRouter
+    /// ou un Ollama local, et l'utilisateur seul sait lequel.</summary>
+    public string DisplayName => "Compatible OpenAI";
+
+    /// <summary>§7.18.4 — effort NON (§2.1.5 : la molette reste Anthropic), sortie
+    /// structurée garantie NON (d'où <see cref="WithJsonInstruction"/> et
+    /// <see cref="ExtractJsonObject"/>), clé FACULTATIVE (Ollama n'en a pas).</summary>
+    public AiProviderCapabilities Capabilities { get; } = new(
+        SupportsPowerScale: false, GuaranteedStructuredOutput: false, KeyOptional: true);
+
+    /// <summary>
+    /// §7.18.4.2 — activé ET modèle saisi ET (clé présente OU base URL en boucle locale).
+    /// Le dernier terme est ce qui rend Ollama utilisable sans clé sans pour autant
+    /// laisser partir une requête nue vers un service distant, où l'absence de clé n'est
+    /// jamais un choix mais un oubli.
+    /// </summary>
+    public bool IsAvailable
+    {
+        get
+        {
+            var compat = _settings.Current.Ai.Compat;
+            return _settings.Current.Ai.Enabled
+                && !string.IsNullOrWhiteSpace(compat.Model)
+                && (_credentials.HasKey(ProviderId) || IsLoopbackBase(compat.BaseUrl));
+        }
+    }
+
+    /// <summary>
+    /// §7.18.4.2 — la base URL désigne-t-elle la machine de l'utilisateur ? Fonction
+    /// PURE : <see cref="Uri.IsLoopback"/> connaît <c>localhost</c>, <c>127.0.0.0/8</c>
+    /// et <c>::1</c>, ce qu'une comparaison de chaînes raterait une fois sur deux.
+    /// Ce qui ne s'analyse pas est FAUX — une base URL douteuse ne gagne pas le droit
+    /// de partir sans clé.
+    /// </summary>
+    internal static bool IsLoopbackBase(string baseUrl)
+        => !string.IsNullOrWhiteSpace(baseUrl)
+           && Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri)
+           && uri.IsLoopback;
+
+    /// <summary>§7.18.2 — la clé ou la base URL vient de changer : le client mis en cache
+    /// tient un pool de connexions vers l'ANCIEN service. L'oublier sans le libérer
+    /// laisserait une socket vivante à chaque enregistrement des Paramètres.</summary>
+    public void InvalidateClient()
+    {
+        lock (_clientGate)
+        {
+            _client?.Dispose();
+            _client = null;
+        }
+    }
+
+    /// <summary>
+    /// Un client pour tout le prestataire (§7.18.4) : en construire un par appel épuise
+    /// les ports éphémères, c'est le piège classique d'<c>HttpClient</c>.
+    ///
+    /// <c>Timeout</c> INFINI, délibérément : le délai utile n'est pas le même selon
+    /// l'usage — 30 s par défaut pour la retouche (§7.12), 10 s pour la correction
+    /// (§7.15.5) — et un client partagé ne peut porter qu'une valeur. Chaque appel tient
+    /// donc SON délai par <see cref="CancellationTokenSource.CancelAfter(TimeSpan)"/>,
+    /// ce qui donne en prime un <c>TimedOut</c> distinguable d'une annulation.
+    /// </summary>
+    private HttpClient Client()
+    {
+        lock (_clientGate)
+        {
+            if (_client is not null) return _client;
+            var client = _handler is null ? new HttpClient() : new HttpClient(_handler, disposeHandler: false);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            _client = client;
+            return client;
+        }
+    }
 
     /// <summary>
     /// §7.18.4 — l'URL d'appel à partir de la base saisie. La barre finale est le piège
@@ -250,4 +364,258 @@ public sealed class OpenAiCompatProvider
             ? (AiRewriteStatus.Failed,
                 "Réponse incomplète — la sortie a été tronquée ; raccourcissez le texte.")
             : null;
+
+    // ─── Les quatre appels (§7.18.4) ─────────────────────────────────────────
+
+    /// <summary>Retouche d'un texte selon une instruction (§7.12, §7.13). Ne lève
+    /// jamais : toute erreur revient en résultat affichable (§7.18.5).</summary>
+    public async Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
+    {
+        var ai = _settings.Current.Ai;
+        if (!ai.Enabled)
+            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+        if (string.IsNullOrWhiteSpace(text))
+            return new(AiRewriteStatus.Failed, Message: "Rien à retoucher.");
+        if (string.IsNullOrWhiteSpace(instruction))
+            return new(AiRewriteStatus.Failed, Message: "Aucune instruction n'a été comprise.");
+
+        var modele = ai.Compat.Model;
+        var debut = DateTime.UtcNow;
+        // §13 : longueurs et modèle — JAMAIS le texte, l'instruction, la clé ou l'URL.
+        _log.Info($"Retouche IA démarrée (prestataire {ProviderId}, modèle {modele}, " +
+                  $"texte {text.Length} car., instruction {instruction.Length} car.).");
+
+        // §7.18.2 : prompt et schéma viennent de la façade, identiques à ceux d'Anthropic.
+        // Seule la CONSIGNE de format s'y ajoute, faute de sortie structurée garantie.
+        var reponse = await PostAsync("Retouche IA", modele,
+            WithJsonInstruction(AiRewriteService.SystemPrompt, AiRewriteService.RewriteSchemaJson),
+            // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel.
+            AiRewriteService.BuildRewriteMessage(text, instruction, AiRewriteService.NewNonce()),
+            MaxTokensParDefaut, ai.TimeoutSeconds, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+
+        if (!TryReadStructured(reponse.Text ?? "", out var retouche, out var nature))
+        {
+            _log.Warn("Retouche IA : réponse illisible (aucun objet JSON conforme).");
+            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+        }
+
+        _log.Info($"Retouche IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
+                  $"{retouche.Length} car., " +
+                  $"nature {(nature == AiOutputKind.Draft ? "rédaction" : "retouche")}.");
+        return AiRewriteResult.Ok(retouche, nature);
+    }
+
+    /// <summary>Question sans texte d'entrée (§7.13.7). Rend toujours
+    /// <see cref="AiOutputKind.Draft"/> : une réponse n'a rien à écraser.</summary>
+    public async Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
+    {
+        var ai = _settings.Current.Ai;
+        if (!ai.Enabled)
+            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+        if (string.IsNullOrWhiteSpace(question))
+            return new(AiRewriteStatus.Failed, Message: "Aucune question n'a été comprise.");
+
+        var modele = ai.Compat.Model;
+        var debut = DateTime.UtcNow;
+        _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {modele}, " +
+                  $"question {question.Length} car.).");
+
+        var reponse = await PostAsync("Question IA", modele,
+            WithJsonInstruction(AiRewriteService.AskSystemPrompt, AiRewriteService.AskSchemaJson),
+            // La question EST la consigne de l'utilisateur : pas de bloc délimité ici,
+            // il n'existe aucun tiers dont il faudrait neutraliser le texte (§7.13.7).
+            question,
+            MaxTokensParDefaut, ai.TimeoutSeconds, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+
+        // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
+        if (!TryReadStructured(reponse.Text ?? "", out var texte, out _))
+        {
+            _log.Warn("Question IA : réponse illisible (aucun objet JSON conforme).");
+            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+        }
+
+        _log.Info($"Question IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
+                  $"réponse {texte.Length} car.");
+        return AiRewriteResult.Ok(texte, AiOutputKind.Draft);
+    }
+
+    /// <summary>
+    /// Relecture mécanique d'une dictée (§7.15). Le « modèle rapide » est celui saisi
+    /// dans les Paramètres, avec REPLI sur le modèle principal quand il est vide
+    /// (Annexe D 163) : la correction ne doit pas cesser de fonctionner parce qu'un champ
+    /// facultatif n'a pas été rempli.
+    /// </summary>
+    public async Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
+    {
+        var ai = _settings.Current.Ai;
+        if (!ai.Enabled || !ai.AutoCorrect)
+            return new(AiRewriteStatus.Disabled, Message: "La correction automatique est désactivée.");
+        if (string.IsNullOrWhiteSpace(text))
+            return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
+
+        var modele = string.IsNullOrWhiteSpace(ai.Compat.FastModel) ? ai.Compat.Model : ai.Compat.FastModel;
+        // §7.15.5 : délai dédié, court — au-delà, un texte brut immédiat vaut mieux qu'un
+        // texte parfait en retard. Borné comme chez Anthropic, même si Sanitize l'a déjà fait.
+        int delai = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
+        var termes = AiRewriteService.CollectVocabularyTerms(_settings.Current);
+        var debut = DateTime.UtcNow;
+
+        var reponse = await PostAsync("Correction IA", modele,
+            WithJsonInstruction(AiRewriteService.CorrectorSystemPrompt, AiRewriteService.CorrectorSchemaJson),
+            AiRewriteService.BuildCorrectorMessage(text, termes, AiRewriteService.NewNonce()),
+            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), ct).ConfigureAwait(false);
+        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+
+        if (!TryReadStructured(reponse.Text ?? "", out var corrige, out _))
+        {
+            _log.Warn("Correction IA : réponse illisible (aucun objet JSON conforme).");
+            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+        }
+
+        // §7.15.3 — le dernier filet, et il compte DOUBLE ici : sans sortie structurée
+        // garantie, rien n'empêche le modèle de reformuler dans les règles du JSON.
+        if (!AiRewriteService.IsPlausibleCorrection(text, corrige))
+        {
+            _log.Warn($"Correction IA écartée : {text.Length} → {corrige.Length} caractères, " +
+                      "ce n'est plus une correction (§7.15.3).");
+            return new(AiRewriteStatus.Failed, Message: "Correction écartée (texte trop différent).");
+        }
+
+        _log.Info($"Correction IA : {text.Length} → {corrige.Length} caractères en " +
+                  $"{(DateTime.UtcNow - debut).TotalMilliseconds:F0} ms (Ok, modèle {modele}, " +
+                  $"{termes.Count} termes).");
+        return AiRewriteResult.Ok(corrige);
+    }
+
+    /// <summary>
+    /// Bouton « Tester la clé » (§9.8) : la clé et le modèle sont ceux de la SAISIE en
+    /// cours, jamais ceux enregistrés. Une clé vide n'est PAS une erreur ici — sur ce
+    /// prestataire elle est facultative (§7.18.4.2), et c'est justement le cas qu'un
+    /// utilisateur d'Ollama a besoin de vérifier.
+    /// </summary>
+    public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
+    {
+        var reponse = await PostAsync("Test du prestataire", model,
+            "Tu es un service de vérification.", "Réponds exactement : OK",
+            // 16 jetons : le strict nécessaire pour distinguer une clé refusée d'un
+            // service injoignable AVANT le premier usage réel.
+            maxTokens: 16, _settings.Current.Ai.TimeoutSeconds, apiKey, ct).ConfigureAwait(false);
+
+        if (reponse.Status == AiRewriteStatus.Ok)
+            _log.Info($"Test du prestataire {ProviderId} réussi (modèle {model}).");
+        // La réponse est du texte libre : aucun schéma n'est attendu d'un ping.
+        return reponse;
+    }
+
+    // ─── Le transport, un seul (§7.18.4, §7.18.5) ────────────────────────────
+
+    /// <summary>
+    /// L'unique aller-retour HTTP du prestataire. Rend <c>Ok</c> avec le texte BRUT du
+    /// modèle (l'extraction JSON appartient à l'appelant, le test de clé n'en veut pas),
+    /// ou l'issue affichable du §7.18.5. Ne lève jamais.
+    ///
+    /// <paramref name="apiKey"/> nul ou blanc ⇒ AUCUN en-tête <c>Authorization</c>
+    /// n'est envoyé : c'est le mode Ollama (§2.1.1 du plan), et un « Bearer » vide serait
+    /// refusé là où l'absence d'en-tête est acceptée.
+    /// </summary>
+    private async Task<AiRewriteResult> PostAsync(string quoi, string model, string system, string user,
+        int maxTokens, int timeoutSeconds, string? apiKey, CancellationToken ct)
+    {
+        var adresse = BuildEndpoint(_settings.Current.Ai.Compat.BaseUrl);
+        if (adresse.Length == 0)
+        {
+            _log.Warn($"{quoi} : aucune adresse de service configurée.");
+            return new(AiRewriteStatus.Failed,
+                Message: "Adresse du service absente — renseignez-la dans Paramètres → IA.");
+        }
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            // §7.18.6 : aucun défaut inventé. Sans modèle saisi, on ne tente rien.
+            _log.Warn($"{quoi} : aucun modèle saisi.");
+            return new(AiRewriteStatus.Failed,
+                Message: "Aucun modèle saisi — renseignez-le dans Paramètres → IA.");
+        }
+
+        // Le délai de CET appel, lié à l'annulation de l'appelant (Échap) : les deux
+        // arrivent en OperationCanceledException, que les deux catch ci-dessous
+        // distinguent par l'état du jeton d'origine.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        using var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
+        {
+            Content = new StringContent(BuildChatBody(model, system, user, maxTokens),
+                Encoding.UTF8, "application/json"),
+        };
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+
+        try
+        {
+            using var http = await Client().SendAsync(requete, HttpCompletionOption.ResponseContentRead, cts.Token)
+                .ConfigureAwait(false);
+
+            if (!http.IsSuccessStatusCode)
+            {
+                var (statut, message) = MapStatus(http.StatusCode);
+                // §13 : le CODE seul au journal — un corps d'erreur de fournisseur inconnu
+                // peut porter l'URL appelée, donc parfois la clé.
+                _log.Warn($"{quoi} : refus du service (code {(int)http.StatusCode}).");
+                return new(statut, Message: message);
+            }
+
+            var corps = await http.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            bool lu = TryReadChatOutput(corps, out var texte, out var raison);
+
+            // La troncature se teste AVANT de conclure à une réponse illisible (Annexe D
+            // 122/124) : un JSON coupé en plein milieu échoue d'abord à la lecture, et le
+            // journal accuserait alors le mauvais coupable.
+            if (MapFinishReason(raison) is { } anomalie)
+            {
+                _log.Warn($"{quoi} : sortie tronquée (plafond {maxTokens}).");
+                return new(anomalie.Status, Message: anomalie.Message);
+            }
+            if (!lu)
+            {
+                _log.Warn($"{quoi} : réponse vide ou inattendue du service.");
+                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+            }
+
+            return AiRewriteResult.Ok(texte);
+        }
+        catch (HttpRequestException ex)
+        {
+            // DNS, connexion refusée, TLS — et le cas le plus fréquent en local : Ollama
+            // n'est pas lancé. Le message de l'exception n'est PAS montré (il porte l'URL).
+            _log.Warn($"{quoi} : service injoignable.", ex);
+            return new(AiRewriteStatus.Offline,
+                Message: "Service injoignable — vérifiez votre connexion et l'adresse du service.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _log.Info($"{quoi} annulée.");
+            return new(AiRewriteStatus.Cancelled);
+        }
+        catch (OperationCanceledException)
+        {
+            // NOTRE délai, pas celui de l'appelant.
+            _log.Info($"{quoi} : délai de {timeoutSeconds} s dépassé.");
+            return new(AiRewriteStatus.TimedOut, Message: "Le service a mis trop de temps à répondre.");
+        }
+    }
+
+    /// <summary>
+    /// La lecture complète d'une sortie « structurée » sans sortie structurée : le texte
+    /// libre du modèle, puis le premier objet JSON équilibré, puis les gardes communes de
+    /// la façade (§7.18.4.3). Trois étapes, un seul verdict — faux si l'une échoue.
+    /// </summary>
+    private static bool TryReadStructured(string raw, out string text, out AiOutputKind kind)
+    {
+        text = "";
+        kind = AiOutputKind.Rewrite;
+        return ExtractJsonObject(raw, out var json)
+            && AiRewriteService.TryReadOutput(json, out text, out kind);
+    }
 }

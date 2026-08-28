@@ -195,6 +195,15 @@ public sealed class AiSettings
     /// </summary>
     public string Provider { get; set; } = SettingsBounds.DefaultProvider;
 
+    /// <summary>
+    /// §7.18.4 (plan 27) — les réglages du prestataire « compatible OpenAI ». Un objet
+    /// à part et non trois champs de plus ici : <see cref="Model"/>, <see cref="Effort"/>
+    /// et <see cref="AutoCorrectModel"/> appartiennent au prestataire Anthropic (§7.16),
+    /// et les mélanger ferait qu'un aller-retour entre prestataires écraserait les
+    /// réglages de l'autre.
+    /// </summary>
+    public CompatProviderSettings Compat { get; set; } = new();
+
     public string Model { get; set; } = SettingsBounds.DefaultModel;   // §2-O3 : défaut déclaré une fois
     public bool ConsentGiven { get; set; }          // confirmation du tout premier envoi
     public int TimeoutSeconds { get; set; } = 30;   // borné 5..120 dans Sanitize
@@ -278,6 +287,33 @@ public sealed class AiSettings
         ("claude-opus-5",   "Claude Opus 5 — le plus capable"),
         ("claude-haiku-4-5", "Claude Haiku 4.5 — le plus rapide et le moins cher"),
     };
+}
+
+/// <summary>
+/// §7.18.4 (plan 27) — le prestataire « compatible OpenAI » : une base URL, un modèle,
+/// et rien d'autre. Aucun défaut n'est écrit ici, et c'est la décision §7.18.6 : un
+/// identifiant de modèle tiers en dur est faux dès la publication suivante du
+/// fournisseur, et invisible avant le premier 404. Vide ⇒ prestataire NON disponible,
+/// dit par les Paramètres, plutôt qu'une retouche qui échoue.
+///
+/// La clé, elle, n'est jamais ici : DPAPI dans <c>credentials-openai-compat.dat</c>
+/// (§7.18.7, §10.4).
+/// </summary>
+public sealed class CompatProviderSettings
+{
+    /// <summary>Racine du service, telle que saisie ou remplie par un préréglage —
+    /// <c>…/v1</c>. L'appel y ajoute <c>/chat/completions</c> après normalisation de la
+    /// barre finale (<see cref="Services.OpenAiCompatProvider.BuildEndpoint"/>).</summary>
+    public string BaseUrl { get; set; } = "";
+
+    /// <summary>Modèle de la retouche et de la question (§7.12, §7.13) — champ TEXTE
+    /// saisi par l'utilisateur (§7.18.6).</summary>
+    public string Model { get; set; } = "";
+
+    /// <summary>Modèle rapide de la correction automatique (§7.15.3), FACULTATIF :
+    /// vide, la correction retombe sur <see cref="Model"/> (Annexe D 163). Le pendant
+    /// d'<see cref="AiSettings.AutoCorrectModel"/> côté Anthropic.</summary>
+    public string FastModel { get; set; } = "";
 }
 
 /// <summary>

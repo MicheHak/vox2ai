@@ -117,7 +117,7 @@
       « sortie tronquée ». Tests ajoutés au fichier [O1] : contenu nominal,
       `choices` vide ⇒ faux, chaque code ⇒ statut attendu, aucun message ne
       contient le corps de la réponse.
-- [ ] **[O3]** `OpenAiCompatProvider : IAiProvider` — les quatre appels sur
+- [x] **[O3]** `OpenAiCompatProvider : IAiProvider` — les quatre appels sur
       `HttpClient` (un `HttpMessageHandler` injectable par constructeur pour les
       tests ; une instance par prestataire ; `Timeout` infini, le délai est tenu
       par `CancellationTokenSource.CancelAfter` sur `Ai.TimeoutSeconds` pour
