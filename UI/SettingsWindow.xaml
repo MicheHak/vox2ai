@@ -548,9 +548,65 @@
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
 
+                        <!-- §7.18, §9.8 (plan 27) : l'onglet nomme d'abord le DESTINATAIRE.
+                             « Ce qui sort et vers qui » : depuis le plan 27 le « vers qui »
+                             est un CHOIX, il ouvre donc l'onglet, avant la clé et avant tout
+                             autre réglage. Liste fermée à deux entrées, défaut Claude. -->
+                        <TextBlock Text="Prestataire" Style="{StaticResource Glass.SectionTitle}"
+                                   Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
+                                   MaxWidth="620" HorizontalAlignment="Left"
+                                   Text="Qui traite vos retouches. Claude (Anthropic) par défaut. « Compatible OpenAI » parle à tout service exposant /chat/completions — OpenAI, Mistral, Groq, OpenRouter, ou un Ollama installé sur cette machine. Chaque prestataire a sa PROPRE clé : passer de l'un à l'autre n'efface ni ne dévoile celle de l'autre." />
+                        <ComboBox x:Name="AiProviderCombo" AutomationProperties.Name="Prestataire d'IA"
+                                  HorizontalAlignment="Left" MinWidth="300"
+                                  SelectionChanged="OnAiProviderChanged" />
+
+                        <!-- Le panneau n'apparaît QUE sur le prestataire compatible : sur
+                             Claude, une « base URL » ne veut rien dire (§9.8). -->
+                        <StackPanel x:Name="CompatPanel" Visibility="Collapsed" Margin="0,20,0,0">
+                            <TextBlock Text="Préréglage" Style="{StaticResource Glass.SectionTitle}"
+                                       Margin="0,0,0,8" />
+                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
+                                       MaxWidth="620" HorizontalAlignment="Left"
+                                       Text="Un préréglage remplit la base URL, et rien d'autre : ni modèle, ni clé. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste." />
+                            <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="Préréglage du prestataire compatible"
+                                      HorizontalAlignment="Left" MinWidth="300"
+                                      SelectionChanged="OnCompatPresetChanged" />
+
+                            <TextBlock Text="Base URL" Style="{StaticResource Glass.SectionTitle}"
+                                       Margin="0,20,0,8" />
+                            <TextBox x:Name="CompatBaseUrlBox" AutomationProperties.Name="Base URL du prestataire compatible"
+                                     MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
+                                     LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+
+                            <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}"
+                                       Margin="0,20,0,8" />
+                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
+                                       MaxWidth="620" HorizontalAlignment="Left"
+                                       Text="L'identifiant exact du modèle, tel que votre fournisseur le nomme. VoxLocal n'en propose aucun : les catalogues changent, et une liste figée serait fausse dès la prochaine publication. Sans modèle, le prestataire n'est pas utilisable." />
+                            <TextBox x:Name="CompatModelBox" AutomationProperties.Name="Modèle du prestataire compatible"
+                                     MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
+                                     LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+
+                            <TextBlock Text="Modèle rapide (facultatif)" Style="{StaticResource Glass.SectionTitle}"
+                                       Margin="0,20,0,8" />
+                            <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
+                                       MaxWidth="620" HorizontalAlignment="Left"
+                                       Text="Le modèle de la correction automatique des dictées, qui tourne à chaque phrase : un modèle plus petit y gagne en latence et en facture. Laissé vide, la correction emploie le modèle ci-dessus." />
+                            <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="Modèle rapide du prestataire compatible"
+                                     MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
+                                     LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
+
+                            <TextBlock x:Name="CompatHint" Style="{StaticResource Glass.Caption}"
+                                       MaxWidth="620" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
+
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock Text="Retouche d'une note par Claude"
+                                <TextBlock x:Name="AiRewriteTitle" Text="Retouche d'une note par Claude"
                                            Style="{StaticResource Glass.SectionTitle}" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
                                            Text="La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle." />
@@ -571,18 +627,18 @@
                         <!-- §10.4 : la clé ne va PAS dans settings.json (qui est en clair et
                              qu'on demande parfois à l'utilisateur d'envoyer pour diagnostic).
                              Elle est chiffrée par DPAPI dans credentials.dat. -->
-                        <TextBlock Text="Clé API Anthropic" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock x:Name="AiKeyTitle" Text="Clé API Anthropic" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,8" />
-                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
+                        <TextBlock x:Name="AiKeyCaption" Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
                                    Text="À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine." />
                         <DockPanel>
                             <Button x:Name="AiKeyActionButton" DockPanel.Dock="Right" Content="Enregistrer"
                                     Margin="10,0,0,0" MinWidth="104"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnAiKeyActionClick" />
                             <Grid>
-                                <TextBox x:Name="AiKeyBox" AutomationProperties.Name="Clé API Anthropic"
+                                <TextBox x:Name="AiKeyBox" AutomationProperties.Name="Clé API du prestataire"
                                          KeyDown="OnAiKeyKeyDown" />
-                                <TextBlock Text="sk-ant-…" Margin="12,0,0,0" IsHitTestVisible="False"
+                                <TextBlock x:Name="AiKeyPlaceholder" Text="sk-ant-…" Margin="12,0,0,0" IsHitTestVisible="False"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
                                     <TextBlock.Style>
@@ -616,6 +672,10 @@
                              serait inatteignable au clavier et pour un lecteur d'écran.
                              Un pas-à-pas et non une liste : le §9.7 réserve le pas-à-pas
                              aux nombres bornés à petit pas, et c'en est un. -->
+                        <!-- §2.1.5 du plan 27 : l'échelle est un catalogue de modèles Claude
+                             et un réglage d'effort propre à cette API. Hors Anthropic elle ne
+                             commanderait RIEN — elle est donc masquée, pas grisée (§7.18.4). -->
+                        <StackPanel x:Name="AiPowerSection">
                         <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
                         <StackPanel Orientation="Horizontal">
                             <!-- La molette est posée sur le RAIL seulement : le ScrollViewer
@@ -660,6 +720,7 @@
                                                Text="Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif VoxLocal se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge." />
                                 </StackPanel>
                             </CheckBox>
+                        </StackPanel>
                         </StackPanel>
 
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"

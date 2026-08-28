@@ -31,13 +31,182 @@ public partial class SettingsWindow
     /// jamais une clé enregistrée en clair (§10.4).</summary>
     private bool _aiKeyEditing;
 
+    // ─── Prestataire d'IA (§7.18, §9.8 — plan 27) ────────────────────────
+
+    /// <summary>Le prestataire COURANT, borné : tout ce qui n'est pas admis est une
+    /// installation Anthropic (§7.18.2). Sanitize a déjà fait ce travail au chargement —
+    /// cette borne couvre le cas où la fenêtre s'ouvre sur des réglages construits en
+    /// mémoire (tests), jamais passés par le fichier.</summary>
+    private string AiProviderId
+    {
+        get
+        {
+            var id = _settings.Current.Ai.Provider;
+            return Array.IndexOf(AiSettings.AvailableProviders, id) >= 0
+                ? id!
+                : SettingsBounds.DefaultProvider;
+        }
+    }
+
+    /// <summary>Vrai sur le prestataire « compatible OpenAI » — le seul qui ait une base
+    /// URL, un modèle saisi et une clé facultative.</summary>
+    private bool IsCompatProvider => AiProviderId == OpenAiCompatProvider.ProviderId;
+
+    /// <summary>§9.8 — la légende de la clé, propre au prestataire. Elle vit ici et non
+    /// dans le XAML : deux textes pour un même TextBlock, une seule source.</summary>
+    private const string LegendeCleAnthropic =
+        "À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, "
+        + "pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : "
+        + "elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.";
+
+    private const string LegendeCleCompat =
+        "À créer chez le fournisseur choisi ci-dessus. Elle est FACULTATIVE pour un service "
+        + "tournant sur cette machine (Ollama) : sans clé, aucun en-tête d'autorisation n'est "
+        + "envoyé. Elle est chiffrée sur ce poste, pour votre compte Windows uniquement, dans un "
+        + "fichier distinct de celle d'Anthropic — changer de prestataire n'efface ni ne dévoile "
+        + "l'autre.";
+
+    /// <summary>
+    /// §7.18.4, §9.8 — le prestataire commande l'onglet : le panneau « compatible »
+    /// n'apparaît que pour lui, l'échelle de puissance disparaît pour lui (§2.1.5 du plan :
+    /// elle est un catalogue de modèles Claude et un réglage d'effort propre à cette API,
+    /// elle ne commanderait RIEN ailleurs), et la clé affichée est la SIENNE (§7.18.7).
+    /// </summary>
+    private void RefreshProviderUi()
+    {
+        bool compat = IsCompatProvider;
+
+        CompatPanel.Visibility = compat ? Visibility.Visible : Visibility.Collapsed;
+        // Masquée et non grisée : un contrôle grisé promet qu'il servira un jour, celui-ci
+        // ne sert JAMAIS hors Anthropic.
+        AiPowerSection.Visibility = compat ? Visibility.Collapsed : Visibility.Visible;
+
+        AiRewriteTitle.Text = compat ? "Retouche d'une note par l'IA" : "Retouche d'une note par Claude";
+        AiKeyTitle.Text = compat ? "Clé API du prestataire" : "Clé API Anthropic";
+        AiKeyCaption.Text = compat ? LegendeCleCompat : LegendeCleAnthropic;
+        AiKeyPlaceholder.Text = compat ? "clé du fournisseur (facultative en local)" : "sk-ant-…";
+
+        RefreshCompatUi();
+        RefreshAiKeyUi();
+        RefreshAutoCorrectUi();
+        RefreshSelectionRewriteUi();
+    }
+
+    /// <summary>§7.18.4.1 — la base URL n'est saisissable QUE sous « Personnalisé » : hors
+    /// de là c'est le préréglage qui fait foi et Sanitize réécrit l'URL depuis la table.
+    /// La rendre éditable donnerait deux sources de vérité pour une même valeur, et un
+    /// utilisateur qui modifie une adresse que le prochain chargement écrasera sous
+    /// lui.</summary>
+    private void RefreshCompatUi()
+    {
+        var compat = _settings.Current.Ai.Compat;
+        CompatBaseUrlBox.IsReadOnly = SettingsBounds.CompatPresetBaseUrl(compat.Preset) is not null;
+
+        // La légende dit ce qui MANQUE, dans l'ordre où l'on s'en aperçoit : un prestataire
+        // incomplet ne fait apparaître le bouton IA d'aucune bulle (§7.12.1), et sans cette
+        // phrase l'utilisateur chercherait la panne ailleurs.
+        CompatHint.Text = string.IsNullOrWhiteSpace(compat.BaseUrl)
+            ? "Renseignez la base URL du service : c'est la racine de son API, elle finit en général par /v1."
+            : string.IsNullOrWhiteSpace(compat.Model)
+                ? "Renseignez un modèle : sans lui ce prestataire n'est pas utilisable, et le bouton IA n'apparaît dans aucune bulle."
+                : _credentials.HasKey(OpenAiCompatProvider.ProviderId)
+                    ? "Prestataire configuré. « Tester la clé » vérifie d'un coup la base URL, le modèle et la clé, avant le premier usage réel."
+                    : OpenAiCompatProvider.IsLoopbackBase(compat.BaseUrl)
+                        ? "Service local : aucune clé n'est nécessaire, et rien ne quitte cette machine."
+                        : "Renseignez une clé API : elle n'est facultative que pour un service tournant sur cette machine.";
+    }
+
+    /// <summary>§7.18.2 — changer de prestataire change le DESTINATAIRE, pas les réglages
+    /// de l'autre : chacun garde sa clé (§7.18.7) et ses champs. Aucun re-consentement
+    /// n'est demandé (§2.1.9 du plan) — celui du §7.12 porte sur « du texte part sur le
+    /// réseau », et le nom du destinataire est ici sous les yeux.</summary>
+    private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (AiProviderCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+        if (string.Equals(id, _settings.Current.Ai.Provider, StringComparison.Ordinal)) return;
+
+        _settings.Current.Ai.Provider = id;
+        // Une saisie en cours appartenait à l'AUTRE prestataire : elle ne doit surtout pas
+        // être enregistrée sous celui-ci.
+        _aiKeyEditing = false;
+        AiKeyStatus.Text = "";
+        Save();
+        _ai.InvalidateClient();
+        _log.Info($"Prestataire d'IA : {id} (§7.18.2).");
+        RefreshProviderUi();
+    }
+
+    private void OnCompatPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (CompatPresetCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+
+        var compat = _settings.Current.Ai.Compat;
+        compat.Preset = id;
+        // §7.18.4.1 : un préréglage remplit LA BASE URL SEULE — ni modèle, ni clé, ni
+        // réglage caché. « Personnalisé » ne réécrit rien : l'adresse déjà saisie reste
+        // celle de l'utilisateur.
+        var url = SettingsBounds.CompatPresetBaseUrl(id);
+        if (url is not null) compat.BaseUrl = url;
+        CompatBaseUrlBox.Text = compat.BaseUrl;
+
+        Save();
+        _ai.InvalidateClient();
+        RefreshCompatUi();
+        RefreshAutoCorrectUi();
+        RefreshSelectionRewriteUi();
+    }
+
+    /// <summary>Les trois champs texte du prestataire compatible s'enregistrent à la sortie
+    /// du champ (ou sur Entrée). Rien n'est écrit si rien n'a changé : une simple
+    /// tabulation ne doit ni réécrire le fichier ni afficher « enregistré ».</summary>
+    private void OnCompatFieldCommitted(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        var compat = _settings.Current.Ai.Compat;
+        // Hors « Personnalisé » le champ est en lecture seule et le préréglage fait foi.
+        var url = CompatBaseUrlBox.IsReadOnly ? compat.BaseUrl : CompatBaseUrlBox.Text.Trim();
+        var modele = SettingsBounds.ClampCompatModel(CompatModelBox.Text);
+        var rapide = SettingsBounds.ClampCompatModel(CompatFastModelBox.Text);
+
+        if (url == compat.BaseUrl && modele == compat.Model && rapide == compat.FastModel) return;
+
+        compat.BaseUrl = url;
+        compat.Model = modele;
+        compat.FastModel = rapide;
+
+        // Le champ montre ce qui est RETENU (trim, plafond de longueur), jamais autre chose
+        // que ce qui vient d'être enregistré.
+        CompatBaseUrlBox.Text = url;
+        CompatModelBox.Text = modele;
+        CompatFastModelBox.Text = rapide;
+
+        Save();
+        _ai.InvalidateClient();
+        RefreshCompatUi();
+        RefreshAutoCorrectUi();
+        RefreshSelectionRewriteUi();
+    }
+
+    private void OnCompatFieldKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnCompatFieldCommitted(sender, e);
+    }
+
+    // ─── Clé API du prestataire courant (§7.18.7, §10.4) ───────────────────
+
     private void RefreshAiKeyUi()
     {
-        bool hasKey = _credentials.HasKey();
+        var providerId = AiProviderId;
+        bool hasKey = _credentials.HasKey(providerId);
 
         if (hasKey && !_aiKeyEditing)
         {
-            var key = _credentials.Load();
+            var key = _credentials.Load(providerId);
             AiKeyBox.IsReadOnly = true;
             AiKeyBox.Text = key is null ? "" : CredentialStore.Mask(key);
             AiKeyActionButton.Content = "Modifier";
@@ -58,7 +227,9 @@ public partial class SettingsWindow
             AiClearKeyButton.IsEnabled = hasKey;
         }
 
-        AiTestButton.IsEnabled = hasKey || _aiKeyEditing;
+        // §7.18.4.2 : sur le prestataire compatible la clé est FACULTATIVE — un Ollama
+        // local se teste sans clé, et c'est précisément ce cas qu'il faut pouvoir vérifier.
+        AiTestButton.IsEnabled = hasKey || _aiKeyEditing || (IsCompatProvider && _ai.IsAvailable);
     }
 
     private void OnAiEnabledChanged(object sender, RoutedEventArgs e)
@@ -105,8 +276,10 @@ public partial class SettingsWindow
         Save();
         _log.Info($"Retouche IA {(enabled ? "activée" : "désactivée")}.");
 
-        if (enabled && !_credentials.HasKey())
-            AiKeyStatus.Text = "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
+        if (enabled && !_ai.IsAvailable)
+            AiKeyStatus.Text = IsCompatProvider
+                ? "Complétez le prestataire ci-dessus (base URL, modèle, clé) pour que le bouton IA apparaisse dans les bulles."
+                : "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
 
         RefreshSelectionRewriteUi();   // §7.13 : la légende dépend de l'IA et de la clé
         RefreshAutoCorrectUi();        // §7.15 : idem — même service, même clé
@@ -197,8 +370,10 @@ public partial class SettingsWindow
 
     private void OnAiKeyActionClick(object sender, RoutedEventArgs e)
     {
+        var providerId = AiProviderId;
+
         // Premier clic sur « Modifier » : on vide le champ et on rend la main.
-        if (_credentials.HasKey() && !_aiKeyEditing)
+        if (_credentials.HasKey(providerId) && !_aiKeyEditing)
         {
             _aiKeyEditing = true;
             AiKeyBox.Text = "";
@@ -215,7 +390,7 @@ public partial class SettingsWindow
             return;
         }
 
-        if (!_credentials.Save(typed))
+        if (!_credentials.Save(providerId, typed))
         {
             AiKeyStatus.Text = "Impossible d'enregistrer la clé (voir le journal).";
             return;
@@ -233,7 +408,9 @@ public partial class SettingsWindow
 
     private void OnAiClearKeyClick(object sender, RoutedEventArgs e)
     {
-        _credentials.Clear();
+        // §7.18.7 : on n'efface QUE la clé du prestataire affiché — celle de l'autre
+        // n'est ni touchée ni révélée.
+        _credentials.Clear(AiProviderId);
         _ai.InvalidateClient();
         _aiKeyEditing = false;
         RefreshAiKeyUi();
@@ -251,17 +428,25 @@ public partial class SettingsWindow
     private void RefreshAutoCorrectUi()
     {
         var ai = _settings.Current.Ai;
-        bool ready = ai.Enabled && _credentials.HasKey();
+        bool compat = IsCompatProvider;
+        // §7.18.4.2 : « prêt » n'est plus « une clé existe » — chaque prestataire répond
+        // pour lui-même. Chez anthropic, c'est bien « activé ET clé présente », comme avant.
+        bool ready = _ai.IsAvailable;
 
         AutoCorrectBox.IsEnabled = ready;
-        AutoCorrectModelCombo.IsEnabled = ready && ai.AutoCorrect;
+        // Le catalogue de modèles Claude ne commande rien hors Anthropic : là-bas, c'est le
+        // « modèle rapide » du panneau du prestataire qui sert (§7.15.3).
+        AutoCorrectModelCombo.IsEnabled = ready && ai.AutoCorrect && !compat;
 
         AutoCorrectHint.Text = !ai.Enabled
             ? "Activez d'abord la retouche IA en haut de cet onglet : c'est le même service, la même clé et la même facture."
-            : !_credentials.HasKey()
-                ? "Renseignez d'abord une clé API : sans elle, aucune correction n'est possible."
+            : !ready
+                ? compat
+                    ? "Complétez d'abord le prestataire en haut de cet onglet : sans base URL ni modèle, aucune correction n'est possible."
+                    : "Renseignez d'abord une clé API : sans elle, aucune correction n'est possible."
                 : ai.AutoCorrect
-                    ? "Actif : chaque dictée part chez Anthropic avant d'être insérée, y compris dans une bulle de note."
+                    ? $"Actif : chaque dictée part chez {AiRewriteService.DisplayNameOf(AiProviderId)} avant d'être insérée, y compris dans une bulle de note."
+                      + (compat ? " Le modèle employé est le « modèle rapide » du prestataire, à défaut son modèle principal." : "")
                     : "Décoché, rien ne change : vos dictées restent exactement telles que le moteur local les produit.";
     }
 
@@ -333,11 +518,16 @@ public partial class SettingsWindow
     /// d'en entrer une, sinon celle qui est enregistrée.</summary>
     private async void OnAiTestClick(object sender, RoutedEventArgs e)
     {
+        var providerId = AiProviderId;
+        bool compat = IsCompatProvider;
+
         var key = _aiKeyEditing && AiKeyBox.Text.Trim().Length > 0
             ? AiKeyBox.Text.Trim()
-            : _credentials.Load();
+            : _credentials.Load(providerId);
 
-        if (string.IsNullOrWhiteSpace(key))
+        // §7.18.4.2 : sur le prestataire compatible, une clé vide est un cas LÉGITIME
+        // (Ollama local) — le refus ne vaut que là où la clé est obligatoire.
+        if (string.IsNullOrWhiteSpace(key) && !compat)
         {
             AiKeyStatus.Text = "Aucune clé à tester.";
             return;
@@ -348,9 +538,12 @@ public partial class SettingsWindow
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await _ai.TestKeyAsync(key, _settings.Current.Ai.Model, cts.Token);
+            // Le modèle testé est celui du prestataire SÉLECTIONNÉ : sur le compatible,
+            // c'est le champ saisi, jamais un modèle Claude (§7.18.6).
+            var modele = compat ? _settings.Current.Ai.Compat.Model : _settings.Current.Ai.Model;
+            var result = await _ai.TestKeyAsync(key ?? "", modele, cts.Token);
             AiKeyStatus.Text = result.IsOk
-                ? $"Clé valide — {_settings.Current.Ai.Model} a répondu."
+                ? $"Prestataire joignable — {modele} a répondu."
                 : result.Message ?? "Test échoué.";
         }
         finally
@@ -370,7 +563,9 @@ public partial class SettingsWindow
     private void RefreshSelectionRewriteUi()
     {
         bool enabled = _settings.Current.SelectionRewrite.Enabled;
-        bool aiReady = _settings.Current.Ai.Enabled && _credentials.HasKey();
+        // §7.18.2 : le prestataire courant répond pour lui-même (une clé ne suffit pas
+        // partout, et n'est pas partout nécessaire).
+        bool aiReady = _ai.IsAvailable;
 
         SelectionRewriteHint.Text = !enabled
             ? "Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications."

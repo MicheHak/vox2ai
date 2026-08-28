@@ -298,6 +298,22 @@ public sealed class AiRewriteService
     /// « activé ET clé présente », comme avant le plan 27.</summary>
     public bool IsAvailable => Prestataire.IsAvailable;
 
+    /// <summary>
+    /// §7.18.8, §9.8 — le nom d'affichage d'un identifiant de prestataire, sans avoir à
+    /// instancier quoi que ce soit. Fonction PURE et statique, et il le faut : la liste
+    /// « Prestataire » des Paramètres nomme les DEUX prestataires, y compris celui qui
+    /// n'est pas le courant, alors que le registre n'en tient qu'un par identifiant et
+    /// peut n'avoir reçu que le prestataire de référence.
+    ///
+    /// <para>Même règle de repli que partout ailleurs : tout ce qui n'est pas
+    /// <c>openai-compat</c> — absent, vide, inconnu — est une installation Anthropic
+    /// (§7.18.2).</para>
+    /// </summary>
+    public static string DisplayNameOf(string? providerId)
+        => string.Equals(providerId, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal)
+            ? OpenAiCompatProvider.ProviderDisplayName
+            : AnthropicApiProvider.ProviderDisplayName;
+
     /// <summary>Une clé est ENREGISTRÉE (§10.4). Ne dit rien de sa validité : une clé
     /// refusée par l'API revient en <see cref="AiRewriteStatus.NoKey"/> à l'appel, et
     /// une clé indéchiffrable (autre compte Windows) aussi.</summary>

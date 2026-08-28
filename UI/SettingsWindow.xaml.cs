@@ -211,6 +211,38 @@ public partial class SettingsWindow : Window
             RefreshVocabularyList();
             RefreshTechTermList();
 
+            // Plan 27 (§7.18, §9.8) : le PRESTATAIRE d'abord — il commande le reste de
+            // l'onglet (panneau « compatible », échelle de puissance, clé affichée). Les
+            // libellés viennent des prestataires eux-mêmes : la liste et les consentements
+            // ne peuvent pas diverger d'un nom (§7.18.8).
+            AiProviderCombo.Items.Clear();
+            foreach (var id in AiSettings.AvailableProviders)
+                AiProviderCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = AiRewriteService.DisplayNameOf(id),
+                    Tag = id,
+                });
+            AiProviderCombo.SelectedIndex = Math.Max(0,
+                Array.IndexOf(AiSettings.AvailableProviders, s.Ai.Provider));
+
+            // §7.18.4.1 : les cinq préréglages, puis « Personnalisé » — le seul sous lequel
+            // la base URL est saisissable.
+            CompatPresetCombo.Items.Clear();
+            foreach (var (id, label, _) in SettingsBounds.CompatPresets)
+                CompatPresetCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
+            CompatPresetCombo.Items.Add(new ComboBoxItem
+            {
+                Content = SettingsBounds.CompatPresetCustomLabel,
+                Tag = SettingsBounds.CompatPresetCustom,
+            });
+            var iPreset = Array.FindIndex(SettingsBounds.CompatPresets,
+                p => p.Id == s.Ai.Compat.Preset);
+            // Introuvable ⇒ « Personnalisé », la dernière entrée : même repli que Sanitize.
+            CompatPresetCombo.SelectedIndex = iPreset >= 0 ? iPreset : CompatPresetCombo.Items.Count - 1;
+            CompatBaseUrlBox.Text = s.Ai.Compat.BaseUrl;
+            CompatModelBox.Text = s.Ai.Compat.Model;
+            CompatFastModelBox.Text = s.Ai.Compat.FastModel;
+
             // Lot 17 (§9.8) : retouche IA
             AiEnabledBox.IsChecked = s.Ai.Enabled;
             RefreshAiPowerUi();   // §7.16 : le cran remplace l'ancienne liste de modèles
@@ -235,6 +267,10 @@ public partial class SettingsWindow : Window
             SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0", CultureInfo.CurrentCulture);
             AskWhenNoSelectionBox.IsChecked = s.SelectionRewrite.AskWhenNoSelection;
             RefreshSelectionRewriteUi();
+
+            // Plan 27 : posé APRÈS les trois blocs ci-dessus — il les relit tous pour les
+            // accorder au prestataire courant (§7.18.4).
+            RefreshProviderUi();
 
             // Lot 19 (§7.14, §9.9) : actions déléguées à Claude Code. La liste des
             // connecteurs vient d'un PROCESSUS EXTERNE : elle ne peut pas être connue à

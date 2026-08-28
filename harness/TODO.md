@@ -162,7 +162,7 @@
 
 ## Lot U — les Paramètres (PLAN-27 §5.7, §2.1.5, §2.1.9)
 
-- [ ] **[U1]** `UI/SettingsWindow.Ai.cs` (+ XAML) : ComboBox « Prestataire »
+- [x] **[U1]** `UI/SettingsWindow.Ai.cs` (+ XAML) : ComboBox « Prestataire »
       (Claude / Compatible OpenAI) ; panneau conditionnel du prestataire
       compatible (préréglage → base URL en lecture seule sauf « Personnalisé »,
       modèle, modèle rapide) ; champ de clé lié au prestataire sélectionné

@@ -69,10 +69,14 @@ public class SettingsWindowSmokeTests
     /// <summary>Construit la fenêtre avec les vraies dépendances, mais SANS charger le
     /// moteur : rien n'écrit dans settings.json (LoadValues pose _initializing) ni dans
     /// credentials.dat (seule la présence du fichier est lue).</summary>
-    private static SettingsWindow NewWindow(out SettingsService settings)
+    /// <param name="dataDir">Dossier de réglages et de clés. Null = les VRAIS (les tests
+    /// historiques lisent le settings.json de la machine et n'écrivent rien) ; renseigné,
+    /// la fenêtre travaille sur un dossier jetable — c'est ce qu'exige le test du
+    /// sélecteur de prestataire, qui passe par <c>Save()</c> (§9.7).</param>
+    private static SettingsWindow NewWindow(out SettingsService settings, string? dataDir = null)
     {
         var log = TestLog.Create();
-        settings = new SettingsService(log);
+        settings = new SettingsService(log, dataDir);
         settings.Load();
 
         var devices = new AudioDeviceManager(log);
@@ -84,8 +88,11 @@ public class SettingsWindowSmokeTests
         var session = new TranscriptionSession(log, state, capture, devices, engine, settings, injector, history);
         var hotkeys = new HotkeyManager(log);
         var badge = new BadgeWindow(log, settings, state, capture, session);
-        var credentials = new CredentialStore(log);
-        var ai = new AiRewriteService(log, settings, credentials);
+        var credentials = new CredentialStore(log, dataDir);
+        // Plan 27 (§7.18.2) : le MÊME registre qu'App.xaml.cs. Le prestataire compatible
+        // ne touche à rien tant qu'on ne l'appelle pas — aucun réseau ici.
+        var ai = new AiRewriteService(log, settings, credentials,
+            new IAiProvider[] { new OpenAiCompatProvider(log, settings, credentials) });
 
         // Lot 19 (décision D1′) : plus aucun secret à isoler — VoxLocal ne détient ni
         // jeton ni URL de service (§10.5). Le service est créé tel quel ; il ne lance
@@ -211,6 +218,94 @@ public class SettingsWindowSmokeTests
 
             window.Close();
         });
+    }
+
+    /// <summary>
+    /// §7.18.4, §9.8 (plan 27, tâche U1) : le sélecteur de prestataire ÉCRIT
+    /// <c>ai.provider</c>, un préréglage remplit la base URL depuis la table (et rien
+    /// d'autre), le panneau « compatible » n'existe que pour ce prestataire, et l'échelle
+    /// de puissance disparaît avec lui (§2.1.5 du plan). Le retour sur Claude ramène
+    /// <c>anthropic</c> : c'est la non-régression du parc, vérifiée dans les deux sens.
+    ///
+    /// <para>Le seul test de cette classe qui passe par <c>Save()</c> : il travaille donc
+    /// sur un dossier jetable, jamais sur les réglages de qui lance la suite.</para>
+    /// </summary>
+    [Fact]
+    public void LeSelecteurDePrestataireEcritLeProviderEtLaBaseUrlDuPrereglage()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "voxlocal-u1-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out var settings, dir);
+                window.Show();
+                window.UpdateLayout();
+
+                var provider = (ComboBox)window.FindName("AiProviderCombo");
+                var preset = (ComboBox)window.FindName("CompatPresetCombo");
+                var baseUrl = (TextBox)window.FindName("CompatBaseUrlBox");
+                var modele = (TextBox)window.FindName("CompatModelBox");
+                var panneau = (FrameworkElement)window.FindName("CompatPanel");
+                var puissance = (FrameworkElement)window.FindName("AiPowerSection");
+
+                // Au départ : Claude, panneau masqué, échelle visible.
+                Assert.Equal(AnthropicApiProvider.ProviderId, settings.Current.Ai.Provider);
+                Assert.Equal(Visibility.Collapsed, panneau.Visibility);
+                Assert.Equal(Visibility.Visible, puissance.Visibility);
+
+                // ── Compatible OpenAI ────────────────────────────────────────────
+                provider.SelectedIndex =
+                    Array.IndexOf(AiSettings.AvailableProviders, OpenAiCompatProvider.ProviderId);
+
+                Assert.Equal(OpenAiCompatProvider.ProviderId, settings.Current.Ai.Provider);
+                Assert.Equal(Visibility.Visible, panneau.Visibility);
+                Assert.Equal(Visibility.Collapsed, puissance.Visibility);   // §2.1.5 du plan
+
+                // ── Préréglage « groq » : la base URL vient de la TABLE ───────────
+                var iGroq = Array.FindIndex(SettingsBounds.CompatPresets, p => p.Id == "groq");
+                Assert.True(iGroq >= 0, "Le préréglage groq a disparu de la table.");
+                preset.SelectedIndex = iGroq;
+
+                Assert.Equal(SettingsBounds.CompatPresets[iGroq].BaseUrl, settings.Current.Ai.Compat.BaseUrl);
+                Assert.Equal(SettingsBounds.CompatPresets[iGroq].BaseUrl, baseUrl.Text);
+                // Hors « Personnalisé », l'URL est affichée mais pas saisissable (§7.18.4.1).
+                Assert.True(baseUrl.IsReadOnly);
+
+                // ── Modèle : champ TEXTE, aucun identifiant tiers dans le binaire ──
+                modele.Text = "  modele-de-test  ";
+                modele.RaiseEvent(new RoutedEventArgs(System.Windows.UIElement.LostFocusEvent, modele));
+                Assert.Equal("modele-de-test", settings.Current.Ai.Compat.Model);
+
+                // Tout est passé par SettingsWindow.Save() : le FICHIER porte le choix.
+                var relu = new SettingsService(TestLog.Create(), dir);
+                relu.Load();
+                Assert.Equal(OpenAiCompatProvider.ProviderId, relu.Current.Ai.Provider);
+                Assert.Equal(SettingsBounds.CompatPresets[iGroq].BaseUrl, relu.Current.Ai.Compat.BaseUrl);
+                Assert.Equal("modele-de-test", relu.Current.Ai.Compat.Model);
+
+                // ── Retour sur Claude ────────────────────────────────────────────
+                provider.SelectedIndex =
+                    Array.IndexOf(AiSettings.AvailableProviders, AnthropicApiProvider.ProviderId);
+
+                Assert.Equal(AnthropicApiProvider.ProviderId, settings.Current.Ai.Provider);
+                Assert.Equal(Visibility.Collapsed, panneau.Visibility);
+                Assert.Equal(Visibility.Visible, puissance.Visibility);
+
+                var relu2 = new SettingsService(TestLog.Create(), dir);
+                relu2.Load();
+                Assert.Equal(AnthropicApiProvider.ProviderId, relu2.Current.Ai.Provider);
+                // Les réglages du prestataire compatible SURVIVENT à l'aller-retour : un
+                // prestataire n'écrase pas les champs de l'autre (§7.18.4).
+                Assert.Equal("modele-de-test", relu2.Current.Ai.Compat.Model);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
     }
 
     /// <summary>§7.14.1, §9.9 (lot 19) : l'onglet Actions se charge, et rien n'y est armé

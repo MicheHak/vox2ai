@@ -70,3 +70,22 @@ la tâche [F1] — un arrêt explicite, pas un repli muet.
 **Écarté** : ne pas enregistrer sur les sites d'auto-test — c'est précisément le repli
 silencieux, et il consommerait la clé Claude de l'utilisateur sans le lui dire.
 
+
+## [U1] `SettingsService` prend un dossier optionnel, comme `CredentialStore`
+**Choix** : le test de fumée exigé par la tâche passe par `Save()`. Sans dossier
+paramétrable, il écraserait le `settings.json` RÉEL de qui lance la suite (provider
+= openai-compat, préréglage groq, modèle bidon). `CredentialStore` porte déjà ce
+paramètre pour la raison exactement symétrique (« écraser la vraie clé API ») : on
+reprend son commentaire et sa forme. Les autres tests de la classe gardent `null` et
+continuent de lire les vrais réglages sans rien écrire.
+**Écarté** : sauvegarder puis restaurer le vrai fichier — une coupure au milieu du
+test laisserait l'utilisateur avec des réglages qu'il n'a jamais choisis.
+
+## [U1] Le sélecteur de modèle de correction est GRISÉ sur le prestataire compatible
+**Choix** : `AutoCorrectModelCombo` est le catalogue de modèles Claude ; hors
+Anthropic la correction emploie `Compat.FastModel` à défaut `Compat.Model` ([O5]).
+Le laisser actif proposerait un réglage qui ne commande rien — le piège que
+l'Annexe D 81 interdit. Grisé et non masqué : contrairement à l'échelle de puissance,
+il redevient utile dès le retour sur Claude, et la légende dit quel modèle sert.
+**Écarté** : le masquer (l'utilisateur croirait le réglage disparu) ; le laisser
+actif (réglage mort).

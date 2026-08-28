@@ -53,8 +53,13 @@ public sealed class AnthropicApiProvider : IAiProvider
 
     public string Id => ProviderId;
 
-    /// <summary>§7.18.8 — le nom que lisent les consentements, jamais l'identifiant.</summary>
-    public string DisplayName => "Claude (Anthropic)";
+    /// <summary>§7.18.8 — le nom que lisent les consentements, jamais l'identifiant.
+    /// Constante et non littéral : la liste « Prestataire » des Paramètres (§9.8) doit
+    /// pouvoir nommer un prestataire SANS l'instancier — le sélecteur existe avant tout
+    /// client.</summary>
+    public const string ProviderDisplayName = "Claude (Anthropic)";
+
+    public string DisplayName => ProviderDisplayName;
 
     /// <summary>§7.18.3 — effort OUI (sauf Haiku 4.5, cf.
     /// <see cref="AiRewriteService.SupportsEffort"/>), sortie structurée GARANTIE par

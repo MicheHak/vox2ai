@@ -71,8 +71,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
     /// <summary>§7.18.8 — le nom que lisent les consentements. Il ne nomme AUCUN
     /// fournisseur : derrière la même base URL il y a OpenAI, Mistral, Groq, OpenRouter
-    /// ou un Ollama local, et l'utilisateur seul sait lequel.</summary>
-    public string DisplayName => "Compatible OpenAI";
+    /// ou un Ollama local, et l'utilisateur seul sait lequel. Constante pour la même
+    /// raison que chez le prestataire de référence : nommer sans instancier (§9.8).</summary>
+    public const string ProviderDisplayName = "Compatible OpenAI";
+
+    public string DisplayName => ProviderDisplayName;
 
     /// <summary>§7.18.4 — effort NON (§2.1.5 : la molette reste Anthropic), sortie
     /// structurée garantie NON (d'où <see cref="WithJsonInstruction"/> et

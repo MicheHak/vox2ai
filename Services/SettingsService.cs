@@ -24,10 +24,15 @@ public sealed class SettingsService
     private readonly object _gate = new();
     private readonly string _path;
 
-    public SettingsService(Logger log)
+    /// <param name="directory">Dossier de stockage. Null = %APPDATA%\VoxLocal (production).
+    /// Paramétrable UNIQUEMENT pour les tests, sur le modèle exact de
+    /// <see cref="CredentialStore"/> : le test de fumée du sélecteur de prestataire (§9.8,
+    /// §7.18.4) doit passer par <c>Save()</c> — sans ce paramètre, il écraserait le vrai
+    /// settings.json de qui lance la suite.</param>
+    public SettingsService(Logger log, string? directory = null)
     {
         _log = log;
-        var dir = Path.Combine(
+        var dir = directory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoxLocal");
         Directory.CreateDirectory(dir);
         _path = Path.Combine(dir, "settings.json");
