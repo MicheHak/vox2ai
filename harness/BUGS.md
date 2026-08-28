@@ -45,3 +45,4 @@
 ## Défauts découverts hors tâche
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
+- [ ] **Test instable `NoteBubbleRestTests.UneBulleNonRecenteGeleSesHorlogesAuReposEtLesReprendAuSurvol`** (Tests/NoteBubbleRestTests.cs) — rouge une fois sur deux exécutions de la suite complète au tour [O1] (28/08), vert seul et vert à la reprise immédiate de la suite entière : horloges réelles, sensible à la charge de la machine. Hors périmètre du plan 27, non corrigé.

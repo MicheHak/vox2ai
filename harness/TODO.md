@@ -96,7 +96,7 @@
 
 ## Lot O — le prestataire compatible OpenAI (PLAN-27 §2.1.1, §2.1.3, §2.1.7)
 
-- [ ] **[O1]** `Services/OpenAiCompatProvider.cs` (nouveau — fonctions PURES
+- [x] **[O1]** `Services/OpenAiCompatProvider.cs` (nouveau — fonctions PURES
       seulement à ce tour) : `BuildEndpoint(baseUrl)` (normalise la barre
       finale, rend `{base}/chat/completions`) ; `BuildChatBody(model, system,
       user, maxTokens)` (JSON `{"model","messages":[{"role":"system"},
