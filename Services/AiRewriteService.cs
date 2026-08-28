@@ -301,7 +301,7 @@ public sealed class AiRewriteService
     /// <summary>Une clé est ENREGISTRÉE (§10.4). Ne dit rien de sa validité : une clé
     /// refusée par l'API revient en <see cref="AiRewriteStatus.NoKey"/> à l'appel, et
     /// une clé indéchiffrable (autre compte Windows) aussi.</summary>
-    public bool HasKey => _credentials.HasKey;
+    public bool HasKey => _credentials.HasKey();
 
     /// <summary>Le prestataire cache sa clé et son client HTTP : les reconstruire à chaque
     /// appel jetterait le pool de connexions. §7.18.2 — la façade délègue au prestataire

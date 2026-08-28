@@ -64,7 +64,7 @@ public sealed class AnthropicApiProvider : IAiProvider
 
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1) : activé ET
     /// clé présente. Sans les deux, la fonctionnalité est invisible.</summary>
-    public bool IsAvailable => _settings.Current.Ai.Enabled && _credentials.HasKey;
+    public bool IsAvailable => _settings.Current.Ai.Enabled && _credentials.HasKey();
 
     /// <summary>Le client cache sa clé : la reconstruire à chaque appel jetterait le
     /// pool de connexions HTTP. Invalidé dès que la clé change (saisie, effacement).</summary>

@@ -24,3 +24,14 @@ tests de [P1], ce que la tâche interdit (« sans modifier aucun test existant �
 ne cite `Id` ni `DisplayName`, posés par [P1] — il liste l'essentiel, il n'est pas
 exhaustif. Rien du §7.18 n'est contredit ; pas d'Annexe D consommée à ce tour.
 
+
+## [P3] `CredentialStore.HasKey` : propriété convertie en deux SURCHARGES
+**Choix** : `HasKey` était une PROPRIÉTÉ ; C# interdit qu'un même nom soit à la fois
+propriété et méthode (CS0102), donc la surcharge `HasKey(string providerId)` demandée par
+la tâche est impossible sans toucher la forme sans identifiant. Elle devient
+`HasKey()` + `HasKey(string)`, comportement identique, et les 17 sites d'appel passent de
+`.HasKey` à `.HasKey()` — dont 6 lignes d'assertions de `CredentialStoreTests` : mise à
+jour de SYNTAXE, aucune assertion touchée, aucun test retiré (critère 5 de `SPEC.md`
+préservé). `Load`/`Save`/`Clear` sont, eux, de vraies surcharges : rien n'a bougé.
+**Écarté** : garder la propriété et nommer la méthode `HasKeyFor(string)` — zéro churn,
+mais un nom qui n'est dans aucun document et que les tâches [O*]/[U*] ne connaissent pas.

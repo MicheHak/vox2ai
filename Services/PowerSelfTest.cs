@@ -64,7 +64,7 @@ public static class PowerSelfTest
     {
         var ai = settings.Current.Ai;
 
-        if (!credentials.HasKey)
+        if (!credentials.HasKey())
             return Echec(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
         if (!ai.Enabled)
             return Echec(reportPath, "La retouche IA est désactivée. Paramètres → IA.");

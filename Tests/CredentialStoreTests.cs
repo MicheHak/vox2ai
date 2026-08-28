@@ -33,7 +33,7 @@ public class CredentialStoreTests : IDisposable
     public void SansCleAucunFichier()
     {
         var store = NewStore();
-        Assert.False(store.HasKey);
+        Assert.False(store.HasKey());
         Assert.Null(store.Load());
     }
 
@@ -44,7 +44,7 @@ public class CredentialStoreTests : IDisposable
         var store = NewStore();
 
         Assert.True(store.Save(key));
-        Assert.True(store.HasKey);
+        Assert.True(store.HasKey());
         Assert.Equal(key, store.Load());
 
         // Une nouvelle instance relit le même fichier : c'est le cas réel
@@ -80,10 +80,10 @@ public class CredentialStoreTests : IDisposable
     {
         var store = NewStore();
         store.Save("sk-ant-quelque-chose");
-        Assert.True(store.HasKey);
+        Assert.True(store.HasKey());
 
         Assert.True(store.Save(blank));
-        Assert.False(store.HasKey);
+        Assert.False(store.HasKey());
         Assert.Null(store.Load());
     }
 
@@ -93,14 +93,14 @@ public class CredentialStoreTests : IDisposable
         var store = NewStore();
         store.Save("sk-ant-quelque-chose");
         store.Clear();
-        Assert.False(store.HasKey);
+        Assert.False(store.HasKey());
     }
 
     [Fact]
     public void EffacerSansCleNeLevePas()
     {
         NewStore().Clear();   // ne doit pas jeter
-        Assert.False(NewStore().HasKey);
+        Assert.False(NewStore().HasKey());
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class CredentialStoreTests : IDisposable
         // repartir sur « pas de clé », pas jeter une exception au démarrage.
         File.WriteAllText(Path.Combine(_dir, "credentials.dat"), "ceci n'est pas du base64 DPAPI");
         var store = NewStore();
-        Assert.True(store.HasKey);    // le fichier existe…
+        Assert.True(store.HasKey());    // le fichier existe…
         Assert.Null(store.Load());    // …mais ne donne rien
     }
 
@@ -121,6 +121,81 @@ public class CredentialStoreTests : IDisposable
         var store = NewStore();
         store.Save("  sk-ant-avec-espaces  ");
         Assert.Equal("sk-ant-avec-espaces", store.Load());
+    }
+
+    // ---- §7.18.7 : une clé par prestataire (plan 27) ----
+
+    [Fact]
+    public void DeuxPrestatairesSontIsoles()
+    {
+        var store = NewStore();
+        store.Save("anthropic", "sk-ant-la-cle-anthropic");
+        store.Save("openai-compat", "sk-proj-la-cle-compatible");
+
+        // Chacun relit la sienne : c'est tout l'intérêt du fichier séparé — enregistrer
+        // une clé chez l'un ne doit jamais écraser celle de l'autre.
+        Assert.Equal("sk-ant-la-cle-anthropic", store.Load("anthropic"));
+        Assert.Equal("sk-proj-la-cle-compatible", store.Load("openai-compat"));
+        Assert.True(File.Exists(Path.Combine(_dir, "credentials.dat")));
+        Assert.True(File.Exists(Path.Combine(_dir, "credentials-openai-compat.dat")));
+
+        // Effacer l'un laisse l'autre intact (retirer sa clé compatible ne doit pas
+        // déconnecter Claude).
+        store.Clear("openai-compat");
+        Assert.False(store.HasKey("openai-compat"));
+        Assert.True(store.HasKey("anthropic"));
+        Assert.Equal("sk-ant-la-cle-anthropic", store.Load());
+    }
+
+    [Fact]
+    public void LePrestataireHistoriqueRelitLeFichierSansIdentifiant()
+    {
+        // Le parc existant : credentials.dat écrit par une version d'avant le plan 27.
+        // « anthropic » doit le retrouver tel quel — aucune migration, aucun renommage.
+        var store = NewStore();
+        store.Save("sk-ant-ecrite-sans-identifiant");
+
+        Assert.True(store.HasKey("anthropic"));
+        Assert.Equal("sk-ant-ecrite-sans-identifiant", store.Load("anthropic"));
+        Assert.False(File.Exists(Path.Combine(_dir, "credentials-anthropic.dat")));
+
+        // Et réciproquement : écrire par l'identifiant retombe sur le même fichier.
+        store.Save("anthropic", "sk-ant-ecrite-avec-identifiant");
+        Assert.Equal("sk-ant-ecrite-avec-identifiant", store.Load());
+    }
+
+    [Fact]
+    public void LEntropieEstPropreAuPrestataire()
+    {
+        // L'entropie porte l'identifiant : un blob d'un autre prestataire, même déposé
+        // sous le nom du fichier historique, ne se déchiffre pas — il est traité comme
+        // « pas de clé », jamais rendu à la place de la bonne.
+        var store = NewStore();
+        store.Save("openai-compat", "sk-proj-cle-compatible");
+        File.Copy(
+            Path.Combine(_dir, "credentials-openai-compat.dat"),
+            Path.Combine(_dir, "credentials.dat"));
+
+        Assert.Null(store.Load());
+        Assert.Equal("sk-proj-cle-compatible", store.Load("openai-compat"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Anthropic")]                             // majuscule
+    [InlineData("openai_compat")]                         // souligné
+    [InlineData("openai compat")]                         // espace
+    [InlineData("../evasion")]                            // séparateur de chemin
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]     // 33 caractères
+    public void UnIdentifiantInvalideLeveUneException(string providerId)
+    {
+        // L'identifiant devient un nom de fichier : le motif [a-z0-9-]{1,32} est la
+        // seule barrière. Les quatre portes d'entrée la franchissent.
+        var store = NewStore();
+        Assert.Throws<ArgumentException>(() => store.HasKey(providerId));
+        Assert.Throws<ArgumentException>(() => store.Load(providerId));
+        Assert.Throws<ArgumentException>(() => store.Save(providerId, "sk-peu-importe"));
+        Assert.Throws<ArgumentException>(() => store.Clear(providerId));
     }
 
     [Theory]

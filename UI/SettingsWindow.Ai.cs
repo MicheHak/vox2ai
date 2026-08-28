@@ -33,7 +33,7 @@ public partial class SettingsWindow
 
     private void RefreshAiKeyUi()
     {
-        bool hasKey = _credentials.HasKey;
+        bool hasKey = _credentials.HasKey();
 
         if (hasKey && !_aiKeyEditing)
         {
@@ -105,7 +105,7 @@ public partial class SettingsWindow
         Save();
         _log.Info($"Retouche IA {(enabled ? "activée" : "désactivée")}.");
 
-        if (enabled && !_credentials.HasKey)
+        if (enabled && !_credentials.HasKey())
             AiKeyStatus.Text = "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
 
         RefreshSelectionRewriteUi();   // §7.13 : la légende dépend de l'IA et de la clé
@@ -198,7 +198,7 @@ public partial class SettingsWindow
     private void OnAiKeyActionClick(object sender, RoutedEventArgs e)
     {
         // Premier clic sur « Modifier » : on vide le champ et on rend la main.
-        if (_credentials.HasKey && !_aiKeyEditing)
+        if (_credentials.HasKey() && !_aiKeyEditing)
         {
             _aiKeyEditing = true;
             AiKeyBox.Text = "";
@@ -251,14 +251,14 @@ public partial class SettingsWindow
     private void RefreshAutoCorrectUi()
     {
         var ai = _settings.Current.Ai;
-        bool ready = ai.Enabled && _credentials.HasKey;
+        bool ready = ai.Enabled && _credentials.HasKey();
 
         AutoCorrectBox.IsEnabled = ready;
         AutoCorrectModelCombo.IsEnabled = ready && ai.AutoCorrect;
 
         AutoCorrectHint.Text = !ai.Enabled
             ? "Activez d'abord la retouche IA en haut de cet onglet : c'est le même service, la même clé et la même facture."
-            : !_credentials.HasKey
+            : !_credentials.HasKey()
                 ? "Renseignez d'abord une clé API : sans elle, aucune correction n'est possible."
                 : ai.AutoCorrect
                     ? "Actif : chaque dictée part chez Anthropic avant d'être insérée, y compris dans une bulle de note."
@@ -370,7 +370,7 @@ public partial class SettingsWindow
     private void RefreshSelectionRewriteUi()
     {
         bool enabled = _settings.Current.SelectionRewrite.Enabled;
-        bool aiReady = _settings.Current.Ai.Enabled && _credentials.HasKey;
+        bool aiReady = _settings.Current.Ai.Enabled && _credentials.HasKey();
 
         SelectionRewriteHint.Text = !enabled
             ? "Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications."

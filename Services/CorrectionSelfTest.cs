@@ -108,7 +108,7 @@ public static class CorrectionSelfTest
         // On EXIGE ce qui relève d'un choix de l'utilisateur — la clé et « activer la
         // retouche IA » — et on ne force QUE l'interrupteur sous test. Forcer Ai.Enabled
         // reviendrait à passer outre un « je ne veux pas de réseau » explicite.
-        if (!credentials.HasKey)
+        if (!credentials.HasKey())
             return Echec(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
         if (!ai.Enabled)
             return Echec(reportPath, "La retouche IA est désactivée. Paramètres → IA.");

@@ -83,7 +83,7 @@
       Preuve : suite existante verte SANS modifier aucun test existant ; ajouter
       au fichier [P1] un test où un faux prestataire enregistré sous `anthropic`
       prend la main (le registre résout désormais le défaut).
-- [ ] **[P3]** `Services/CredentialStore.cs` : surcharges `HasKey(string providerId)`,
+- [x] **[P3]** `Services/CredentialStore.cs` : surcharges `HasKey(string providerId)`,
       `Load(string providerId)`, `Save(string providerId, string? key)`,
       `Clear(string providerId)`. `anthropic` — et les surcharges SANS identifiant
       — ⇒ `credentials.dat` et entropie `VoxLocal.ClaudeApiKey.v1` INCHANGÉS ; tout
