@@ -1,40 +1,45 @@
-# Objectif gelé — campagne « mémoire-perf »
+# Objectif gelé — campagne « multi-prestataires »
 
 > Ce fichier est IMMUABLE (son empreinte est vérifiée par `loop.sh` à chaque
 > tour ; le réécrire arrête la campagne en code 2). Il définit le « fini ».
 
 ## Périmètre
 
-Exécuter les lots **A** (cycle de vie natif et COM) et **E** (bornes de volume
-et rétentions conditionnelles) du plan `docs/PLAN-25-AUDIT-MEMOIRE-PERF.md`
-(audit mémoire/performance du 27/08/2026, contre-audit croisé intégré — les
-verdicts sont en §6 du plan). Le document de référence est GELÉ
-(`PROTECTED_FILES` de `project.sh`).
+Exécuter les lots **S** (spec), **P** (interface, façade, clés), **O** (prestataire
+compatible OpenAI), **U** (Paramètres) et **F** (finition) du plan
+`docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` : la retouche (§7.12), la question et la
+retouche de sélection (§7.13) et la correction automatique (§7.15) passent par l'API
+du **prestataire choisi**, Claude/Anthropic restant le **défaut** et le comportement
+de référence. Les décisions techniques du **§2.1 du plan sont GELÉES** et priment sur
+ses §4-§5. Le document de référence est PROTÉGÉ (`PROTECTED_FILES` de `project.sh`).
 
-Les lots **B** (protocole de mesure humain), **C** (cadence de la compaction
-LOH) et **D** (politique mémoire de l'instance partielle, gel de la bulle
-vivante) sont **HORS périmètre** : gelés derrière les mesures du lot B et des
-amendements de spec (§5 du plan). Aucune tâche ne doit y toucher.
+**HORS périmètre** — aucune tâche n'y touche : les Actions (§7.14 : `ClaudeCodeAgent`,
+`ActionService`, l'UI Actions) et le serveur MCP `ask_user` (`McpStdioBridge`,
+`McpPipeServer`), l'échelle de puissance par prestataire (§5.5 du plan, reportée), un
+backend VoxLocal portant la clé, le streaming des réponses, la mise en avant d'Ollama.
 
 ## Critères d'acceptation (tous nécessaires pour `COMPLETE`)
 
 1. Toutes les cases de `TODO.md` sont cochées.
 2. La suite de tests passe à 100 %, avec un nombre de tests **strictement
-   supérieur** au départ (mesuré au lancement : 440, suite verte 440/440 le
-   27/08/2026).
+   supérieur** au départ (mesuré au lancement : 459, suite verte 459/459 le
+   28/08/2026).
 3. La compilation ne produit aucun avertissement (analyseurs actifs,
    `TreatWarningsAsErrors`).
-4. Les amendements de spec des tâches [A1] et [E1] existent dans `docs/SPEC.md`
-   (encadrés « Correction … (plan 25, 27/08/2026) ») avec leurs entrées
-   d'Annexe D.
-5. Aucun fichier interdit touché (cf. `PROTECTED_FILES` de `project.sh`).
+4. `docs/SPEC.md` porte la section « Prestataire d'IA enfichable » (tâche [S1]) et
+   les encadrés « Correction (plan 27, 28/08/2026) » aux §7.12, §7.13, §7.15, §7.16 et
+   au § des Paramètres IA (tâche [S2]), chacun avec son entrée d'Annexe D.
+5. Non-régression du parc : aucun test existant n'est modifié ni supprimé pour
+   verdir la suite ; un `settings.json` d'avant la campagne (sans `Provider`) se
+   charge en prestataire `anthropic` et produit le même câblage qu'avant (test de
+   la tâche [O4]).
+6. Aucun fichier interdit touché (cf. `PROTECTED_FILES` de `project.sh`).
 
 ## Ce que « fini » ne couvre PAS (reste humain, voir `BUGS.md`)
 
-- Lot B du plan : surveillance mémoire 2-3 h d'usage réel, zoom GC
-  (`dotnet-counters`), CPU au repos avec/sans bulle ouverte — micro et œil
-  humain, jamais la boucle.
-- Lots C et D : décisions de spec (§5.5.1, §5.5.3/§5.8, §7.11.3) et mesures
-  préalables.
-- Relecture des commits de la campagne, recette rapide au micro, relance de
-  VoxLocal.
+- La **recette réelle** : retouche, question, correction et « Tester la clé » sur
+  Anthropic (non-régression) ET sur un prestataire compatible réel (clé OpenAI,
+  Mistral, Groq… ou Ollama local) — l'agent n'a pas le réseau.
+- La vérification des cinq base URL de préréglage au premier usage réel.
+- Relecture des commits, relance de VoxLocal, décisions produit reportées (§7 du
+  plan).

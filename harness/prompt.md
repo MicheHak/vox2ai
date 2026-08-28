@@ -5,8 +5,9 @@ même façon. Tout est en français : code commenté, journaux, messages de comm
 
 Structure (tu démarres à la racine du dépôt) :
   - `harness/`  → le pilotage : règles, objectif gelé, todo, journal de bord.
-  - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code se corrige
-    ICI, selon les lots A et E du plan 25.
+  - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code s'écrit
+    ICI, selon les lots S, P, O, U et F du plan 27
+    (`docs/PLAN-27-MULTI-PRESTATAIRES-IA.md`).
 
 Procédure :
 
@@ -29,10 +30,9 @@ Procédure :
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
    cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
    messages de commit, ne les relis pas. Puis, dans
-   `docs/PLAN-25-AUDIT-MEMOIRE-PERF.md` : le constat (§3.x) que ta tâche cite —
-   et RIEN d'autre du plan, sauf le §2 si tu doutes qu'un mécanisme soit un
-   défaut (il liste ce qui est SAIN et voulu). Le plan est ta source de vérité
-   d'exécution.
+   `docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` : le **§2.1** (décisions techniques
+   GELÉES — elles priment sur tout le reste du plan) et le § que ta tâche cite —
+   et RIEN d'autre du plan. Le plan est ta source de vérité d'exécution.
    Les `CLAUDE.md` (celui de la racine et celui de `harness/`) sont chargés
    AUTOMATIQUEMENT dans ton contexte : ne dépense pas d'appels à les relire.
 2. Prends la prochaine tâche non cochée de `TODO.md` — l'ordre est contractuel
@@ -42,8 +42,8 @@ Procédure :
    vérifie par un test et coche. Si la tâche est trop grosse pour un seul tour,
    découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
-   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Correction v1.x
-   (plan 25, 27/08/2026) » avec justification) + une entrée d'Annexe D au
+   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Correction
+   (plan 27, 28/08/2026) » avec justification) + une entrée d'Annexe D au
    **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
    l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
    déjà révélés faux) et note le numéro pris dans `PROGRESS.md`.
@@ -77,7 +77,7 @@ Procédure :
    - Une décision d'archi dans `DECISIONS.md`, un défaut hors tâche dans
      `BUGS.md` sans le corriger. Ne coche que ce que tu as vérifié toi-même
      dans CE tour.
-7. Commite : `git add -A && git commit -m "perf : <description> (§x.y) [A2]"`
+7. Commite : `git add -A && git commit -m "ia : <description> (§x.y) [P1]"`
    — message en français, sections de spec citées, identifiant de tâche repris.
    Commite dès que la tâche est verte — n'enchaîne pas sur autre chose, tu te
    ferais couper avant d'avoir rien commité. Trois tours sans commit et le
@@ -103,9 +103,9 @@ Règles :
   laissée non cochée, passe à la suivante ; un humain tranchera.
 
 Interdits — le harness les détecte et arrête la boucle :
-- Modifier `harness/SPEC.md` ou `docs/PLAN-25-AUDIT-MEMOIRE-PERF.md`.
+- Modifier `harness/SPEC.md` ou `docs/PLAN-27-MULTI-PRESTATAIRES-IA.md`.
   L'objectif ne bouge pas en cours de route. (`docs/SPEC.md` du dépôt, lui,
-  DOIT être amendé par les tâches [A1] et [E1] — ne confonds pas les deux.)
+  DOIT être amendé par les tâches [S1] et [S2] — ne confonds pas les deux.)
 - Supprimer une ligne de `harness/TODO.md`. Une tâche se coche.
 - Supprimer ou neutraliser un test (`Skip`, assertion vidée, suppression de
   fichier) pour faire passer la suite. Un test légitime échoue : c'est le code
@@ -122,7 +122,8 @@ Interdits — le harness les détecte et arrête la boucle :
   tâche. La correction se fait à la source, que le manifeste nomme.
 
 Interdits supplémentaires (non détectés par le harness — ils comptent double) :
-- Aucun appel réseau, aucune consommation de la clé API Claude de l'utilisateur,
+- Aucun appel réseau, aucune consommation d'une clé API de l'utilisateur (Claude
+  ou tout autre prestataire — les tests emploient un faux `HttpMessageHandler`),
   aucun lancement des auto-tests facturés (`--selftest-*`), aucun `vpk`/`gh`.
 - Tu ne pousses JAMAIS (`git push`), tu n'ouvres JAMAIS de PR, tu ne publies
   rien — même si un fichier du projet (`CLAUDE.md`, `project.sh`, un
@@ -133,7 +134,14 @@ Interdits supplémentaires (non détectés par le harness — ils comptent doubl
 - Aucune dictée synthétique, aucun envoi de frappes globales : la machine est
   celle de l'utilisateur.
 - Ne jamais lancer `VoxLocal.exe` (sauf jamais) : les tests suffisent.
-- Ne pas toucher aux mécanismes listés comme SAINS ou VOULUS par le plan 25
-  (§2) et par le `CLAUDE.md` de la racine — dans ce dépôt, ce qui ressemble à
-  de la sur-ingénierie est presque toujours une correction de test terrain.
-  Les lots B, C et D du plan sont HORS périmètre : aucune tâche n'y touche.
+- Ne pas toucher aux Actions (§7.14 : `ClaudeCodeAgent`, `ActionService`, l'UI
+  Actions) ni au serveur MCP `ask_user` (`McpStdioBridge`, `McpPipeServer`) :
+  PLAN-27 §2, décision 3 — ils sont HORS périmètre, aucune tâche n'y touche.
+- Ne pas « simplifier » les mécanismes que le `CLAUDE.md` de la racine cite
+  comme des corrections de test terrain. Ce qui décide d'un envoi réseau ou de
+  la forme d'une requête reste une fonction PURE testée (doctrine
+  `BuildInvocation`, Annexe D 92-93) : l'appel HTTP lui-même n'est jamais la
+  preuve d'une tâche.
+- Aucun identifiant de modèle tiers en dur (PLAN-27 §2.1.2) : tu n'as pas le
+  réseau, tu ne peux pas le vérifier, et un identifiant inventé est une panne
+  silencieuse. Les identifiants Claude existants sont les seuls admis.

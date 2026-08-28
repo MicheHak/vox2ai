@@ -1,4 +1,4 @@
-# Défauts trouvés hors tâche & reste-à-faire humain — « mémoire-perf »
+# Défauts trouvés hors tâche & reste-à-faire humain — « multi-prestataires »
 
 > Deux choses, volontairement au même endroit : c'est la file d'action de
 > l'humain quand la campagne se termine.
@@ -14,37 +14,34 @@
 
 ## Reste-à-faire humain
 
-- [ ] **Lot B du PLAN-25** : dérouler le protocole de mesure du §4 — script de
-      surveillance 2-3 h d'usage réel (§4.1), zoom GC `dotnet-counters` sur 10
-      dictées (§4.2), CPU au repos en deux passes sans/avec bulle ouverte
-      (§4.3). Micro et usage réel : jamais la boucle.
-- [ ] **Lots C et D du PLAN-25** : trancher les décisions de spec (compaction
-      LOH §5.5.1 ; instance partielle §5.5.3/§5.8 ; gel de la bulle vivante
-      §7.11.3) APRÈS les mesures du lot B, amender `docs/SPEC.md`, puis
-      seulement coder — nouvelle campagne ou session interactive.
-- [ ] **Relecture ciblée des tâches SANS-TEST** : [A3], [A4] et [E4] n'ont pas
-      de test discriminant possible (micro/modèle réels requis) — relire ces
-      trois commits sur pièces.
+- [ ] **Recette réelle après la campagne** (PLAN-27 §6, lignes H) : sur Anthropic
+      d'abord — retouche de bulle, question Ctrl+&, correction auto, « Tester la
+      clé », molette — pour la NON-RÉGRESSION ; puis sur un prestataire compatible
+      réel (clé OpenAI, Mistral ou Groq, ou Ollama local sans clé) : les mêmes
+      gestes. L'agent n'a pas le réseau : rien de cela n'est vérifié par la boucle.
+- [ ] **Vérifier les cinq base URL de préréglage** (PLAN-27 §2.1.1) au premier usage
+      réel — elles sont écrites de mémoire, sans réseau.
 - [ ] Relecture des commits de la campagne (`git log --oneline`, identifiants
-      `[A2]`…), recette rapide au micro, relance de VoxLocal
+      `[P2]`…), relecture ciblée des tours signalés SANS-TEST, relance de VoxLocal
       (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`).
-- [ ] **Hérités, hors campagne** : la relecture lot par lot + recette au micro
-      de la campagne d'audit du 29/07 restent à faire (voir `harness/BUGS.md`
-      archivé au commit `52d9e01`) ; la branche `campagne-parametres` (PLAN-24,
-      armée, jamais lancée) est encore sur le moteur v1.1.0 — rejouer
-      `init.sh --export` depuis la source avant de la reprendre.
-- [ ] **Environnement** : un `VoxLocal.exe --mcp-stdio` lancé par une session
-      Claude ÉLEVÉE (VS Code administrateur) résiste au `Stop-Process` du
-      harness et verrouille l'exe — fermer cette session (ou tuer le processus
-      en élevé) avant toute campagne ; constaté le 27/08 (PID 7128).
+- [ ] **Décisions produit reportées** (PLAN-27 §7 et §2.1) : échelle de puissance
+      par prestataire (§5.5 du plan) ; `response_format` json_schema en option pour
+      les prestataires qui le supportent ; bouton « Actualiser » interrogeant
+      `GET {base}/models` ; mise en avant d'Ollama (« retouche 100 % locale ») ;
+      streaming des réponses ; backend VoxLocal portant la clé (question
+      commerciale).
+- [ ] **Hérités, hors campagne** : lot B du PLAN-25 (mesures 2-3 h, `dotnet-counters`,
+      CPU au repos) puis lots C/D (décisions de spec après B) ; fuite unique du
+      `MMDevice` au démarrage (`App.xaml.cs:343`, consignée le 27/08) ; relecture
+      lot par lot + recette micro de la campagne d'audit du 29/07 ; la branche
+      `campagne-parametres` (PLAN-24, armée, jamais lancée) est encore sur le
+      moteur v1.1.0 — rejouer `init.sh --export` depuis la source avant de la
+      reprendre.
+- [ ] **Environnement** : un `VoxLocal.exe --mcp-stdio` lancé par une session Claude
+      ÉLEVÉE (VS Code administrateur) résiste au `Stop-Process` du harness et
+      verrouille l'exe — fermer cette session avant toute campagne (constaté le
+      27/08). Vérifié sain le 28/08 avant ce lancement (trois ponts non élevés).
 
 ## Défauts découverts hors tâche
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
-
-- [ ] **`MMDevice` abandonné au démarrage** (`App.xaml.cs:343`) — la résolution
-      du périphérique n'y sert qu'à journaliser `FriendlyName` : le wrapper COM
-      n'est ni passé à `AudioCapture.Start()` ni disposé. Fuite unique par
-      lancement, hors des sites listés par [A4] et par le PLAN-25 §3.1 : laissée
-      en l'état, à trancher par un humain (disposer sur place, ou ne lire que le
-      `Kind`).

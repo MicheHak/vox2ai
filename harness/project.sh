@@ -14,7 +14,7 @@ PROJECT_NAME="${PROJECT_NAME:-VoxLocal}"
 
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
 # dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
-COMMIT_PREFIX="${COMMIT_PREFIX:-perf}"
+COMMIT_PREFIX="${COMMIT_PREFIX:-ia}"
 
 # Commande à jouer AVANT toute compilation. Ici l'app est en instance unique et
 # verrouille ses propres DLL : un build échoue tant qu'elle tourne. Sur un
@@ -44,7 +44,14 @@ BUILD_CMD="${BUILD_CMD:-$STOP_APP; \"$DOTNET\" build VoxLocal.csproj -c Release 
 if [ -z "${PROJECT_NOTES:-}" ]; then
   PROJECT_NOTES="- ⚠ Arrêter VoxLocal AVANT toute compilation (instance unique + verrous de
   fichiers) ; ne PAS relancer VoxLocal ensuite — les tests suffisent.
-- Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors)."
+- Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors).
+- Tu n'as PAS le réseau : n'écris JAMAIS un identifiant de modèle tiers (OpenAI,
+  Mistral, Groq…) en dur — ce sont des champs saisis par l'utilisateur (PLAN-27
+  §2.1.2). Les identifiants Claude déjà présents sont les seuls admis.
+- Aucune dépendance NuGet nouvelle : HttpClient nu pour le prestataire compatible.
+- Jamais une clé, une URL portant une clé, ni un texte utilisateur au journal (§13).
+- Actions (§7.14 : ClaudeCodeAgent, ActionService, UI Actions) et serveur MCP
+  ask_user (McpStdioBridge, McpPipeServer) : INTOUCHÉS (PLAN-27 §2, décision 3)."
 fi
 
 # LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
@@ -77,7 +84,7 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-25-AUDIT-MEMOIRE-PERF.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-27-MULTI-PRESTATAIRES-IA.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui

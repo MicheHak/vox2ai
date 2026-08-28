@@ -1,6 +1,9 @@
 # PLAN 27 — Multi-prestataires : la retouche, la question et la correction sur l'API du prestataire choisi
 
-> **Statut au 28/08/2026 : DÉCISIONS PRISES (§2), AUDIT FAIT (§3), RIEN DE CODÉ.**
+> **Statut au 28/08/2026 (soir) : DÉCISIONS PRISES (§2 et §2.1), AUDIT FAIT (§3),
+> CAMPAGNE HARNESS ARMÉE** (branche `campagne-multi-prestataires`). Ce document est
+> GELÉ par la boucle (`PROTECTED_FILES`) : le §2.1 prime sur les §4-§5 en cas de
+> divergence.
 > Remplace `PLAN-26-IA-SANS-CLE-API.md`, annulé le jour même (voir son encadré de tête).
 > Déclencheur : décision produit du 28/08 — VoxLocal vise l'utilisateur final **non
 > technique**, avec la **latence la plus basse possible**. Document autoportant.
@@ -33,14 +36,69 @@ l'API à périmètre égal, il se garde ou il se supprime (§2, décision 3).
 2. **Cible : plusieurs prestataires d'IA**, enfichables derrière une interface unique.
    Claude/Anthropic reste le **défaut** (non-régression : un parc existant ne doit voir
    aucun changement de comportement à la mise à jour).
-3. **Actions (§7.14) et serveur MCP `ask_user` (lot 14) : INTOUCHÉS.** ⚠ Recommandation
-   de l'audit adoptée **par défaut, à confirmer** — l'utilisateur n'a pas tranché
-   (« pour le MCP je sais pas »). Justification de la recommandation : ces deux
+3. **Actions (§7.14) et serveur MCP `ask_user` (lot 14) : INTOUCHÉS.** Confirmé par
+   l'utilisateur le 28/08 au soir, au réamorçage de la campagne (« option expert »).
+   Justification : ces deux
    fonctionnalités sont déjà invisibles pour l'utilisateur lambda (sans CLI installé, ni
    le bouton ⚡ Agir ni rien d'autre n'apparaît — `ActionService.IsAvailable`), leur coût
    de maintien est quasi nul, et la suppression reste possible plus tard en un lot dédié.
    L'inverse (supprimer maintenant) jetterait ~2 000 lignes durcies et testées pour un
    gain nul côté grand public.
+
+### 2.1 Décisions techniques du 28/08 (soir, réamorçage de la campagne) — GELÉES
+
+> Tranchées AVANT d'armer la boucle, parce que l'agent en boucle ne peut poser aucune
+> question. Elles PRIMENT sur les §4-§5 ci-dessous quand ceux-ci disent autre chose.
+
+1. **Second prestataire : transport générique « compatible OpenAI »** (`chat/completions`,
+   base URL + clé). Choix de l'utilisateur parmi trois options (natif OpenAI seul ;
+   générique + Gemini natif écartés). Préréglages = **base URL seule** : OpenAI
+   `https://api.openai.com/v1`, Mistral `https://api.mistral.ai/v1`, Groq
+   `https://api.groq.com/openai/v1`, OpenRouter `https://openrouter.ai/api/v1`, Ollama
+   local `http://localhost:11434/v1`, plus « Personnalisé ». La clé est **facultative** sur
+   ce prestataire (Ollama n'en a pas) : l'en-tête `Authorization: Bearer` ne part que si
+   une clé existe ; disponibilité = activé ET modèle non vide ET (clé présente OU base URL
+   en boucle locale).
+2. **Aucun identifiant de modèle tiers en dur.** L'agent de la boucle n'a pas le réseau et
+   ne peut rien vérifier ; un identifiant inventé serait une panne silencieuse. Le modèle
+   du prestataire compatible et son « modèle rapide » (correction §7.15) sont des champs
+   texte saisis par l'utilisateur. Les identifiants Claude existants restent les seuls en
+   dur. (Un bouton « Actualiser » interrogeant `GET {base}/models` à l'exécution est une
+   commodité HORS campagne.)
+3. **Sortie structurée sur le prestataire compatible : jamais de `response_format`** (support
+   inégal, 400 chez certains). La consigne JSON passe dans le prompt système ; la lecture
+   extrait le premier objet `{…}` équilibré (motif `ActionService.TryReadJson`) puis passe
+   par `AiRewriteService.TryReadOutput` — les gardes existantes (`IsPlausibleCorrection`,
+   `kind` par défaut « retouche ») restent le dernier filet. Budget : `max_tokens` (le nom
+   le plus largement accepté), jamais `max_completion_tokens`. Pas de `temperature`.
+4. **`AiRewriteService` reste la façade** (mêmes signatures publiques, mêmes six porteurs)
+   et route vers le prestataire choisi par `AiSettings.Provider` (défaut `anthropic`,
+   borné par Sanitize à {`anthropic`, `openai-compat`}). L'existant devient
+   `AnthropicApiProvider : IAiProvider`, le nouveau `OpenAiCompatProvider : IAiProvider`.
+   Nouveaux fichiers, à documenter au §4.1 : `Services/AiProvider.cs` (interface +
+   `AiProviderCapabilities`), `Services/AnthropicApiProvider.cs`,
+   `Services/OpenAiCompatProvider.cs`. Les prompts, schémas et fonctions pures restent sur
+   la façade, partagés.
+5. **L'échelle de puissance et la molette (§7.16) restent propres au prestataire
+   Anthropic** dans cette campagne : sur le prestataire compatible la molette est inactive
+   (le hook ne consomme pas l'événement) et le modèle est celui saisi. Le §5.5 (échelle
+   par prestataire) est REPORTÉ.
+6. **Clés** : `CredentialStore` prend un identifiant de prestataire ; `anthropic` (et les
+   appels sans identifiant) continuent de lire et d'écrire `credentials.dat` avec
+   l'entropie inchangée ; les autres identifiants (`[a-z0-9-]{1,32}`) ⇒
+   `credentials-{id}.dat`, entropie `VoxLocal.{id}.ApiKey.v1`. Aucune migration de fichier.
+7. **Erreurs du prestataire compatible** : `HttpClient` nu (aucune dépendance NuGet
+   nouvelle), mapping PUR `401/403 → NoKey`, `429 → RateLimited`, `404 → Failed` (modèle
+   indisponible), `5xx → Failed`, réseau → `Offline`, délai → `TimedOut`,
+   `finish_reason = "length"` → `Failed` (tronqué). Messages français ; jamais le corps de
+   la réponse, jamais la clé, jamais une URL portant la clé.
+8. **Auto-tests facturés** (`--selftest-*`) : restent Anthropic ; sur un autre prestataire
+   ils s'arrêtent avec un message d'une ligne et un code de sortie non nul, sans réseau.
+9. **Consentements §7.12/§7.15** : le libellé nomme le prestataire choisi par son nom
+   d'affichage ; **aucun re-consentement** n'est demandé au parc existant (prestataire
+   implicite Anthropic, mêmes destinataires qu'avant).
+10. **Actions et `ask_user` intouchés** (décision 3 du §2, confirmée). **Budget de la
+    boucle : `MAX_COST=80`.**
 
 ## 3. L'audit — les huit couplages Anthropic à faire passer derrière l'interface
 
