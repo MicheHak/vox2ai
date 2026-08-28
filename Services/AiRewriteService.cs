@@ -464,11 +464,18 @@ public sealed class AiRewriteService
     /// session (§7.12.3). Les dictées d'INSTRUCTION (bouton IA d'une bulle, retouche de
     /// sélection, réponse à un <c>ask_user</c> MCP) passent par la même session ; les
     /// corriger doublerait les appels réseau et déformerait des consignes.
+    ///
+    /// <para>§7.18.4 (plan 27) — la troisième condition est la DISPONIBILITÉ du
+    /// prestataire courant (<see cref="IsAvailable"/>), plus la seule présence d'une clé :
+    /// « disponible » ne veut pas dire partout « une clé existe » (§2.1.1 — un Ollama
+    /// local n'en a pas, un prestataire compatible sans modèle saisi n'aboutirait qu'en
+    /// 404 à chaque dictée). Chez <c>anthropic</c> la condition est strictement la même
+    /// qu'avant : activé ET clé enregistrée.</para>
     /// </summary>
-    public static bool ShouldAutoCorrect(Settings settings, bool hasKey, bool isRealDictation, string text)
+    public static bool ShouldAutoCorrect(Settings settings, bool providerUsable, bool isRealDictation, string text)
         => settings.Ai.Enabled
         && settings.Ai.AutoCorrect
-        && hasKey
+        && providerUsable
         && isRealDictation
         && (text ?? "").Trim().Length >= AiSettings.AutoCorrectMinChars;
 

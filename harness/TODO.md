@@ -149,7 +149,7 @@
       [O1]) : chaque règle de Sanitize ; `IsUsable` sur les quatre combinaisons
       clé/boucle locale ; un `settings.json` d'avant (sans `Provider` ni `Compat`)
       se charge en `anthropic` avec `Compat` par défaut (critère 5 de `SPEC.md`).
-- [ ] **[O5]** Correction automatique sur le prestataire courant :
+- [x] **[O5]** Correction automatique sur le prestataire courant :
       `AiRewriteService.ShouldAutoCorrect(Settings, bool providerUsable,
       bool isRealDictation, string text)` — la disponibilité du prestataire
       remplace `hasKey` ; `Core/TranscriptionSession.cs` passe

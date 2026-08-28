@@ -147,7 +147,7 @@ public class AutoCorrectTests
     [Fact]
     public void La_garde_passe_quand_tout_est_reuni()
     {
-        Assert.True(AiRewriteService.ShouldAutoCorrect(Armes(), hasKey: true, isRealDictation: true, Dictee));
+        Assert.True(AiRewriteService.ShouldAutoCorrect(Armes(), providerUsable: true, isRealDictation: true, Dictee));
     }
 
     [Fact]
@@ -161,8 +161,66 @@ public class AutoCorrectTests
         var sansCorrection = Armes(); sansCorrection.Ai.AutoCorrect = false;
         Assert.False(AiRewriteService.ShouldAutoCorrect(sansCorrection, true, true, Dictee));
 
-        // Sans clé, rien ne peut aboutir : ne pas même essayer.
-        Assert.False(AiRewriteService.ShouldAutoCorrect(Armes(), hasKey: false, true, Dictee));
+        // Prestataire indisponible, rien ne peut aboutir : ne pas même essayer.
+        Assert.False(AiRewriteService.ShouldAutoCorrect(Armes(), providerUsable: false, true, Dictee));
+    }
+
+    /// <summary>
+    /// §7.18.4 (plan 27) — la troisième condition n'est plus « une clé existe » mais « le
+    /// prestataire courant peut travailler ». Tout le reste est réuni ici : c'est la SEULE
+    /// condition retirée. Chez <c>anthropic</c> la valeur est la même qu'avant (activé ET
+    /// clé) ; sur le prestataire compatible elle vient d'<c>IsUsable</c>, qui exige en plus
+    /// un modèle saisi — sans quoi chaque dictée partirait chercher un 404.
+    /// </summary>
+    [Fact]
+    public void Un_prestataire_indisponible_ne_declenche_aucune_correction()
+    {
+        Assert.False(AiRewriteService.ShouldAutoCorrect(
+            Armes(), providerUsable: false, isRealDictation: true, Dictee));
+
+        // Le cas concret : prestataire compatible activé, clé enregistrée… mais aucun
+        // modèle saisi. `IsUsable` dit faux, donc la garde aussi.
+        var sansModele = Armes();
+        sansModele.Ai.Provider = OpenAiCompatProvider.ProviderId;
+        sansModele.Ai.Compat.BaseUrl = "https://exemple.invalid/v1";
+        Assert.False(OpenAiCompatProvider.IsUsable(sansModele.Ai, hasKey: true));
+        Assert.False(AiRewriteService.ShouldAutoCorrect(
+            sansModele, OpenAiCompatProvider.IsUsable(sansModele.Ai, hasKey: true), true, Dictee));
+
+        // Le même prestataire, un modèle saisi : la garde repasse au vert.
+        var avecModele = Armes();
+        avecModele.Ai.Provider = OpenAiCompatProvider.ProviderId;
+        avecModele.Ai.Compat.BaseUrl = "https://exemple.invalid/v1";
+        avecModele.Ai.Compat.Model = "modele-saisi-par-l-utilisateur";
+        Assert.True(AiRewriteService.ShouldAutoCorrect(
+            avecModele, OpenAiCompatProvider.IsUsable(avecModele.Ai, hasKey: true), true, Dictee));
+    }
+
+    /// <summary>
+    /// §7.15.3 — le « modèle rapide » du prestataire compatible est FACULTATIF : vide, la
+    /// correction retombe sur le modèle principal (Annexe D 163). Le champ non rempli est
+    /// le cas le plus fréquent ; en faire une panne silencieuse à chaque dictée serait le
+    /// pire des deux mondes, puisque la correction est fail-open.
+    /// </summary>
+    [Fact]
+    public void Le_modele_de_correction_retombe_sur_le_modele_principal()
+    {
+        var compat = new CompatProviderSettings { Model = "principal" };
+        Assert.Equal("principal", OpenAiCompatProvider.ModelForCorrection(compat));
+
+        // Un champ rempli d'espaces n'est pas un identifiant : même repli.
+        compat.FastModel = "   ";
+        Assert.Equal("principal", OpenAiCompatProvider.ModelForCorrection(compat));
+
+        // Renseigné, c'est lui qui gagne — c'est tout l'intérêt du champ.
+        compat.FastModel = "rapide";
+        Assert.Equal("rapide", OpenAiCompatProvider.ModelForCorrection(compat));
+
+        // Aucun identifiant tiers en dur, ni ici ni dans les défauts (§7.18.6).
+        var defauts = Settings.CreateDefault().Ai.Compat;
+        Assert.Equal("", defauts.Model);
+        Assert.Equal("", defauts.FastModel);
+        Assert.Equal("", OpenAiCompatProvider.ModelForCorrection(defauts));
     }
 
     /// <summary>§7.15.6, piège 5 — LE discriminant du lot. `DictationBroker` (lots
@@ -173,7 +231,7 @@ public class AutoCorrectTests
     public void Une_dictee_d_instruction_n_est_jamais_corrigee()
     {
         Assert.False(AiRewriteService.ShouldAutoCorrect(
-            Armes(), hasKey: true, isRealDictation: false, "traduis ça en anglais s'il te plaît"));
+            Armes(), providerUsable: true, isRealDictation: false, "traduis ça en anglais s'il te plaît"));
     }
 
     [Fact]

@@ -46,3 +46,4 @@
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
 - [ ] **Test instable `NoteBubbleRestTests.UneBulleNonRecenteGeleSesHorlogesAuReposEtLesReprendAuSurvol`** (Tests/NoteBubbleRestTests.cs) — rouge une fois sur deux exécutions de la suite complète au tour [O1] (28/08), vert seul et vert à la reprise immédiate de la suite entière : horloges réelles, sensible à la charge de la machine. Hors périmètre du plan 27, non corrigé.
+- [ ] **`AiRewriteService.HasKey` sans usage depuis [O5]** (Services/AiRewriteService.cs:304) — la façade expose encore une propriété qui lit `credentials.HasKey()` SANS identifiant, donc toujours la clé `anthropic` : son dernier appelant (`TranscriptionSession`) est passé à `IsAvailable`. Piège pour les lots U : le laisser inviterait à câbler l'UI dessus. À retirer hors tâche.

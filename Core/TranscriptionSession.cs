@@ -785,8 +785,10 @@ public sealed class TranscriptionSession : IDisposable
     {
         var corrector = _aiCorrector;
         if (corrector is null) return text;
+        // §7.18.4 (plan 27) : c'est le PRESTATAIRE courant qui dit s'il peut travailler —
+        // « une clé existe » n'est sa réponse que chez `anthropic`.
         if (!AiRewriteService.ShouldAutoCorrect(
-                _settings.Current, corrector.HasKey, _addToHistory, text))
+                _settings.Current, corrector.IsAvailable, _addToHistory, text))
             return text;
 
         try

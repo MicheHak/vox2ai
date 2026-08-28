@@ -116,6 +116,20 @@ public sealed class OpenAiCompatProvider : IAiProvider
            && Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri)
            && uri.IsLoopback;
 
+    /// <summary>
+    /// §7.15.3 — le modèle de la correction automatique, en fonction PURE : le « modèle
+    /// rapide » s'il est renseigné, SINON le modèle principal (Annexe D 163). Le champ est
+    /// facultatif et la correction tourne à chaque dictée : la laisser partir sur un
+    /// modèle vide la ferait échouer en 404 à chaque fois, silencieusement (fail-open,
+    /// §7.15). Le repli est donc la règle, pas un rattrapage.
+    ///
+    /// <para>Aucun identifiant tiers en dur ici, ni ailleurs (§7.18.6, §2.1.2 du plan) :
+    /// les deux champs sont saisis par l'utilisateur, et un prestataire sans modèle n'est
+    /// pas <see cref="IsUsable"/> — donc ne corrige rien du tout.</para>
+    /// </summary>
+    internal static string ModelForCorrection(CompatProviderSettings compat)
+        => string.IsNullOrWhiteSpace(compat.FastModel) ? compat.Model : compat.FastModel;
+
     /// <summary>§7.18.2 — la clé ou la base URL vient de changer : le client mis en cache
     /// tient un pool de connexions vers l'ANCIEN service. L'oublier sans le libérer
     /// laisserait une socket vivante à chaque enregistrement des Paramètres.</summary>
@@ -463,7 +477,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (string.IsNullOrWhiteSpace(text))
             return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
 
-        var modele = string.IsNullOrWhiteSpace(ai.Compat.FastModel) ? ai.Compat.Model : ai.Compat.FastModel;
+        var modele = ModelForCorrection(ai.Compat);
         // §7.15.5 : délai dédié, court — au-delà, un texte brut immédiat vaut mieux qu'un
         // texte parfait en retard. Borné comme chez Anthropic, même si Sanitize l'a déjà fait.
         int delai = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
