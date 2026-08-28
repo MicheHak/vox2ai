@@ -54,6 +54,15 @@ public interface IAiProvider
     /// <summary>Ce qu'il sait faire — cf. <see cref="AiProviderCapabilities"/>.</summary>
     AiProviderCapabilities Capabilities { get; }
 
+    /// <summary>
+    /// §7.18.2 — la clé ou la base URL vient de changer : le transport mis en cache ne
+    /// resservira jamais. Un prestataire qui tient un client HTTP le libère ici ; celui
+    /// qui n'en tient pas n'a rien à faire, d'où l'implémentation VIDE par défaut. C'est
+    /// bien le TRANSPORT qui est concerné, donc le prestataire — la façade se contente de
+    /// lui relayer l'appel de ses porteurs (Paramètres, molette de puissance).
+    /// </summary>
+    void InvalidateClient() { }
+
     /// <summary>Retouche d'un texte selon une instruction (§7.12, §7.13).</summary>
     Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct);
 

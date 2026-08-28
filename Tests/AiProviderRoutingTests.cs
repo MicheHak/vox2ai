@@ -202,6 +202,53 @@ public class AiProviderRoutingTests : IDisposable
         Assert.Equal(AiRewriteStatus.Disabled, retouche.Status);
     }
 
+    // ─── §7.18.3 : le prestataire de référence est une entrée du registre ───
+
+    [Fact]
+    public async Task Un_faux_prestataire_enregistre_sous_anthropic_prend_la_main()
+    {
+        // Lot P2 : le code SDK est parti dans AnthropicApiProvider, que le constructeur
+        // enregistre d'office sous « anthropic ». Le défaut n'est donc plus un chemin à
+        // part dans la façade mais une ENTRÉE du registre — donc substituable. Deux
+        // conséquences testées d'un coup : le faux capte l'identifiant nominal, et il
+        // capte aussi le repli d'un identifiant absent, qui passe désormais par lui.
+        var faux = new FauxPrestataire("anthropic");
+        _settings.Current.Ai.Enabled = false;   // les gardes d'avant auraient rendu Disabled
+        var ai = Facade(faux);
+
+        _settings.Current.Ai.Provider = "anthropic";
+        var nominal = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
+
+        _settings.Current.Ai.Provider = "inconnu";
+        var repli = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
+
+        Assert.Equal("FAUX-RETOUCHE", nominal.Text);
+        Assert.Equal("FAUX-CORRECTION", repli.Text);
+        // IsAvailable suit le même chemin : c'est le prestataire du registre qui répond.
+        Assert.True(ai.IsAvailable);
+    }
+
+    [Fact]
+    public void Le_prestataire_de_reference_annonce_ses_capacites()
+    {
+        // §7.18.3 : effort OUI, sortie structurée garantie OUI, clé OBLIGATOIRE — c'est ce
+        // triplet que le reste du code interrogera plutôt que « est-ce Anthropic ? ».
+        var anthropic = new AnthropicApiProvider(_log, _settings, _credentials);
+
+        Assert.Equal("anthropic", anthropic.Id);
+        Assert.Equal(AnthropicApiProvider.ProviderId, anthropic.Id);
+        Assert.False(string.IsNullOrWhiteSpace(anthropic.DisplayName));
+        Assert.True(anthropic.Capabilities.SupportsPowerScale);
+        Assert.True(anthropic.Capabilities.GuaranteedStructuredOutput);
+        Assert.False(anthropic.Capabilities.KeyOptional);
+
+        // « Disponible » = IA activée ET clé enregistrée, inchangé depuis le §7.12.1. Le
+        // magasin de ce test est un dossier temporaire vide : aucune clé, donc faux même
+        // une fois l'IA activée.
+        _settings.Current.Ai.Enabled = true;
+        Assert.False(anthropic.IsAvailable);
+    }
+
     // ─── §7.18.2 : les bornes de `ai.provider` ──────────────────────────────
 
     [Fact]

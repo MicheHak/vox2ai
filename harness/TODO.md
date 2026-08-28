@@ -69,7 +69,7 @@
       `Provider = "fake"` ; sans registre, `Provider = "fake"` retombe sur le
       chemin existant ; `Provider` inconnu ⇒ Sanitize ramène `anthropic`. Aucun
       réseau.
-- [ ] **[P2]** `Services/AnthropicApiProvider.cs` (nouveau) : y DÉPLACER tout le
+- [x] **[P2]** `Services/AnthropicApiProvider.cs` (nouveau) : y DÉPLACER tout le
       code SDK Anthropic d'`AiRewriteService` (client, `GetClient`,
       `InvalidateClient`, les quatre appels, `Classify`, `ExtractText`,
       `ThinkingSuffix`, `ToEffort`, `Capabilities` = (vrai, vrai, faux)) ;

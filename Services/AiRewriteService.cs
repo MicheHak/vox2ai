@@ -1,5 +1,14 @@
-// Services/AiRewriteService.cs — retouche d'un transcript par l'API Claude (§7.12, lot 17).
+// Services/AiRewriteService.cs — retouche d'un transcript par l'IA (§7.12, lot 17).
 // Ne connaît NI WPF NI les bulles : un texte + une instruction entrent, un texte sort.
+//
+// Plan 27 (§7.18.2, 28/08/2026) : ce fichier ne parle plus à AUCUNE API. Le transport, le
+// mapping des erreurs et l'extraction de la réponse sont partis chez les prestataires
+// (Services/AnthropicApiProvider.cs pour Claude) ; ce qui reste ici est ce qui ne dépend
+// d'aucun fournisseur et vaut pour tous : les trois prompts systèmes, les schémas de
+// sortie et les fonctions PURES (BuildRewriteMessage, BuildCorrectorMessage,
+// CollectVocabularyTerms, TryReadOutput, IsPlausibleCorrection, ShouldAutoCorrect,
+// NewNonce, SupportsEffort) — une seule implémentation, une seule suite de tests.
+// Les signatures publiques, elles, n'ont pas bougé : les six porteurs ne savent rien.
 //
 // Lot 20 (§7.15) : le même service porte la CORRECTION automatique des dictées —
 // CorrectAsync, son prompt et ses fonctions pures, tout en bas du fichier. Les deux
@@ -10,13 +19,9 @@
 // rédiger une réponse alors que le lot 18 l'avait branché sur la sélection d'une
 // application tierce, donc sur le texte d'AUTRUI. Deux schémas de sortie distincts
 // depuis : la retouche classe son travail (`kind`), la correction n'a rien à classer.
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Anthropic;
-using Anthropic.Exceptions;
-using Anthropic.Models.Messages;
 using VoxLocal.Models;
 
 namespace VoxLocal.Services;
@@ -49,12 +54,6 @@ public sealed record AiRewriteResult(AiRewriteStatus Status, string? Text = null
 /// Un appel, un aller-retour. Pas de conversation : chaque retouche repart du texte
 /// affiché dans la bulle, ce qui rend l'opération idempotente et sans état à purger.
 /// </summary>
-// CA1001 (audit 29/07, H1 / lot L2) : singleton PARTAGÉ, référencé sans possession
-// par six types (App, TranscriptionSession, AiPowerController, NoteBubbleManager,
-// NoteBubbleWindow, SettingsWindow). Le rendre IDisposable propagerait CA1001 à chacun.
-// _client vit le temps du processus (reconstruit à chaque changement de clé, GetClient).
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
-    Justification = "Singleton partagé (six porteurs sans possession) : IDisposable cascaderait CA1001 sur chacun. _client vit le temps du processus.")]
 public sealed class AiRewriteService
 {
     /// <summary>
@@ -73,7 +72,7 @@ public sealed class AiRewriteService
     /// DÉFAUTS levables par l'instruction, ce qui n'affaiblit rien : seule l'INSTRUCTION
     /// a autorité, et elle vient de l'utilisateur, pas du texte.
     /// </summary>
-    private const string SystemPrompt = """
+    internal const string SystemPrompt = """
         Tu es un assistant d'édition intégré à une application de dictée vocale.
 
         On te donne un TEXTE et une INSTRUCTION dictée par l'utilisateur, qui décrit ce
@@ -144,7 +143,7 @@ public sealed class AiRewriteService
     /// remise : une rédaction ne remplace jamais la sélection de l'utilisateur. C'est le
     /// modèle qui classe, parce qu'il est le seul à savoir ce qu'il vient de faire ;
     /// deviner côté client à partir des mots de l'instruction serait une heuristique.</summary>
-    private const string RewriteSchemaJson = """
+    internal const string RewriteSchemaJson = """
         {
           "type": "object",
           "properties": {
@@ -173,7 +172,7 @@ public sealed class AiRewriteService
     /// jamais le focus clavier (§7.9.3) — une question en retour serait un cul-de-sac que
     /// l'utilisateur ne pourrait même pas refermer. Il tranche donc, toujours.
     /// </summary>
-    private const string AskSystemPrompt = """
+    internal const string AskSystemPrompt = """
         Tu es un assistant intégré à une application de dictée vocale, sous Windows.
 
         L'utilisateur te pose une QUESTION à la voix. Il n'a rien sélectionné : il n'y a
@@ -222,7 +221,7 @@ public sealed class AiRewriteService
     /// remplacer, donc aucune décision de remise à prendre — elle part en bulle, toujours.
     /// Lui demander le champ serait lui suggérer qu'une autre issue existe (même argument
     /// qu'au §7.15.3).</summary>
-    private const string AskSchemaJson = """
+    internal const string AskSchemaJson = """
         {
           "type": "object",
           "properties": { "text": { "type": "string", "description": "La réponse, et rien d'autre." } },
@@ -235,7 +234,7 @@ public sealed class AiRewriteService
     /// la retouche. Le correcteur n'a rien à classer : il a interdiction de produire quoi
     /// que ce soit d'autre que le texte corrigé, lui demander un <c>kind</c> serait lui
     /// suggérer qu'une autre issue existe — et ce prompt part à CHAQUE dictée.</summary>
-    private const string CorrectorSchemaJson = """
+    internal const string CorrectorSchemaJson = """
         {
           "type": "object",
           "properties": { "text": { "type": "string", "description": "Le texte corrigé, et rien d'autre." } },
@@ -244,17 +243,13 @@ public sealed class AiRewriteService
         }
         """;
 
-    private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly CredentialStore _credentials;
 
-    /// <summary>§7.18.2 : les prestataires enregistrés, par identifiant. Vide sur le
-    /// constructeur historique — la façade sert alors elle-même, comme avant le plan 27.</summary>
+    /// <summary>§7.18.2 : les prestataires enregistrés, par identifiant. JAMAIS vide —
+    /// <c>anthropic</c> y est posé d'office par le constructeur, ce qui fait du défaut une
+    /// entrée du registre comme les autres, et non un chemin à part.</summary>
     private readonly Dictionary<string, IAiProvider> _providers;
-
-    private readonly object _clientGate = new();
-    private AnthropicClient? _client;
-    private string? _clientKey;      // clé ayant servi à construire _client (invalidation)
 
     public AiRewriteService(Logger log, SettingsService settings, CredentialStore credentials)
         : this(log, settings, credentials, Array.Empty<IAiProvider>())
@@ -264,107 +259,54 @@ public sealed class AiRewriteService
     /// <summary>
     /// §7.18.2 (plan 27) — même service, avec un REGISTRE de prestataires. La façade
     /// route vers celui dont l'identifiant vaut <c>ai.provider</c> ; aucun enregistré
-    /// sous cet identifiant ⇒ le chemin Anthropic historique de ce fichier, inchangé.
-    /// C'est la non-régression : tant que personne n'enregistre rien, l'application se
-    /// comporte exactement comme avant.
+    /// sous cet identifiant ⇒ <see cref="AnthropicApiProvider"/>, le comportement de
+    /// référence. C'est la non-régression : tant que personne n'enregistre rien,
+    /// l'application se comporte exactement comme avant.
     /// </summary>
     public AiRewriteService(Logger log, SettingsService settings, CredentialStore credentials,
         IEnumerable<IAiProvider> providers)
     {
-        _log = log;
         _settings = settings;
         _credentials = credentials;
 
-        _providers = new Dictionary<string, IAiProvider>(StringComparer.Ordinal);
+        // §7.18.2 : le prestataire de référence est enregistré D'OFFICE, avant les autres.
+        // Un prestataire fourni sous le même identifiant le REMPLACE (indexeur, pas
+        // ToDictionary : un doublon remplace, il ne jette pas) — c'est ce qui rend le
+        // défaut substituable en test, sans jamais toucher au réseau.
+        _providers = new Dictionary<string, IAiProvider>(StringComparer.Ordinal)
+        {
+            [AnthropicApiProvider.ProviderId] = new AnthropicApiProvider(log, settings, credentials),
+        };
         foreach (var p in providers)
-            _providers[p.Id] = p;   // indexeur, pas ToDictionary : un doublon remplace, il ne jette pas
+            _providers[p.Id] = p;
     }
 
-    /// <summary>Le prestataire enregistré sous <c>ai.provider</c>, ou <c>null</c> —
-    /// auquel cas les quatre appels suivent le chemin Anthropic de ce fichier (§7.18.2).
-    /// La résolution est ORDINALE : Sanitize a déjà ramené tout identifiant inattendu à
-    /// <c>anthropic</c>, la casse n'a plus à être devinée ici.</summary>
-    private IAiProvider? Prestataire
-        => _providers.TryGetValue(_settings.Current.Ai.Provider ?? string.Empty, out var p) ? p : null;
+    /// <summary>Le prestataire enregistré sous <c>ai.provider</c> — à défaut celui du
+    /// défaut, <c>anthropic</c>, TOUJOURS présent dans le registre (§7.18.2). C'est la
+    /// règle de non-régression écrite une seule fois : un identifiant absent, vide ou
+    /// d'une casse inattendue est une installation Anthropic. La résolution est ORDINALE —
+    /// Sanitize a déjà ramené tout identifiant inattendu au défaut, la casse n'a plus à
+    /// être devinée ici.</summary>
+    private IAiProvider Prestataire
+        => _providers.TryGetValue(_settings.Current.Ai.Provider ?? string.Empty, out var p)
+            ? p
+            : _providers[AnthropicApiProvider.ProviderId];
 
-    /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1) :
-    /// activé ET clé présente. Sans les deux, la fonctionnalité est invisible.
-    /// Un prestataire enregistré répond pour lui-même : sa disponibilité n'est pas
-    /// forcément « une clé existe » (§2.1.1 — Ollama local n'en a pas).</summary>
-    public bool IsAvailable => Prestataire is { } prestataire
-        ? prestataire.IsAvailable
-        : _settings.Current.Ai.Enabled && _credentials.HasKey;
+    /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1). Chaque
+    /// prestataire répond pour lui-même : « disponible » ne veut pas partout dire « une clé
+    /// existe » (§2.1.1 — Ollama local n'en a pas). Chez <c>anthropic</c>, c'est bien
+    /// « activé ET clé présente », comme avant le plan 27.</summary>
+    public bool IsAvailable => Prestataire.IsAvailable;
 
     /// <summary>Une clé est ENREGISTRÉE (§10.4). Ne dit rien de sa validité : une clé
     /// refusée par l'API revient en <see cref="AiRewriteStatus.NoKey"/> à l'appel, et
     /// une clé indéchiffrable (autre compte Windows) aussi.</summary>
     public bool HasKey => _credentials.HasKey;
 
-    /// <summary>Le client cache sa clé : la reconstruire à chaque appel jetterait le
-    /// pool de connexions HTTP. Invalidé dès que la clé change (saisie, effacement).</summary>
-    public void InvalidateClient()
-    {
-        lock (_clientGate)
-        {
-            // Le client tient un pool de connexions HTTP : l'oublier sans le libérer
-            // laissait une socket vivante à chaque changement de clé (audit 29/07,
-            // fuite relevée hors périmètre du lot L2a). Rare — mais gratuit à fermer.
-            DisposeClient();
-            _client = null;
-            _clientKey = null;
-        }
-    }
-
-    /// <summary>Libère le client courant s'il est libérable. Le SDK peut changer d'avis
-    /// sur <see cref="IDisposable"/> d'une version à l'autre : le test dynamique évite
-    /// d'épingler ce détail, et ne coûte rien sur un chemin aussi froid.</summary>
-    private void DisposeClient()
-    {
-        if (_client is IDisposable jetable)
-        {
-            try { jetable.Dispose(); }
-            catch (Exception ex) { _log.Warn("Libération du client IA impossible", ex); }
-        }
-    }
-
-    private AnthropicClient GetClient(string apiKey)
-    {
-        lock (_clientGate)
-        {
-            if (_client is not null && _clientKey == apiKey) return _client;
-            // La clé a changé : le client précédent ne resservira jamais. Le remplacer
-            // sans le libérer fuyait son pool HTTP (même fuite qu'InvalidateClient).
-            DisposeClient();
-            _clientKey = apiKey;
-            _client = new AnthropicClient
-            {
-                // TOUJOURS une clé explicite, jamais un client nu : à défaut, le SDK
-                // résoudrait des identifiants ambiants (ANTHROPIC_API_KEY, profil OAuth
-                // de la machine) et VoxLocal facturerait un compte que l'utilisateur n'a
-                // jamais désigné dans l'app. Les appelants garantissent apiKey non vide.
-                ApiKey = apiKey,
-                // Le PLUS LONG des deux délais (§7.15.5) : un même client sert la
-                // retouche (30 s par défaut) et la correction (10 s). Le délai court est
-                // tenu par le jeton d'annulation de chaque appel, pas par le client —
-                // sans ce max, régler la retouche à 5 s couperait aussi les corrections.
-                //
-                // §7.16 : plus le PLANCHER du cran de puissance. Les crans hauts pensent
-                // longtemps — sans lui, monter la molette rendrait « La retouche a pris
-                // trop de temps », donc demander plus de puissance produirait un ÉCHEC,
-                // facturé jusqu'à deux fois par la reprise ci-dessous (Annexe D 121).
-                // C'est un plancher, jamais une écriture de Ai.TimeoutSeconds : celui-ci
-                // appartient à l'utilisateur, et l'écraser ferait que le cran 3 ne serait
-                // plus le comportement d'avant pour qui l'a porté à 45 s.
-                Timeout = TimeSpan.FromSeconds(AiPower.ClientTimeoutSeconds(
-                    _settings.Current.Ai.TimeoutSeconds,
-                    _settings.Current.Ai.AutoCorrectTimeoutSeconds,
-                    AiPower.LevelOf(_settings.Current.Ai.Model, _settings.Current.Ai.Effort))),
-                // L'utilisateur attend devant une bulle : une seule reprise, pas trois.
-                MaxRetries = 1,
-            };
-            return _client;
-        }
-    }
+    /// <summary>Le prestataire cache sa clé et son client HTTP : les reconstruire à chaque
+    /// appel jetterait le pool de connexions. §7.18.2 — la façade délègue au prestataire
+    /// COURANT, seul à savoir ce qu'il tient.</summary>
+    public void InvalidateClient() => Prestataire.InvalidateClient();
 
     /// <summary>
     /// §7.15.6, piège 9 — TOUS les modèles de <see cref="AiSettings.AvailableModels"/>
@@ -387,17 +329,6 @@ public sealed class AiRewriteService
     public static bool SupportsEffort(string? model)
         => !string.IsNullOrWhiteSpace(model)
         && !model.StartsWith("claude-haiku-4-5", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>§7.16 — le SEUL point du dépôt qui touche l'énumération du SDK. C'est ce
-    /// qui permet à <see cref="AiPower"/> de rester une affaire de chaînes, donc testable
-    /// sans référence au SDK. L'appelant a déjà décidé qu'un effort partait : ce qui
-    /// arrive ici n'est jamais <c>null</c>.</summary>
-    private static Effort ToEffort(string effort) => effort switch
-    {
-        "low" => Effort.Low,
-        "high" => Effort.High,
-        _ => Effort.Medium,
-    };
 
     /// <summary>
     /// §7.12.2, Annexe D 147 — le marqueur aléatoire des balises délimitant le TEXTE et
@@ -445,326 +376,29 @@ public sealed class AiRewriteService
             """;
 
     /// <summary>
-    /// Applique <paramref name="instruction"/> à <paramref name="text"/>.
+    /// Applique <paramref name="instruction"/> à <paramref name="text"/> (§7.12, §7.13).
+    /// §7.18.2 — la façade ROUTE, elle n'appelle plus rien elle-même : le prestataire
+    /// décide de sa disponibilité, de ses messages et de son mapping d'erreurs (§7.18.5).
     /// Ne lève jamais : toute erreur revient en <see cref="AiRewriteResult"/> affichable.
     /// </summary>
-    public async Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
-    {
-        // §7.18.2 : routage AVANT toute garde locale — un prestataire décide lui-même de
-        // sa disponibilité, de ses messages et de son mapping d'erreurs (§7.18.5).
-        if (Prestataire is { } prestataire)
-            return await prestataire.RewriteAsync(text, instruction, ct).ConfigureAwait(false);
-
-        if (!_settings.Current.Ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
-        if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à retoucher.");
-        if (string.IsNullOrWhiteSpace(instruction))
-            return new(AiRewriteStatus.Failed, Message: "Aucune instruction n'a été comprise.");
-
-        var apiKey = _credentials.Load();
-        if (apiKey is null)
-            return new(AiRewriteStatus.NoKey, Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
-
-        var model = _settings.Current.Ai.Model;
-        // §7.16 : le CRAN de puissance, déduit de la paire (modèle, effort) — jamais
-        // persisté sous ce nom, cf. AiPower.
-        var niveau = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
-        // null ⇒ le champ `effort` est OMIS de la requête (cran 1 / Haiku). AiPower.EffortFor
-        // replie SupportsEffort : la garde du piège 9 est impossible à contourner, même
-        // avec un settings.json qui associerait Haiku à un effort élevé.
-        var effort = AiPower.EffortFor(model, _settings.Current.Ai.Effort);
-        var started = DateTime.UtcNow;
-
-        // §13 : longueurs, modèle, cran et effort — JAMAIS le texte ni l'instruction. Le
-        // cran et l'effort sont des CATÉGORIES, pas du contenu (même argument que `kind`
-        // plus bas). Sans eux les crans 4 et 5, tous deux Opus, seraient indiscernables au
-        // journal : une plainte « c'est lent » ou « ça a coûté cher » resterait
-        // indiagnostiquable — l'angle mort exact qui a rendu l'Annexe D 113 invisible.
-        _log.Info($"Retouche IA démarrée (cran {niveau}, modèle {model}, " +
-                  $"effort {effort ?? "omis"}, texte {text.Length} car., " +
-                  $"instruction {instruction.Length} car.).");
-
-        // §7.15.6, piège 9 : la liste de modèles est COMMUNE aux trois réglages, donc la
-        // retouche tombe sur Haiku dès que l'utilisateur descend au cran 1 — elle
-        // n'échappait au 400 que par la grâce de son défaut (Sonnet 5). Sur Haiku : ni
-        // effort, ni adaptatif. La retouche y perd le jugement du §7.12.4, ce que le
-        // libellé du cran annonce (« corrections mécaniques, pas de réécriture ») ;
-        // l'alternative serait de retirer Haiku de la liste, plus brutal pour la
-        // correction qui en a besoin.
-        var rewriteFormat = new JsonOutputFormat { Schema = ParseSchema(RewriteSchemaJson) };
-        ThinkingConfigParam? rewriteThinking = null;
-        OutputConfig rewriteOutput = new() { Format = rewriteFormat };
-        if (effort is not null)
-        {
-            rewriteThinking = new ThinkingConfigAdaptive();
-            rewriteOutput = new OutputConfig { Effort = ToEffort(effort), Format = rewriteFormat };
-        }
-
-        try
-        {
-            var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
-            {
-                Model = model,
-                // ATTENTION : ce plafond couvre le raisonnement ET la réponse. Depuis le
-                // passage au thinking adaptatif, 4096 pouvait tronquer une retouche de
-                // texte long dont le modèle décide de bien réfléchir. §7.16 : il monte
-                // donc avec l'effort — à 8192, le cran 5 rendrait un JSON coupé net.
-                MaxTokens = AiPower.MaxTokensFor(effort),
-                // Correction du 26/07/2026 (test terrain, §7.12.4) : la première version
-                // coupait le raisonnement et tournait en effort « low », pour la latence.
-                // Résultat mesuré sur une vraie demande — « améliore mon message tel un
-                // senior prompt engineer » a produit une simple compression, plus floue
-                // que l'original. Une retouche qui demande du JUGEMENT (améliorer,
-                // enrichir, reformuler pour un public) est superficielle à ce réglage.
-                // Le thinking ADAPTATIF résout les deux cas d'un coup : le modèle décide
-                // lui-même, donc « corrige les fautes » reste quasi instantané pendant
-                // qu'« améliore ce message » obtient la profondeur qu'il demande.
-                Thinking = rewriteThinking,
-                OutputConfig = rewriteOutput,
-                System = SystemPrompt,
-                // §7.12.2, Annexe D 147 : balises à nonce tiré ICI, par appel — le TEXTE et
-                // l'INSTRUCTION sortent d'un micro ou d'une sélection tierce, un `</texte>`
-                // qu'ils contiendraient ne referme rien qu'un nonce imprévisible délimite.
-                Messages =
-                [
-                    new()
-                    {
-                        Role = Role.User,
-                        Content = BuildRewriteMessage(text, instruction, NewNonce()),
-                    },
-                ],
-            }, ct).ConfigureAwait(false);
-
-            var elapsed = (DateTime.UtcNow - started).TotalSeconds;
-
-            if (response.StopReason == "refusal")
-            {
-                _log.Info($"Retouche IA refusée par le modèle ({elapsed:F1} s).");
-                return new(AiRewriteStatus.Refused,
-                    Message: "Le modèle a refusé cette demande.");
-            }
-
-            var raw = ExtractText(response);
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                _log.Warn($"Retouche IA : réponse vide (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse vide du modèle.");
-            }
-
-            // Troncature : mieux vaut le dire que livrer une phrase coupée en deux.
-            //
-            // Correction du 28/07/2026 (§7.16, Annexe D 122) — ce test était placé APRÈS
-            // TryReadOutput. Or une sortie tronquée est d'abord un JSON coupé en plein
-            // milieu : le schéma échouait le premier, l'utilisateur lisait « Réponse
-            // inattendue du modèle » et le journal accusait le SCHÉMA. Le défaut était
-            // inatteignable tant que la retouche tournait à 8192 sur Sonnet ; il devient
-            // courant au cran 5, où le raisonnement mange le budget. Diagnostiquer la
-            // cause à côté est le mode de panne exact de l'Annexe D 113 — l'ordre est
-            // corrigé avant de rendre le cran atteignable.
-            if (response.StopReason == "max_tokens")
-            {
-                _log.Warn($"Retouche IA : sortie tronquée (max_tokens atteint au cran {niveau}, " +
-                          $"plafond {AiPower.MaxTokensFor(effort)}).");
-                return new(AiRewriteStatus.Failed,
-                    Message: niveau >= 4
-                        ? "Texte trop long à ce niveau de puissance — redescendez d'un cran à la molette."
-                        : "Le texte est trop long pour être retouché d'un coup.");
-            }
-
-            if (!TryReadOutput(raw, out var rewritten, out var kind))
-            {
-                _log.Warn("Retouche IA : réponse illisible (schéma non respecté).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
-            }
-
-            var usage = response.Usage;
-            // §13 : la NATURE du travail est journalisable — c'est une catégorie, pas du
-            // contenu. Elle explique la branche de remise qui suivra (§7.13.4).
-            _log.Info($"Retouche IA terminée en {elapsed:F1} s au cran {niveau} — " +
-                      $"{rewritten.Length} car., " +
-                      $"nature {(kind == AiOutputKind.Draft ? "rédaction" : "retouche")}, " +
-                      $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie" +
-                      $"{ThinkingSuffix(usage)}.");
-            return AiRewriteResult.Ok(rewritten, kind);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            _log.Info("Retouche IA annulée.");
-            return new(AiRewriteStatus.Cancelled);
-        }
-        catch (Exception ex)
-        {
-            return Classify(ex, "Retouche IA");
-        }
-    }
+    public Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
+        => Prestataire.RewriteAsync(text, instruction, ct);
 
     /// <summary>
-    /// §7.13.7 — répond à <paramref name="question"/>, sans texte de départ. Même échelle
-    /// de puissance que la retouche (§7.16) : c'est le même geste, le même raccourci et la
-    /// même attente devant le badge.
-    ///
-    /// Rend toujours <see cref="AiOutputKind.Draft"/>. Ce n'est pas une commodité : la
-    /// remise du §7.13.4 lit ce champ pour décider d'un ÉCRASEMENT de texte, et une
-    /// réponse n'a par construction rien à écraser — il n'y avait pas de sélection.
-    /// Ne lève jamais : toute erreur revient en résultat affichable.
+    /// §7.13.7 — répond à <paramref name="question"/>, sans texte de départ. Rend toujours
+    /// <see cref="AiOutputKind.Draft"/> : la remise du §7.13.4 lit ce champ pour décider
+    /// d'un ÉCRASEMENT de texte, et une réponse n'a par construction rien à écraser.
+    /// §7.18.2 — routage pur, comme <see cref="RewriteAsync"/>.
     /// </summary>
-    public async Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
-    {
-        // §7.18.2 : routage AVANT toute garde locale (cf. RewriteAsync).
-        if (Prestataire is { } prestataire)
-            return await prestataire.AskAsync(question, ct).ConfigureAwait(false);
+    public Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
+        => Prestataire.AskAsync(question, ct);
 
-        if (!_settings.Current.Ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
-        if (string.IsNullOrWhiteSpace(question))
-            return new(AiRewriteStatus.Failed, Message: "Aucune question n'a été comprise.");
-
-        var apiKey = _credentials.Load();
-        if (apiKey is null)
-            return new(AiRewriteStatus.NoKey, Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
-
-        var model = _settings.Current.Ai.Model;
-        var niveau = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
-        var effort = AiPower.EffortFor(model, _settings.Current.Ai.Effort);
-        // §7.13.7 : le raisonnement suit le CRAN, il n'est plus armé du seul fait qu'un
-        // effort existe. GARDE-FOU et non gain de temps — mesuré depuis (Annexe D 133), la
-        // pensée d'une question vaut 0 jeton au cran 3 et 30 au cran 5 : le modèle décline
-        // de lui-même. Ce qui fait attendre, c'est la LONGUEUR de la réponse, traitée dans
-        // le prompt. La coupure passe SOUS le cran 3 : le §7.16.2 ne bouge pas.
-        bool raisonne = effort is not null && AiPower.ThinksAt(niveau);
-        var started = DateTime.UtcNow;
-
-        // §13 : longueur, modèle, cran, effort — JAMAIS la question ni la réponse.
-        _log.Info($"Question IA démarrée (cran {niveau}, modèle {model}, " +
-                  $"effort {effort ?? "omis"}, " +
-                  $"raisonnement {(effort is null ? "omis" : raisonne ? "adaptatif" : "coupé")}, " +
-                  $"question {question.Length} car.).");
-
-        // §7.15.6, piège 9 : sur Haiku (cran 1), ni effort ni thinking — l'API les refuse.
-        var askFormat = new JsonOutputFormat { Schema = ParseSchema(AskSchemaJson) };
-        ThinkingConfigParam? askThinking = null;
-        OutputConfig askOutput = new() { Format = askFormat };
-        if (effort is not null)
-        {
-            askThinking = raisonne ? new ThinkingConfigAdaptive() : new ThinkingConfigDisabled();
-            askOutput = new OutputConfig { Effort = ToEffort(effort), Format = askFormat };
-        }
-
-        try
-        {
-            var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
-            {
-                Model = model,
-                MaxTokens = AiPower.MaxTokensFor(effort),
-                Thinking = askThinking,
-                OutputConfig = askOutput,
-                System = AskSystemPrompt,
-                // La question est le message de l'utilisateur, pas une donnée délimitée :
-                // ici elle EST la consigne, et elle vient bien de sa voix. Le bloc
-                // <texte> du §7.12 n'a pas d'objet — il n'existe aucun tiers dont il
-                // faudrait neutraliser le contenu.
-                Messages = [new() { Role = Role.User, Content = question }],
-            }, ct).ConfigureAwait(false);
-
-            var elapsed = (DateTime.UtcNow - started).TotalSeconds;
-
-            if (response.StopReason == "refusal")
-            {
-                _log.Info($"Question IA refusée par le modèle ({elapsed:F1} s).");
-                return new(AiRewriteStatus.Refused, Message: "Le modèle a refusé cette demande.");
-            }
-
-            var raw = ExtractText(response);
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                _log.Warn($"Question IA : réponse vide (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse vide du modèle.");
-            }
-
-            // Annexe D 124 : la troncature se teste AVANT la lecture du schéma — un JSON
-            // coupé en plein milieu échoue d'abord au schéma, et le journal accuserait
-            // alors le mauvais coupable.
-            if (response.StopReason == "max_tokens")
-            {
-                _log.Warn($"Question IA : sortie tronquée (max_tokens au cran {niveau}, " +
-                          $"plafond {AiPower.MaxTokensFor(effort)}).");
-                return new(AiRewriteStatus.Failed,
-                    Message: "La réponse était trop longue pour être rendue d'un coup.");
-            }
-
-            // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
-            if (!TryReadOutput(raw, out var answer, out _))
-            {
-                _log.Warn("Question IA : réponse illisible (schéma non respecté).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
-            }
-
-            var usage = response.Usage;
-            _log.Info($"Question IA terminée en {elapsed:F1} s au cran {niveau} — " +
-                      $"réponse {answer.Length} car., " +
-                      $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie" +
-                      $"{ThinkingSuffix(usage)}.");
-            return AiRewriteResult.Ok(answer, AiOutputKind.Draft);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            _log.Info("Question IA annulée.");
-            return new(AiRewriteStatus.Cancelled);
-        }
-        catch (Exception ex)
-        {
-            return Classify(ex, "Question IA");
-        }
-    }
-
-    /// <summary>Bouton « Tester la clé » (§9.8). Appel minimal : c'est le seul moyen de
-    /// distinguer une clé fausse d'un problème réseau AVANT le premier usage réel.</summary>
-    public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
-    {
-        // §7.18.2 : routage AVANT toute garde locale — la clé FACULTATIVE du prestataire
-        // compatible (§2.1.1) interdit de refuser ici sur une saisie vide.
-        if (Prestataire is { } prestataire)
-            return await prestataire.TestKeyAsync(apiKey, model, ct).ConfigureAwait(false);
-
-        if (string.IsNullOrWhiteSpace(apiKey))
-            return new(AiRewriteStatus.NoKey, Message: "Saisissez d'abord une clé API.");
-
-        // §7.15.6, piège 9 — le plus insidieux des trois points d'appel : avec Haiku
-        // sélectionné, « Tester la clé » renvoyait 400 et annonçait donc une CLÉ INVALIDE
-        // sur une clé parfaitement bonne. Le thinking reste coupé là où c'est accepté :
-        // 16 jetons ne survivraient pas à un raisonnement (Opus 5 pense par défaut).
-        ThinkingConfigParam? testThinking = null;
-        OutputConfig? testOutput = null;
-        if (SupportsEffort(model))
-        {
-            testThinking = new ThinkingConfigDisabled();
-            testOutput = new OutputConfig { Effort = Effort.Low };
-        }
-
-        try
-        {
-            var response = await GetClient(apiKey.Trim()).Messages.Create(new MessageCreateParams
-            {
-                Model = model,
-                MaxTokens = 16,
-                Thinking = testThinking,
-                OutputConfig = testOutput,
-                Messages = [new() { Role = Role.User, Content = "Réponds exactement : OK" }],
-            }, ct).ConfigureAwait(false);
-
-            _log.Info($"Test de la clé API réussi (modèle {model}).");
-            return AiRewriteResult.Ok(ExtractText(response) ?? "OK");
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return new(AiRewriteStatus.Cancelled);
-        }
-        catch (Exception ex)
-        {
-            return Classify(ex, "Test de clé API");
-        }
-    }
+    /// <summary>Bouton « Tester la clé » (§9.8) : la clé et le modèle sont ceux de la
+    /// SAISIE en cours, jamais ceux enregistrés. §7.18.2 — routage pur, et il le faut : la
+    /// clé FACULTATIVE du prestataire compatible (§2.1.1) interdit de refuser ici sur une
+    /// saisie vide, c'est au prestataire d'en juger.</summary>
+    public Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
+        => Prestataire.TestKeyAsync(apiKey, model, ct);
 
     // ─── Correction automatique de la dictée (§7.15, lot 20) ─────────────────
 
@@ -774,7 +408,7 @@ public sealed class AiRewriteService
     /// (§7.12.4, où un effort trop bas compressait) : c'est un modèle zélé qui
     /// reformulerait un texte déjà correct. D'où des exemples NÉGATIFS explicites et la
     /// consigne « dans le doute, ne corrige pas ».</summary>
-    private const string CorrectorSystemPrompt = """
+    internal const string CorrectorSystemPrompt = """
         Tu es un correcteur de transcription vocale intégré à une application de dictée.
 
         On te donne un TEXTE produit par un moteur de reconnaissance vocale à partir de
@@ -913,226 +547,15 @@ public sealed class AiRewriteService
         return corrected.Length >= n / 2 - 8 && corrected.Length <= n * 2 + 16;
     }
 
-    /// <summary>
-    /// Corrige <paramref name="text"/> — orthographe, homophones, accords, noms propres —
-    /// sans le reformuler (§7.15). Ne lève jamais : l'appelant applique un fail-open
-    /// strict, tout statut ≠ Ok laissant le texte d'origine poursuivre sa route.
-    ///
-    /// L'appelant est la fin de session (§7.15.1) : le délai dédié est donc borné ICI et
-    /// pas seulement au niveau du client, et <paramref name="ct"/> porte l'annulation de
-    /// la session (Échap pendant <c>Processing</c>).
-    /// </summary>
-    public async Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
-    {
-        // §7.18.2 : routage AVANT toute garde locale (cf. RewriteAsync). Le fail-open
-        // silencieux du §7.15 ne change pas : il lit le STATUT, jamais le prestataire.
-        if (Prestataire is { } prestataire)
-            return await prestataire.CorrectAsync(text, ct).ConfigureAwait(false);
-
-        var ai = _settings.Current.Ai;
-        if (!ai.Enabled || !ai.AutoCorrect)
-            return new(AiRewriteStatus.Disabled, Message: "La correction automatique est désactivée.");
-        if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
-
-        var apiKey = _credentials.Load();
-        if (apiKey is null)
-            return new(AiRewriteStatus.NoKey,
-                Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
-
-        var model = ai.AutoCorrectModel;
-        int timeout = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
-        var terms = CollectVocabularyTerms(_settings.Current);
-        var started = DateTime.UtcNow;
-
-        // Le délai dédié ET l'annulation de la session, liés : Échap pendant Processing
-        // doit abandonner l'appel et suivre le chemin d'annulation existant (§7.15.6,
-        // piège 1) — la fin de session ne se bloque jamais sans borne.
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(timeout));
-
-        // §7.15.6, piège 9 : Haiku 4.5 refuse `effort` (400) et ne connaît pas le
-        // thinking adaptatif — sur lui on n'envoie NI l'un NI l'autre. L'omission du
-        // thinking y vaut « pas de raisonnement », qui est exactement le réglage voulu.
-        var correctorFormat = new JsonOutputFormat { Schema = ParseSchema(CorrectorSchemaJson) };
-        ThinkingConfigParam? correctorThinking = null;
-        OutputConfig correctorOutput = new() { Format = correctorFormat };
-        if (SupportsEffort(model))
-        {
-            correctorThinking = new ThinkingConfigDisabled();
-            correctorOutput = new OutputConfig { Effort = Effort.Low, Format = correctorFormat };
-        }
-
-        try
-        {
-            var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
-            {
-                Model = model,
-                // Sans raisonnement, la sortie ne fait guère plus que l'entrée : une
-                // dictée plafonne à 55 s de parole (§4.4). 4096 couvre très largement,
-                // et ce plafond ne partage pas son budget avec du thinking.
-                MaxTokens = 4096,
-                // §7.15.3, décision D3 — ici l'inverse du §7.12.4 est le bon réglage :
-                // l'interdiction de reformuler est dans le PROMPT, pas dans la
-                // profondeur de raisonnement, et la latence se paie à chaque dictée.
-                Thinking = correctorThinking,
-                OutputConfig = correctorOutput,
-                System = CorrectorSystemPrompt,
-                // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel (cf. BuildCorrectorMessage).
-                Messages = [new() { Role = Role.User, Content = BuildCorrectorMessage(text, terms, NewNonce()) }],
-            }, cts.Token).ConfigureAwait(false);
-
-            double ms = (DateTime.UtcNow - started).TotalMilliseconds;
-
-            if (response.StopReason == "refusal")
-            {
-                _log.Info($"Correction IA refusée par le modèle ({ms:F0} ms).");
-                return new(AiRewriteStatus.Refused, Message: "Le modèle a refusé cette correction.");
-            }
-            if (response.StopReason == "max_tokens")
-            {
-                _log.Warn("Correction IA : sortie tronquée (max_tokens atteint).");
-                return new(AiRewriteStatus.Failed, Message: "Texte trop long pour être corrigé.");
-            }
-
-            var raw = ExtractText(response);
-            // Le `kind` est IGNORÉ ici : le correcteur ne le produit pas (son schéma ne le
-            // porte pas, §7.15.3) et n'aurait rien à classer — il n'a qu'une seule issue.
-            if (string.IsNullOrWhiteSpace(raw) || !TryReadOutput(raw, out var corrected, out _))
-            {
-                _log.Warn($"Correction IA : réponse illisible (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
-            }
-
-            if (!IsPlausibleCorrection(text, corrected))
-            {
-                // Le prompt interdit la reformulation ; ceci constate qu'elle a eu lieu
-                // quand même. Fail-open : le texte brut de l'utilisateur poursuit sa route.
-                _log.Warn($"Correction IA écartée : {text.Length} → {corrected.Length} caractères, " +
-                          "ce n'est plus une correction (§7.15.3).");
-                return new(AiRewriteStatus.Failed, Message: "Correction écartée (texte trop différent).");
-            }
-
-            var usage = response.Usage;
-            // §10.3 / §13 : longueurs, durée, statut, modèle, tokens. JAMAIS le texte,
-            // JAMAIS le prompt assemblé (il porte le vocabulaire de l'utilisateur).
-            _log.Info($"Correction IA : {text.Length} → {corrected.Length} caractères en {ms:F0} ms " +
-                      $"(Ok, modèle {model}, {terms.Count} termes, " +
-                      $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie).");
-            return AiRewriteResult.Ok(corrected);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Échap pendant Processing : la session suit son chemin d'annulation.
-            _log.Info($"Correction IA annulée ({(DateTime.UtcNow - started).TotalMilliseconds:F0} ms).");
-            return new(AiRewriteStatus.Cancelled);
-        }
-        catch (OperationCanceledException)
-        {
-            // NOTRE délai (§7.15.5). Silencieux côté utilisateur : au-delà, un texte brut
-            // immédiat vaut mieux qu'un texte parfait en retard.
-            _log.Info($"Correction IA : délai de {timeout} s dépassé — texte brut conservé.");
-            return new(AiRewriteStatus.TimedOut, Message: "Correction trop lente — texte brut conservé.");
-        }
-        catch (Exception ex)
-        {
-            return Classify(ex, "Correction IA");
-        }
-    }
+    /// <summary>§7.15 — relit une dictée sans la reformuler. §7.18.2 : routage pur ; le
+    /// fail-open silencieux de l'appelant ne bouge pas, il lit le STATUT et jamais le
+    /// prestataire. Ne lève jamais.</summary>
+    public Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
+        => Prestataire.CorrectAsync(text, ct);
 
     // ─── Erreurs → message français (§13) ────────────────────────────────────
 
-    /// <summary>Exceptions TYPÉES du SDK, de la plus spécifique à la plus générale.
-    /// Aucun message d'exception brut n'est montré à l'utilisateur : il contiendrait
-    /// des URL, des identifiants de requête, et parfois un fragment de la requête.</summary>
-    private AiRewriteResult Classify(Exception ex, string what)
-    {
-        switch (ex)
-        {
-            case AnthropicUnauthorizedException:
-                _log.Warn($"{what} : clé API refusée (401).");
-                return new(AiRewriteStatus.NoKey,
-                    Message: "Clé API refusée — vérifiez-la dans Paramètres → IA.");
-
-            case AnthropicForbiddenException:
-                _log.Warn($"{what} : accès refusé (403).");
-                return new(AiRewriteStatus.NoKey,
-                    Message: "Cette clé n'a pas accès à ce modèle.");
-
-            case AnthropicRateLimitException:
-                _log.Warn($"{what} : limite d'appels atteinte (429).");
-                return new(AiRewriteStatus.RateLimited,
-                    Message: "Limite d'appels atteinte — réessayez dans un instant.");
-
-            case AnthropicNotFoundException:
-                _log.Warn($"{what} : modèle introuvable (404).");
-                return new(AiRewriteStatus.Failed,
-                    Message: "Modèle indisponible — changez-le dans Paramètres → IA.");
-
-            case Anthropic5xxException:
-                _log.Warn($"{what} : service indisponible (5xx).");
-                return new(AiRewriteStatus.Failed,
-                    Message: "Service Claude momentanément indisponible.");
-
-            case AnthropicIOException:
-            case HttpRequestException:
-                _log.Warn($"{what} : réseau injoignable.");
-                return new(AiRewriteStatus.Offline,
-                    Message: "Pas de connexion — la retouche IA nécessite Internet.");
-
-            case TaskCanceledException:
-            case TimeoutException:
-                _log.Warn($"{what} : délai dépassé.");
-                return new(AiRewriteStatus.TimedOut,
-                    Message: "La retouche a pris trop de temps — annulée.");
-
-            case AnthropicApiException api:
-                _log.Warn($"{what} : erreur API ({api.GetType().Name}).");
-                return new(AiRewriteStatus.Failed, Message: "Retouche impossible (erreur du service).");
-
-            default:
-                _log.Error($"{what} : échec inattendu", ex);
-                return new(AiRewriteStatus.Failed, Message: "Retouche impossible.");
-        }
-    }
-
     // ─── Utilitaires ─────────────────────────────────────────────────────────
-
-    private static Dictionary<string, JsonElement> ParseSchema(string json)
-        => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
-
-    /// <summary>
-    /// §13, Annexe D 132 — les jetons de RAISONNEMENT, quand l'API en rapporte.
-    ///
-    /// Sans eux, un appel de 11 s rendant douze jetons de réponse est indiagnostiquable :
-    /// rien ne distingue « le modèle a pensé neuf secondes » de « le service a mis neuf
-    /// secondes à répondre », et la latence reste une hypothèse à chaque fois. C'est
-    /// exactement l'angle mort qui avait rendu l'Annexe D 113 invisible, transposé à la
-    /// durée au lieu du statut.
-    ///
-    /// Une CATÉGORIE et un COMPTE, jamais du contenu : le raisonnement lui-même n'est ni lu
-    /// ni journalisé. Omis quand l'API ne le renseigne pas — un « 0 » inventé se lirait
-    /// comme « le modèle n'a pas pensé », qui est une affirmation, pas une absence.
-    /// </summary>
-    private static string ThinkingSuffix(Usage? usage)
-    {
-        var thinking = usage?.OutputTokensDetails?.ThinkingTokens;
-        return thinking is null ? "" : $" (dont {thinking} de raisonnement)";
-    }
-
-    /// <summary>Concatène les blocs de texte de la réponse. Le SDK expose une union :
-    /// on ne garde que les TextBlock (il peut y avoir d'autres types de blocs).</summary>
-    private static string? ExtractText(Message response)
-    {
-        if (response.Content is null) return null;
-        var parts = response.Content
-            .Select(b => b.Value)
-            .OfType<TextBlock>()
-            .Select(t => t.Text)
-            .Where(t => !string.IsNullOrEmpty(t))
-            .ToList();
-        return parts.Count == 0 ? null : string.Join("", parts);
-    }
 
     /// <summary>
     /// La sortie structurée garantit le schéma, mais on ne fait pas confiance
