@@ -10,3 +10,4 @@
 
 <!-- Format : - **[T1]** description — tests : n/n verts — note éventuelle -->
 - **[S1]** `docs/SPEC.md` : `#### 7.13.9` (flux en 11 étapes, décisions gelées, hors périmètre `NonTextual`/retouche/`Ctrl+²`/correction auto) insérée avant `### 7.14` — tests : 630/630 verts. Annexe D non consommée : [S2] la porte explicitement, un seul numéro sera pris.
+- **[S2]** Spec : capacité `SupportsImages` (§7.18.1), frontière « ce qui sort / jamais écrit » + 3 lignes d'erreur (§13), `AttachmentPreviewWindow.xaml(.cs)` (§4.1), **Annexe D 165** (164 était le dernier pris). `CLAUDE.md` racine : confidentialité exacte, 590→630 tests — tests : 630/630 verts.

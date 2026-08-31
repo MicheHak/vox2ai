@@ -361,6 +361,8 @@ VoxLocal/
 │   ├── SettingsWindow.xaml
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
 │   ├── SettingsWindow.Actions.cs    // partial : actions dictées (§7.14, §9.9)
+│   ├── AttachmentPreviewWindow.xaml     // aperçu de la pièce jointe image (§7.13.9)
+│   ├── AttachmentPreviewWindow.xaml.cs  // vignette, croix, « Joindre », placement (§7.13.9)
 │   ├── Glass/                   // langage visuel Liquid Glass (§7.10)
 │   │   ├── Theme.xaml           // styles des contrôles (fills, pas de matériau)
 │   │   ├── GlassTheme.cs        // jetons de couleur, clair/sombre
@@ -4386,6 +4388,20 @@ charge de l'effort de raisonnement (§7.16), l'existence d'une sortie structuré
 **garantie** par l'API, celle d'un catalogue de modèles fixe, et le caractère obligatoire
 ou non de la clé.
 
+> **Ajout (plan 28, 31/08/2026) — la capacité `SupportsImages`.** Elle déclare si le
+> prestataire accepte une **image jointe à la question** (§7.13.9), et rejoint la liste
+> ci-dessus : le code appelant demande la **capacité**, jamais « est-ce Anthropic ? ».
+> Valeurs : `anthropic` → **vrai** ; `openai-compat` → **vrai sur le seul préréglage
+> OpenAI** (images en Chat Completions par `image_url`, URL ou data-URL base64 — vérifié
+> sur la documentation du fournisseur le 31/08/2026, §7.18.6), **faux sur tous les autres
+> préréglages**, où seule une **attestation** explicite de l'utilisateur (case à cocher de
+> l'onglet IA, §9.8) peut la porter à vrai. Cette attestation est **révoquée** à toute
+> écriture de `ai.compat.preset` ou `ai.compat.model` : attachée au mauvais modèle, elle se
+> périmerait en silence. Capacité fausse ⇒ **aucun pixel ne quitte la machine** : la
+> question part en texte seul et la remise porte le bandeau « image non envoyée »
+> (§7.13.9). Comme les autres capacités, elle ne remonte jamais au consommateur : le type
+> de retour et les neuf statuts d'`AiRewriteStatus` ne bougent pas. Annexe D 165.
+
 #### 7.18.2 La façade — `AiRewriteService` ne change pas de signature
 
 `AiRewriteService` reste le point d'entrée unique et garde ses signatures publiques :
@@ -5286,6 +5302,9 @@ end;
 | Dictée dépassant `MaxSessionDuration` | Arrêt forcé, transcription de l'existant, badge « Dictée trop longue » |
 | Segment dépassant `MaxSpeechDuration` | Segment clos, session poursuivie (§5.6) |
 | Exception non gérée | Journaliser, `Error`, retour à `Idle` — **ne jamais planter** |
+| Image du presse-papiers illisible, hors bornes ou trop lourde | Aucune pièce jointe, question envoyée en texte seul, dégradation annoncée sur l'aperçu **avant** l'envoi (§7.13.9) |
+| Séquence du presse-papiers changée pendant la lecture des pixels | Image abandonnée — on ne joint jamais une autre image que celle annoncée (§7.13.9) |
+| Refus `400` du prestataire alors qu'une image était jointe | **Une seule** reprise, sans image, **sans lire le corps** de la réponse ; puis bandeau « image non envoyée ». Second échec ⇒ l'erreur normale du prestataire (§7.13.9) |
 
 Un `AppDomain.CurrentDomain.UnhandledException` et un `DispatcherUnhandledException` doivent être installés : journaliser, afficher une notification, et tenter de poursuivre.
 
@@ -5312,6 +5331,29 @@ Un `AppDomain.CurrentDomain.UnhandledException` et un `DispatcherUnhandledExcept
 > journal, filtré par S2. Enseignement retenu : une énumération de surfaces vaut ce que
 > vaut le grep qui l'a produite — celui du constat cherchait les sites d'affichage, pas
 > les **champs** qui les alimentent. Voir Annexe D 156.
+
+> **Ajout (plan 28, 31/08/2026) — la pièce jointe image : ce qui sort, ce qui n'est jamais
+> écrit.** Le §7.13.9 fait sortir des **pixels**, ce qu'aucune des trois options réseau ne
+> faisait jusqu'ici — toutes ne transportaient que du texte déjà transcrit. La frontière est
+> donc énoncée ici, une fois, et les gardes du code s'y réfèrent. **Ce qui sort** : une
+> image, une seule, ré-encodée en JPEG, dans le corps de la requête au prestataire d'IA
+> choisi (§7.18) — et seulement si les trois conditions sont réunies : réglage
+> `ai.attachImages` activé (faux par défaut, comme les trois autres options réseau),
+> consentement image donné (distinct de celui de la retouche, qui promet mot pour mot « Rien
+> d'autre ne sort jamais » et ne peut donc pas couvrir des pixels), capacité
+> `SupportsImages` vraie (§7.18.1). Aucun autre chemin ne voit jamais d'image : ni la dictée
+> `Ctrl+²`, ni la correction automatique (§7.15), ni la retouche de sélection (§7.13.4).
+> **Ce qui n'est jamais écrit** : l'image n'atteint **ni le disque, ni l'historique de
+> VoxLocal (§10.2), ni le journal (§10.3)** — elle ne vit qu'en mémoire, le temps de
+> l'appel. Le journal ne porte que **dimensions, poids et âge** ; jamais de pixels, jamais
+> d'empreinte, jamais de nom de fenêtre source — même règle qu'au §10.4, et pour la raison
+> apprise en Annexe D 164 : un champ qui atteint le journal est une fuite en attente. Le
+> presse-papiers reste en **lecture seule**, et l'écouteur de fraîcheur ne mémorise que le
+> couple (numéro de séquence, `TickCount64`) — jamais le contenu, jamais un format, jamais
+> une taille. **Limite honnête**, écrite ici pour ne pas être promise ailleurs : l'image est
+> déjà dans l'**historique du presse-papiers de Windows** (`Win+V`), posée par l'application
+> qui l'a copiée. VoxLocal ne l'y a pas mise, ne peut pas l'en retirer, et ne prétendra pas
+> le contraire. Annexe D 165.
 
 ---
 
@@ -5774,6 +5816,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 162 | **L'IA de VoxLocal n'avait qu'un fournisseur possible, et rien ne l'exigeait (plan 27, décision utilisateur du 28/08/2026).** Les trois chemins de texte (§7.12, §7.13, §7.15) étaient câblés en dur sur le SDK Anthropic : exceptions typées de `Classify()`, sortie structurée `output_config`, vocabulaire d'effort, catalogue de trois modèles Claude, clé unique dans `credentials.dat`. Or l'acquis réel de ces trois lots — les prompts, la délimitation par nonce, `TryReadOutput`, `IsPlausibleCorrection`, `ShouldAutoCorrect`, et l'enum `AiRewriteStatus` que le badge et les bulles consomment — est **portable tel quel** ; seul le transport ne l'est pas. Un utilisateur déjà équipé d'une clé OpenAI, Mistral, Groq ou OpenRouter, ou faisant tourner un modèle en local avec Ollama — le positionnement même de VoxLocal — devait ouvrir un compte Anthropic. D'où le contrat `IAiProvider`, la façade `AiRewriteService` qui route sur `ai.provider` (**défaut `anthropic`**, borné par `Sanitize`), et un second prestataire **générique « compatible OpenAI »** (`chat/completions` en `HttpClient` nu, aucune dépendance nouvelle, clé facultative pour Ollama, jamais de `response_format`, `max_tokens`, lecture JSON tolérante) plutôt que trois intégrations natives : un seul transport en couvre cinq. **Non-régression absolue** : un `settings.json` d'avant le plan produit exactement les mêmes requêtes qu'avant, sans re-consentement (mêmes destinataires possibles, seul le choix s'élargit) et sans renommage de `credentials.dat`. **Aucun identifiant de modèle tiers en dur** : invalide à la publication suivante du fournisseur et invisible avant le premier 404, c'est un champ saisi. Les actions dictées (§7.14), le serveur MCP `ask_user` et l'échelle de puissance (§7.16, qui reste Anthropic) sont hors périmètre | §7.18, §4.1, §10.4 |
 | 163 | **Cinq sections décrivaient encore « l'API Claude » là où il n'y a plus qu'« un prestataire » (plan 27, tâche [S2]).** Suite de la ligne 162 : le §7.18 pose le contrat, mais les sections qui l'emploient continuaient de nommer un fournisseur unique — et une spec qui se contredit d'un § à l'autre laisse le code choisir. **§7.12 et §7.13** — le transport est celui de `ai.provider` (défaut `anthropic`) ; les quatre règles de confidentialité, la discipline de prompt (Annexe D 108), la sentinelle de capture et les gardes de lecture sont **inchangées** ; le consentement nomme le prestataire par son **nom d'affichage**, et **aucun re-consentement** n'est demandé — ni au parc existant (§2.1.9 du plan : prestataire implicite `anthropic`, mêmes destinataires qu'avant), ni au changement de prestataire dans les Paramètres, où le nom est sous les yeux. La sortie structurée n'étant garantie que chez `anthropic`, `kind` = « retouche » par défaut redevient un vrai filet. **§7.15** — le « modèle rapide » de la correction automatique est rendu par une fonction pure : `ai.autoCorrectModel` chez `anthropic`, `ai.compat.fastModel` sinon, **repli sur** `ai.compat.model` ; `ShouldAutoCorrect` teste la **disponibilité du prestataire** au lieu de la seule présence d'une clé (condition identique chez `anthropic`) ; fail-open silencieux, prompt dédié D2 et délai 5..30 s inchangés. **§7.16** — l'échelle de puissance et la molette restent **propres à `anthropic`** (§2.1.5, gelé) : cinq crans de modèles Claude et un vocabulaire d'effort qui n'existe nulle part ailleurs. Hors Anthropic, le hook ne consomme pas l'événement (il repart intact vers l'application dessous) et le pas-à-pas est **masqué plutôt que grisé** ; le cran restant déduit et jamais persisté, revenir à Claude le retrouve intact. **§9.8** — l'onglet nomme d'abord le destinataire : sélecteur en tête, panneau conditionnel (préréglage → base URL en lecture seule sauf « Personnalisé », modèle, modèle rapide facultatif), clé et « Tester la clé » portant sur le prestataire **sélectionné**, puissance masquée hors Anthropic. Tour de documentation : aucune ligne de code, suite verte inchangée. |
 | 164 | **Le prestataire compatible obligeait l'utilisateur à TAPER un nom de modèle, et son journal écrivait ce champ libre en clair (recette du 28/08/2026, 13 h 39-13 h 53).** La campagne du plan 27 avait gelé « aucun identifiant de modèle tiers en dur » (§7.18.6) et « molette réservée à Anthropic » (§7.18.3) parce que l'agent de la boucle n'avait pas le réseau et ne pouvait vérifier aucun nom — une décision d'**outillage** prise pour une contrainte de **produit**. Résultat mesuré à la première recette : l'utilisateur, pour qui « le modèle se choisit à la molette », a collé sa clé OpenAI dans le champ « Modèle » ; le prestataire restait indisponible (aucune clé au magasin), Ctrl+& ne produisait qu'une notification muette, puis — clé enregistrée mais modèle toujours égal à la clé — trois 404 d'affilée, et la ligne « Question IA démarrée (… modèle sk-proj-…) » a **écrit la clé dans le journal du jour**, en plus de `settings.json` : deux violations du §10.4/§13, et une clé à régénérer. Trois correctifs, tous en fonctions pures testées : (1) le préréglage pré-remplit les modèles, **vérifiés sur la documentation du fournisseur le 28/08/2026** (OpenAI famille GPT-5.6 avec tarifs, Groq, Mistral), et le préréglage OpenAI reçoit **sa propre échelle de cinq crans** (§7.16.2) sur la paire `ai.compat.model` + `ai.compat.effort` — sur OpenAI, l'utilisateur ne fait que coller sa clé ; le budget passe en `max_completion_tokens` et `reasoning_effort` part avec le cran (les modèles à raisonnement d'OpenAI refusent `max_tokens`, §7.18.4) ; (2) le champ « Modèle » passe dans un panneau « Avancé » replié, et une saisie à **forme de clé** (préfixe `sk-`, `gsk_` ou `AIza`, ou 32 caractères et plus sans séparateur) est refusée par l'onglet, vidée par `Sanitize` et remplacée par le défaut du préréglage ; (3) le modèle journalisé est **masqué** dès qu'il a cette forme (`MaskModelForLog`). Enseignement, double : une règle posée pour protéger la boucle autonome ne doit pas survivre telle quelle au retour en session interactive — le réseau revenu, « non vérifiable » redevient « vérifié à telle date » ; et tout champ **libre** qui atteint le journal est une fuite en attente, quel que soit son nom — le §13 ne se vérifie pas sur ce qu'un champ est censé contenir, mais sur ce qu'un utilisateur pressé peut y coller | §7.16.2, §7.18.4, §7.18.5, §7.18.6, §9.8 |
+| 165 | **La question dictée pouvait tout demander sauf ce qu'on avait sous les yeux — et son prompt le disait au modèle (plan 28, 31/08/2026).** Le §7.13.7 fait du geste sans sélection une **question**, dont le prompt affirmait au modèle qu'il ne disposait pas d'« informations qu'il n'a pas — l'écran de l'utilisateur ». Or c'est précisément ce qui manquait : la question qu'on pose le plus souvent porte sur une capture, une figure, un graphique — déjà dans le presse-papiers (`Impr. écran`, `Win+Maj+S`, une image copiée depuis un navigateur), à un `Ctrl+&` de distance. La décrire de vive voix pour qu'un modèle la devine était un détour absurde. Nouvelle section **§7.13.9** : l'image du presse-papiers est jointe **à la seule question**, avec aperçu retirable, fraîcheur mesurée (écouteur `AddClipboardFormatListener` qui ne mémorise que le couple `(séquence, TickCount64)` — jamais le contenu, jamais un format, jamais une taille ; moins de 60 s ⇒ joint d'office, âge inconnu ⇒ clic requis) et dégradation explicite quand le prestataire ou l'API n'accepte pas l'image. Trois amendements l'accompagnent : la capacité **`SupportsImages`** au §7.18.1 — vraie sur `anthropic`, vraie sur le **seul** préréglage OpenAI (vérifié sur la documentation du fournisseur le 31/08/2026, §7.18.6), ailleurs portée par une **attestation** utilisateur révoquée à toute écriture de `ai.compat.preset`/`ai.compat.model` ; la frontière de confidentialité au **§13** — ce qui sort (une image JPEG, une seule, dans le corps de la requête, sous trois conditions cumulatives) et ce qui n'est **jamais** écrit (ni disque, ni historique, ni journal ; le journal ne porte que dimensions, poids et âge) ; et le couple `UI/AttachmentPreviewWindow.xaml(.cs)` au **§4.1**. Le `CLAUDE.md` de la racine est corrigé de la même main : sa ligne « toujours du texte déjà transcrit, jamais l'audio » devenait fausse — c'était la seule phrase du dépôt qui résumait la frontière réseau, et la laisser périmée aurait fait mentir la relecture qui s'y fie. Ce qui **ne bouge pas**, écrit noir sur blanc pour que personne ne le « simplifie » : `SelectionCaptureResult.ShouldAskInstead` et le parcours retouche à l'octet près, le refus du statut `NonTextual` (il couvre aussi les fichiers de l'Explorateur : le faire basculer serait une révision normative du §7.13.7 pour un gain marginal), la dictée `Ctrl+²` et la correction automatique du §7.15 — aucun des trois ne voit jamais d'image. Enseignement : un prompt qui **décrit au modèle les limites du produit** est du code au même titre que le transport — quand la limite tombe, la phrase devient un mensonge actif, et c'est le prompt qu'il faut versionner (d'où deux prompts de question distincts, jamais une chaîne concaténée sous condition) ; et une promesse de confidentialité ne vaut que si elle s'arrête où le produit s'arrête : l'image est déjà dans l'historique `Win+V` de Windows, VoxLocal ne l'y a pas mise et ne peut pas l'en retirer — le dire est plus solide que de promettre trop | §7.13.9, §7.18.1, §13, §4.1 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

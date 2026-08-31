@@ -10,7 +10,7 @@ Où chercher le reste :
 - **Reste à faire** : `docs/TODO.md`. ⚠ **Auto-update HORS SERVICE** (dépôt privé → 404 muet, §12.5) — seul point bloquant, voir `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`.
 - **Campagne d'audit en cours** : `harness/CLAUDE.md` ; le moteur de la boucle
   autonome (générique, portable sur un autre projet) : `harness/README.md`.
-- **Confidentialité** : seule la **transcription** est 100 % locale ; trois options réseau, désactivées par défaut (MAJ §12.5, retouche IA §7.12/§7.13, correction auto §7.15) — toujours du texte déjà transcrit, jamais l'audio.
+- **Confidentialité** : seule la **transcription** est 100 % locale ; quatre options réseau, désactivées par défaut (MAJ §12.5, retouche IA §7.12/§7.13, correction auto §7.15, pièce jointe image §7.13.9) — **jamais l'audio**. Du texte déjà transcrit partout, à une exception près : la **question dictée** peut porter une **image du presse-papiers** (§7.13.9) si le réglage, le consentement image et la capacité `SupportsImages` sont réunis ; l'image ne touche ni le disque, ni l'historique, ni le journal (§13).
 - **Version** : `<Version>` du csproj fait foi ; bumper de pair avec `installer/VoxLocal.iss` et `scripts/build-velopack.ps1` (BOM UTF-8 !).
 
 ## Commandes
@@ -24,7 +24,7 @@ $dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
 Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 & $dotnet build VoxLocal.csproj -c Release --no-restore
 
-& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 590 tests
+& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 630 tests (le compte bouge : cette commande fait foi)
 
 .\scripts\build.ps1                               # exe single-file + installeur Inno léger (§3.2)
 .\scripts\build-velopack.ps1 -Version X.Y.Z       # packaging auto-update (§12.5), publie EN DOSSIER
