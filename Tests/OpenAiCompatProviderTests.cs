@@ -141,6 +141,68 @@ public class OpenAiCompatProviderTests : IDisposable
         Assert.False(p.Capabilities.SupportsPowerScale);
     }
 
+    /// <summary>
+    /// §7.13.9 (plan 28, décisions §2.4-15 et §2.4-16) — la capacité « images » du
+    /// prestataire compatible, PRÉRÉGLAGE PAR PRÉRÉGLAGE. C'est la seule forme de preuve
+    /// admise ici : l'agent qui écrit ce code n'a pas le réseau et ne peut vérifier aucune
+    /// documentation de fournisseur — seul OpenAI a été vérifié (le 31/08/2026), et cette
+    /// vérification est datée dans la spec. Partout ailleurs, la capacité ne peut venir
+    /// que de l'utilisateur, qui, lui, sait quel modèle il a saisi.
+    ///
+    /// <para>Le cas « mistral + attestation » est celui qui discrimine : un code qui
+    /// réutiliserait <see cref="AiPower.HasCompatScale"/> — vrai sur le seul OpenAI, lui
+    /// aussi — passerait toutes les autres lignes et échouerait sur celles-là.</para>
+    /// </summary>
+    [Theory]
+    [InlineData("openai",     false, true)]   // vérifié 31/08/2026 (§7.18.6) : d'office
+    [InlineData("openai",     true,  true)]   // l'attestation n'y ajoute rien
+    [InlineData("mistral",    false, false)]  // rien de vérifiable ⇒ non
+    [InlineData("mistral",    true,  true)]   // ... sauf si l'utilisateur atteste
+    [InlineData("groq",       false, false)]
+    [InlineData("groq",       true,  true)]
+    [InlineData("openrouter", false, false)]
+    [InlineData("openrouter", true,  true)]
+    [InlineData("ollama",     false, false)]  // ce qui est installé localement : lui seul sait
+    [InlineData("ollama",     true,  true)]
+    [InlineData(SettingsBounds.CompatPresetCustom, false, false)]
+    [InlineData(SettingsBounds.CompatPresetCustom, true,  true)]
+    [InlineData("OpenAI",     false, false)]  // casse inattendue : préréglage INCONNU, donc non
+    public void Les_images_suivent_le_prereglage_verifie_puis_l_attestation(
+        string preset, bool atteste, bool attendu)
+    {
+        // L'ORDRE compte, et c'est l'ordre de l'onglet IA : écrire `Preset` RÉVOQUE
+        // l'attestation (§2.4-16), donc le préréglage d'abord.
+        _settings.Current.Ai.Compat.Preset = preset;
+        _settings.Current.Ai.Compat.ImagesAttested = atteste;
+
+        var p = new OpenAiCompatProvider(_log, _settings, _credentials);
+
+        // La capacité telle que la lira le reste du code (§7.18.1 : on demande la
+        // CAPACITÉ, jamais l'identifiant du prestataire)...
+        Assert.Equal(attendu, p.Capabilities.SupportsImages);
+        // ... et la fonction pure qui la décide, sans prestataire, sans clé, sans réseau.
+        Assert.Equal(attendu,
+            OpenAiCompatProvider.SupportsImagesFor(_settings.Current.Ai.Compat));
+    }
+
+    [Fact]
+    public void La_capacite_image_suit_le_prereglage_a_chaud()
+    {
+        // Même raison que pour l'échelle de puissance : le préréglage change dans les
+        // Paramètres SANS reconstruire le prestataire. Une capacité figée à la
+        // construction (`{ get; } = new(...)`) mentirait dès le premier changement.
+        var p = new OpenAiCompatProvider(_log, _settings, _credentials);
+        Assert.False(p.Capabilities.SupportsImages);   // « Personnalisé » par défaut
+
+        _settings.Current.Ai.Compat.Preset = "openai";
+        Assert.True(p.Capabilities.SupportsImages);
+
+        // Et le retour en arrière emporte la capacité AVEC lui : changer de préréglage
+        // révoque l'attestation (§2.4-16), donc rien ne survit du préréglage vérifié.
+        _settings.Current.Ai.Compat.Preset = "ollama";
+        Assert.False(p.Capabilities.SupportsImages);
+    }
+
     // ─── 2. La base URL (§7.18.4.1) ───
 
     [Theory]

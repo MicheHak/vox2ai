@@ -37,7 +37,8 @@ internal sealed class FauxPrestataire : IAiProvider
     public string DisplayName => "Faux prestataire";
     public bool IsAvailable { get; }
     public AiProviderCapabilities Capabilities { get; } = new(
-        SupportsPowerScale: false, GuaranteedStructuredOutput: false, KeyOptional: true);
+        SupportsPowerScale: false, GuaranteedStructuredOutput: false, KeyOptional: true,
+        SupportsImages: false);
 
     /// <summary>Les appels reçus, dans l'ordre — c'est la preuve du routage.</summary>
     public List<string> Appels { get; } = new();
@@ -232,7 +233,8 @@ public class AiProviderRoutingTests : IDisposable
     public void Le_prestataire_de_reference_annonce_ses_capacites()
     {
         // §7.18.3 : effort OUI, sortie structurée garantie OUI, clé OBLIGATOIRE — c'est ce
-        // triplet que le reste du code interrogera plutôt que « est-ce Anthropic ? ».
+        // quatuor (images comprises depuis le plan 28) que le reste du code interrogera
+        // plutôt que « est-ce Anthropic ? ».
         var anthropic = new AnthropicApiProvider(_log, _settings, _credentials);
 
         Assert.Equal("anthropic", anthropic.Id);
@@ -241,6 +243,14 @@ public class AiProviderRoutingTests : IDisposable
         Assert.True(anthropic.Capabilities.SupportsPowerScale);
         Assert.True(anthropic.Capabilities.GuaranteedStructuredOutput);
         Assert.False(anthropic.Capabilities.KeyOptional);
+
+        // §7.13.9 (plan 28, décision §2.4-15) : le prestataire de référence accepte les
+        // images, et cette valeur ne dépend d'AUCUN réglage — ni du modèle, ni de
+        // l'attestation du prestataire compatible, qui ne le concerne pas.
+        Assert.True(anthropic.Capabilities.SupportsImages);
+        _settings.Current.Ai.Compat.ImagesAttested = false;
+        _settings.Current.Ai.Model = "claude-haiku-4-5-20251001";
+        Assert.True(anthropic.Capabilities.SupportsImages);
 
         // « Disponible » = IA activée ET clé enregistrée, inchangé depuis le §7.12.1. Le
         // magasin de ce test est un dossier temporaire vide : aucune clé, donc faux même

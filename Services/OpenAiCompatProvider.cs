@@ -82,10 +82,29 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// garantie NON (d'où <see cref="WithJsonInstruction"/> et
     /// <see cref="ExtractJsonObject"/>) ; clé FACULTATIVE (Ollama n'en a pas). Calculée à
     /// chaque lecture : le préréglage change dans les Paramètres sans reconstruire le
-    /// prestataire, et c'est ce prédicat que la molette consulte (§7.16.4).</summary>
+    /// prestataire, et c'est ce prédicat que la molette consulte (§7.16.4).
+    ///
+    /// <para>Plan 28 (§7.13.9, décision §2.4-15) : les IMAGES suivent le même principe —
+    /// vraies sur le seul préréglage VÉRIFIÉ
+    /// (<see cref="SettingsBounds.CompatPresetSupportsImages"/>, 31/08/2026), sinon
+    /// exactement la valeur de l'attestation de l'utilisateur. Deux entrées, aucune autre :
+    /// ni l'identifiant du prestataire, ni le modèle saisi.</para>
+    /// </summary>
     public AiProviderCapabilities Capabilities => new(
         SupportsPowerScale: AiPower.HasCompatScale(_settings.Current.Ai.Compat.Preset),
-        GuaranteedStructuredOutput: false, KeyOptional: true);
+        GuaranteedStructuredOutput: false, KeyOptional: true,
+        SupportsImages: SupportsImagesFor(_settings.Current.Ai.Compat));
+
+    /// <summary>
+    /// §7.13.9 (plan 28, décisions §2.4-15 et §2.4-16) — la capacité « images » en fonction
+    /// PURE des seuls réglages compatibles : le préréglage vérifié la donne d'office,
+    /// partout ailleurs c'est l'ATTESTATION de l'utilisateur, et rien d'autre. Extraite
+    /// parce que c'est elle qui décide si des PIXELS partent sur le réseau — la règle du
+    /// dépôt veut qu'une telle décision se prenne en défaut sans clé et sans réseau
+    /// (doctrine <c>BuildInvocation</c>, Annexe D 92/93).
+    /// </summary>
+    internal static bool SupportsImagesFor(CompatProviderSettings compat)
+        => SettingsBounds.CompatPresetSupportsImages(compat.Preset) || compat.ImagesAttested;
 
     /// <summary>
     /// §7.18.4.2 — activé ET modèle saisi ET (clé présente OU base URL en boucle locale).

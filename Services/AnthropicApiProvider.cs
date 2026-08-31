@@ -63,9 +63,12 @@ public sealed class AnthropicApiProvider : IAiProvider
 
     /// <summary>§7.18.3 — effort OUI (sauf Haiku 4.5, cf.
     /// <see cref="AiRewriteService.SupportsEffort"/>), sortie structurée GARANTIE par
-    /// <c>output_config.format</c>, clé OBLIGATOIRE.</summary>
+    /// <c>output_config.format</c>, clé OBLIGATOIRE, images OUI (§7.13.9, décision
+    /// §2.4-15 du plan 28 : c'est le comportement de RÉFÉRENCE, les blocs image de l'API
+    /// Messages) — constante, elle ne dépend d'aucun réglage.</summary>
     public AiProviderCapabilities Capabilities { get; } = new(
-        SupportsPowerScale: true, GuaranteedStructuredOutput: true, KeyOptional: false);
+        SupportsPowerScale: true, GuaranteedStructuredOutput: true, KeyOptional: false,
+        SupportsImages: true);
 
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1) : activé ET
     /// clé présente. Sans les deux, la fonctionnalité est invisible.</summary>

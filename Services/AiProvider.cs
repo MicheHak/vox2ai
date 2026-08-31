@@ -26,10 +26,17 @@ namespace VoxLocal.Services;
 /// <see cref="AiRewriteService.IsPlausibleCorrection"/>) restent le dernier filet.</param>
 /// <param name="KeyOptional">Une clé n'est pas obligatoire (§2.1.1 : Ollama local n'en
 /// a pas). Vrai ⇒ l'en-tête d'autorisation ne part que si une clé existe.</param>
+/// <param name="SupportsImages">§7.13.9 (plan 28, décision §2.4-14) — le prestataire
+/// accepte une IMAGE jointe à la question. Vrai sur le prestataire de référence ; sur le
+/// compatible, vrai au seul préréglage vérifié (§7.18.6), sinon porté par l'attestation de
+/// l'utilisateur. Faux ⇒ aucun pixel ne quitte la machine : la question part en texte seul.
+/// Sans valeur par défaut, et c'est délibéré : un prestataire ajouté demain DOIT trancher
+/// — un défaut silencieux enverrait des pixels que personne n'a autorisés.</param>
 public sealed record AiProviderCapabilities(
     bool SupportsPowerScale,
     bool GuaranteedStructuredOutput,
-    bool KeyOptional);
+    bool KeyOptional,
+    bool SupportsImages);
 
 /// <summary>
 /// §7.18.1 — un prestataire d'IA. Il ne porte que trois choses : le transport, le

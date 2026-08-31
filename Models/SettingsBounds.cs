@@ -142,6 +142,21 @@ internal static class SettingsBounds
         return ("", "");
     }
 
+    /// <summary>
+    /// §7.13.9, §7.18.6 (plan 28, décision §2.4-15) — le préréglage accepte-t-il une IMAGE
+    /// dans le corps de la requête, SANS que l'utilisateur ait à l'attester ? Vrai sur le
+    /// seul OpenAI, VÉRIFIÉ sur la documentation du fournisseur le 31/08/2026 : images en
+    /// Chat Completions par <c>image_url</c>, URL ou data-URL base64.
+    ///
+    /// <para>Faux partout ailleurs — Mistral, Groq, OpenRouter, Ollama, « Personnalisé » :
+    /// aucune documentation vérifiable au moment où ce code est écrit, et un « oui » deviné
+    /// serait une panne silencieuse (§7.18.6). C'est alors
+    /// <see cref="CompatProviderSettings.ImagesAttested"/> qui porte la capacité, et elle
+    /// seule.</para>
+    /// </summary>
+    internal static bool CompatPresetSupportsImages(string? preset)
+        => string.Equals(preset, "openai", StringComparison.Ordinal);
+
     /// <summary>§7.18.4.4 — le préréglage OpenAI parle à des modèles à RAISONNEMENT, qui
     /// refusent <c>max_tokens</c> et exigent <c>max_completion_tokens</c> ; les autres
     /// implémentations compatibles comprennent <c>max_tokens</c>, le nom historique.</summary>
