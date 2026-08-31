@@ -1,4 +1,7 @@
 // §7.13.4 — « Choix de la remise » : la SEULE décision d'écrasement de texte du dépôt.
+// Depuis le plan 28 (§7.13.9, lot R), le fichier porte aussi le LIBELLÉ de cette remise —
+// `Banner`, point de vérité unique des quatre bandeaux — pour la même raison qu'il porte
+// `Decide` : composé sur place, un libellé se désynchronise d'un chemin à l'autre.
 // Extraite de `App.DeliverSelectionRewrite` (audit du 29/07/2026, O2/T1, Annexe D 148)
 // vers une fonction PURE et testée — même doctrine que `AiRewriteService.TryReadOutput`
 // et `ClaudeCodeAgent.BuildInvocation` (Annexe D 92-93) : ce qui décide d'un écrasement
@@ -46,5 +49,27 @@ public static class SelectionDelivery
         if (!hasInput) return SelectionDeliveryMode.Bubble;                    // règle 1
         if (!stillForeground) return SelectionDeliveryMode.Bubble;            // règle 2
         return SelectionDeliveryMode.Inject;                                   // règle 3
+    }
+
+    /// <summary>
+    /// §7.13.9, lot R — le BANDEAU de la remise, point de vérité unique de ses quatre
+    /// libellés. Deux endroits les composaient chacun de leur côté (le défaut de
+    /// <c>App.HandOffSelectionRewrite</c> et le littéral du chemin question) : le cas
+    /// « image non envoyée » ajouté à l'un se serait oublié dans l'autre — mécanique déjà
+    /// vécue à l'Annexe D 110, où le bandeau permanent promis au §7.12.1 n'avait jamais été
+    /// posé sur AUCUN des deux chemins du §7.13.
+    ///
+    /// <para>Ordre figé : le chemin QUESTION (§7.13.7) l'emporte, car une réponse n'est ni
+    /// une retouche ni une rédaction tirée d'un texte — il n'y a pas d'original.
+    /// <paramref name="imageOmitted"/> n'a de sens QUE là : ailleurs aucune image n'est
+    /// jamais jointe (décision gelée du §7.13.9 — ni la retouche de sélection, ni la dictée
+    /// `Ctrl+²`, ni la correction automatique), donc la fonction l'ignore plutôt que de
+    /// promettre une dégradation qui n'a pas pu avoir lieu (Annexe D 103).</para>
+    /// </summary>
+    public static string Banner(AiOutputKind kind, bool question, bool imageOmitted)
+    {
+        if (question)
+            return imageOmitted ? "RÉPONSE DE L'IA · IMAGE NON ENVOYÉE" : "RÉPONSE DE L'IA";
+        return kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
     }
 }

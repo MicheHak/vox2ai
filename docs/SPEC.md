@@ -2771,6 +2771,15 @@ l'URL, donc la clé — et il ne le lira pas davantage ici : le **code de statut
 reprise réussie rend la réponse avec le bandeau « image non envoyée » ; un second échec rend
 l'erreur normale du prestataire, sans mention supplémentaire.
 
+Le porteur de ce signal est un champ **additif** d'`AiRewriteResult`, `ImageOmitted` (§7.18.1),
+et le choix du bandeau est une **fonction pure**, `SelectionDelivery.Banner(kind, question,
+imageOmitted)` : point de vérité unique des quatre libellés de remise — « RÉPONSE DE L'IA ·
+IMAGE NON ENVOYÉE », « RÉPONSE DE L'IA », « RÉDIGÉ PAR IA », « RETOUCHÉ PAR IA ». Deux endroits
+les composaient chacun de leur côté (le défaut de remise et l'appel de la question) ; un
+quatrième cas ajouté à l'un d'eux se serait oublié dans l'autre, mécanique déjà vécue à
+l'Annexe D 110. `imageOmitted` n'a de sens que sur le chemin QUESTION : ailleurs aucune image
+n'est jamais jointe (§7.13.9, décision gelée), et la fonction l'ignore.
+
 ##### Le prestataire : une capacité, jamais un nom
 
 Une capacité **`SupportsImages`** est ajoutée à `AiProviderCapabilities` (§7.18.1) : le reste
@@ -4401,8 +4410,16 @@ ou non de la clé.
 > écriture de `ai.compat.preset` ou `ai.compat.model` : attachée au mauvais modèle, elle se
 > périmerait en silence. Capacité fausse ⇒ **aucun pixel ne quitte la machine** : la
 > question part en texte seul et la remise porte le bandeau « image non envoyée »
-> (§7.13.9). Comme les autres capacités, elle ne remonte jamais au consommateur : le type
-> de retour et les neuf statuts d'`AiRewriteStatus` ne bougent pas. Annexe D 165.
+> (§7.13.9). Comme les autres capacités, elle ne remonte jamais au consommateur : les neuf
+> statuts d'`AiRewriteStatus` et la nature `AiOutputKind` ne bougent pas. Annexe D 165.
+>
+> **Précision du lot R (plan 28, 01/09/2026).** `AiRewriteResult` gagne malgré tout un champ
+> **additif** `ImageOmitted` (faux par défaut), ce que la phrase ci-dessus interdisait à la
+> lettre — d'où cette correction, écrite avant le code. Ce champ ne rapporte PAS la capacité :
+> il rapporte un FAIT, « l'image n'est pas partie », quelle qu'en soit la cause (capacité
+> fausse, ou repli sur `400` du §7.13.9). Sans lui, la remise n'aurait aucun signal pour
+> choisir son bandeau et devrait deviner ce que le prestataire vient de faire — soit
+> exactement le défaut de l'Annexe D 103 : afficher une affirmation dont on n'a pas le signal.
 
 #### 7.18.2 La façade — `AiRewriteService` ne change pas de signature
 

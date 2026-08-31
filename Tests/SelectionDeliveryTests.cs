@@ -71,4 +71,78 @@ public class SelectionDeliveryTests
             SelectionDeliveryMode.Bubble,
             SelectionDelivery.Decide(AiOutputKind.Draft, hasInput, stillForeground));
     }
+
+    // ─────────────────────────────────────────────────────────────────────────────────
+    // §7.13.9, lot R — le BANDEAU de la remise. Deux endroits le composaient chacun de leur
+    // côté (le défaut de `App.HandOffSelectionRewrite` et le littéral du chemin question) :
+    // le cas « image non envoyée » ajouté à l'un se serait oublié dans l'autre — c'est
+    // exactement l'Annexe D 110, où le bandeau permanent du §7.12.1 n'avait été posé sur
+    // AUCUN des deux chemins du §7.13.
+
+    // Le cas neuf : une réponse rendue alors que l'image N'EST PAS partie (capacité
+    // `SupportsImages` fausse, ou repli sans image après un 400, §7.13.9) le DIT.
+    [Fact]
+    public void UneReponseSansSonImageLeDitDansLeBandeau()
+    {
+        Assert.Equal(
+            "RÉPONSE DE L'IA · IMAGE NON ENVOYÉE",
+            SelectionDelivery.Banner(AiOutputKind.Draft, question: true, imageOmitted: true));
+    }
+
+    // Non-régression : une question dont l'image est bien partie — ou qui n'en portait
+    // aucune — garde le bandeau du §7.13.7, à la lettre. Un bandeau « image non envoyée »
+    // affiché par défaut serait l'Annexe D 103 à l'envers : affirmer une dégradation qui
+    // n'a pas eu lieu.
+    [Fact]
+    public void UneReponseAvecSonImageGardeLeBandeauDuChapitre7137()
+    {
+        Assert.Equal(
+            "RÉPONSE DE L'IA",
+            SelectionDelivery.Banner(AiOutputKind.Draft, question: true, imageOmitted: false));
+    }
+
+    // Non-régression des deux libellés du lot 21 : hors chemin question, la NATURE décide,
+    // et elle seule. Ce sont les chaînes exactes qu'affichait `HandOffSelectionRewrite`.
+    [Theory]
+    [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
+    [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
+    public void HorsQuestionLaNatureDecideDuBandeau(AiOutputKind kind, string attendu)
+    {
+        Assert.Equal(attendu, SelectionDelivery.Banner(kind, question: false, imageOmitted: false));
+    }
+
+    // Décision GELÉE du §7.13.9 : aucune image n'est jamais jointe à une retouche de
+    // sélection, à la dictée `Ctrl+²` ni à la correction automatique. Le drapeau y est donc
+    // sans objet — la fonction l'IGNORE plutôt que d'annoncer une dégradation impossible.
+    // Sans cette garde, un futur appelant passant `imageOmitted: true` par mégarde ferait
+    // dire à une retouche qu'elle a perdu une image qu'elle n'a jamais eue.
+    [Theory]
+    [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
+    [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
+    public void HorsQuestionLeDrapeauImageEstIgnore(AiOutputKind kind, string attendu)
+    {
+        Assert.Equal(attendu, SelectionDelivery.Banner(kind, question: false, imageOmitted: true));
+    }
+
+    // Le chemin QUESTION prime sur la NATURE : `AiOutputKind.Rewrite` sur une question
+    // (cas qui ne se produit pas aujourd'hui — la remise force `Draft`) ne doit jamais
+    // rendre « RETOUCHÉ PAR IA », il n'y a aucun original à retoucher (§7.13.7).
+    [Fact]
+    public void LeCheminQuestionPrimeSurLaNature()
+    {
+        Assert.Equal(
+            "RÉPONSE DE L'IA",
+            SelectionDelivery.Banner(AiOutputKind.Rewrite, question: true, imageOmitted: false));
+    }
+
+    // Le champ qui PORTE le signal jusqu'au bandeau : additif, faux par défaut (§7.18.1).
+    // Les fabriques `Ok` ne le lèvent jamais — seul un repli explicite le fera (lot R2).
+    [Fact]
+    public void LeChampImageOmittedEstAdditifEtFauxParDefaut()
+    {
+        Assert.False(new AiRewriteResult(AiRewriteStatus.Ok, Text: "x").ImageOmitted);
+        Assert.False(AiRewriteResult.Ok("x").ImageOmitted);
+        Assert.False(AiRewriteResult.Ok("x", AiOutputKind.Draft).ImageOmitted);
+        Assert.True((AiRewriteResult.Ok("x") with { ImageOmitted = true }).ImageOmitted);
+    }
 }

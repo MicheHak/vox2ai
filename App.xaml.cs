@@ -916,7 +916,11 @@ public partial class App : Application
             //    part en bulle, d'où l'utilisateur l'insère s'il la veut.
             if (question)
             {
-                HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft, "RÉPONSE DE L'IA");
+                // §7.13.9, lot R : le bandeau dit si l'image n'est PAS partie — capacité
+                // `SupportsImages` fausse, ou repli sans image après un 400. Le libellé est
+                // choisi par la fonction PURE `SelectionDelivery.Banner`, jamais composé ici.
+                HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft,
+                    SelectionDelivery.Banner(AiOutputKind.Draft, question: true, result.ImageOmitted));
                 return;
             }
 
@@ -986,7 +990,11 @@ public partial class App : Application
         // le bandeau le dit, sans quoi la bulle annoncerait un travail sur un original
         // qui n'a jamais existé. Même exigence qu'au lot 21 (Annexe D 110) : ce bandeau
         // est le seul endroit qui dise à l'utilisateur d'où vient ce texte.
-        banner ??= kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
+        // §7.13.9, lot R : plus aucun libellé composé sur place — `SelectionDelivery.Banner`
+        // est le point de vérité unique des quatre bandeaux de remise. Ce chemin n'est jamais
+        // celui de la question (elle passe son bandeau), d'où `question: false` : aucune image
+        // n'y est jointe, donc rien à dégrader.
+        banner ??= SelectionDelivery.Banner(kind, question: false, imageOmitted: false);
 
         if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0, banner))
             return;

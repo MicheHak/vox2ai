@@ -40,9 +40,17 @@ public enum AiRewriteStatus { Ok, NoKey, Disabled, Refused, RateLimited, Offline
 public enum AiOutputKind { Rewrite, Draft }
 
 /// <summary>Issue d'une retouche. <see cref="Message"/> est prêt à être affiché tel
-/// quel dans le toast de la bulle (§7.9.7) — en français, sans jargon HTTP.</summary>
+/// quel dans le toast de la bulle (§7.9.7) — en français, sans jargon HTTP.
+///
+/// <para>§7.13.9, lot R — <paramref name="ImageOmitted"/> est ADDITIF et faux par défaut :
+/// il ne rapporte pas une capacité de prestataire (celles-ci ne remontent jamais au
+/// consommateur, §7.18.1) mais un FAIT, « l'image n'est pas partie », quelle qu'en soit la
+/// cause — capacité `SupportsImages` fausse, ou repli sans image après un `400`. Il n'existe
+/// que pour que la REMISE puisse le dire dans son bandeau : sans signal, l'affichage
+/// devinerait (Annexe D 103).</para></summary>
 public sealed record AiRewriteResult(AiRewriteStatus Status, string? Text = null,
-    string? Message = null, AiOutputKind Kind = AiOutputKind.Rewrite)
+    string? Message = null, AiOutputKind Kind = AiOutputKind.Rewrite,
+    bool ImageOmitted = false)
 {
     public bool IsOk => Status == AiRewriteStatus.Ok && !string.IsNullOrWhiteSpace(Text);
     public static AiRewriteResult Ok(string text) => new(AiRewriteStatus.Ok, Text: text);
