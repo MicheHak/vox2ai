@@ -1,7 +1,10 @@
 // Core/SelectionCapture.cs — capture du texte sélectionné dans l'application active (§7.13.3).
 // Seule brique neuve du lot 18 : tout le reste du parcours réutilise DictationBroker,
 // AiRewriteService, FocusProbe et TextInjector sans les modifier.
+using System.IO;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VoxLocal.Native;
 using VoxLocal.Services;
 
@@ -28,6 +31,16 @@ public sealed record SelectionCaptureResult(
     SelectionCaptureStatus Status, string? Text = null, string? Message = null)
 {
     public bool IsOk => Status == SelectionCaptureStatus.Ok && !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>
+    /// §7.13.9 — la pièce jointe image, lue sur le thread STA APRÈS le verdict de la
+    /// sentinelle. Renseignée uniquement quand l'appelant l'a demandée, et seulement sur
+    /// <see cref="SelectionCaptureStatus.NothingSelected"/> : c'est le seul statut qui ouvre
+    /// une question (§7.13.7). <c>null</c> partout ailleurs — le parcours de retouche ne lit
+    /// jamais un pixel (décision 3). Membre INTERNE sur un type public : la couture de
+    /// lecture d'image ne fait pas partie du contrat public de la capture.
+    /// </summary>
+    internal ClipboardImageAttachment? Image { get; init; }
 
     /// <summary>
     /// §7.13.7 — cet échec de capture doit-il devenir une QUESTION plutôt qu'un refus ?
@@ -69,7 +82,8 @@ public static class SelectionCapture
     /// temps de la séquence (~250 ms en cas de succès, ~700 ms si rien n'est copié).
     /// </summary>
     public static SelectionCaptureResult Capture(
-        IntPtr targetWindow, int maxCharacters, bool preserveClipboard, Logger log)
+        IntPtr targetWindow, int maxCharacters, bool preserveClipboard, Logger log,
+        bool captureImage = false)
     {
         // §7.13.2 : garde structurelle. Dans une console, Ctrl+C n'est pas « copier ».
         if (Win32.IsConsoleWindow(targetWindow))
@@ -85,7 +99,7 @@ public static class SelectionCapture
         {
             try
             {
-                result = CaptureCore(maxCharacters, preserveClipboard, log);
+                result = CaptureCore(maxCharacters, preserveClipboard, captureImage, log);
             }
             catch (Exception ex)
             {
@@ -100,10 +114,16 @@ public static class SelectionCapture
         // §13 : le statut et une LONGUEUR, jamais le texte sélectionné.
         log.Info($"§7.13.3 : capture de la sélection — {result.Status}" +
                  (result.Text is null ? "" : $" ({result.Text.Length} caractères)"));
+        // §13 : le verdict, des dimensions et un POIDS — jamais un pixel, jamais une
+        // empreinte. Le cas « aucune image » ne dit rien : c'est le plus courant.
+        if (result.Image is { } image && image.Status != ClipboardImageStatus.Aucune)
+            log.Info($"§7.13.9 : pièce jointe image — {image.Status} " +
+                     $"({image.Width}×{image.Height}, {image.Jpeg?.Length ?? 0} octets)");
         return result;
     }
 
-    private static SelectionCaptureResult CaptureCore(int maxCharacters, bool preserveClipboard, Logger log)
+    private static SelectionCaptureResult CaptureCore(
+        int maxCharacters, bool preserveClipboard, bool captureImage, Logger log)
     {
         uint sequenceBefore = Win32.GetClipboardSequenceNumber();
 
@@ -151,8 +171,22 @@ public static class SelectionCapture
         }
 
         if (!changed)
+        {
+            // §7.13.9, décision 5 : les pixels sont lus ICI et nulle part ailleurs — APRÈS
+            // le verdict de la sentinelle, jamais avant le Ctrl+C. Dans ce cas précis le
+            // Ctrl+C a été un no-op : le presse-papiers est intact, l'image est bien celle
+            // que l'utilisateur voyait. Rien n'y est écrit non plus (décision 9) — cette
+            // branche ne restaure rien parce qu'elle n'a rien touché.
+            var image = captureImage
+                ? ClipboardImageReader.Read(
+                    sequenceBefore, Win32.GetClipboardSequenceNumber, () => OuvrirImage(log))
+                : null;
             return new(SelectionCaptureStatus.NothingSelected,
-                Message: "Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.");
+                Message: "Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.")
+            {
+                Image = image,
+            };
+        }
 
         // 4. Lire, puis RESTAURER IMMÉDIATEMENT. La restauration ne doit pas attendre
         //    la fin de la dictée et de l'appel API : l'utilisateur se sert de son
@@ -243,5 +277,92 @@ public static class SelectionCapture
             Win32.KeyUp((ushort)Win32.VK_CONTROL),
         };
         _ = Win32.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Win32.INPUT>());
+    }
+
+    /// <summary>
+    /// §7.13.9 — cherche une image dans le presse-papiers, sur le thread STA de la capture.
+    /// LECTURE SEULE (décision 9) : aucune écriture, aucune restauration à faire. Trois
+    /// issues distinctes, parce qu'elles ne se disent pas de la même façon — trouvée,
+    /// aucune image (silence, étape 5), presse-papiers illisible (avertissement, étape 6).
+    /// </summary>
+    private static ClipboardImageProbe OuvrirImage(Logger log)
+    {
+        try
+        {
+            BitmapSource? source = null;
+            bool contientImage = false;
+            bool lu = TryClipboard(() =>
+            {
+                contientImage = Clipboard.ContainsImage();
+                if (contientImage) source = Clipboard.GetImage();
+            });
+
+            if (!lu)
+            {
+                log.Info("§7.13.9 : presse-papiers inaccessible — aucune image lue.");
+                return ClipboardImageProbe.Illisible();
+            }
+
+            if (source is null)
+                return contientImage ? ClipboardImageProbe.Illisible() : ClipboardImageProbe.Aucune();
+
+            // Figer le bitmap : TransformedBitmap exige une source figée, et la source
+            // vient d'un thread STA qui meurt à la fin de la capture.
+            if (source.CanFreeze) source.Freeze();
+            return ClipboardImageProbe.Trouvee(new BitmapClipboardImageSource(source));
+        }
+        catch (Exception ex)
+        {
+            // Une image du presse-papiers peut être malformée : le décodeur lève alors une
+            // exception que la boucle de reprise du §8.3 ne couvre pas. C'est « illisible »
+            // (étape 6), jamais une panne de la question.
+            log.Error("§7.13.9 : lecture de l'image du presse-papiers impossible", ex);
+            return ClipboardImageProbe.Illisible();
+        }
+    }
+
+    /// <summary>
+    /// §7.13.9 — la seule implémentation réelle d'<see cref="IClipboardImageSource"/> : un
+    /// bitmap du presse-papiers, rééchantillonné puis encodé en JPEG <b>en mémoire</b>
+    /// (jamais sur disque, §13). Elle vit ici, sur le thread STA de la capture, là où le
+    /// presse-papiers est lisible — point dur §5.4 du plan.
+    /// </summary>
+    private sealed class BitmapClipboardImageSource(BitmapSource source) : IClipboardImageSource
+    {
+        /// <summary>Dimensions ANNONCÉES : les lire ne décode aucun pixel, ce qui permet
+        /// de refuser une image démesurée avant de payer son décodage.</summary>
+        public int PixelWidth => source.PixelWidth;
+
+        /// <inheritdoc cref="PixelWidth"/>
+        public int PixelHeight => source.PixelHeight;
+
+        /// <summary>§7.13.9 : rééchantillonnage puis JPEG q80 en mémoire.</summary>
+        public byte[]? EncodeJpeg(int width, int height)
+        {
+            try
+            {
+                BitmapSource image = source;
+                if (width != source.PixelWidth || height != source.PixelHeight)
+                    image = new TransformedBitmap(source, new ScaleTransform(
+                        (double)width / source.PixelWidth, (double)height / source.PixelHeight));
+
+                // Le JPEG n'a pas de canal alpha, et une capture d'écran arrive en Bgra32 :
+                // convertir explicitement vaut mieux que de dépendre de ce que l'encodeur
+                // décide d'un format qu'il ne gère pas nativement.
+                var opaque = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
+
+                var encodeur = new JpegBitmapEncoder { QualityLevel = ClipboardImageReader.JpegQuality };
+                encodeur.Frames.Add(BitmapFrame.Create(opaque));
+                using var flux = new MemoryStream();
+                encodeur.Save(flux);
+                return flux.ToArray();
+            }
+            catch (Exception)
+            {
+                // Contrat de la couture : « null sur échec, jamais d'exception ». Un
+                // encodage raté est un avertissement sur l'aperçu (étape 6), pas une panne.
+                return null;
+            }
+        }
     }
 }

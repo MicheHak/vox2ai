@@ -2834,7 +2834,9 @@ se demande pour le geste qui **envoie**.
    longue ⇒ **inchangés**. Seul `NothingSelected` continue.
 4. **Sur le thread STA de capture** : lecture de l'image de la **même séquence**,
    revérification après lecture, bornage des pixels en entrée, redimensionnement (grand côté
-   ≤ 1568 px) et encodage **JPEG en mémoire**.
+   ≤ 1568 px) et encodage **JPEG en mémoire, qualité 80**, avec un **plafond de 3 Mo** après
+   encodage — au-delà, l'image n'est pas jointe et l'aperçu le dit : on ne tronque jamais une
+   image (valeurs arrêtées avec le lot I du plan 28, 01/09/2026).
 5. **Pas d'image** dans le presse-papiers ⇒ question seule, aucun aperçu, **silence complet**.
 6. **Image illisible, instable (séquence changée) ou trop lourde** ⇒ avertissement **sur
    l'aperçu, avant l'envoi**, puis question seule.

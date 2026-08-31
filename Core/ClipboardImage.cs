@@ -1,11 +1,13 @@
 // Core/ClipboardImage.cs — §7.13.9 (plan 28, §3 étape 4) : la pièce jointe image
 // du presse-papiers, côté pixels.
 //
-// Ce fichier ne porte pour l'instant que le CALCUL — une fonction pure, sans
-// bitmap, sans WPF, sans presse-papiers : uniquement des entiers en entrée et en
-// sortie. C'est délibéré. Le dimensionnement décide à lui seul de ce qui part sur
+// Ce fichier porte le CALCUL et l'ORCHESTRATION de la lecture — jamais les pixels
+// eux-mêmes : ni bitmap, ni WPF, ni presse-papiers. Le dimensionnement ne reçoit
+// que des entiers ; la lecture ne voit la source qu'à travers la couture
+// `IClipboardImageSource`, dont la seule implémentation vit sur le thread STA de
+// `SelectionCapture` (§7.13.9). C'est délibéré : ce qui décide de ce qui part sur
 // le réseau (poids du corps de requête) et de ce que l'application alloue en
-// mémoire ; l'isoler de la lecture STA le rend testable sans machine graphique
+// mémoire doit être testable sans machine graphique et sans presse-papiers
 // (doctrine `BuildInvocation`, Annexe D 92-93).
 namespace VoxLocal.Core;
 
@@ -125,4 +127,218 @@ internal static class ClipboardImageSizingRule
     /// </summary>
     private static int Echelle(int cote, double facteur) =>
         Math.Max(1, (int)Math.Round(cote * facteur, MidpointRounding.AwayFromZero));
+}
+
+/// <summary>
+/// Issue de la lecture d'une image du presse-papiers (§7.13.9, étapes 4 à 6 du
+/// flux). Chaque valeur autre que <see cref="Jointe"/> mène à la MÊME conduite —
+/// la question part seule — mais elles ne se disent pas de la même façon à
+/// l'utilisateur : <see cref="Aucune"/> est un silence complet, les autres sont
+/// un avertissement porté par l'aperçu AVANT l'envoi (décision 11).
+/// </summary>
+internal enum ClipboardImageStatus
+{
+    /// <summary>Image lue, redimensionnée, encodée : elle peut être jointe.</summary>
+    Jointe,
+
+    /// <summary>Aucune image dans le presse-papiers. Cas le plus courant, et le
+    /// seul totalement muet : rien n'est affiché, rien n'est signalé (étape 5).</summary>
+    Aucune,
+
+    /// <summary>Presse-papiers inaccessible, dimensions absurdes, ou encodage
+    /// impossible. Un avertissement, jamais une exception (étape 6).</summary>
+    Illisible,
+
+    /// <summary>Au-delà de la borne d'entrée (<see cref="ClipboardImageSizingRule.InputPixelMax"/>) :
+    /// refusée sans être décodée.</summary>
+    Demesuree,
+
+    /// <summary>La séquence du presse-papiers a changé avant ou pendant la lecture :
+    /// l'image lue n'est pas celle dont on connaît l'âge, et ce serait le seul
+    /// défaut du §7.13.9 à produire un envoi <b>silencieusement faux</b>. Abandon
+    /// (décision 7, point dur §5.2 du plan).</summary>
+    Instable,
+
+    /// <summary>Encodée, mais au-delà du plafond de poids : on ne tronque pas une
+    /// image, on renonce à la joindre.</summary>
+    TropLourde,
+}
+
+/// <summary>
+/// Ce que rend <see cref="ClipboardImageReader.Read"/>. Les octets ne sont
+/// renseignés que sur <see cref="ClipboardImageStatus.Jointe"/> : sur tout autre
+/// verdict, rien n'est conservé en mémoire.
+/// </summary>
+/// <param name="Status">Le verdict de la lecture.</param>
+/// <param name="Jpeg">Le JPEG en mémoire — <b>jamais écrit sur disque</b> (§13).</param>
+/// <param name="Width">Largeur effective de l'image encodée, en pixels.</param>
+/// <param name="Height">Hauteur effective, en pixels.</param>
+/// <param name="Message">Avertissement français prêt à afficher sur l'aperçu ;
+/// <c>null</c> quand il n'y a rien à dire.</param>
+internal sealed record ClipboardImageAttachment(
+    ClipboardImageStatus Status,
+    byte[]? Jpeg = null,
+    int Width = 0,
+    int Height = 0,
+    string? Message = null)
+{
+    /// <summary>Y a-t-il des octets à joindre à la question ?</summary>
+    internal bool IsUsable => Status == ClipboardImageStatus.Jointe && Jpeg is { Length: > 0 };
+}
+
+/// <summary>
+/// La source de pixels, vue par l'orchestration. Cette couture existe pour une
+/// raison précise : la seule implémentation réelle ouvre le presse-papiers sur un
+/// thread STA et manipule des bitmaps WPF, ce qu'aucun test ne peut faire sans
+/// machine graphique ni presse-papiers réel. L'interface n'expose que ce dont la
+/// règle a besoin — les dimensions ANNONCÉES (lues sans décoder) et la production
+/// du JPEG. Elle n'offre aucun moyen d'ÉCRIRE : le presse-papiers reste en lecture
+/// seule (décision 9).
+/// </summary>
+internal interface IClipboardImageSource
+{
+    /// <summary>Largeur annoncée, en pixels, sans décodage des pixels.</summary>
+    int PixelWidth { get; }
+
+    /// <summary>Hauteur annoncée, en pixels.</summary>
+    int PixelHeight { get; }
+
+    /// <summary>Rééchantillonne aux dimensions demandées et encode en JPEG, en
+    /// mémoire. Rend <c>null</c> sur échec — jamais d'exception : un encodage raté
+    /// est un avertissement, pas une panne.</summary>
+    byte[]? EncodeJpeg(int width, int height);
+}
+
+/// <summary>
+/// Ce que l'ouverture du presse-papiers a trouvé. Trois cas et non deux :
+/// « aucune image » et « presse-papiers illisible » se ressemblent côté code et
+/// n'ont pas du tout le même sens pour l'utilisateur — le premier est un silence
+/// (étape 5), le second un avertissement (étape 6).
+/// </summary>
+/// <param name="Source">La source trouvée, ou <c>null</c>.</param>
+/// <param name="Readable">Le presse-papiers a-t-il pu être lu ?</param>
+internal readonly record struct ClipboardImageProbe(IClipboardImageSource? Source, bool Readable)
+{
+    /// <summary>Presse-papiers lu, mais il ne contient pas d'image.</summary>
+    internal static ClipboardImageProbe Aucune() => new(null, true);
+
+    /// <summary>Presse-papiers inaccessible malgré les reprises (§8.3).</summary>
+    internal static ClipboardImageProbe Illisible() => new(null, false);
+
+    /// <summary>Une image est là.</summary>
+    internal static ClipboardImageProbe Trouvee(IClipboardImageSource source) => new(source, true);
+}
+
+/// <summary>
+/// L'orchestration de la lecture d'image (§7.13.9, étape 4) : vérification de
+/// séquence AVANT, ouverture, bornage, encodage, vérification de séquence APRÈS,
+/// plafond de poids. Elle ne touche ni le presse-papiers ni un bitmap — tout passe
+/// par les deux délégués qu'elle reçoit — donc elle se teste entièrement, y
+/// compris le cas qui compte le plus : la séquence qui change en cours de route.
+/// </summary>
+internal static class ClipboardImageReader
+{
+    /// <summary>Qualité JPEG du §7.13.9 : 80. Compromis usuel pour une capture
+    /// d'écran — le texte y reste lisible, le corps de la requête reste petit.
+    /// Au-dessus, le poids grimpe sans que le modèle y gagne quoi que ce soit.</summary>
+    internal const int JpegQuality = 80;
+
+    /// <summary>Plafond de poids de l'image encodée : 3 Mo. C'est la DERNIÈRE
+    /// borne, après le redimensionnement — une capture ramenée à 1568 px de grand
+    /// côté ne l'atteint jamais, mais une image de synthèse très bruitée le
+    /// pourrait, et aucun prestataire n'accepte un corps de requête sans limite. On
+    /// ne tronque pas une image : on renonce à la joindre.</summary>
+    internal const int MaxBytes = 3 * 1024 * 1024;
+
+    /// <summary>
+    /// Lit, dimensionne et encode l'image du presse-papiers. Appelée sur le thread
+    /// STA de <c>SelectionCapture</c>, APRÈS le verdict de la sentinelle et jamais
+    /// avant le <c>Ctrl+C</c> (décision 5).
+    /// </summary>
+    /// <param name="expectedSequence">Numéro de séquence du presse-papiers sur
+    /// lequel le verdict a été rendu. Toute la lecture doit se dérouler sous ce
+    /// numéro : c'est lui qui donne son sens à l'âge mesuré (décision 7).</param>
+    /// <param name="currentSequence">Lecture du numéro de séquence courant
+    /// (<c>GetClipboardSequenceNumber</c>) — appelée deux fois, avant et après.</param>
+    /// <param name="open">Ouverture du presse-papiers, sur le thread STA.</param>
+    /// <param name="longSideMax">Cible du grand côté, en pixels.</param>
+    /// <param name="inputPixelMax">Borne d'entrée, en pixels.</param>
+    /// <param name="maxBytes">Plafond de poids de l'image encodée, en octets.</param>
+    internal static ClipboardImageAttachment Read(
+        uint expectedSequence,
+        Func<uint> currentSequence,
+        Func<ClipboardImageProbe> open,
+        int longSideMax = ClipboardImageSizingRule.LongSideMax,
+        long inputPixelMax = ClipboardImageSizingRule.InputPixelMax,
+        int maxBytes = MaxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(currentSequence);
+        ArgumentNullException.ThrowIfNull(open);
+
+        // Vérification AVANT : si la séquence a déjà bougé, le presse-papiers n'est
+        // plus celui du verdict. On n'ouvre même pas — inutile de regarder des
+        // pixels qu'on jettera de toute façon.
+        if (currentSequence() != expectedSequence)
+            return Instable();
+
+        var probe = open();
+        if (!probe.Readable)
+            return new ClipboardImageAttachment(
+                ClipboardImageStatus.Illisible,
+                Message: "Le presse-papiers n'a pas pu être lu — la question part sans image.");
+
+        // Silence complet : c'est le cas le plus fréquent (on dicte une question
+        // sans avoir rien copié), et l'annoncer serait du bruit à chaque geste.
+        if (probe.Source is not IClipboardImageSource source)
+            return new ClipboardImageAttachment(ClipboardImageStatus.Aucune);
+
+        var cible = ClipboardImageSizingRule.Compute(
+            source.PixelWidth, source.PixelHeight, longSideMax, inputPixelMax);
+
+        // Démesurée : on renonce AVANT le décodage, sur les seules dimensions
+        // annoncées (point dur §5.4 du plan). Des dimensions au message, jamais un
+        // pixel (§13).
+        if (cible.Verdict == ClipboardImageSizing.Demesuree)
+            return new ClipboardImageAttachment(
+                ClipboardImageStatus.Demesuree,
+                Width: source.PixelWidth,
+                Height: source.PixelHeight,
+                Message: $"Image trop grande pour être jointe ({source.PixelWidth} × {source.PixelHeight} pixels) — " +
+                         "la question part sans elle.");
+
+        if (!cible.IsUsable)
+            return new ClipboardImageAttachment(
+                ClipboardImageStatus.Illisible,
+                Message: "L'image du presse-papiers est illisible — la question part sans elle.");
+
+        var jpeg = source.EncodeJpeg(cible.Width, cible.Height);
+
+        // Vérification APRÈS la lecture des pixels (décision 7, point dur §5.2) :
+        // entre le verdict et ici, une autre application a pu copier. Sans ce
+        // second test, l'utilisateur verrait une vignette et VoxLocal enverrait une
+        // AUTRE image — le seul défaut du §7.13.9 qui produirait un envoi
+        // silencieusement faux. Testée AVANT le poids : quoi qu'on ait encodé, ce
+        // ne sont pas les bons octets, on les abandonne.
+        if (currentSequence() != expectedSequence)
+            return Instable();
+
+        if (jpeg is not { Length: > 0 })
+            return new ClipboardImageAttachment(
+                ClipboardImageStatus.Illisible,
+                Message: "L'image du presse-papiers n'a pas pu être préparée — la question part sans elle.");
+
+        if (jpeg.Length > maxBytes)
+            return new ClipboardImageAttachment(
+                ClipboardImageStatus.TropLourde,
+                Width: cible.Width,
+                Height: cible.Height,
+                Message: "Image trop lourde pour être jointe — la question part sans elle.");
+
+        return new ClipboardImageAttachment(
+            ClipboardImageStatus.Jointe, jpeg, cible.Width, cible.Height);
+    }
+
+    private static ClipboardImageAttachment Instable() => new(
+        ClipboardImageStatus.Instable,
+        Message: "Le presse-papiers a changé pendant la lecture — l'image n'a pas été jointe.");
 }
