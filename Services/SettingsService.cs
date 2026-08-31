@@ -170,6 +170,18 @@ public sealed class SettingsService
         if (s.Ai.Enabled && !s.Ai.ConsentGiven)
             s.Ai.ConsentGiven = true;
 
+        // Plan 28 (§7.13.9, §13) : la pièce jointe image ne part que si TROIS conditions
+        // sont réunies — réglage, consentement image, capacité `SupportsImages`. Les deux
+        // premières sont des réglages : elles se bornent ICI, et dans le sens sûr. Un
+        // settings.json bricolé à la main qui activerait `attachImages` sans
+        // `imagesConsentGiven` ne fera sortir aucun pixel.
+        //
+        // Aucune migration symétrique de celle du §7.12.1 ci-dessus, et c'est délibéré :
+        // personne n'a pu « opter en substance » pour une fonctionnalité qui n'existait
+        // pas — armer le consentement ici l'inventerait.
+        if (s.Ai.AttachImages && !s.Ai.ImagesConsentGiven)
+            s.Ai.AttachImages = false;
+
         // Lot 20 (§7.15.5) : délai DÉDIÉ de la correction automatique, borné plus court
         // que celui de la retouche. Ici l'utilisateur attend son texte au curseur, pas
         // devant une bulle : au-delà d'une dizaine de secondes, un texte brut immédiat

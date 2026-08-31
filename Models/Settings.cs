@@ -266,6 +266,29 @@ public sealed class AiSettings
     /// retard. Les 30 s du §7.12 valent pour quelqu'un qui attend devant une bulle.</summary>
     public int AutoCorrectTimeoutSeconds { get; set; } = 10;
 
+    /// <summary>
+    /// §7.13.9 (plan 28) — joindre l'image du presse-papiers à la <b>question</b> dictée
+    /// du §7.13.7, et à elle seule. Défaut FALSE, comme les trois autres options réseau
+    /// (§1.1), et pour une raison plus forte encore : c'est la première qui fasse sortir
+    /// des <b>pixels</b> et non du texte déjà transcrit (§13). Le consentement se demande
+    /// pour le geste qui ENVOIE.
+    ///
+    /// <para>Ni la dictée <c>Ctrl+²</c>, ni la correction automatique (§7.15), ni la
+    /// retouche de sélection (§7.13.4) ne voient jamais d'image — réglage activé ou non.</para>
+    /// </summary>
+    public bool AttachImages { get; set; }
+
+    /// <summary>
+    /// §7.13.9 — consentement image, DISTINCT de <see cref="ConsentGiven"/>, et il le doit :
+    /// celui du §7.12.1 promet mot pour mot « Rien d'autre ne sort jamais », une phrase que
+    /// des pixels contrediraient. Il nomme le prestataire effectivement configuré (§7.18.8).
+    ///
+    /// <para>Sans lui, <see cref="AttachImages"/> est ramené à FALSE par
+    /// <see cref="Services.SettingsService.Sanitize"/> : un settings.json bricolé à la main
+    /// ne fait sortir aucun pixel.</para>
+    /// </summary>
+    public bool ImagesConsentGiven { get; set; }
+
     /// <summary>En dessous, aucune correction n'est demandée (§7.15.2). « Oui », « ok »,
     /// « ferme la fenêtre » n'ont rien à gagner d'un aller-retour réseau, et payer
     /// 300 ms de latence pour trois mots est le meilleur moyen de faire décocher le
@@ -301,6 +324,12 @@ public sealed class AiSettings
 /// </summary>
 public sealed class CompatProviderSettings
 {
+    // Plan 28 (§7.13.9, décision §2.4-16) : `Preset` et `Model` ne sont plus des
+    // propriétés automatiques — toute écriture qui CHANGE leur valeur révoque
+    // `ImagesAttested`. D'où ces deux champs, et eux seuls.
+    private string _preset = SettingsBounds.CompatPresetCustom;
+    private string _model = "";
+
     /// <summary>
     /// §7.18.4.1 — le préréglage : l'un des cinq de
     /// <see cref="SettingsBounds.CompatPresets"/>, ou
@@ -315,8 +344,20 @@ public sealed class CompatProviderSettings
     /// <para>Défaut « Personnalisé », avec une base URL vide : aucun fournisseur tiers
     /// n'est désigné à la place de l'utilisateur, et un settings.json d'avant le plan 27
     /// ne se voit pas écrire une URL qu'il n'a jamais demandée.</para>
+    ///
+    /// <para>Plan 28 (§7.13.9, décision §2.4-16) : toute écriture qui CHANGE ce champ
+    /// révoque <see cref="ImagesAttested"/> — une attestation vaut pour un couple
+    /// (préréglage, modèle) précis, jamais dans l'absolu.</para>
     /// </summary>
-    public string Preset { get; set; } = SettingsBounds.CompatPresetCustom;
+    public string Preset
+    {
+        get => _preset;
+        set
+        {
+            if (!string.Equals(value, _preset, StringComparison.Ordinal)) ImagesAttested = false;
+            _preset = value;
+        }
+    }
 
     /// <summary>Racine du service, telle que saisie ou remplie par un préréglage —
     /// <c>…/v1</c>. L'appel y ajoute <c>/chat/completions</c> après normalisation de la
@@ -324,8 +365,21 @@ public sealed class CompatProviderSettings
     public string BaseUrl { get; set; } = "";
 
     /// <summary>Modèle de la retouche et de la question (§7.12, §7.13) — champ TEXTE
-    /// saisi par l'utilisateur (§7.18.6).</summary>
-    public string Model { get; set; } = "";
+    /// saisi par l'utilisateur (§7.18.6).
+    ///
+    /// <para>Plan 28 (§7.13.9, décision §2.4-16) : comme <see cref="Preset"/>, toute
+    /// écriture qui CHANGE ce champ révoque <see cref="ImagesAttested"/>. Sans cela une
+    /// attestation donnée pour un modèle multimodal survivrait au passage vers un modèle
+    /// qui ne l'est pas, et se périmerait en silence.</para></summary>
+    public string Model
+    {
+        get => _model;
+        set
+        {
+            if (!string.Equals(value, _model, StringComparison.Ordinal)) ImagesAttested = false;
+            _model = value;
+        }
+    }
 
     /// <summary>Modèle rapide de la correction automatique (§7.15.3), FACULTATIF :
     /// vide, la correction retombe sur <see cref="Model"/> (Annexe D 163). Le pendant
@@ -339,6 +393,25 @@ public sealed class CompatProviderSettings
     /// Claude, pour qu'un aller-retour entre prestataires n'écrase rien. Ignoré, et jamais
     /// envoyé, par les préréglages sans échelle.</summary>
     public string Effort { get; set; } = "medium";
+
+    /// <summary>
+    /// §7.13.9 (plan 28, décisions §2.4-15 et §2.4-16) — l'utilisateur ATTESTE que le
+    /// modèle qu'il a saisi accepte les images. Ne sert QUE hors préréglage OpenAI :
+    /// <c>anthropic</c> et le préréglage OpenAI portent <c>SupportsImages</c> d'origine,
+    /// vérifié sur la documentation du fournisseur le 31/08/2026 (§7.18.6) ; partout
+    /// ailleurs — Mistral, Groq, OpenRouter, Ollama, « Personnalisé » — le catalogue dépend
+    /// du compte ou de ce qui est installé, et nul ne peut le vérifier à notre place.
+    ///
+    /// <para>Défaut FAUX, et <b>révoquée</b> par les accesseurs de <see cref="Preset"/> et
+    /// de <see cref="Model"/> dès que l'un des deux change.</para>
+    ///
+    /// <para>Déclarée EN DERNIER, et ce n'est pas cosmétique : la sérialisation suit
+    /// l'ordre de déclaration et <c>System.Text.Json</c> relit dans l'ordre du document —
+    /// écrite après <see cref="Preset"/> et <see cref="Model"/>, elle survit au
+    /// rechargement. Un fichier édité à la main qui la placerait avant perdrait
+    /// l'attestation : c'est le sens sûr, et le seul qu'on accepte de perdre.</para>
+    /// </summary>
+    public bool ImagesAttested { get; set; }
 }
 
 /// <summary>
