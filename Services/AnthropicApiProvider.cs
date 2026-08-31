@@ -360,7 +360,10 @@ public sealed class AnthropicApiProvider : IAiProvider
                 MaxTokens = AiPower.MaxTokensFor(effort),
                 Thinking = askThinking,
                 OutputConfig = askOutput,
-                System = AiRewriteService.AskSystemPrompt,
+                // §7.13.9 : le prompt v2 dès qu'une image part — celui du §7.13.7 range
+                // « l'écran de l'utilisateur » parmi ce que le modèle n'a pas, et ce
+                // serait faux ici. Le choix est une fonction pure, testée sans réseau.
+                System = AiRewriteService.AskSystemPromptFor(imageJpeg),
                 // La question est le message de l'utilisateur, pas une donnée délimitée :
                 // ici elle EST la consigne, et elle vient bien de sa voix. Le bloc
                 // <texte> du §7.12 n'a pas d'objet — il n'existe aucun tiers dont il

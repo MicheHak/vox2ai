@@ -527,7 +527,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
                   $"effort {effort ?? "omis"}, question {question.Length} car.).");
 
         var reponse = await PostAsync("Question IA", modele,
-            WithJsonInstruction(AiRewriteService.AskSystemPrompt, AiRewriteService.AskSchemaJson),
+            // §7.13.9 : prompt v2 quand une image accompagne la question — même choix
+            // pur que sur le prestataire de référence, la consigne JSON s'y ajoute après.
+            WithJsonInstruction(AiRewriteService.AskSystemPromptFor(imageJpeg), AiRewriteService.AskSchemaJson),
             // La question EST la consigne de l'utilisateur : pas de bloc délimité ici,
             // il n'existe aucun tiers dont il faudrait neutraliser le texte (§7.13.7).
             question,
