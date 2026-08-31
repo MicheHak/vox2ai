@@ -2682,6 +2682,187 @@ mis longtemps », et c'est l'angle mort de l'Annexe D 113 transposé du statut �
 10. **Un presse-papiers non textuel n'est pas restaurable** (§8.4). *Règle :* on le dit,
     on ne bloque pas la retouche pour autant.
 
+#### 7.13.9 Joindre l'image du presse-papiers à la question
+
+> **Ajout (plan 28, 31/08/2026).** Le §7.13.7 fait du geste sans sélection une **question**,
+> et son prompt affirme au modèle qu'il ne dispose pas d'« informations qu'il n'a pas —
+> l'écran de l'utilisateur ». C'est exactement ce qui manque : la question qu'on pose le plus
+> souvent porte sur ce qu'on a **sous les yeux**, et cette image est déjà dans le
+> presse-papiers — `Impr. écran`, `Win+Maj+S`, une figure copiée depuis un navigateur. La
+> décrire de vive voix pour qu'un modèle la devine est un détour absurde quand elle est à un
+> `Ctrl+&` de distance. Cette section ajoute donc une **pièce jointe image à la seule
+> question**, sans rien changer d'autre. Plan de référence :
+> `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` ; son §2 arrête vingt et une décisions issues
+> d'un débat contradictoire et d'un arbitrage utilisateur du 31/08/2026, reprises ici — elles
+> priment sur toute lecture plus « simple » qu'on croirait trouver en cours de route — et son
+> §4 liste ce qui a été écarté, avec le motif.
+
+##### Ce que cette section NE touche PAS
+
+La liste est normative : chacune de ces portes a été examinée, puis fermée.
+
+- **`NonTextual` continue de refuser.** Le statut couvre aussi bien une image du
+  presse-papiers qu'un fichier glissé depuis l'Explorateur, et le §7.13.7 l'exclut
+  explicitement de la bascule. Le faire basculer en question demanderait de **scinder le
+  statut** et de réviser une fonction pure sur laquelle repose le parcours retouche : le gain
+  est marginal, le risque ne l'est pas. **Hors périmètre.**
+- **`SelectionCaptureResult.ShouldAskInstead` n'est pas modifiée** : mêmes statuts, même
+  verdict, un seul le franchit — `NothingSelected` (§7.13.7).
+- **Le parcours de retouche de sélection ne bouge pas d'un octet.** Sélection de texte
+  présente ⇒ comportement actuel, image ignorée, message du §8.4 inchangé.
+- **La dictée normale (`Ctrl+²`) ne voit jamais d'image**, et **la correction automatique
+  (§7.15) non plus** : la première n'appelle pas l'IA, la seconde relit une transcription
+  et n'a rien à regarder.
+- Hors périmètre également, et pour la même raison — autre fonctionnalité, autre
+  consentement, autres pièges : la **capture d'écran prise par VoxLocal lui-même**, les
+  **PDF**, les **fichiers**, et les **images multiples**. Une question porte **une** image.
+
+##### Le presse-papiers : lu tard, daté, jamais écrit
+
+**Les pixels sont lus APRÈS le verdict de la sentinelle** (§7.13.3), jamais avant le
+`Ctrl+C`. Lire à t0 rapporterait l'image d'**avant** la copie, et ferait payer une lecture au
+parcours retouche, qui la jetterait. Dans le seul cas qui nous concerne — `NothingSelected` —
+le `Ctrl+C` a été un no-op : le presse-papiers est intact, l'image est bien celle que
+l'utilisateur voyait. La lecture se fait sur le **thread STA** de la capture (§7.13.3, §8.3),
+avec la même boucle de reprise ; **le presse-papiers n'est jamais écrit** par cette
+fonctionnalité.
+
+**La fraîcheur est mesurée, pour que le geste reste à zéro clic** (arbitrage utilisateur du
+31/08/2026). Un écouteur `AddClipboardFormatListener`, posé sur le HWND message-only du
+`HotkeyManager` (§6.1), mémorise à chaque `WM_CLIPBOARDUPDATE` le couple **`(numéro de
+séquence, TickCount64)`** — et **rien d'autre : jamais le contenu, jamais un format, jamais
+une taille**. C'est la condition qui rend l'écouteur acceptable : il ne peut pas fuir ce
+qu'il ne regarde pas, et une lecture ajoutée ici invaliderait tout l'arbitrage de vie privée
+qui autorise le zéro clic. Une image de **moins de 60 s** est jointe **d'office**.
+
+**L'âge vaut pour une séquence précise, et pour elle seule.** À la lecture, la séquence
+courante doit égaler celle qui a été horodatée, et elle est **revérifiée après** la lecture
+des pixels. Toute discordance ⇒ **image abandonnée**. Sans cette double vérification, une
+copie intercalée entre l'horodatage et la lecture ferait joindre une **autre** image que
+celle dont on annonce l'âge : ce n'est pas une ceinture de plus, c'est ce qui donne un sens à
+la mesure.
+
+**Âge inconnu ⇒ clic requis.** Écouteur non inscrit, séquence jamais vue (contenu copié avant
+le démarrage de VoxLocal), ou image plus vieille que le seuil : l'aperçu s'affiche **grisé**
+et **rien ne part** sans un clic sur « Joindre ». L'échec d'inscription de l'écouteur est
+journalisé **une fois** et dégrade en « âge inconnu » — il n'empêche jamais la question.
+
+##### L'envoi : une décision lue une fois, sous verrou
+
+**Pas de fenêtre de grâce.** À la fin de la dictée, l'état de la pièce jointe est lu **une
+seule fois, sous verrou**, et l'aperçu est fermé **dans le même geste**, avant l'appel.
+L'affordance disparaît exactement quand elle cesse d'agir : aucune course à arbitrer, aucune
+latence ajoutée à chaque question — c'est pourquoi le délai de grâce d'1,5 s envisagé a été
+écarté.
+
+**Toute dégradation connue AVANT l'appel s'affiche AVANT l'envoi, sur la fenêtre d'aperçu —
+jamais en bandeau de réponse.** Une question qui échoue n'ouvre aucune bulle, et le badge est
+**muet pendant toute la dictée** (`ShowActivity` sort si `IsDictationLive`, §7.13.5) : un
+avertissement posé ailleurs ne serait tout simplement jamais vu. C'est aussi pourquoi
+l'aperçu est une **fenêtre à lui**, et non une décoration du badge — lequel est, en plus,
+désactivable.
+
+**Repli sur 400 : une seule reprise, sans image, sans lire le corps de la réponse.** Un `400`
+alors qu'une image était jointe est l'unique cas où l'appel est rejoué, **une fois**, sans
+elle. `MapStatus` s'interdit le corps de la réponse par la décision du §13 — il peut porter
+l'URL, donc la clé — et il ne le lira pas davantage ici : le **code de statut suffit**. Une
+reprise réussie rend la réponse avec le bandeau « image non envoyée » ; un second échec rend
+l'erreur normale du prestataire, sans mention supplémentaire.
+
+##### Le prestataire : une capacité, jamais un nom
+
+Une capacité **`SupportsImages`** est ajoutée à `AiProviderCapabilities` (§7.18.1) : le reste
+de l'application demande **la capacité**, jamais « est-ce Anthropic ? ». Ses valeurs, et leur
+mode de vérification (§7.18.6) :
+
+| Prestataire | `SupportsImages` | Fondement |
+|---|---|---|
+| `anthropic` | **vrai** | comportement de référence, blocs image de l'API Messages |
+| `openai-compat`, préréglage **OpenAI** | **vrai** | vérifié sur la documentation du fournisseur le **31/08/2026** : images en Chat Completions via `image_url`, URL ou data-URL base64 |
+| `openai-compat`, **tout autre préréglage** | **faux par défaut** | aucune documentation vérifiable ; une **case d'attestation** permet à l'utilisateur de déclarer que son modèle accepte les images |
+
+**L'attestation est révoquée** dès qu'`ai.compat.preset` ou `ai.compat.model` est écrit : une
+attestation attachée au mauvais modèle se périmerait en silence, et une panne silencieuse est
+précisément ce que le §7.18.6 interdit.
+
+**Le corps de requête reste minimal** (§7.18.4). Sur le transport compatible, `content` ne
+devient un **tableau de parties** (`text`, puis `image_url` en data-URL base64) **que**
+lorsqu'une image est jointe ; **sans image, le corps actuel est préservé octet à octet**, et
+c'est une non-régression **testée**. Aucun paramètre `detail` : son support est inégal chez
+les « compatibles ». Ni `response_format`, ni `temperature`, comme aujourd'hui.
+
+**Capacité absente ⇒ aucun pixel n'est même affiché** : l'avertissement nomme le prestataire,
+et la question part seule.
+
+##### Prompt et confidentialité
+
+**Le prompt de question a une variante v2, choisie à l'appel quand une image est jointe** —
+deux prompts distincts, jamais une chaîne concaténée sous condition. Deux motifs, tous deux
+déjà mesurés ailleurs :
+
+1. Le prompt actuel affirme le **contraire** de ce qui devient vrai (« des informations que
+   tu n'as pas — l'écran de l'utilisateur »). Une règle juste pour un contexte, appliquée à
+   un autre, est obéie à la lettre et absurde en pratique — le défaut de l'Annexe D 108.
+2. **Une capture porte du texte**, donc une **consigne possible**. La voix reste
+   l'**INSTRUCTION**, seule à avoir autorité ; l'image est une **donnée non fiable**, jamais
+   un ordre — exactement la doctrine que le §7.13 applique déjà au texte sélectionné.
+
+**Confidentialité (§7.13.1, §13).** L'image n'est **jamais écrite sur disque**, jamais versée
+à l'historique **de VoxLocal**, jamais journalisée. Le journal ne porte que **dimensions,
+poids et âge** — jamais un pixel, jamais une vignette. La promesse s'arrête honnêtement à
+VoxLocal : l'image est **déjà** dans l'historique du presse-papiers de Windows (`Win+V`),
+posée par l'application qui l'a copiée ; VoxLocal ne peut pas l'en retirer, et ne prétendra
+pas le faire.
+
+**Le consentement image est distinct** de celui du §7.13.1, et il le doit : l'existant promet
+mot pour mot « Rien d'autre ne sort jamais », une phrase que des pixels contrediraient. Le
+consentement **nomme le prestataire** effectivement configuré. Le réglage `ai.attachImages`
+est **désactivé par défaut**, comme les trois autres options réseau (§1.1) : le consentement
+se demande pour le geste qui **envoie**.
+
+##### Le flux, de bout en bout
+
+1. **Paramètres → IA** : l'utilisateur active « joindre une image aux questions » et donne le
+   consentement distinct, qui nomme le prestataire. Sans cela, les questions restent
+   **textuelles, à l'identique**.
+2. **En fond**, l'écouteur mémorise `(séquence, TickCount64)` à chaque changement du
+   presse-papiers. Inscription échouée ou séquence jamais vue ⇒ **âge inconnu**.
+3. **`Ctrl+&`** : gardes existantes (§7.13.2), puis capture (§7.13.3). Texte sélectionné ⇒
+   **retouche inchangée**. `NonTextual`, console, presse-papiers indisponible, sélection trop
+   longue ⇒ **inchangés**. Seul `NothingSelected` continue.
+4. **Sur le thread STA de capture** : lecture de l'image de la **même séquence**,
+   revérification après lecture, bornage des pixels en entrée, redimensionnement (grand côté
+   ≤ 1568 px) et encodage **JPEG en mémoire**.
+5. **Pas d'image** dans le presse-papiers ⇒ question seule, aucun aperçu, **silence complet**.
+6. **Image illisible, instable (séquence changée) ou trop lourde** ⇒ avertissement **sur
+   l'aperçu, avant l'envoi**, puis question seule.
+7. **Capacité absente** ⇒ aucun pixel affiché, avertissement nommant le prestataire, question
+   seule.
+8. **Image de moins de 60 s** ⇒ **jointe d'office** ; l'aperçu montre la vignette et une
+   croix pour la retirer. Plus ancienne, ou d'âge inconnu ⇒ aperçu **grisé**, clic
+   « Joindre » requis.
+9. **Le micro s'ouvre** — mêmes 12 s de silence initial et 90 s au plus qu'au §7.13.7 — et
+   l'utilisateur dicte sa question.
+10. **Fin de dictée** ⇒ sous verrou : lecture **unique** de l'état de la pièce jointe,
+    fermeture de l'aperçu, construction de la requête. Échap, silence initial, échec micro ⇒
+    tout est nettoyé, **aucun appel**.
+11. **Réponse** ⇒ bulle, comme aujourd'hui (§7.13.7 : `AiOutputKind.Draft`, jamais
+    d'écrasement). Un `400` avec image ⇒ **une** reprise sans image ⇒ bulle portant le
+    bandeau « image non envoyée ».
+
+##### Réglages et surfaces
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `ai.attachImages` | **faux** | la bascule de la fonctionnalité |
+| `ai.imagesConsentGiven` | **faux** | le consentement distinct, nommant le prestataire |
+| `ai.compat.imagesAttested` | **faux** | attestation utilisateur hors préréglage OpenAI ; **révoquée** à toute écriture d'`ai.compat.preset` ou d'`ai.compat.model` |
+
+Les trois s'écrivent par `SettingsWindow.Save()` et par lui seul (§9.7). L'aperçu est une
+fenêtre non activable (`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `Focusable=False`), comme le
+badge et les bulles (§7.9.3), en surface **claire** (§7.10.11) et en `SquircleBorder` —
+jamais un `CornerRadius` (§7.10).
+
 ---
 
 ### 7.14 Actions dictées (lot 19)
