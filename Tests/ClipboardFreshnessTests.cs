@@ -124,3 +124,87 @@ public class ClipboardFreshnessTests
             ClipboardFreshnessRule.Evaluate(Sequence, Sequence, 0, 20_000, thresholdMs: 120_000));
     }
 }
+
+/// <summary>
+/// Ce que l'écouteur POSÉ sur le HWND message-only mémorise (§7.13.9, plan 28
+/// §5.1) : le couple (séquence, tick), et rien d'autre. La classe est isolée de
+/// Win32 exprès — ces tests l'alimentent à la main, sans jamais toucher le
+/// presse-papiers ni créer de fenêtre.
+///
+/// Les deux pièges couverts ici sont MUETS. Sans inscription, un couple resté en
+/// mémoire ferait passer pour « fraîche » une image copiée on ne sait quand ; et
+/// un `Note` qui n'écraserait pas le précédent daterait la nouvelle copie avec
+/// l'heure de l'ancienne. Aucun des deux ne fait rien planter : ils font partir
+/// la mauvaise image.
+/// </summary>
+public class ClipboardSequenceWatchTests
+{
+    private const uint Sequence = 77u;
+
+    [Fact]
+    public void Sans_inscription_rien_n_est_datable()
+    {
+        // Décision 8 : « écouteur non inscrit » ⇒ âge inconnu, donc clic requis.
+        // Même alimentée, la mémoire ne vaut rien tant que Windows ne nous
+        // réveille pas à chaque copie : entre-temps, tout a pu changer.
+        var watch = new ClipboardSequenceWatch();
+        watch.Note(Sequence, tick: 0);
+
+        Assert.False(watch.IsArmed);
+        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 10));
+    }
+
+    [Fact]
+    public void Le_couple_releve_rend_la_sequence_fraiche()
+    {
+        var watch = new ClipboardSequenceWatch();
+        watch.Arm();
+        watch.Note(Sequence, tick: 1_000);
+
+        Assert.Equal((Sequence, 1_000L), watch.Seen);
+        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence, currentTick: 1_500));
+    }
+
+    [Fact]
+    public void Un_nouveau_releve_ecrase_le_precedent()
+    {
+        // Seule la DERNIÈRE copie est datable (décision 7). Un écouteur qui
+        // garderait le premier couple daterait la copie d'il y a une seconde avec
+        // l'heure de celle d'il y a une minute et demie — et la refuserait.
+        var watch = new ClipboardSequenceWatch();
+        watch.Arm();
+        watch.Note(Sequence, tick: 1_000);
+        watch.Note(Sequence + 1, tick: 90_000);
+
+        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence + 1, currentTick: 90_100));
+        // Et l'ancienne séquence n'est plus datée du tout : pas « ancienne », inconnue.
+        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 90_100));
+    }
+
+    [Fact]
+    public void Le_retrait_de_l_ecouteur_oublie_le_couple()
+    {
+        // Le piège : réglage éteint puis rallumé. Pendant la coupure, les copies
+        // sont passées sans être vues. Un couple survivant ferait joindre d'office
+        // une image dont personne ne sait l'âge.
+        var watch = new ClipboardSequenceWatch();
+        watch.Arm();
+        watch.Note(Sequence, tick: 1_000);
+        watch.Disarm();
+        watch.Arm();
+
+        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 1_100));
+        Assert.Null(watch.Seen.Sequence);
+    }
+
+    [Fact]
+    public void Le_seuil_des_soixante_secondes_traverse_la_memoire()
+    {
+        var watch = new ClipboardSequenceWatch();
+        watch.Arm();
+        watch.Note(Sequence, tick: 0);
+
+        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence, currentTick: 59_999));
+        Assert.Equal(ClipboardFreshness.Ancienne, watch.Freshness(Sequence, currentTick: 60_000));
+    }
+}

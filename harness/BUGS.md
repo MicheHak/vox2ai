@@ -41,3 +41,7 @@
 
 - [ ] **`CLAUDE.md` annonce « 590 tests »** alors que la base réelle est de 630 (préflight du
       31/08/2026). Corrigé par la tâche `[S2]` — laissé ici comme trace de l'écart trouvé.
+- [ ] **Le `§4.1` de `docs/SPEC.md` n'énumère pas `Core/ClipboardFreshness.cs`** (posé par la
+      tâche `[F1]`), alors que l'arborescence semble exhaustive pour `Core/`. `Core/ClipboardImage.cs`
+      (tâche `[I1]`) tombera dans le même trou. Hors tâche `[F2]`, non corrigé : une ligne à
+      ajouter au §4.1 quand un humain relira le lot.

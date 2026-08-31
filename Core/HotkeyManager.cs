@@ -50,6 +50,16 @@ public sealed class HotkeyManager : IDisposable
     private readonly HwndSource _source;
     private readonly Dictionary<int, Registration> _hotkeys = new();
 
+    /// <summary>§7.13.9 : ce que l'écouteur de presse-papiers mémorise — le couple
+    /// (séquence, tick) du dernier <c>WM_CLIPBOARDUPDATE</c>, et rien d'autre.
+    /// Vivant ici parce que la fenêtre message-only est le seul HWND « système » de
+    /// l'application, comme pour Échap, la molette et la veille.</summary>
+    internal ClipboardSequenceWatch ClipboardWatch { get; } = new();
+
+    /// <summary>L'échec d'inscription se journalise UNE fois (§7.13.9) : le réglage
+    /// peut basculer dix fois dans une session, le journal n'a pas à le répéter.</summary>
+    private bool _clipboardWatchFailureLogged;
+
     public HotkeyManager(Logger log)
     {
         _log = log;
@@ -169,6 +179,45 @@ public sealed class HotkeyManager : IDisposable
         _log.Info($"Raccourci retiré ({NameOf(id)}).");
     }
 
+    /// <summary>
+    /// Inscrit la fenêtre message-only à la chaîne des écouteurs de presse-papiers
+    /// (§7.13.9). Idempotent. En cas de refus de Windows, la fonctionnalité ne
+    /// s'éteint pas : elle bascule sur « âge inconnu » (décision 8), c'est-à-dire un
+    /// clic sur « Joindre » avant tout envoi — et le refus est journalisé une seule
+    /// fois.
+    /// </summary>
+    internal bool TryStartClipboardWatch()
+    {
+        if (ClipboardWatch.IsArmed) return true;
+
+        if (Win32.AddClipboardFormatListener(Handle))
+        {
+            ClipboardWatch.Arm();
+            _log.Info("Écouteur de presse-papiers inscrit (§7.13.9) : couple (séquence, tick) seulement.");
+            return true;
+        }
+
+        if (!_clipboardWatchFailureLogged)
+        {
+            _clipboardWatchFailureLogged = true;
+            _log.Warn("AddClipboardFormatListener refusé : la fraîcheur du presse-papiers vaudra « âge inconnu » (§7.13.9).");
+        }
+        ClipboardWatch.Disarm();
+        return false;
+    }
+
+    /// <summary>Retire l'inscription (§7.13.9) : réglage éteint ou arrêt de
+    /// l'application. Le couple mémorisé est oublié dans le même geste — hors
+    /// inscription les copies passent sans être vues, un horodatage conservé
+    /// daterait n'importe quoi.</summary>
+    internal void StopClipboardWatch()
+    {
+        if (!ClipboardWatch.IsArmed) return;
+        Win32.RemoveClipboardFormatListener(Handle);
+        ClipboardWatch.Disarm();
+        _log.Info("Écouteur de presse-papiers retiré (§7.13.9).");
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == Win32.WM_HOTKEY)
@@ -195,6 +244,16 @@ public sealed class HotkeyManager : IDisposable
         {
             handled = true;
             CtrlTapped?.Invoke();
+        }
+        else if (msg == Win32.WM_CLIPBOARDUPDATE)
+        {
+            handled = true;
+            // §7.13.9 (plan 28, §5.1) : ce gestionnaire est réveillé à CHAQUE copie
+            // de la machine. Il ne fait QUE relever le couple — il n'ouvre pas le
+            // presse-papiers, ne demande aucun format, ne journalise aucun contenu.
+            // Toute lecture ajoutée ici invaliderait l'arbitrage de vie privée qui
+            // autorise la pièce jointe zéro clic.
+            ClipboardWatch.Note(Win32.GetClipboardSequenceNumber(), Environment.TickCount64);
         }
         else if (msg == Win32.WM_POWERBROADCAST)
         {
@@ -232,6 +291,7 @@ public sealed class HotkeyManager : IDisposable
 
     public void Dispose()
     {
+        StopClipboardWatch();
         foreach (var id in _hotkeys.Keys.ToList())
             Win32.UnregisterHotKey(Handle, id);
         _hotkeys.Clear();

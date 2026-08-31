@@ -89,3 +89,93 @@ internal static class ClipboardFreshnessRule
             : ClipboardFreshness.Ancienne;
     }
 }
+
+/// <summary>
+/// Ce que l'écouteur de presse-papiers du §7.13.9 mémorise, et RIEN d'autre : le
+/// couple <c>(numéro de séquence, TickCount64)</c> du dernier
+/// <c>WM_CLIPBOARDUPDATE</c>. Pas le contenu, pas un format, pas une taille
+/// (plan 28, décision 6). Séparée du HWND message-only qui l'alimente pour rester
+/// testable sans Win32 : c'est elle qui porte l'état sur lequel
+/// <see cref="ClipboardFreshnessRule"/> rendra son verdict.
+///
+/// Alimentée sur le thread UI (la fenêtre message-only), interrogée depuis le
+/// thread STA de la capture de sélection (§7.13.9) : d'où le verrou.
+/// </summary>
+internal sealed class ClipboardSequenceWatch
+{
+    private readonly object _verrou = new();
+    private uint? _sequence;
+    private long _tick;
+    private bool _inscrit;
+
+    /// <summary>L'écouteur est-il inscrit auprès de Windows ? Faux tant que
+    /// <see cref="Arm"/> n'a pas réussi, ou après <see cref="Disarm"/>.</summary>
+    internal bool IsArmed
+    {
+        get { lock (_verrou) return _inscrit; }
+    }
+
+    /// <summary>Dernier couple relevé — pour le journal et les tests. <c>null</c>
+    /// quand rien n'a été horodaté.</summary>
+    internal (uint? Sequence, long Tick) Seen
+    {
+        get { lock (_verrou) return (_sequence, _tick); }
+    }
+
+    /// <summary>L'inscription auprès de Windows a réussi : les
+    /// <c>WM_CLIPBOARDUPDATE</c> vont arriver.</summary>
+    internal void Arm()
+    {
+        lock (_verrou) _inscrit = true;
+    }
+
+    /// <summary>
+    /// L'écouteur n'est plus inscrit (réglage éteint, arrêt de l'application, échec
+    /// d'inscription). Le couple mémorisé est OUBLIÉ : hors inscription les copies
+    /// passent sans être vues, donc un horodatage conservé daterait un contenu qui
+    /// a pu changer dix fois depuis. C'est « âge inconnu » (décision 8), pas
+    /// « vieux ».
+    /// </summary>
+    internal void Disarm()
+    {
+        lock (_verrou)
+        {
+            _inscrit = false;
+            _sequence = null;
+            _tick = 0;
+        }
+    }
+
+    /// <summary>
+    /// Relève le couple d'un <c>WM_CLIPBOARDUPDATE</c>. Écrase le précédent : seule
+    /// la DERNIÈRE copie est datable, l'âge d'une séquence périmée n'a aucun usage
+    /// (décision 7, identité stricte).
+    /// </summary>
+    internal void Note(uint sequence, long tick)
+    {
+        lock (_verrou)
+        {
+            _sequence = sequence;
+            _tick = tick;
+        }
+    }
+
+    /// <summary>
+    /// Fraîcheur du contenu courant, d'après ce qui a été mémorisé. Sans inscription,
+    /// aucun verdict n'est possible : <see cref="ClipboardFreshness.Inconnue"/>
+    /// d'office (décision 8, « écouteur non inscrit »). Ne touche pas le
+    /// presse-papiers : la séquence courante et l'heure sont fournies par l'appelant.
+    /// </summary>
+    internal ClipboardFreshness Freshness(
+        uint currentSequence,
+        long currentTick,
+        long thresholdMs = ClipboardFreshnessRule.FreshWindowMs)
+    {
+        lock (_verrou)
+        {
+            if (!_inscrit) return ClipboardFreshness.Inconnue;
+            return ClipboardFreshnessRule.Evaluate(
+                currentSequence, _sequence, _tick, currentTick, thresholdMs);
+        }
+    }
+}

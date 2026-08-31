@@ -251,6 +251,28 @@ internal static class Win32
     [DllImport("user32.dll")]
     internal static extern uint GetClipboardSequenceNumber();
 
+    // ─── Écouteur de presse-papiers : la fraîcheur, zéro clic (§7.13.9) ──────
+
+    /// <summary>Inscrit <paramref name="hWnd"/> à la chaîne des écouteurs de
+    /// presse-papiers : la fenêtre reçoit alors un <see cref="WM_CLIPBOARDUPDATE"/> à
+    /// CHAQUE copie de la machine, quel que soit le processus. C'est précisément parce
+    /// que le réveil est aussi fréquent que le gestionnaire ne doit rien faire d'autre
+    /// que relever le couple (séquence, tick) : il n'ouvre pas le presse-papiers, ne
+    /// demande aucun format, ne journalise aucun contenu (§7.13.9). Toute lecture
+    /// ajoutée ici invaliderait l'arbitrage de vie privée qui autorise le zéro clic.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool AddClipboardFormatListener(IntPtr hWnd);
+
+    /// <summary>Retire l'inscription posée par <see cref="AddClipboardFormatListener"/>.
+    /// Windows la retire aussi à la destruction de la fenêtre, mais on ne s'appuie pas
+    /// dessus : le réglage §7.13.9 s'éteint sans que la fenêtre message-only meure.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool RemoveClipboardFormatListener(IntPtr hWnd);
+
+    /// <summary>Le presse-papiers a changé. Ne dit RIEN de ce qu'il contient — et on ne
+    /// le demande pas.</summary>
+    internal const int WM_CLIPBOARDUPDATE = 0x031D;
+
     // ─── État des modificateurs (§8.5) ───────────────────────────────────────
 
     [DllImport("user32.dll")]
