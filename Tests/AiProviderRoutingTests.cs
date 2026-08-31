@@ -49,9 +49,11 @@ internal sealed class FauxPrestataire : IAiProvider
         return Task.FromResult(AiRewriteResult.Ok("FAUX-RETOUCHE"));
     }
 
-    public Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
+    public Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
     {
-        Appels.Add($"ask:{question}");
+        // §7.13.9 : le POIDS de la pièce jointe, jamais ses octets — la preuve du routage
+        // reste une chaîne comparable.
+        Appels.Add($"ask:{question}" + (imageJpeg is { Length: > 0 } ? $"|image:{imageJpeg.Length}" : ""));
         return Task.FromResult(AiRewriteResult.Ok("FAUX-REPONSE"));
     }
 
@@ -128,7 +130,7 @@ public class AiProviderRoutingTests : IDisposable
         var ai = Facade(faux);
 
         var retouche = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
-        var question = await ai.AskAsync("quelle heure est-il", CancellationToken.None);
+        var question = await ai.AskAsync("quelle heure est-il", null, CancellationToken.None);
         var correction = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
         var cle = await ai.TestKeyAsync("sk-peu-importe", "modele-saisi", CancellationToken.None);
 
@@ -160,7 +162,7 @@ public class AiProviderRoutingTests : IDisposable
         _settings.Current.Ai.Provider = "openai-compat";
         var ai = Facade(anthropic, compat);
 
-        await ai.AskAsync("q", CancellationToken.None);
+        await ai.AskAsync("q", null, CancellationToken.None);
 
         Assert.Empty(anthropic.Appels);
         Assert.Single(compat.Appels);
@@ -178,7 +180,7 @@ public class AiProviderRoutingTests : IDisposable
         var ai = new AiRewriteService(_log, _settings, _credentials);
 
         var retouche = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
-        var question = await ai.AskAsync("quelle heure est-il", CancellationToken.None);
+        var question = await ai.AskAsync("quelle heure est-il", null, CancellationToken.None);
         var correction = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Disabled, retouche.Status);

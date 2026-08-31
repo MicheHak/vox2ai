@@ -493,7 +493,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
             WithJsonInstruction(AiRewriteService.SystemPrompt, AiRewriteService.RewriteSchemaJson),
             // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel.
             AiRewriteService.BuildRewriteMessage(text, instruction, AiRewriteService.NewNonce()),
-            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
+            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort,
+            // §7.13.9 : la retouche de sélection ne voit jamais d'image.
+            imageJpeg: null, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         if (!TryReadStructured(reponse.Text ?? "", out var retouche, out var nature))
@@ -510,7 +512,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
     /// <summary>Question sans texte d'entrée (§7.13.7). Rend toujours
     /// <see cref="AiOutputKind.Draft"/> : une réponse n'a rien à écraser.</summary>
-    public async Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
+    public async Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
     {
         var ai = _settings.Current.Ai;
         if (!ai.Enabled)
@@ -529,7 +531,10 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // La question EST la consigne de l'utilisateur : pas de bloc délimité ici,
             // il n'existe aucun tiers dont il faudrait neutraliser le texte (§7.13.7).
             question,
-            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
+            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort,
+            // §7.13.9 : le seul chemin qui porte une image. La capacité, le réglage et le
+            // consentement ont été tranchés par l'appelant — ici, des octets valent envoi.
+            imageJpeg, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
@@ -569,7 +574,10 @@ public sealed class OpenAiCompatProvider : IAiProvider
         var reponse = await PostAsync("Correction IA", modele,
             WithJsonInstruction(AiRewriteService.CorrectorSystemPrompt, AiRewriteService.CorrectorSchemaJson),
             AiRewriteService.BuildCorrectorMessage(text, termes, AiRewriteService.NewNonce()),
-            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), effort, ct).ConfigureAwait(false);
+            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), effort,
+            // §7.13.9 : la correction automatique relit une transcription, elle n'a rien
+            // à regarder.
+            imageJpeg: null, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
 
         if (!TryReadStructured(reponse.Text ?? "", out var corrige, out _))
@@ -608,7 +616,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // un contenu VIDE — donc « clé fausse » sur une clé bonne (même piège que
             // l'Annexe D 113, transposé). L'effort le plus bas, quand il existe.
             maxTokens: 256, _settings.Current.Ai.TimeoutSeconds, apiKey,
-            CorrectionEffortFor(_settings.Current.Ai.Compat), ct).ConfigureAwait(false);
+            CorrectionEffortFor(_settings.Current.Ai.Compat), imageJpeg: null, ct).ConfigureAwait(false);
 
         if (reponse.Status == AiRewriteStatus.Ok)
             _log.Info($"Test du prestataire {ProviderId} réussi (modèle {SettingsBounds.MaskModelForLog(model)}).");
@@ -628,7 +636,8 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// refusé là où l'absence d'en-tête est acceptée.
     /// </summary>
     private async Task<AiRewriteResult> PostAsync(string quoi, string model, string system, string user,
-        int maxTokens, int timeoutSeconds, string? apiKey, string? reasoningEffort, CancellationToken ct)
+        int maxTokens, int timeoutSeconds, string? apiKey, string? reasoningEffort, byte[]? imageJpeg,
+        CancellationToken ct)
     {
         var adresse = BuildEndpoint(_settings.Current.Ai.Compat.BaseUrl);
         if (adresse.Length == 0)
@@ -657,7 +666,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             Content = new StringContent(
                 BuildChatBody(model, system, user, maxTokens,
                     SettingsBounds.CompatPresetUsesCompletionTokens(_settings.Current.Ai.Compat.Preset),
-                    reasoningEffort),
+                    reasoningEffort, imageJpeg),
                 Encoding.UTF8, "application/json"),
         };
         if (!string.IsNullOrWhiteSpace(apiKey))

@@ -412,10 +412,12 @@ public sealed class AiRewriteService
     /// §7.13.7 — répond à <paramref name="question"/>, sans texte de départ. Rend toujours
     /// <see cref="AiOutputKind.Draft"/> : la remise du §7.13.4 lit ce champ pour décider
     /// d'un ÉCRASEMENT de texte, et une réponse n'a par construction rien à écraser.
-    /// §7.18.2 — routage pur, comme <see cref="RewriteAsync"/>.
+    /// §7.18.2 — routage pur, comme <see cref="RewriteAsync"/>. <paramref name="imageJpeg"/>
+    /// est la pièce jointe du §7.13.9, ou <c>null</c> : la façade la relaie sans jamais en
+    /// juger — la capacité, le réglage et le consentement ont été tranchés en amont.
     /// </summary>
-    public Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
-        => Prestataire.AskAsync(question, ct);
+    public Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
+        => Prestataire.AskAsync(question, imageJpeg, ct);
 
     /// <summary>Bouton « Tester la clé » (§9.8) : la clé et le modèle sont ceux de la
     /// SAISIE en cours, jamais ceux enregistrés. §7.18.2 — routage pur, et il le faut : la

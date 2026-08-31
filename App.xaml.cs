@@ -898,7 +898,9 @@ public partial class App : Application
             //    par Error ou Processing.
             _badge!.ShowActivity(question ? "Question…" : "Retouche…");
             var result = question
-                ? await _aiRewrite.AskAsync(instruction, cts.Token)
+                // §7.13.9 : la pièce jointe image sera décidée ici même (lot W) ; tant
+                // qu'elle ne l'est pas, la question part seule — exactement comme avant.
+                ? await _aiRewrite.AskAsync(instruction, null, cts.Token)
                 : await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
             _badge.ClearActivity();
 

@@ -311,7 +311,7 @@ public sealed class AnthropicApiProvider : IAiProvider
     /// réponse n'a par construction rien à écraser — il n'y avait pas de sélection.
     /// Ne lève jamais : toute erreur revient en résultat affichable.
     /// </summary>
-    public async Task<AiRewriteResult> AskAsync(string question, CancellationToken ct)
+    public async Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
     {
         if (!_settings.Current.Ai.Enabled)
             return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
@@ -333,11 +333,14 @@ public sealed class AnthropicApiProvider : IAiProvider
         bool raisonne = effort is not null && AiPower.ThinksAt(niveau);
         var started = DateTime.UtcNow;
 
-        // §13 : longueur, modèle, cran, effort — JAMAIS la question ni la réponse.
+        // §13 : longueur, modèle, cran, effort — JAMAIS la question ni la réponse. Le
+        // POIDS de la pièce jointe est journalisable au même titre (§7.13.9) ; ses pixels,
+        // jamais.
         _log.Info($"Question IA démarrée (cran {niveau}, modèle {model}, " +
                   $"effort {effort ?? "omis"}, " +
                   $"raisonnement {(effort is null ? "omis" : raisonne ? "adaptatif" : "coupé")}, " +
-                  $"question {question.Length} car.).");
+                  $"question {question.Length} car." +
+                  $"{(imageJpeg is { Length: > 0 } ? $", image {imageJpeg.Length / 1024} Ko" : "")}).");
 
         // §7.15.6, piège 9 : sur Haiku (cran 1), ni effort ni thinking — l'API les refuse.
         var askFormat = new JsonOutputFormat { Schema = ParseSchema(AiRewriteService.AskSchemaJson) };
@@ -361,8 +364,9 @@ public sealed class AnthropicApiProvider : IAiProvider
                 // La question est le message de l'utilisateur, pas une donnée délimitée :
                 // ici elle EST la consigne, et elle vient bien de sa voix. Le bloc
                 // <texte> du §7.12 n'a pas d'objet — il n'existe aucun tiers dont il
-                // faudrait neutraliser le contenu.
-                Messages = [new() { Role = Role.User, Content = question }],
+                // faudrait neutraliser le contenu. La pièce jointe du §7.13.9, elle, en
+                // est un : cf. BuildAskContent.
+                Messages = [new() { Role = Role.User, Content = BuildAskContent(question, imageJpeg) }],
             }, ct).ConfigureAwait(false);
 
             var elapsed = (DateTime.UtcNow - started).TotalSeconds;
@@ -655,6 +659,41 @@ public sealed class AnthropicApiProvider : IAiProvider
     {
         var thinking = usage?.OutputTokensDetails?.ThinkingTokens;
         return thinking is null ? "" : $" (dont {thinking} de raisonnement)";
+    }
+
+    /// <summary>
+    /// §7.13.9 — le contenu du message de la question. Fonction PURE, et c'est ce qui la
+    /// rend testable : sans elle, la forme de la requête ne se vérifierait qu'en appelant
+    /// l'API (doctrine <c>BuildInvocation</c>, Annexe D 92-93).
+    ///
+    /// Sans image, la CHAÎNE d'aujourd'hui — pas un tableau d'un seul bloc texte, qui
+    /// changerait la requête de tous les appels sans image (§7.18.4). Avec image, les blocs
+    /// de l'API Messages : l'image D'ABORD, la question ENSUITE. L'ordre n'est pas
+    /// cosmétique — la voix est l'INSTRUCTION et doit fermer le message, l'image n'est
+    /// qu'une donnée qu'elle commente, exactement comme la donnée délimitée précède la
+    /// consigne au §7.12 (Annexe D 108).
+    /// </summary>
+    /// <param name="question">Ce que l'utilisateur a dicté ; jamais journalisé.</param>
+    /// <param name="imageJpeg">La pièce jointe déjà encodée, ou <c>null</c>.</param>
+    internal static MessageParamContent BuildAskContent(string question, byte[]? imageJpeg)
+    {
+        // Un tableau vide d'octets n'est PAS une image : sans cette borne, un encodage
+        // raté ferait partir une requête d'une autre forme que celle d'aujourd'hui.
+        if (imageJpeg is not { Length: > 0 })
+            return question;
+
+        return new List<ContentBlockParam>
+        {
+            new ImageBlockParam
+            {
+                Source = new Base64ImageSource
+                {
+                    Data = Convert.ToBase64String(imageJpeg),
+                    MediaType = MediaType.ImageJpeg,
+                },
+            },
+            new TextBlockParam { Text = question },
+        };
     }
 
     /// <summary>Concatène les blocs de texte de la réponse. Le SDK expose une union :

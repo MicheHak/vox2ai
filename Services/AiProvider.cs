@@ -73,8 +73,14 @@ public interface IAiProvider
     /// <summary>Retouche d'un texte selon une instruction (§7.12, §7.13).</summary>
     Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct);
 
-    /// <summary>Question sans texte d'entrée (§7.13.7).</summary>
-    Task<AiRewriteResult> AskAsync(string question, CancellationToken ct);
+    /// <summary>
+    /// Question sans texte d'entrée (§7.13.7). <paramref name="imageJpeg"/> porte la pièce
+    /// jointe du §7.13.9 — déjà bornée, redimensionnée et encodée en JPEG par l'appelant —
+    /// ou <c>null</c> quand la question part seule. C'est l'APPELANT qui a vérifié la
+    /// capacité <see cref="AiProviderCapabilities.SupportsImages"/>, le réglage et le
+    /// consentement : recevoir des octets ici vaut autorisation de les envoyer.
+    /// </summary>
+    Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct);
 
     /// <summary>Relecture mécanique d'une dictée (§7.15).</summary>
     Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct);

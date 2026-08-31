@@ -4370,7 +4370,7 @@ rien d'autre :
 | Membre | Rôle |
 |---|---|
 | `RewriteAsync(text, instruction, ct)` | retouche d'un texte selon une instruction (§7.12, §7.13) |
-| `AskAsync(question, ct)` | question sans texte d'entrée (§7.13) |
+| `AskAsync(question, imageJpeg, ct)` | question sans texte d'entrée (§7.13) ; `imageJpeg` est la pièce jointe du §7.13.9, ou `null` — c'est l'**appelant** qui a vérifié la capacité, le réglage et le consentement, si bien que des octets valent ici autorisation d'envoi (plan 28, 31/08/2026) |
 | `CorrectAsync(text, ct)` | relecture mécanique d'une dictée (§7.15) |
 | `TestKeyAsync(apiKey, model, ct)` | « Tester la clé » des Paramètres (§9.8) — n'utilise pas la clé enregistrée |
 | `IsAvailable` | le prestataire est-il utilisable **maintenant** (activé et configuré) |
