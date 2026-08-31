@@ -45,13 +45,21 @@ if [ -z "${PROJECT_NOTES:-}" ]; then
   PROJECT_NOTES="- ⚠ Arrêter VoxLocal AVANT toute compilation (instance unique + verrous de
   fichiers) ; ne PAS relancer VoxLocal ensuite — les tests suffisent.
 - Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors).
-- Tu n'as PAS le réseau : n'écris JAMAIS un identifiant de modèle tiers (OpenAI,
-  Mistral, Groq…) en dur — ce sont des champs saisis par l'utilisateur (PLAN-27
-  §2.1.2). Les identifiants Claude déjà présents sont les seuls admis.
-- Aucune dépendance NuGet nouvelle : HttpClient nu pour le prestataire compatible.
-- Jamais une clé, une URL portant une clé, ni un texte utilisateur au journal (§13).
+- Tu n'as PAS le réseau : n'écris JAMAIS un identifiant de modèle tiers, ni une
+  capacité de fournisseur que tu ne peux pas vérifier. Les seules valeurs admises
+  sont celles que PORTE DÉJÀ le PLAN-28 §2.4 (vérifiées le 31/08/2026) et les
+  identifiants Claude existants.
+- Aucune dépendance NuGet nouvelle : TransformedBitmap et JpegBitmapEncoder sont
+  déjà dans WPF.
+- L'écouteur de presse-papiers ne lit JAMAIS le contenu : il ne mémorise que le
+  couple (séquence, tick). Toute lecture ajoutée invaliderait l'arbitrage de vie
+  privée qui rend la fonctionnalité zéro-clic (PLAN-28 §5.1).
+- Jamais une clé, une URL portant une clé, un texte utilisateur ni des pixels au
+  journal (§13) : dimensions, poids et âge seulement.
+- Ne touche ni à SelectionCaptureResult.ShouldAskInstead, ni au parcours de
+  retouche de sélection (PLAN-28 §2.1) : ils sont gelés.
 - Actions (§7.14 : ClaudeCodeAgent, ActionService, UI Actions) et serveur MCP
-  ask_user (McpStdioBridge, McpPipeServer) : INTOUCHÉS (PLAN-27 §2, décision 3)."
+  ask_user (McpStdioBridge, McpPipeServer) : INTOUCHÉS, hors périmètre."
 fi
 
 # LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
@@ -84,7 +92,7 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-27-MULTI-PRESTATAIRES-IA.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui

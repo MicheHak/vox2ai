@@ -1,4 +1,4 @@
-# Défauts trouvés hors tâche & reste-à-faire humain — « multi-prestataires »
+# Défauts trouvés hors tâche & reste-à-faire humain — « pièce jointe image »
 
 > Deux choses, volontairement au même endroit : c'est la file d'action de
 > l'humain quand la campagne se termine.
@@ -14,66 +14,30 @@
 
 ## Reste-à-faire humain
 
-- [ ] **Recette réelle après la campagne** (PLAN-27 §6, lignes H) : sur Anthropic
-      d'abord — retouche de bulle, question Ctrl+&, correction auto, « Tester la
-      clé », molette — pour la NON-RÉGRESSION ; puis sur un prestataire compatible
-      réel (clé OpenAI, Mistral ou Groq, ou Ollama local sans clé) : les mêmes
-      gestes. L'agent n'a pas le réseau : rien de cela n'est vérifié par la boucle.
-      **Fait le 28/08 (14 h 26 – 14 h 54) sur OpenAI**, clé seule collée, aucun autre
-      réglage : correction auto ×2 (`gpt-5.6-luna`, 1,9 s et 2,7 s, Ok, injectées) et
-      question Ctrl+& (`gpt-5.6-terra`, effort medium, 2,4 s, Ok). **Restent** : la
-      retouche de sélection, la molette Ctrl+Alt, « Tester la clé » sur OpenAI ; et
-      toute la non-régression Anthropic.
-- [ ] **Vérifier les cinq base URL de préréglage** (PLAN-27 §2.1.1) au premier usage
-      réel — elles sont écrites de mémoire, sans réseau. OpenAI vérifiée en réel le
-      28/08 ; Mistral, Groq, Ollama, « personnalisé » restent à voir.
-- [x] Relecture des commits de la campagne (`git log --oneline`, identifiants
-      `[P2]`…), relecture ciblée des tours signalés SANS-TEST, relance de VoxLocal
-      (`bin/Release/net8.0-windows/win-x64/VoxLocal.exe`). **Clôture du 28/08** :
-      15 commits (13 tâches + armement + révision Annexe D 164), 0 SANS-TEST,
-      0 sauvetage, 0 `essai2`, suite rejouée avant le merge dans `main`.
-- [ ] **Décisions produit reportées** (PLAN-27 §7 et §2.1) : échelle de puissance
-      par prestataire (§5.5 du plan) ; `response_format` json_schema en option pour
-      les prestataires qui le supportent ; bouton « Actualiser » interrogeant
-      `GET {base}/models` ; mise en avant d'Ollama (« retouche 100 % locale ») ;
-      streaming des réponses ; backend VoxLocal portant la clé (question
-      commerciale).
-- [ ] **Hérités, hors campagne** : lot B du PLAN-25 (mesures 2-3 h, `dotnet-counters`,
-      CPU au repos) puis lots C/D (décisions de spec après B) ; fuite unique du
-      `MMDevice` au démarrage (`App.xaml.cs:343`, consignée le 27/08) ; relecture
-      lot par lot + recette micro de la campagne d'audit du 29/07 ; la branche
-      `campagne-parametres` (PLAN-24, armée, jamais lancée) est encore sur le
-      moteur v1.1.0 — rejouer `init.sh --export` depuis la source avant de la
-      reprendre.
-- [ ] **Environnement** : un `VoxLocal.exe --mcp-stdio` lancé par une session Claude
-      ÉLEVÉE (VS Code administrateur) résiste au `Stop-Process` du harness et
-      verrouille l'exe — fermer cette session avant toute campagne (constaté le
-      27/08). Vérifié sain le 28/08 avant ce lancement (trois ponts non élevés).
+- [ ] **Recette au micro** — dérouler les onze étapes du §3 de
+      `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` avec presse-papiers réel, micro réel et
+      appels facturés : capture fraîche jointe d'office, croix pendant la dictée, image
+      ancienne (aperçu grisé + clic « Joindre »), et les trois refus (pas d'image, capacité
+      absente, image illisible).
+- [ ] **Non-régression du parcours retouche au micro** — sélectionner du texte avec une image
+      dans le presse-papiers, vérifier que la retouche se comporte exactement comme avant, y
+      compris le message §8.4 sur le contenu non textuel non préservé.
+- [ ] **Rendu de l'aperçu à l'œil** — vignette, croix, état grisé, ligne d'avertissement ; en
+      thème clair ET sombre, sur écran secondaire, et badge désactivé. Le test de rendu hors
+      écran prouve la structure, jamais la lisibilité.
+- [ ] **Confirmer le seuil de 60 s** à l'usage, et l'ajuster si les captures « fraîches »
+      arrivent souvent au-delà.
+- [ ] **Préréglages autres qu'OpenAI** (Mistral, Groq, OpenRouter, Ollama) — la case
+      d'attestation est renseignée par l'utilisateur : vérifier qu'une attestation juste donne
+      un envoi qui marche, et qu'une attestation fausse tombe proprement sur la reprise sans
+      image. L'agent n'a pas le réseau et n'a rien pu vérifier de ces fournisseurs.
+- [ ] **Veille / reprise** — vérifier que l'écouteur de presse-papiers survit à une mise en
+      veille (interaction possible avec `PowerMonitor`, §5.1.8), ou qu'un âge redevenu inconnu
+      se comporte bien comme « clic requis ».
+- [ ] **Coût réel d'une question avec image** — mesurer une fois le surcoût en jetons, et le
+      consigner dans la spec s'il change la façon de régler la puissance.
 
 ## Défauts découverts hors tâche
 
-<!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
-- [ ] **Test instable `NoteBubbleRestTests.UneBulleNonRecenteGeleSesHorlogesAuReposEtLesReprendAuSurvol`** (Tests/NoteBubbleRestTests.cs) — rouge une fois sur deux exécutions de la suite complète au tour [O1] (28/08), vert seul et vert à la reprise immédiate de la suite entière : horloges réelles, sensible à la charge de la machine. Hors périmètre du plan 27, non corrigé.
-- [x] **CORRIGÉ le 28/08 en session interactive (Annexe D 164)** — défauts vérifiés par
-      préréglage, échelle de puissance OpenAI, panneau « Avancé » qui refuse les saisies à
-      forme de clé, `Sanitize` qui les vide, journal masqué (`MaskModelForLog`). L'entrée
-      d'origine est conservée ci-dessous pour mémoire.
-      **Le champ « Modèle » du prestataire compatible accepte une CLÉ** (recette du
-      28/08, 13 h 39) — l'utilisateur a collé sa clé OpenAI dans `Compat.Model` ; elle
-      s'est retrouvée en CLAIR dans `settings.json` (interdit, §10.4) pendant que le
-      magasin restait vide, donc prestataire indisponible et Ctrl+& muet (seule une
-      notification de zone de notification, aucune ligne de journal). Deux
-      correctifs à trancher : `Sanitize` vide un modèle qui a la forme d'une clé
-      (`sk-`, `sk-ant-`, longueur > 60…) et le journalise ; l'onglet IA distingue
-      mieux les deux champs (libellé « Identifiant du modèle, ex. gpt-4.1-mini »,
-      champ de clé masqué avec « Tester »). Et journaliser le refus de Ctrl+& pour
-      indisponibilité (§13 : un motif, jamais un contenu).
-      **AGGRAVATION constatée à 13 h 44 : `OpenAiCompatProvider` journalise
-      `modèle {Compat.Model}` VERBATIM** (« Question IA démarrée (prestataire
-      openai-compat, modèle sk-proj-…) ») — un champ LIBRE saisi par l'utilisateur
-      est écrit tel quel au journal, donc la clé a fui dans `voxlocal-2026-08-28.log`.
-      Violation directe du §13. Correctif prioritaire : ne journaliser pour ce
-      prestataire qu'un modèle BORNÉ (≤ 40 car., sans `sk-`/`key`/`token`, sinon
-      « (modèle masqué) »), et faire refuser par `Sanitize` tout modèle à forme de clé.
-      La clé exposée a été régénérée par l'utilisateur (à confirmer).
-- [ ] **`AiRewriteService.HasKey` sans usage depuis [O5]** (Services/AiRewriteService.cs:304) — la façade expose encore une propriété qui lit `credentials.HasKey()` SANS identifiant, donc toujours la clé `anthropic` : son dernier appelant (`TranscriptionSession`) est passé à `IsAvailable`. Piège pour les lots U : le laisser inviterait à câbler l'UI dessus. À retirer hors tâche.
+- [ ] **`CLAUDE.md` annonce « 590 tests »** alors que la base réelle est de 630 (préflight du
+      31/08/2026). Corrigé par la tâche `[S2]` — laissé ici comme trace de l'écart trouvé.

@@ -1,45 +1,49 @@
-# Objectif gelé — campagne « multi-prestataires »
+# Objectif gelé — campagne « pièce jointe image »
 
 > Ce fichier est IMMUABLE (son empreinte est vérifiée par `loop.sh` à chaque
 > tour ; le réécrire arrête la campagne en code 2). Il définit le « fini ».
 
 ## Périmètre
 
-Exécuter les lots **S** (spec), **P** (interface, façade, clés), **O** (prestataire
-compatible OpenAI), **U** (Paramètres) et **F** (finition) du plan
-`docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` : la retouche (§7.12), la question et la
-retouche de sélection (§7.13) et la correction automatique (§7.15) passent par l'API
-du **prestataire choisi**, Claude/Anthropic restant le **défaut** et le comportement
-de référence. Les décisions techniques du **§2.1 du plan sont GELÉES** et priment sur
-ses §4-§5. Le document de référence est PROTÉGÉ (`PROTECTED_FILES` de `project.sh`).
+Livrer la fonctionnalité décrite par `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` :
+**joindre l'image du presse-papiers à la question dictée** du §7.13.7, avec aperçu
+retirable, fraîcheur mesurée, et dégradation explicite quand le prestataire ou l'API
+n'accepte pas l'image.
 
-**HORS périmètre** — aucune tâche n'y touche : les Actions (§7.14 : `ClaudeCodeAgent`,
-`ActionService`, l'UI Actions) et le serveur MCP `ask_user` (`McpStdioBridge`,
-`McpPipeServer`), l'échelle de puissance par prestataire (§5.5 du plan, reportée), un
-backend VoxLocal portant la clé, le streaming des réponses, la mise en avant d'Ollama.
+Le **§2 du plan est GELÉ** : ses 21 décisions priment sur tout le reste, y compris sur une
+meilleure idée trouvée en cours de route. Elles sortent d'un débat contradictoire mené le
+31/08/2026 et d'un arbitrage humain. Le §4 du plan liste ce qui a été **écarté** et
+pourquoi : ne pas y revenir. Le §6 donne le découpage en lots, le §7 ce que le plan ne fait
+pas.
+
+Hors périmètre, sans exception : la capture d'écran prise par VoxLocal lui-même, l'image sur
+la dictée `Ctrl+²`, sur la correction automatique (§7.15) et sur la retouche de sélection,
+les PDF, les fichiers, les images multiples, la scission du statut `NonTextual`, et toute
+modification de `SelectionCaptureResult.ShouldAskInstead`.
 
 ## Critères d'acceptation (tous nécessaires pour `COMPLETE`)
 
 1. Toutes les cases de `TODO.md` sont cochées.
-2. La suite de tests passe à 100 %, avec un nombre de tests **strictement
-   supérieur** au départ (mesuré au lancement : 459, suite verte 459/459 le
-   28/08/2026).
-3. La compilation ne produit aucun avertissement (analyseurs actifs,
-   `TreatWarningsAsErrors`).
-4. `docs/SPEC.md` porte la section « Prestataire d'IA enfichable » (tâche [S1]) et
-   les encadrés « Correction (plan 27, 28/08/2026) » aux §7.12, §7.13, §7.15, §7.16 et
-   au § des Paramètres IA (tâche [S2]), chacun avec son entrée d'Annexe D.
-5. Non-régression du parc : aucun test existant n'est modifié ni supprimé pour
-   verdir la suite ; un `settings.json` d'avant la campagne (sans `Provider`) se
-   charge en prestataire `anthropic` et produit le même câblage qu'avant (test de
-   la tâche [O4]).
-6. Aucun fichier interdit touché (cf. `PROTECTED_FILES` de `project.sh`).
+2. La suite de tests passe à 100 %, avec un nombre de tests **strictement supérieur** au
+   départ (mesuré au lancement : 630).
+3. La compilation `Release` ne produit **aucun avertissement**.
+4. `docs/SPEC.md` porte une section **`#### 7.13.9`** décrivant la fonctionnalité, et une
+   entrée neuve en Annexe D — au prochain numéro réellement libre, vérifié dans l'Annexe D
+   elle-même.
+5. Un test prouve que le corps de requête **sans image** est inchangé, octet à octet, sur le
+   prestataire compatible : c'est la non-régression du §7.18.4.
+6. Un test prouve que `SelectionCaptureResult.ShouldAskInstead` rend exactement le même
+   verdict qu'aujourd'hui sur ses six statuts : le parcours retouche ne bouge pas.
+7. Aucun fichier interdit touché (cf. `PROTECTED_FILES` de `project.sh`).
 
 ## Ce que « fini » ne couvre PAS (reste humain, voir `BUGS.md`)
 
-- La **recette réelle** : retouche, question, correction et « Tester la clé » sur
-  Anthropic (non-régression) ET sur un prestataire compatible réel (clé OpenAI,
-  Mistral, Groq… ou Ollama local) — l'agent n'a pas le réseau.
-- La vérification des cinq base URL de préréglage au premier usage réel.
-- Relecture des commits, relance de VoxLocal, décisions produit reportées (§7 du
-  plan).
+- La recette au micro : les onze étapes du §3 du plan et les trois refus, avec presse-papiers
+  réel, micro réel et appels réseau facturés.
+- Le rendu de l'aperçu à l'œil (vignette, croix, état grisé, thème sombre) : un test de rendu
+  hors écran prouve la structure, jamais la lisibilité.
+- La confirmation du seuil de **60 s** à l'usage.
+- Tout préréglage autre qu'OpenAI (Mistral, Groq, OpenRouter, Ollama) : l'agent n'a pas le
+  réseau et ne peut vérifier aucune documentation de fournisseur. La seule vérification
+  admise est celle **déjà portée** par le plan (§2.4, décision 15, datée du 31/08/2026).
+- L'interaction de l'écouteur de presse-papiers avec la veille / reprise (`PowerMonitor`).

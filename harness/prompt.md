@@ -6,8 +6,8 @@ même façon. Tout est en français : code commenté, journaux, messages de comm
 Structure (tu démarres à la racine du dépôt) :
   - `harness/`  → le pilotage : règles, objectif gelé, todo, journal de bord.
   - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code s'écrit
-    ICI, selon les lots S, P, O, U et F du plan 27
-    (`docs/PLAN-27-MULTI-PRESTATAIRES-IA.md`).
+    ICI, selon les lots S, G, F, I, C, P, R, U et W du plan 28
+    (`docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md`).
 
 Procédure :
 
@@ -30,8 +30,8 @@ Procédure :
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
    cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
    messages de commit, ne les relis pas. Puis, dans
-   `docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` : le **§2.1** (décisions techniques
-   GELÉES — elles priment sur tout le reste du plan) et le § que ta tâche cite —
+   `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` : le **§2** (décisions
+   GELÉES — elles priment sur tout le reste), le **§4** (ce qui a été ÉCARTÉ, ne pas y revenir) et le § que ta tâche cite —
    et RIEN d'autre du plan. Le plan est ta source de vérité d'exécution.
    Les `CLAUDE.md` (celui de la racine et celui de `harness/`) sont chargés
    AUTOMATIQUEMENT dans ton contexte : ne dépense pas d'appels à les relire.
@@ -42,8 +42,8 @@ Procédure :
    vérifie par un test et coche. Si la tâche est trop grosse pour un seul tour,
    découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
-   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Correction
-   (plan 27, 28/08/2026) » avec justification) + une entrée d'Annexe D au
+   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Ajout
+   (plan 28, 31/08/2026) » avec justification) + une entrée d'Annexe D au
    **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
    l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
    déjà révélés faux) et note le numéro pris dans `PROGRESS.md`.
@@ -103,7 +103,7 @@ Règles :
   laissée non cochée, passe à la suivante ; un humain tranchera.
 
 Interdits — le harness les détecte et arrête la boucle :
-- Modifier `harness/SPEC.md` ou `docs/PLAN-27-MULTI-PRESTATAIRES-IA.md`.
+- Modifier `harness/SPEC.md` ou `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md`.
   L'objectif ne bouge pas en cours de route. (`docs/SPEC.md` du dépôt, lui,
   DOIT être amendé par les tâches [S1] et [S2] — ne confonds pas les deux.)
 - Supprimer une ligne de `harness/TODO.md`. Une tâche se coche.
@@ -136,12 +136,12 @@ Interdits supplémentaires (non détectés par le harness — ils comptent doubl
 - Ne jamais lancer `VoxLocal.exe` (sauf jamais) : les tests suffisent.
 - Ne pas toucher aux Actions (§7.14 : `ClaudeCodeAgent`, `ActionService`, l'UI
   Actions) ni au serveur MCP `ask_user` (`McpStdioBridge`, `McpPipeServer`) :
-  PLAN-27 §2, décision 3 — ils sont HORS périmètre, aucune tâche n'y touche.
+  PLAN-28 §7 — ils sont HORS périmètre, aucune tâche n'y touche.
 - Ne pas « simplifier » les mécanismes que le `CLAUDE.md` de la racine cite
   comme des corrections de test terrain. Ce qui décide d'un envoi réseau ou de
   la forme d'une requête reste une fonction PURE testée (doctrine
   `BuildInvocation`, Annexe D 92-93) : l'appel HTTP lui-même n'est jamais la
   preuve d'une tâche.
-- Aucun identifiant de modèle tiers en dur (PLAN-27 §2.1.2) : tu n'as pas le
+- Aucun identifiant de modèle tiers en dur (PLAN-28 §2.4) : tu n'as pas le
   réseau, tu ne peux pas le vérifier, et un identifiant inventé est une panne
   silencieuse. Les identifiants Claude existants sont les seuls admis.

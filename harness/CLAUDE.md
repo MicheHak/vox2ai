@@ -1,9 +1,9 @@
-# harness/ — pilotage de la campagne « multi-prestataires » (plan 27, 28/08/2026)
+# harness/ — pilotage de la campagne « pièce jointe image » (plan 28, 31/08/2026)
 
-Ce dossier pilote l'exécution en boucle autonome des lots **S, P, O, U, F** de
-`docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` (§2.1 : décisions techniques GELÉES, qui
-priment sur tout ; §3 : les couplages Anthropic à abstraire ; §5 : points durs ;
-Actions §7.14 et `ask_user` HORS périmètre). Il est
+Ce dossier pilote l'exécution en boucle autonome des lots **S, G, F, I, C, P, R, U, W** de
+`docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` (§2 : décisions GELÉES, qui priment
+sur tout ; §4 : ce qui a été ÉCARTÉ, ne pas y revenir ; §5 : points durs ; §7 : ce
+que le plan ne fait pas). Il est
 volontairement **hors** de l'arborescence §4.1 de la spec : c'est de
 l'outillage de campagne, pas du produit — à retirer une fois la campagne finie.
 
@@ -94,7 +94,7 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
 
 ## Invariants tenus par la boucle
 
-- `harness/SPEC.md` et `docs/PLAN-27-MULTI-PRESTATAIRES-IA.md` sont immuables (sha).
+- `harness/SPEC.md` et `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` sont immuables (sha).
 - Le nombre de tests découverts ne descend jamais.
 - Le nombre de lignes-cases de `TODO.md` ne descend jamais.
 - BOM UTF-8 intact sur `scripts/*.ps1` et `installer/VoxLocal.iss`.
@@ -140,7 +140,7 @@ du moteur — c'est gratuit et c'est la seule preuve.
 
 1. Relire les commits lot par lot (`git log --oneline`, identifiants `[A2]`…).
 2. Dérouler le reste-à-faire humain listé dans `BUGS.md` (recette réelle sur
-   Anthropic ET un prestataire compatible, URL de préréglages, relecture des
+   micro et presse-papiers réels, rendu de l'aperçu à l'œil, préréglages non OpenAI, relecture des
    tâches SANS-TEST).
 3. Relancer VoxLocal, dérouler une recette rapide au micro.
 4. Supprimer `harness/` (ou le garder pour une campagne future).
