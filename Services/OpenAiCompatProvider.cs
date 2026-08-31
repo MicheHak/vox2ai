@@ -240,9 +240,16 @@ public sealed class OpenAiCompatProvider : IAiProvider
     ///   renseigné, c'est-à-dire sur un préréglage à échelle (§7.16.2) ;
     /// - pas de <c>temperature</c> : un défaut de fournisseur bien réglé vaut mieux
     ///   qu'une valeur choisie à l'aveugle pour cinq API différentes.
+    ///
+    /// §7.13.9 — <paramref name="imageJpeg"/> ajoute la pièce jointe image. Le
+    /// <c>content</c> du message utilisateur ne devient un <b>tableau de parties</b>
+    /// (<c>text</c> puis <c>image_url</c> en data-URL base64) que dans ce cas : sans
+    /// image, le corps ci-dessus est préservé <b>octet à octet</b>, ce qu'un test
+    /// d'égalité littérale vérifie. Toujours pas de <c>detail</c> : son support est
+    /// inégal chez les « compatibles », et il n'apporte rien qu'on sache mesurer.
     /// </summary>
     internal static string BuildChatBody(string model, string system, string user, int maxTokens,
-        bool completionTokens = false, string? reasoningEffort = null)
+        bool completionTokens = false, string? reasoningEffort = null, byte[]? imageJpeg = null)
     {
         using var flux = new MemoryStream();
         using (var ecrivain = new Utf8JsonWriter(flux))
@@ -257,7 +264,27 @@ public sealed class OpenAiCompatProvider : IAiProvider
             ecrivain.WriteEndObject();
             ecrivain.WriteStartObject();
             ecrivain.WriteString("role", "user");
-            ecrivain.WriteString("content", user);
+            // Un tableau vide d'octets n'est pas une image : il ne doit RIEN changer au
+            // corps, sinon un encodage raté ferait partir une requête d'une autre forme.
+            if (imageJpeg is { Length: > 0 })
+            {
+                ecrivain.WriteStartArray("content");
+                ecrivain.WriteStartObject();
+                ecrivain.WriteString("type", "text");
+                ecrivain.WriteString("text", user);
+                ecrivain.WriteEndObject();
+                ecrivain.WriteStartObject();
+                ecrivain.WriteString("type", "image_url");
+                ecrivain.WriteStartObject("image_url");
+                ecrivain.WriteString("url", "data:image/jpeg;base64," + Convert.ToBase64String(imageJpeg));
+                ecrivain.WriteEndObject();
+                ecrivain.WriteEndObject();
+                ecrivain.WriteEndArray();
+            }
+            else
+            {
+                ecrivain.WriteString("content", user);
+            }
             ecrivain.WriteEndObject();
             ecrivain.WriteEndArray();
 

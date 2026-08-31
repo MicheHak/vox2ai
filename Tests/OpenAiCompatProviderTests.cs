@@ -100,6 +100,77 @@ public class OpenAiCompatProviderTests : IDisposable
         Assert.Equal(brut, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
     }
 
+    // ─── 1 ter. La pièce jointe image (§7.13.9, décision 17 du plan 28) ───
+
+    [Fact]
+    public void Sans_image_le_corps_est_identique_octet_a_octet_a_l_existant()
+    {
+        // LA non-régression du §7.18.4 : le tableau de parties n'apparaît QUE lorsqu'une
+        // image est jointe. Cinq fournisseurs répondent 400 pour moins que ça, et aucun
+        // ne le dit clairement — d'où une égalité littérale plutôt qu'une inspection de
+        // propriétés, qui laisserait passer un `content` devenu tableau à un seul membre.
+        Assert.Equal(
+            """{"model":"m","messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}],"max_tokens":64}""",
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64));
+
+        // Même exigence sur le préréglage à échelle (§7.16.2) : budget renommé, effort présent.
+        Assert.Equal(
+            """{"model":"m","messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}],"max_completion_tokens":8192,"reasoning_effort":"high"}""",
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 8192, completionTokens: true, reasoningEffort: "high"));
+
+        // `null` et tableau VIDE valent tous deux « pas d'image » : un encodage raté
+        // (§7.13.9) ne doit pas changer la forme de la requête.
+        Assert.Equal(
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64),
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64, imageJpeg: null));
+        Assert.Equal(
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64),
+            OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64, imageJpeg: []));
+    }
+
+    [Fact]
+    public void Avec_image_le_content_utilisateur_devient_un_tableau_texte_puis_image_url()
+    {
+        // Forme vérifiée sur la documentation OpenAI le 31/08/2026 (§7.18.6) : parties
+        // typées, image en data-URL base64. Le texte VIENT EN PREMIER : la voix est
+        // l'INSTRUCTION, l'image une donnée qui la suit (§7.13, Annexe D 108).
+        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", "ma question", 64, imageJpeg: [1, 2, 3]);
+
+        Assert.Equal(
+            """{"model":"m","messages":[{"role":"system","content":"s"},{"role":"user","content":[{"type":"text","text":"ma question"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AQID"}}]}],"max_tokens":64}""",
+            corps);
+
+        using var doc = JsonDocument.Parse(corps);
+        var messages = doc.RootElement.GetProperty("messages");
+        // Le message SYSTÈME ne bouge pas : il reste une chaîne, jamais un tableau.
+        Assert.Equal(JsonValueKind.String, messages[0].GetProperty("content").ValueKind);
+
+        var parties = messages[1].GetProperty("content");
+        Assert.Equal(JsonValueKind.Array, parties.ValueKind);
+        Assert.Equal(2, parties.GetArrayLength());
+        Assert.Equal("text", parties[0].GetProperty("type").GetString());
+        Assert.Equal("ma question", parties[0].GetProperty("text").GetString());
+        Assert.Equal("image_url", parties[1].GetProperty("type").GetString());
+        Assert.StartsWith("data:image/jpeg;base64,",
+            parties[1].GetProperty("image_url").GetProperty("url").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Le_corps_avec_image_ne_porte_ni_detail_ni_response_format_ni_temperature()
+    {
+        // Décision 17 : pas de `detail`, son support est inégal chez les « compatibles ».
+        // Les trois absences du corps sans image valent aussi avec image.
+        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64, imageJpeg: [9, 9]);
+
+        using var doc = JsonDocument.Parse(corps);
+        Assert.False(doc.RootElement.TryGetProperty("response_format", out _));
+        Assert.False(doc.RootElement.TryGetProperty("temperature", out _));
+
+        var image = doc.RootElement.GetProperty("messages")[1].GetProperty("content")[1];
+        Assert.False(image.TryGetProperty("detail", out _));
+        Assert.False(image.GetProperty("image_url").TryGetProperty("detail", out _));
+    }
+
     // ─── 1 bis. La disponibilité (§7.18.4.2) — la fonction PURE qui autorise un envoi ───
 
     [Theory]
