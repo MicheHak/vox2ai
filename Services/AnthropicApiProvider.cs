@@ -352,7 +352,11 @@ public sealed class AnthropicApiProvider : IAiProvider
             askOutput = new OutputConfig { Effort = ToEffort(effort), Format = askFormat };
         }
 
-        try
+        // §7.13.9, décision §2.3-12 : l'appel est isolé dans une fonction locale parce
+        // qu'il peut être rejoué UNE fois, sans image, sur un refus 400. Tout le reste —
+        // prompt, budget, cran, schéma — est identique d'un essai à l'autre : seule la
+        // pièce jointe change, et le prompt qui la suit (AskSystemPromptFor).
+        async Task<AiRewriteResult> Envoyer(byte[]? image)
         {
             var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
             {
@@ -363,13 +367,13 @@ public sealed class AnthropicApiProvider : IAiProvider
                 // §7.13.9 : le prompt v2 dès qu'une image part — celui du §7.13.7 range
                 // « l'écran de l'utilisateur » parmi ce que le modèle n'a pas, et ce
                 // serait faux ici. Le choix est une fonction pure, testée sans réseau.
-                System = AiRewriteService.AskSystemPromptFor(imageJpeg),
+                System = AiRewriteService.AskSystemPromptFor(image),
                 // La question est le message de l'utilisateur, pas une donnée délimitée :
                 // ici elle EST la consigne, et elle vient bien de sa voix. Le bloc
                 // <texte> du §7.12 n'a pas d'objet — il n'existe aucun tiers dont il
                 // faudrait neutraliser le contenu. La pièce jointe du §7.13.9, elle, en
                 // est un : cf. BuildAskContent.
-                Messages = [new() { Role = Role.User, Content = BuildAskContent(question, imageJpeg) }],
+                Messages = [new() { Role = Role.User, Content = BuildAskContent(question, image) }],
             }, ct).ConfigureAwait(false);
 
             var elapsed = (DateTime.UtcNow - started).TotalSeconds;
@@ -411,6 +415,36 @@ public sealed class AnthropicApiProvider : IAiProvider
                       $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie" +
                       $"{ThinkingSuffix(usage)}.");
             return AiRewriteResult.Ok(answer, AiOutputKind.Draft);
+        }
+
+        try
+        {
+            return await Envoyer(imageJpeg).ConfigureAwait(false);
+        }
+        // Le TYPE de l'exception EST le code 400 : rien du corps de la réponse n'est lu
+        // ici, pas davantage que dans `Classify` (§13). Une seule reprise, sans image —
+        // la garde `dejaRepris` est portée par la structure, il n'existe qu'un rejeu.
+        catch (AnthropicBadRequestException) when (
+            AiRewriteService.ShouldRetryWithoutImage(400, imageJpeg is { Length: > 0 }, dejaRepris: false))
+        {
+            _log.Warn($"Question IA : refus (400) avec une image jointe " +
+                      $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
+            try
+            {
+                var repli = await Envoyer(null).ConfigureAwait(false);
+                // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE ; un
+                // second échec rend l'erreur normale du prestataire, sans mention.
+                return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                _log.Info("Question IA annulée.");
+                return new(AiRewriteStatus.Cancelled);
+            }
+            catch (Exception ex)
+            {
+                return Classify(ex, "Question IA");
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

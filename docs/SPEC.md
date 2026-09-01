@@ -2769,7 +2769,11 @@ alors qu'une image était jointe est l'unique cas où l'appel est rejoué, **une
 elle. `MapStatus` s'interdit le corps de la réponse par la décision du §13 — il peut porter
 l'URL, donc la clé — et il ne le lira pas davantage ici : le **code de statut suffit**. Une
 reprise réussie rend la réponse avec le bandeau « image non envoyée » ; un second échec rend
-l'erreur normale du prestataire, sans mention supplémentaire.
+l'erreur normale du prestataire, sans mention supplémentaire. La décision elle-même est une
+**fonction pure** partagée par les deux prestataires,
+`AiRewriteService.ShouldRetryWithoutImage(code, imageJointe, dejaRepris)` — comme tout ce qui
+décide d'un envoi réseau (Annexe D 92-93) ; le troisième paramètre borne le rejeu à **un**,
+sans dépendre de la discipline de l'appelant.
 
 Le porteur de ce signal est un champ **additif** d'`AiRewriteResult`, `ImageOmitted` (§7.18.1),
 et le choix du bandeau est une **fonction pure**, `SelectionDelivery.Banner(kind, question,

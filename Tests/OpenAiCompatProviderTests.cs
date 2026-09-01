@@ -506,10 +506,21 @@ public class OpenAiCompatProviderTests : IDisposable
 
         public bool Appele { get; private set; }
 
+        /// <summary>Les corps ENVOYÉS, dans l'ordre. Retenus pour la même raison que
+        /// l'autorisation — le message de requête est libéré dès le retour de l'appel — et
+        /// parce que la reprise du §7.13.9 ne se prouve qu'en comparant le premier envoi
+        /// au second. Contenu en mémoire : la lecture aboutit sans attente réelle.</summary>
+        public List<string> Corps { get; } = [];
+
+        public int Appels => Corps.Count;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Appele = true;
             Autorisation = request.Headers.Authorization?.ToString();
+            Corps.Add(request.Content is null
+                ? ""
+                : request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
             return _repondre(cancellationToken);
         }
     }
@@ -670,5 +681,109 @@ public class OpenAiCompatProviderTests : IDisposable
 
         Assert.True(_credentials.Save(OpenAiCompatProvider.ProviderId, "sk-de-test"));
         Assert.True(prestataire.IsAvailable);
+    }
+
+    // ─── 5. La reprise sans image (§7.13.9, décision §2.3-12 du plan 28) ───
+    //
+    // La règle est une fonction pure de la FAÇADE (`AiRewriteService`), mais son seul
+    // câblage exerçable sans réseau est ici : le prestataire de référence passe par un
+    // SDK, celui-ci par un `HttpMessageHandler` qu'on peut remplacer. Les deux familles
+    // restent donc ensemble.
+
+    [Theory]
+    [InlineData(400, true, false, true)]     // le SEUL cas qui rejoue
+    [InlineData(400, false, false, false)]   // 400 sans image : rien à retirer
+    [InlineData(401, true, false, false)]    // clé refusée : l'image n'y est pour rien
+    [InlineData(400, true, true, false)]     // deuxième 400 : une seule reprise, jamais deux
+    [InlineData(422, true, false, false)]
+    [InlineData(500, true, false, false)]
+    public void La_reprise_sans_image_ne_vaut_que_pour_un_PREMIER_400_avec_image(
+        int code, bool imageJointe, bool dejaRepris, bool attendu)
+    {
+        // Le code de statut suffit : le corps n'entre pas dans la décision (§13) — il
+        // peut porter l'URL appelée, donc parfois la clé.
+        Assert.Equal(attendu, AiRewriteService.ShouldRetryWithoutImage(code, imageJointe, dejaRepris));
+    }
+
+    /// <summary>Un transport qui rend les codes donnés, DANS L'ORDRE (le dernier vaut
+    /// pour les appels suivants). Le corps d'erreur porte volontairement une fausse clé
+    /// et une URL : rien de tout cela ne doit ressortir.</summary>
+    private static FauxTransport Sequence(params HttpStatusCode[] codes)
+    {
+        int rang = 0;
+        return new FauxTransport(_ =>
+        {
+            var code = codes[Math.Min(rang++, codes.Length - 1)];
+            return Task.FromResult(new HttpResponseMessage(code)
+            {
+                Content = new StringContent(
+                    code == HttpStatusCode.OK
+                        ? Completion("""{"text":"la réponse du modèle"}""")
+                        : """{"error":{"message":"clé sk-secrete refusée sur https://exemple/v1"}}""",
+                    Encoding.UTF8, "application/json"),
+            });
+        });
+    }
+
+    [Fact]
+    public async Task Un_400_avec_image_est_rejoue_une_fois_SANS_elle()
+    {
+        var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.OK);
+
+        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+
+        Assert.Equal(2, transport.Appels);
+        Assert.Contains("image_url", transport.Corps[0], StringComparison.Ordinal);
+        // La reprise part vraiment sans image : c'est tout l'objet du rejeu.
+        Assert.DoesNotContain("image_url", transport.Corps[1], StringComparison.Ordinal);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.Equal("la réponse du modèle", r.Text);
+        // Le signal survit à la lecture du JSON : c'est lui qui pose le bandeau
+        // « image non envoyée » (§7.18.1).
+        Assert.True(r.ImageOmitted);
+    }
+
+    [Fact]
+    public async Task Un_400_sans_image_n_est_jamais_rejoue()
+    {
+        var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.OK);
+
+        var r = await Prestataire(transport).AskAsync("une question", imageJpeg: null, CancellationToken.None);
+
+        Assert.Equal(1, transport.Appels);
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.False(r.ImageOmitted);
+    }
+
+    [Fact]
+    public async Task Un_401_avec_image_n_est_pas_rejoue()
+    {
+        // Une clé refusée le restera sans l'image : rejouer coûterait un appel pour rien
+        // et masquerait la vraie cause.
+        var transport = Sequence(HttpStatusCode.Unauthorized, HttpStatusCode.OK);
+
+        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+
+        Assert.Equal(1, transport.Appels);
+        Assert.Equal(AiRewriteStatus.NoKey, r.Status);
+        Assert.False(r.ImageOmitted);
+    }
+
+    [Fact]
+    public async Task Un_second_400_rend_l_erreur_normale_du_prestataire()
+    {
+        var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest);
+
+        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+
+        Assert.Equal(2, transport.Appels);          // une seule reprise, jamais une boucle
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.Equal(OpenAiCompatProvider.MapStatus(HttpStatusCode.BadRequest).Message, r.Message);
+        // Sans mention supplémentaire : l'échec n'est plus une histoire d'image.
+        Assert.False(r.ImageOmitted);
+        // §13 : le corps de la réponse ne remonte JAMAIS, reprise ou pas.
+        Assert.DoesNotContain("sk-secrete", r.Message ?? "", StringComparison.Ordinal);
+        Assert.DoesNotContain("exemple", r.Message ?? "", StringComparison.Ordinal);
     }
 }

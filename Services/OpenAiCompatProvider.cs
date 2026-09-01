@@ -548,7 +548,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
         _log.Info($"Question IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
                   $"réponse {texte.Length} car.");
-        return AiRewriteResult.Ok(texte, AiOutputKind.Draft);
+        // §7.13.9 : le signal de la reprise vient du transport et doit SURVIVRE à la
+        // lecture du JSON — c'est lui qui pose le bandeau « image non envoyée » (§7.18.1).
+        return AiRewriteResult.Ok(texte, AiOutputKind.Draft) with { ImageOmitted = reponse.ImageOmitted };
     }
 
     /// <summary>
@@ -639,7 +641,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     private async Task<AiRewriteResult> PostAsync(string quoi, string model, string system, string user,
         int maxTokens, int timeoutSeconds, string? apiKey, string? reasoningEffort, byte[]? imageJpeg,
-        CancellationToken ct)
+        CancellationToken ct, bool dejaRepris = false)
     {
         var adresse = BuildEndpoint(_settings.Current.Ai.Compat.BaseUrl);
         if (adresse.Length == 0)
@@ -681,6 +683,21 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
             if (!http.IsSuccessStatusCode)
             {
+                // §7.13.9, décision §2.3-12 : le SEUL rejeu de ce transport — un 400 avec
+                // image, une fois, sans elle. Le corps n'est pas lu ici non plus (§13) :
+                // le code de statut décide, et la fonction est pure.
+                if (AiRewriteService.ShouldRetryWithoutImage(
+                        (int)http.StatusCode, imageJpeg is { Length: > 0 }, dejaRepris))
+                {
+                    _log.Warn($"{quoi} : refus du service (code 400) avec une image jointe " +
+                              $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
+                    var repli = await PostAsync(quoi, model, system, user, maxTokens, timeoutSeconds,
+                        apiKey, reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
+                    // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE : un
+                    // second échec rend l'erreur normale du prestataire, sans mention.
+                    return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+                }
+
                 var (statut, message) = MapStatus(http.StatusCode);
                 // §13 : le CODE seul au journal — un corps d'erreur de fournisseur inconnu
                 // peut porter l'URL appelée, donc parfois la clé.

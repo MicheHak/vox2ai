@@ -303,6 +303,28 @@ public sealed class AiRewriteService
     internal static string AskSystemPromptFor(byte[]? imageJpeg)
         => imageJpeg is { Length: > 0 } ? AskWithImageSystemPrompt : AskSystemPrompt;
 
+    /// <summary>
+    /// §7.13.9 — le repli sur 400 (plan 28, décision §2.3-12) : un refus <c>400</c> alors
+    /// qu'une image était jointe est l'UNIQUE cas où l'appel est rejoué, <b>une seule
+    /// fois</b>, sans elle. C'est de très loin la cause la plus probable — un modèle qui
+    /// n'accepte pas les images malgré la capacité annoncée, un format ou un poids refusé.
+    ///
+    /// Le <b>code de statut suffit</b> : le corps de la réponse n'entre pas ici et n'y
+    /// entrera pas. <c>MapStatus</c> s'interdit déjà de le lire par la décision du §13 —
+    /// il peut porter l'URL appelée, donc parfois la clé — et un diagnostic plus fin ne
+    /// vaut pas de rouvrir cette porte.
+    ///
+    /// <paramref name="dejaRepris"/> est la garde du « une seule fois » : sans elle, un
+    /// prestataire qui répond 400 quoi qu'il arrive ferait boucler l'appel. Elle est
+    /// redondante avec <paramref name="imageJointe"/> chez qui rejoue en abandonnant les
+    /// octets — et c'est voulu : la borne ne dépend pas de la discipline de l'appelant.
+    ///
+    /// Fonction pure, comme tout ce qui décide d'un envoi réseau (doctrine
+    /// <c>BuildInvocation</c>, Annexe D 92-93) : les quatre cas se réfutent sans réseau.
+    /// </summary>
+    internal static bool ShouldRetryWithoutImage(int code, bool imageJointe, bool dejaRepris)
+        => code == 400 && imageJointe && !dejaRepris;
+
     /// <summary>§7.13.7 — pas de <c>kind</c> ici, contrairement à la retouche : une
     /// réponse n'a rien à classer. Il n'existe aucun texte d'origine qu'elle pourrait
     /// remplacer, donc aucune décision de remise à prendre — elle part en bulle, toujours.
