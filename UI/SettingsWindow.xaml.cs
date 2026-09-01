@@ -266,6 +266,9 @@ public partial class SettingsWindow : Window
             // explicite, on rend donc explicite ce que la conversion implicite faisait.
             SelectionMaxText.Text = s.SelectionRewrite.MaxCharacters.ToString("N0", CultureInfo.CurrentCulture);
             AskWhenNoSelectionBox.IsChecked = s.SelectionRewrite.AskWhenNoSelection;
+            // Plan 28 (§7.13.9) : la case précède le rafraîchissement, qui relit la carte
+            // « image » — sinon elle s'afficherait décochée sur un réglage actif.
+            AttachImagesBox.IsChecked = s.Ai.AttachImages;
             RefreshSelectionRewriteUi();
 
             // Plan 27 : posé APRÈS les trois blocs ci-dessus — il les relit tous pour les

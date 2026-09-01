@@ -692,6 +692,10 @@ public partial class SettingsWindow
             : _settings.Current.SelectionRewrite.AskWhenNoSelection
                 ? $"Sans sélection, {_settings.Current.SelectionRewrite.Hotkey.Display} ouvre le micro : dictez votre question."
                 : "Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là.";
+
+        // §7.13.9 : la pièce jointe image ne s'applique qu'à cette question — elle suit
+        // donc le même rafraîchissement, et un seul (aucun site d'appel à oublier).
+        RefreshImagesUi();
     }
 
     /// <summary>§7.13.7 — le seul réglage de cet onglet qui change ce que fait un
@@ -770,4 +774,126 @@ public partial class SettingsWindow
         Save();
     }
 
+
+    // ─── Pièce jointe image de la question (§7.13.9, plan 28) ────────────────
+
+    /// <summary>§7.13.9, décision §2.5-19 — le consentement IMAGE, DISTINCT de celui du
+    /// §7.12.4 comme de celui du §7.15.4. Il le doit : le premier promet mot pour mot
+    /// « Rien d'autre ne sort jamais », une phrase que des pixels contrediraient. Comme
+    /// les deux autres, c'est une fonction PURE qui prend l'IDENTIFIANT du prestataire —
+    /// un consentement est une promesse, et une promesse se vérifie sans ouvrir de
+    /// fenêtre (§7.18.8).</summary>
+    internal static string TexteConsentementImages(string? providerId) =>
+        "Joindre une image de votre presse-papiers à vos questions ?\n\n"
+        + "Jusqu'ici, seul du texte déjà transcrit quittait cette machine. Une fois ce réglage "
+        + "activé, quand vous poserez une question sans rien avoir sélectionné, l'image présente "
+        + "dans votre presse-papiers — une capture d'écran, une figure, une photo — sera envoyée "
+        + "à " + AiRewriteService.DisplayNameOf(providerId) + " avec votre question : ce sont des "
+        + "PIXELS qui partent, et plus seulement du texte.\n\n"
+        + "Une image copiée depuis moins d'une minute est jointe d'office — un aperçu vous la "
+        + "montre pendant que vous dictez, et une croix la retire ; plus ancienne, elle attend un "
+        + "clic. VoxLocal ne l'écrit jamais sur le disque, ni dans son historique, ni dans son "
+        + "journal. Vos dictées ordinaires et la correction automatique n'y touchent jamais. Les "
+        + "appels sont facturés sur votre clé API.";
+
+    /// <summary>§7.13.9 — la légende de la carte « image » : ce qui sort, quand, et où
+    /// l'image se trouve DÉJÀ. La promesse s'arrête honnêtement à VoxLocal (décision
+    /// §2.5-20 : l'historique `Win+V` de Windows la porte, VoxLocal ne l'y a pas mise et
+    /// ne peut pas l'en retirer).</summary>
+    internal static string LegendeImages(string? providerId) =>
+        "Coché, l'image de votre presse-papiers part avec la question chez "
+        + AiRewriteService.DisplayNameOf(providerId) + " — ce que vous avez sous les yeux, sans "
+        + "avoir à le décrire. Copiée depuis moins d'une minute : jointe d'office, avec un aperçu "
+        + "et une croix pour la retirer ; plus ancienne ou d'âge inconnu, l'aperçu reste grisé "
+        + "tant que vous ne cliquez pas « Joindre ». L'image n'est écrite ni sur le disque, ni "
+        + "dans l'historique de VoxLocal, ni dans le journal — mais elle est déjà dans "
+        + "l'historique du presse-papiers de Windows (Win+V), où VoxLocal ne l'a pas mise et ne "
+        + "peut pas l'en retirer.";
+
+    /// <summary>§7.18.6, décision §2.4-15 — la case d'attestation n'apparaît QUE là où la
+    /// question se pose : sur le prestataire compatible, hors des préréglages dont la
+    /// documentation a été vérifiée (le seul OpenAI, le 31/08/2026). Ailleurs la capacité
+    /// est acquise et une case ne ferait qu'inviter à la contredire. Fonction PURE : la
+    /// visibilité se teste sans ouvrir la fenêtre.</summary>
+    internal static bool AttestationImagesVisible(string? providerId, string? preset) =>
+        string.Equals(providerId, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal)
+        && !SettingsBounds.CompatPresetSupportsImages(preset);
+
+    /// <summary>§7.13.9 — la carte « image » suit le réglage dont elle dépend (la question
+    /// du §7.13.7) ET le prestataire (§7.18.6). Appelée depuis
+    /// <see cref="RefreshSelectionRewriteUi"/>, qui est lui-même relu à chaque changement
+    /// de prestataire : un seul site d'appel, aucun oubli possible.</summary>
+    private void RefreshImagesUi()
+    {
+        var ai = _settings.Current.Ai;
+        // Le réglage ne commande QUE la question : sans elle il ne s'applique à rien.
+        // Grisé plutôt que masqué, comme la case dont il dépend (§7.13.7).
+        bool question = _settings.Current.SelectionRewrite.Enabled
+                        && _settings.Current.SelectionRewrite.AskWhenNoSelection;
+
+        AttachImagesBox.IsEnabled = question;
+        AttachImagesCaption.Text = LegendeImages(AiProviderId);
+        AttachImagesHint.Text = !question
+            ? "Cochez d'abord « Sans sélection, poser une question à l'IA » ci-dessus : c'est la seule chose à laquelle une image se joint."
+            : ai.AttachImages
+                ? "Une image présente dans le presse-papiers vous sera proposée à chaque question ; sans image, rien ne change et rien ne s'affiche."
+                : "Décoché, vos questions restent strictement textuelles : aucun pixel ne quitte cette machine.";
+
+        ImagesAttestPanel.Visibility = AttestationImagesVisible(AiProviderId, ai.Compat.Preset)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        // L'attestation est RÉVOQUÉE par le modèle à toute écriture du préréglage ou du
+        // modèle (§7.13.9) : la case doit suivre cet effacement sans rappeler son
+        // gestionnaire, qui la réécrirait aussitôt.
+        bool avant = _initializing;
+        _initializing = true;
+        ImagesAttestBox.IsChecked = ai.Compat.ImagesAttested;
+        _initializing = avant;
+    }
+
+    /// <summary>§7.13.9 — l'activation demande le consentement image, une seule fois et
+    /// au moment de l'ACTIVATION. Même forme qu'au §7.15.4 : un refus n'est pas un
+    /// changement d'état — ni sauvegarde, ni ligne de journal (Annexe D 82).</summary>
+    private void OnAttachImagesChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AttachImagesBox.IsChecked == true;
+
+        if (enabled && !_settings.Current.Ai.ImagesConsentGiven)
+        {
+            bool accepte = MessageBox.Show(
+                TexteConsentementImages(AiProviderId),
+                "VoxLocal — image jointe aux questions",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+            if (!accepte)
+            {
+                _initializing = true;
+                AttachImagesBox.IsChecked = false;
+                _initializing = false;
+                RefreshImagesUi();
+                return;
+            }
+            _settings.Current.Ai.ImagesConsentGiven = true;
+        }
+
+        _settings.Current.Ai.AttachImages = enabled;
+        Save();
+        _log.Info($"Pièce jointe image des questions {(enabled ? "activée" : "désactivée")} (§7.13.9).");
+        RefreshImagesUi();
+    }
+
+    /// <summary>§7.18.6 — hors préréglage vérifié, l'utilisateur seul peut dire si son
+    /// modèle accepte une image : rien d'autre ne porte la capacité là-bas.</summary>
+    private void OnImagesAttestedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool atteste = ImagesAttestBox.IsChecked == true;
+        _settings.Current.Ai.Compat.ImagesAttested = atteste;
+        Save();
+        _log.Info($"Attestation « le modèle accepte les images » {(atteste ? "donnée" : "retirée")} (§7.18.6).");
+        RefreshImagesUi();
+    }
 }

@@ -811,6 +811,44 @@
                                    HorizontalAlignment="Left"
                                    Text="Coché, le raccourci pressé sans sélection ouvre le micro et envoie votre question chez Anthropic : la réponse arrive dans une bulle, d'où vous l'insérez ou la copiez — elle ne remplace jamais ce que vous étiez en train d'écrire. Décoché par défaut : un appui par mégarde ne doit pas déclencher un envoi." />
 
+                        <!-- §7.13.9 (plan 28) : la pièce jointe image. Posée sous le réglage
+                             « poser une question » et pas ailleurs — sans lui elle ne
+                             s'applique à rien : ni la dictée Ctrl+², ni la correction
+                             automatique (§7.15), ni la retouche de sélection ne voient jamais
+                             d'image (décisions §2.1-4 du plan). -->
+                        <StackPanel Margin="-12,10,-12,-6">
+                            <CheckBox x:Name="AttachImagesBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Joindre une image du presse-papiers à la question"
+                                      Checked="OnAttachImagesChanged" Unchecked="OnAttachImagesChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Joindre une image du presse-papiers à la question" />
+                                    <TextBlock x:Name="AttachImagesHint" Style="{StaticResource Glass.Caption}"
+                                               Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                        <TextBlock x:Name="AttachImagesCaption" Style="{StaticResource Glass.Caption}"
+                                   Margin="0,10,0,0" MaxWidth="620" HorizontalAlignment="Left" />
+
+                        <!-- §7.18.6 : hors du préréglage OpenAI — le seul dont la
+                             documentation ait été vérifiée (31/08/2026) — VoxLocal ne SAIT
+                             PAS si le modèle accepte une image. La case est donc masquée là
+                             où la capacité est acquise, et n'apparaît que là où l'utilisateur
+                             seul peut répondre. Masquée et non grisée : un contrôle grisé
+                             promet qu'il servira un jour. -->
+                        <StackPanel x:Name="ImagesAttestPanel" Margin="-12,10,-12,-6">
+                            <CheckBox x:Name="ImagesAttestBox" Style="{StaticResource Glass.Switch}"
+                                      AutomationProperties.Name="Mon modèle accepte les images"
+                                      Checked="OnImagesAttestedChanged" Unchecked="OnImagesAttestedChanged">
+                                <StackPanel>
+                                    <TextBlock Text="Mon modèle accepte les images" />
+                                    <TextBlock Style="{StaticResource Glass.Caption}"
+                                               Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
+                                               Text="VoxLocal ne peut pas le vérifier pour ce prestataire : aucune documentation de fournisseur n'a été confrontée ici. Ne cochez que si vous savez le modèle configuré capable de lire une image — sinon l'appel échouera, et VoxLocal le refera une fois sans l'image. Cette attestation est effacée dès que vous changez de préréglage ou de modèle." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+
                         <!-- §7.15, lot 20 : correction automatique de CHAQUE dictée. En
                              dernier de l'onglet parce que c'est le plus engageant des
                              trois : au §7.12 on clique, au §7.13 on presse un raccourci,
