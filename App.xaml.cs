@@ -3,6 +3,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;              // §7.13.9 : DPI du moniteur portant l'aperçu
+using System.Windows.Media.Imaging;      // §7.13.9 : la vignette, décodée EN MÉMOIRE
 using H.NotifyIcon;
 using VoxLocal.Core;
 using VoxLocal.Models;
@@ -73,6 +75,11 @@ public partial class App : Application
     private FavoritesService? _favorites;        // §7.17.2 : messages épinglés
     private FavoritesWindow? _favoritesWindow;
     private SettingsWindow? _settingsWindow;
+
+    /// <summary>§7.13.9 : l'aperçu de la pièce jointe image, ouvert pendant la dictée d'une
+    /// question et fermé dans le même geste que la lecture de son état (décision gelée 10).
+    /// Au plus un à la fois — une question porte une image.</summary>
+    private AttachmentPreviewWindow? _attachmentPreview;
     private MenuItem? _dictateMenuItem;
 
     // §12.5 : flux de mise à jour. Finalisé au packaging (GitHub Releases du dépôt) ;
@@ -265,6 +272,13 @@ public partial class App : Application
                     selection.Modifiers, selection.VirtualKey, out var selectionError))
                 ShowTrayNotification($"Retouche de la sélection : {selectionError}");
         }
+
+        // §7.13.9, étape 2 : l'écouteur de presse-papiers tourne EN FOND, et c'est lui seul
+        // qui rend le zéro clic possible (décision gelée 6) — sans horodatage préalable,
+        // toute image serait d'âge inconnu et réclamerait un clic. Il ne mémorise que le
+        // couple (séquence, TickCount64) : jamais le contenu, jamais un format, jamais une
+        // taille. Posé seulement si la fonctionnalité est réellement armée.
+        ApplyClipboardWatch();
 
         _downloader = new ModelDownloader(_log);
 
@@ -810,8 +824,22 @@ public partial class App : Application
             // Task.Run : la capture attend le relâchement des modificateurs puis sonde
             // la sentinelle. Sur le thread UI, l'interface serait figée pendant ce
             // temps, badge et bulles compris.
+            // §7.13.9 : quatre conditions cumulatives — la bascule, le consentement image
+            // DISTINCT (celui du §7.13.1 promet « Rien d'autre ne sort jamais » : des pixels
+            // le contrediraient), la bascule « poser une question » (sans elle le geste sans
+            // sélection est refusé, et lire des pixels serait lire pour rien) et la CAPACITÉ
+            // du prestataire, qu'on demande sans jamais demander son nom (§7.18.1). L'une
+            // manque ⇒ le presse-papiers n'est même pas ouvert, et le parcours retouche ne
+            // paie rien du tout (plan 28, §4, ligne « lire l'image avant le Ctrl+C »).
+            var imageContext = new ImageAttachmentContext(
+                settings.Ai.AttachImages,
+                settings.Ai.ImagesConsentGiven,
+                settings.SelectionRewrite.AskWhenNoSelection,
+                _aiRewrite.CurrentProvider.Capabilities.SupportsImages);
+
             var capture = await Task.Run(() => SelectionCapture.Capture(
-                target, settings.SelectionRewrite.MaxCharacters, settings.Behavior.PreserveClipboard, _log!));
+                target, settings.SelectionRewrite.MaxCharacters, settings.Behavior.PreserveClipboard, _log!,
+                captureImage: imageContext.ShouldRead));
 
             // §7.13.7 — RIEN N'ÉTAIT SÉLECTIONNÉ : deux lectures du même geste, et c'est
             // un réglage qui tranche. Refuser (comportement d'origine, seul sûr par
@@ -829,6 +857,11 @@ public partial class App : Application
                 {
                     question = true;
                     _log!.Info("§7.13.7 : aucune sélection — le raccourci pose une question.");
+
+                    // §7.13.9 — ce que l'utilisateur verra PENDANT qu'il dicte : l'aperçu de
+                    // la pièce jointe, ou rien. Ce qui est décidé là l'est par une fonction
+                    // PURE ; ici on ne fait qu'ouvrir la fenêtre qu'elle réclame.
+                    OpenAttachmentPreview(imageContext, capture.Image, target, settings);
                 }
                 // §7.13.5 : un refus se dit SUR LE BADGE, pas dans une notification
                 // système. L'utilisateur vient de presser une touche : il regarde son
@@ -896,11 +929,28 @@ public partial class App : Application
             // 2) Appel API. §7.13.5 : la machine à états est à Idle, donc le badge
             //    serait invisible — canal d'activité parallèle, surtout pas un détour
             //    par Error ou Processing.
+            // §7.13.9, décision gelée 10 — PAS de fenêtre de grâce : l'état de la pièce
+            // jointe est lu UNE FOIS, sous le verrou de l'aperçu, et l'aperçu se ferme dans
+            // le MÊME geste, avant l'appel. L'affordance disparaît exactement quand elle
+            // cesse d'agir : aucune course à arbitrer, aucune latence ajoutée à chaque
+            // question. Un aperçu déjà fermé — la croix — rend « non jointe », ce qui est
+            // très exactement ce que la croix voulait dire. La décision reste une fonction
+            // PURE (`ImageAttachmentRule.Attachment`), testée sans réseau ni presse-papiers.
+            byte[]? imageJointe = null;
+            if (question)
+            {
+                imageJointe = ImageAttachmentRule.Attachment(
+                    capture.Image, _attachmentPreview?.IsAttached ?? false);
+                CloseAttachmentPreview();
+                if (imageJointe is not null)
+                    // §13 : des dimensions et un poids, jamais un pixel.
+                    _log!.Info($"§7.13.9 : image jointe à la question — {capture.Image!.Width} × " +
+                               $"{capture.Image.Height} px, {imageJointe.Length / 1024} Ko.");
+            }
+
             _badge!.ShowActivity(question ? "Question…" : "Retouche…");
             var result = question
-                // §7.13.9 : la pièce jointe image sera décidée ici même (lot W) ; tant
-                // qu'elle ne l'est pas, la question part seule — exactement comme avant.
-                ? await _aiRewrite.AskAsync(instruction, null, cts.Token)
+                ? await _aiRewrite.AskAsync(instruction, imageJointe, cts.Token)
                 : await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
             _badge.ClearActivity();
 
@@ -934,10 +984,139 @@ public partial class App : Application
         }
         finally
         {
+            // §7.13.9, étape 10 : Échap, silence initial, échec micro — tout est nettoyé et
+            // AUCUN appel n'a lieu. Idempotent : le chemin nominal a déjà fermé l'aperçu
+            // avant l'appel, et la croix a pu le fermer bien plus tôt.
+            CloseAttachmentPreview();
             _badge?.ClearActivity();
             cts.Dispose();
             _selectionRewriteBusy = false;
         }
+    }
+
+    /// <summary>
+    /// §7.13.9, étape 2 — pose ou retire l'écouteur de presse-papiers selon les réglages.
+    /// Appelé au démarrage et à la fermeture des Paramètres, jamais au moment de la
+    /// question : un écouteur posé là n'aurait rien vu passer, et tout serait « âge
+    /// inconnu ». Un échec d'inscription est journalisé UNE fois par
+    /// <see cref="HotkeyManager.TryStartClipboardWatch"/> et dégrade en âge inconnu — il
+    /// n'empêche jamais la question.
+    /// </summary>
+    private void ApplyClipboardWatch()
+    {
+        var ai = _settings!.Current.Ai;
+        if (ai.AttachImages && ai.ImagesConsentGiven) _hotkeys!.TryStartClipboardWatch();
+        else _hotkeys!.StopClipboardWatch();
+    }
+
+    /// <summary>
+    /// §7.13.9 — ouvre l'aperçu de la pièce jointe, s'il y a quelque chose à montrer ou à
+    /// dire. Ce qui est décidé ici l'est par <see cref="ImageAttachmentRule.Plan"/>, une
+    /// fonction PURE : cette méthode ne fait que lui remettre ce que Windows vient de dire
+    /// — la séquence courante du presse-papiers et l'heure — puis peindre son verdict.
+    /// Aucune image dans le presse-papiers ⇒ aucune fenêtre, silence complet (étape 5).
+    /// </summary>
+    private void OpenAttachmentPreview(
+        ImageAttachmentContext context, ClipboardImageAttachment? image, IntPtr target, Settings settings)
+    {
+        var freshness = _hotkeys!.ClipboardWatch.Freshness(
+            Win32.GetClipboardSequenceNumber(), Environment.TickCount64);
+
+        var plan = ImageAttachmentRule.Plan(
+            context, image, freshness, AiRewriteService.DisplayNameOf(settings.Ai.Provider));
+
+        // §13 : dimensions, poids et âge — jamais un pixel, jamais une vignette.
+        if (plan.Kind != AttachmentPlanKind.Aucun)
+            _log!.Info($"§7.13.9 : aperçu de la pièce jointe — {plan.Kind}, fraîcheur {freshness}" +
+                       (image is { Status: ClipboardImageStatus.Jointe }
+                           ? $", {image.Width} × {image.Height} px, {(image.Jpeg?.Length ?? 0) / 1024} Ko."
+                           : "."));
+
+        if (AttachmentPreviewWindow.ModeOf(plan.Kind) is not AttachmentPreviewMode mode) return;
+
+        var apercu = new AttachmentPreviewWindow();
+        apercu.Closed += (_, _) =>
+        {
+            // La croix ferme la fenêtre elle-même (§7.13.9) : sans cette remise à zéro, la
+            // fin de dictée interrogerait une fenêtre morte.
+            if (ReferenceEquals(_attachmentPreview, apercu)) _attachmentPreview = null;
+        };
+        apercu.Render(DecodeThumbnail(image?.Jpeg), mode, plan.Warning);
+        _attachmentPreview = apercu;
+
+        // Affichée à opacité nulle puis mesurée, comme les bulles : `SizeToContent` ne donne
+        // ses dimensions qu'une fois la fenêtre à l'écran, et l'aperçu doit être placé AVANT
+        // d'être vu — sinon il clignote au milieu de l'écran principal avant de sauter à sa
+        // place, sur un autre moniteur au pire.
+        apercu.Opacity = 0;
+        apercu.Show();
+        apercu.UpdateLayout();
+
+        var coin = AttachmentPreviewWindow.Place(
+            new Size(apercu.ActualWidth, apercu.ActualHeight), WorkAreaOf(apercu, target), BadgeRect(settings));
+        apercu.Left = coin.X;
+        apercu.Top = coin.Y;
+        apercu.Opacity = 1;
+    }
+
+    /// <summary>
+    /// Zone de travail du moniteur portant la fenêtre CIBLE, en unités WPF (§7.13.9) :
+    /// c'est là que la dictée va injecter, et ce n'est pas forcément l'écran principal —
+    /// donc pas forcément <c>SystemParameters.WorkArea</c>. Windows répond en pixels
+    /// physiques ; la conversion se fait avec le DPI de l'aperçu lui-même, puisque c'est lui
+    /// qu'on place. Repli sur l'écran principal si Windows se tait : un aperçu mal centré
+    /// vaut mieux que pas d'aperçu du tout.
+    /// </summary>
+    private static Rect WorkAreaOf(Window apercu, IntPtr target)
+    {
+        if (MonitorInfo.WorkAreaOfWindow(target) is not MonitorInfo.RECT zone)
+            return SystemParameters.WorkArea;
+
+        var dpi = VisualTreeHelper.GetDpi(apercu);
+        return new Rect(
+            zone.Left / dpi.DpiScaleX, zone.Top / dpi.DpiScaleY,
+            (zone.Right - zone.Left) / dpi.DpiScaleX, (zone.Bottom - zone.Top) / dpi.DpiScaleY);
+    }
+
+    /// <summary>Rectangle du badge s'il est activé ET déjà mesuré, sinon <c>null</c> —
+    /// l'aperçu se pose alors en bas du moniteur cible (§7.13.9, §7.4). S'ALIGNER sur le
+    /// badge n'est pas s'y ACCROCHER : l'accrochage a été écarté (plan 28, §4), le badge
+    /// étant désactivable et muet pendant toute la dictée (§7.13.5).</summary>
+    private Rect? BadgeRect(Settings settings)
+        => settings.Badge.Enabled
+           && _badge is { ActualWidth: > 0, ActualHeight: > 0 } badge
+           && !double.IsNaN(badge.Left) && !double.IsNaN(badge.Top)
+            ? new Rect(badge.Left, badge.Top, badge.ActualWidth, badge.ActualHeight)
+            : null;
+
+    /// <summary>Décode le JPEG pour la vignette, EN MÉMOIRE et jamais depuis un chemin :
+    /// l'image n'est écrite nulle part (§13). Un décodage raté n'est pas une panne — l'aperçu
+    /// s'affiche sans vignette plutôt que de faire échouer la question.</summary>
+    private BitmapFrame? DecodeThumbnail(byte[]? jpeg)
+    {
+        if (jpeg is not { Length: > 0 }) return null;
+        try
+        {
+            using var flux = new MemoryStream(jpeg);
+            var vignette = BitmapFrame.Create(flux, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            vignette.Freeze();
+            return vignette;
+        }
+        catch (Exception ex)
+        {
+            _log!.Error("§7.13.9 : vignette non décodable — l'aperçu s'affiche sans elle", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Ferme l'aperçu s'il est encore ouvert. Idempotent : la croix a pu le fermer
+    /// bien avant, et le chemin nominal le ferme dans le même geste que la lecture de son
+    /// état (décision gelée 10).</summary>
+    private void CloseAttachmentPreview()
+    {
+        var apercu = _attachmentPreview;
+        _attachmentPreview = null;
+        apercu?.Close();
     }
 
     /// <summary>
@@ -1154,7 +1333,14 @@ public partial class App : Application
                     _dictateMenuItem.InputGestureText = _settings!.Current.Hotkey.Display;
             },
             favorites: _favorites);
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Closed += (_, _) =>
+        {
+            _settingsWindow = null;
+            // §7.13.9 : la bascule et le consentement image ont pu changer — l'écouteur se
+            // pose ou se retire ici, jamais au moment de la question (il serait alors trop
+            // tard pour dater quoi que ce soit).
+            ApplyClipboardWatch();
+        };
         _settingsWindow.Show();
     }
 
@@ -1191,6 +1377,7 @@ public partial class App : Application
         _favoritesWindow?.Close();      // §7.17.3 : palette éventuellement ouverte
         PowerHudWindow.CloseShared();   // §7.16.5 : instance partagée, créée à la demande
         _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle
+        CloseAttachmentPreview();   // §7.13.9 : aperçu éventuellement ouvert
         _badge?.Close();
         _escapeHook?.Dispose();
         _wheelHook?.Dispose();

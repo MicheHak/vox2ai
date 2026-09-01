@@ -15,6 +15,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using VoxLocal.Core;
 using VoxLocal.Native;
 
 namespace VoxLocal.UI;
@@ -109,6 +110,21 @@ public partial class AttachmentPreviewWindow : Window
         AttachButton.Visibility = attached ? Visibility.Collapsed : Visibility.Visible;
         RemoveButton.Visibility = attached ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>
+    /// Traduit le verdict de <see cref="ImageAttachmentRule.Plan"/> en état à peindre.
+    /// Deux énumérations plutôt qu'une, et la traduction ici : la décision de joindre vit
+    /// dans <c>Core</c>, où elle se teste sans WPF ni presse-papiers, et rien de <c>Core</c>
+    /// ne connaît une fenêtre. <c>null</c> pour <see cref="AttachmentPlanKind.Aucun"/> — ce
+    /// cas-là n'ouvre PAS l'aperçu, il n'a donc pas d'état à peindre (§7.13.9, étape 5).
+    /// </summary>
+    internal static AttachmentPreviewMode? ModeOf(AttachmentPlanKind kind) => kind switch
+    {
+        AttachmentPlanKind.Jointe => AttachmentPreviewMode.Jointe,
+        AttachmentPlanKind.Grisee => AttachmentPreviewMode.Grisee,
+        AttachmentPlanKind.Avertissement => AttachmentPreviewMode.Avertissement,
+        _ => null,
+    };
 
     // ─── Placement (§7.13.9) ─────────────────────────────────────────────────
 

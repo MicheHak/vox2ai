@@ -342,3 +342,130 @@ internal static class ClipboardImageReader
         ClipboardImageStatus.Instable,
         Message: "Le presse-papiers a changé pendant la lecture — l'image n'a pas été jointe.");
 }
+
+/// <summary>
+/// Ce que l'aperçu doit montrer, décidé AVANT la dictée (§7.13.9, étapes 5 à 8).
+/// Quatre cas et non trois : l'absence d'image n'ouvre aucune fenêtre — c'est le cas
+/// le plus fréquent, et le seul totalement muet.
+/// </summary>
+internal enum AttachmentPlanKind
+{
+    /// <summary>Aucun aperçu, aucun avertissement : la question part seule, en
+    /// silence (étape 5, ou fonctionnalité désarmée).</summary>
+    Aucun,
+
+    /// <summary>Vignette pleine, croix pour retirer : l'image part d'office.</summary>
+    Jointe,
+
+    /// <summary>Vignette grisée : rien ne part sans un clic sur « Joindre ».</summary>
+    Grisee,
+
+    /// <summary>Aucun pixel affiché, seulement une phrase : la dégradation est connue
+    /// AVANT l'appel, donc elle se dit AVANT l'envoi (décision gelée 11).</summary>
+    Avertissement,
+}
+
+/// <summary>Le verdict de <see cref="ImageAttachmentRule.Plan"/>.</summary>
+/// <param name="Kind">L'état à peindre, ou <see cref="AttachmentPlanKind.Aucun"/>.</param>
+/// <param name="Warning">L'avertissement français, ou <c>null</c>.</param>
+internal readonly record struct AttachmentPlan(AttachmentPlanKind Kind, string? Warning)
+{
+    /// <summary>Faut-il ouvrir la fenêtre d'aperçu ?</summary>
+    internal bool ShowsPreview => Kind != AttachmentPlanKind.Aucun;
+}
+
+/// <summary>
+/// Les quatre conditions qui autorisent une pièce jointe image (§7.13.9). Trois
+/// viennent des réglages, la quatrième du prestataire — et c'est une CAPACITÉ qu'on
+/// lui demande, jamais son identité (§7.18.1).
+/// </summary>
+/// <param name="AttachImages">`ai.attachImages` — la bascule de la fonctionnalité.</param>
+/// <param name="ConsentGiven">`ai.imagesConsentGiven` — le consentement distinct :
+/// celui du §7.13.1 promet mot pour mot « Rien d'autre ne sort jamais », des pixels
+/// le contrediraient.</param>
+/// <param name="AskWhenNoSelection">§7.13.7 — sans la bascule « poser une question »,
+/// il n'y a pas de question à illustrer : le geste sans sélection est refusé, et lire
+/// des pixels serait lire pour rien.</param>
+/// <param name="SupportsImages">La capacité du prestataire courant (§7.18.1).</param>
+internal readonly record struct ImageAttachmentContext(
+    bool AttachImages,
+    bool ConsentGiven,
+    bool AskWhenNoSelection,
+    bool SupportsImages)
+{
+    /// <summary>L'utilisateur a-t-il demandé la fonctionnalité ? La capacité n'entre
+    /// pas ici : quand elle manque, il faut encore le DIRE (étape 7).</summary>
+    internal bool Wanted => AttachImages && ConsentGiven && AskWhenNoSelection;
+
+    /// <summary>Faut-il seulement ouvrir le presse-papiers ? Sans capacité, « aucun
+    /// pixel n'est même affiché » (étape 7) — donc aucun n'est lu non plus.</summary>
+    internal bool ShouldRead => Wanted && SupportsImages;
+}
+
+/// <summary>
+/// La décision de joindre, réduite à deux fonctions PURES (doctrine
+/// <c>BuildInvocation</c>, Annexe D 92-93 : ce qui décide d'un envoi réseau se réfute
+/// sans réseau). <see cref="Plan"/> tranche ce que l'utilisateur voit avant de dicter ;
+/// <see cref="Attachment"/> tranche ce qui part, une fois l'état de l'aperçu lu — une
+/// seule fois, sous verrou (décision gelée 10).
+/// </summary>
+internal static class ImageAttachmentRule
+{
+    /// <summary>
+    /// Ce que l'aperçu montre avant la dictée. Ordre des cas : il porte le sens.
+    /// La fonctionnalité désarmée est muette ; la capacité absente parle même sans
+    /// image, parce que l'utilisateur a explicitement demandé des images et n'en aura
+    /// jamais chez ce prestataire ; l'absence d'image est le seul silence restant.
+    /// </summary>
+    /// <param name="context">Réglages et capacité.</param>
+    /// <param name="image">Ce que la lecture du presse-papiers a rendu, ou <c>null</c>
+    /// quand elle n'a pas eu lieu.</param>
+    /// <param name="freshness">L'âge du contenu courant (§7.13.9, décisions 6 à 8).</param>
+    /// <param name="providerName">Nom d'affichage du prestataire, pour l'avertissement
+    /// de capacité — jamais son identifiant technique.</param>
+    internal static AttachmentPlan Plan(
+        ImageAttachmentContext context,
+        ClipboardImageAttachment? image,
+        ClipboardFreshness freshness,
+        string providerName)
+    {
+        if (!context.Wanted)
+            return new AttachmentPlan(AttachmentPlanKind.Aucun, null);
+
+        // Étape 7 — capacité absente : aucun pixel n'a été lu, aucun n'est affiché, et
+        // l'avertissement NOMME le prestataire. Il tombe même sans image dans le
+        // presse-papiers : c'est le réglage qui est en défaut, pas le geste.
+        if (!context.SupportsImages)
+            return new AttachmentPlan(
+                AttachmentPlanKind.Avertissement,
+                $"« {providerName} » n'accepte pas les images — la question part sans image.");
+
+        // Étape 5 — le cas le plus fréquent : on dicte une question sans avoir rien
+        // copié. Rien n'est affiché, rien n'est signalé.
+        if (image is null || image.Status == ClipboardImageStatus.Aucune)
+            return new AttachmentPlan(AttachmentPlanKind.Aucun, null);
+
+        // Étape 6 — illisible, démesurée, instable ou trop lourde : la dégradation est
+        // connue AVANT l'appel, elle se dit sur l'aperçu et jamais en bandeau de
+        // réponse (décision gelée 11).
+        if (!image.IsUsable)
+            return new AttachmentPlan(AttachmentPlanKind.Avertissement, image.Message);
+
+        // Étape 8 — la fraîcheur, et elle seule, décide du zéro clic.
+        return new AttachmentPlan(
+            freshness == ClipboardFreshness.Fraiche
+                ? AttachmentPlanKind.Jointe
+                : AttachmentPlanKind.Grisee,
+            null);
+    }
+
+    /// <summary>
+    /// Les octets qui partent avec la question — ou <c>null</c>. Appelée UNE FOIS en
+    /// fin de dictée, avec l'état de l'aperçu lu sous son verrou (décision gelée 10).
+    /// <paramref name="attached"/> ne suffit pas à lui seul : l'aperçu peut être resté
+    /// ouvert sur un état grisé jamais cliqué, et surtout un verdict défavorable ne
+    /// porte aucun octet — on revérifie donc la charge plutôt que la promesse.
+    /// </summary>
+    internal static byte[]? Attachment(ClipboardImageAttachment? image, bool attached)
+        => attached && image is { } piece && piece.IsUsable ? piece.Jpeg : null;
+}

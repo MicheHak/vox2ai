@@ -43,4 +43,41 @@ internal static class MonitorInfo
         }
         return false;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    /// <summary>Le moniteur le plus proche si la fenêtre n'en couvre aucun — jamais
+    /// <c>IntPtr.Zero</c> : une fenêtre minimisée reste rattachée à un écran.</summary>
+    private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    /// <summary>
+    /// Zone de travail (barre des tâches déduite, <b>pixels physiques</b>) du moniteur
+    /// portant <paramref name="hwnd"/>. C'est ce que réclame le placement de l'aperçu de
+    /// la pièce jointe (§7.13.9) quand le badge est désactivé : « en bas, centré sur le
+    /// moniteur portant la fenêtre CIBLE » — celui où la dictée va injecter, qui n'est
+    /// pas forcément l'écran principal, donc pas forcément
+    /// <c>SystemParameters.WorkArea</c>. Rend <c>null</c> si Windows refuse de répondre :
+    /// l'appelant retombe alors sur l'écran principal plutôt que de renoncer à l'aperçu.
+    /// </summary>
+    internal static RECT? WorkAreaOfWindow(IntPtr hwnd)
+    {
+        var moniteur = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (moniteur == IntPtr.Zero) return null;
+
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        return GetMonitorInfo(moniteur, ref info) ? info.rcWork : null;
+    }
 }

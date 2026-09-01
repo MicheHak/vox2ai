@@ -2764,6 +2764,14 @@ avertissement posé ailleurs ne serait tout simplement jamais vu. C'est aussi po
 l'aperçu est une **fenêtre à lui**, et non une décoration du badge — lequel est, en plus,
 désactivable.
 
+La décision elle-même est une **fonction pure**, et en deux temps : `ImageAttachmentRule.Plan`
+tranche ce que l'aperçu montre **avant** la dictée — rien du tout, vignette jointe, vignette
+grisée, ou avertissement seul — et `ImageAttachmentRule.Attachment` tranche ce qui **part**,
+une fois l'état de l'aperçu lu. `App` ne fait qu'appeler l'une puis l'autre, et
+`AttachmentPreviewWindow.ModeOf` traduit le verdict en état à peindre : ce qui décide d'un
+envoi de PIXELS se réfute sans réseau, sans presse-papiers et sans machine graphique
+(Annexe D 92-93).
+
 **Repli sur 400 : une seule reprise, sans image, sans lire le corps de la réponse.** Un `400`
 alors qu'une image était jointe est l'unique cas où l'appel est rejoué, **une fois**, sans
 elle. `MapStatus` s'interdit le corps de la réponse par la décision du §13 — il peut porter
