@@ -110,6 +110,59 @@ public partial class AttachmentPreviewWindow : Window
         RemoveButton.Visibility = attached ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // ─── Placement (§7.13.9) ─────────────────────────────────────────────────
+
+    /// <summary>Écart entre l'aperçu et le badge : assez pour que les deux surfaces de
+    /// verre ne se touchent pas, assez peu pour qu'on les lise comme un seul bloc.</summary>
+    internal const double BadgeGap = 12;
+
+    /// <summary>Marge basse quand il n'y a pas de badge à suivre.</summary>
+    internal const double ScreenMargin = 24;
+
+    /// <summary>
+    /// Où poser l'aperçu. Fonction PURE : aucun appel système ici — l'appelant a déjà
+    /// interrogé Windows (moniteur de la fenêtre cible, position du badge) et remet ses
+    /// mesures dans SON unité, la fonction n'en convertit aucune.
+    ///
+    /// Deux cas, et un invariant (§7.13.9) :
+    /// • badge activé ⇒ AU-DESSUS de lui, centré sur lui : c'est le seul repère que l'œil
+    ///   suit déjà pendant une dictée. S'y <b>aligner</b> n'est pas s'y <b>accrocher</b> —
+    ///   l'accrochage, lui, a été écarté (plan 28, §4) : le badge est désactivable et muet
+    ///   pendant toute la dictée (§7.13.5) ;
+    /// • badge désactivé ⇒ en bas, centré sur le moniteur PORTANT LA FENÊTRE CIBLE — la
+    ///   place par défaut du badge (§7.4), et l'écran où la dictée va injecter, qui n'est
+    ///   pas forcément l'écran principal.
+    /// Invariant : le résultat tient TOUJOURS dans la zone de travail. Un aperçu hors champ
+    /// ne serait ni vu ni cliquable — or c'est lui, et lui seul, qui porte la croix et les
+    /// dégradations annoncées avant l'envoi (décision gelée 11).
+    /// </summary>
+    /// <param name="preview">Taille de la fenêtre d'aperçu.</param>
+    /// <param name="workArea">Zone de travail du moniteur portant la fenêtre cible (barre
+    /// des tâches déduite).</param>
+    /// <param name="badge">Rectangle du badge s'il est activé et visible, sinon <c>null</c>.</param>
+    /// <returns>Le coin haut-gauche à donner à la fenêtre.</returns>
+    internal static Point Place(Size preview, Rect workArea, Rect? badge)
+    {
+        double x, y;
+        if (badge is Rect b)
+        {
+            x = b.Left + (b.Width - preview.Width) / 2;
+            y = b.Top - BadgeGap - preview.Height;
+        }
+        else
+        {
+            x = workArea.Left + (workArea.Width - preview.Width) / 2;
+            y = workArea.Bottom - ScreenMargin - preview.Height;
+        }
+
+        // Les bornes hautes sont plafonnées par les basses AVANT le bornage : sur un aperçu
+        // plus grand que la zone de travail, `Right - Width` passe sous `Left` et Math.Clamp
+        // lève. Le coin haut-gauche gagne alors — le haut d'une image vaut mieux que rien.
+        double maxX = Math.Max(workArea.Left, workArea.Right - preview.Width);
+        double maxY = Math.Max(workArea.Top, workArea.Bottom - preview.Height);
+        return new Point(Math.Clamp(x, workArea.Left, maxX), Math.Clamp(y, workArea.Top, maxY));
+    }
+
     /// <summary>« Joindre » : le clic que réclame l'état grisé (décision gelée 8).</summary>
     private void OnAttachClick(object sender, RoutedEventArgs e) => ApplyAttachment(true);
 

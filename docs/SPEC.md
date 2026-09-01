@@ -2880,6 +2880,19 @@ fenêtre non activable (`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `Focusable=False`
 badge et les bulles (§7.9.3), en surface **claire** (§7.10.11) et en `SquircleBorder` —
 jamais un `CornerRadius` (§7.10).
 
+**Où l'aperçu se pose** — décidé par une **fonction pure**,
+`AttachmentPreviewWindow.Place(preview, workArea, badge)`, à qui l'appelant remet ce que
+Windows lui a déjà dit ; elle n'interroge rien elle-même. Badge **activé** ⇒ l'aperçu se pose
+**au-dessus de lui, centré sur lui** : c'est le seul repère que l'œil suit déjà pendant une
+dictée, et chercher la vignette ailleurs coûterait le regard qu'on venait d'économiser. Badge
+**désactivé** ⇒ **en bas, centré sur le moniteur portant la fenêtre cible** — la place par
+défaut du badge (§7.4), et le moniteur où la dictée va **injecter**, qui n'est pas forcément
+l'écran principal. Dans les deux cas, le rectangle rendu est **toujours contenu dans la zone
+de travail** : un badge collé à un bord, ou une vignette plus grande que l'écran, ne doivent
+jamais pousser l'aperçu hors champ, où il ne serait ni vu ni cliquable. S'**aligner** sur le
+badge n'est pas s'y **accrocher** : c'est l'accrochage qui a été écarté (plan 28, §4), parce
+que le badge est désactivable et muet pendant toute la dictée.
+
 ---
 
 ### 7.14 Actions dictées (lot 19)
