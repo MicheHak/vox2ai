@@ -1,9 +1,8 @@
-// App.xaml.cs — démarrage : instance unique (§2.5), journal, paramètres,
+﻿﻿// App.xaml.cs — démarrage : instance unique (§2.5), journal, paramètres,
 // machine à états, périphériques, icône de zone de notification (§11).
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;              // §7.13.9 : DPI du moniteur portant l'aperçu
 using System.Windows.Media.Imaging;      // §7.13.9 : la vignette, décodée EN MÉMOIRE
 using H.NotifyIcon;
 using VoxLocal.Core;
@@ -76,10 +75,6 @@ public partial class App : Application
     private FavoritesWindow? _favoritesWindow;
     private SettingsWindow? _settingsWindow;
 
-    /// <summary>§7.13.9 : l'aperçu de la pièce jointe image, ouvert pendant la dictée d'une
-    /// question et fermé dans le même geste que la lecture de son état (décision gelée 10).
-    /// Au plus un à la fois — une question porte une image.</summary>
-    private AttachmentPreviewWindow? _attachmentPreview;
     private MenuItem? _dictateMenuItem;
 
     // §12.5 : flux de mise à jour. Finalisé au packaging (GitHub Releases du dépôt) ;
@@ -831,8 +826,17 @@ public partial class App : Application
             // du prestataire, qu'on demande sans jamais demander son nom (§7.18.1). L'une
             // manque ⇒ le presse-papiers n'est même pas ouvert, et le parcours retouche ne
             // paie rien du tout (plan 28, §4, ligne « lire l'image avant le Ctrl+C »).
+            // §7.13.9, révision du 01/09/2026 (Annexe D 166) : PAS DE PASTILLE, PAS DE PIÈCE
+            // JOINTE. L'aperçu vit désormais sur le badge ; badge désactivé, il n'existe ni
+            // moyen de voir ce qui part, ni croix pour le retirer — des pixels quitteraient
+            // la machine sans que rien ne l'annonce. On s'abstient AVANT la lecture : le
+            // presse-papiers n'est alors même pas ouvert.
+            bool surface = settings.Badge.Enabled;
+            if (settings.Ai.AttachImages && !surface)
+                _log!.Info("§7.13.9 : badge désactivé — aucune image ne sera jointe (pas de surface).");
+
             var imageContext = new ImageAttachmentContext(
-                settings.Ai.AttachImages,
+                settings.Ai.AttachImages && surface,
                 settings.Ai.ImagesConsentGiven,
                 settings.SelectionRewrite.AskWhenNoSelection,
                 _aiRewrite.CurrentProvider.Capabilities.SupportsImages);
@@ -940,7 +944,7 @@ public partial class App : Application
             if (question)
             {
                 imageJointe = ImageAttachmentRule.Attachment(
-                    capture.Image, _attachmentPreview?.IsAttached ?? false);
+                    capture.Image, _badge?.IsAttachmentAttached ?? false);
                 CloseAttachmentPreview();
                 if (imageJointe is not null)
                     // §13 : des dimensions et un poids, jamais un pixel.
@@ -1032,62 +1036,13 @@ public partial class App : Application
                            ? $", {image.Width} × {image.Height} px, {(image.Jpeg?.Length ?? 0) / 1024} Ko."
                            : "."));
 
-        if (AttachmentPreviewWindow.ModeOf(plan.Kind) is not AttachmentPreviewMode mode) return;
+        if (AttachmentPreview.ModeOf(plan.Kind) is not AttachmentPreviewMode mode) return;
 
-        var apercu = new AttachmentPreviewWindow();
-        apercu.Closed += (_, _) =>
-        {
-            // La croix ferme la fenêtre elle-même (§7.13.9) : sans cette remise à zéro, la
-            // fin de dictée interrogerait une fenêtre morte.
-            if (ReferenceEquals(_attachmentPreview, apercu)) _attachmentPreview = null;
-        };
-        apercu.Render(DecodeThumbnail(image?.Jpeg), mode, plan.Warning);
-        _attachmentPreview = apercu;
-
-        // Affichée à opacité nulle puis mesurée, comme les bulles : `SizeToContent` ne donne
-        // ses dimensions qu'une fois la fenêtre à l'écran, et l'aperçu doit être placé AVANT
-        // d'être vu — sinon il clignote au milieu de l'écran principal avant de sauter à sa
-        // place, sur un autre moniteur au pire.
-        apercu.Opacity = 0;
-        apercu.Show();
-        apercu.UpdateLayout();
-
-        var coin = AttachmentPreviewWindow.Place(
-            new Size(apercu.ActualWidth, apercu.ActualHeight), WorkAreaOf(apercu, target), BadgeRect(settings));
-        apercu.Left = coin.X;
-        apercu.Top = coin.Y;
-        apercu.Opacity = 1;
+        // La pastille porte l'aperçu (révision du 01/09/2026) : elle est DÉJÀ à l'écran et
+        // c'est le seul endroit que l'œil suit pendant qu'on dicte. Rien à créer, rien à
+        // placer — d'où la disparition de `AttachmentPreviewWindow` et de son placement.
+        _badge!.ShowAttachment(DecodeThumbnail(image?.Jpeg), mode, plan.Warning);
     }
-
-    /// <summary>
-    /// Zone de travail du moniteur portant la fenêtre CIBLE, en unités WPF (§7.13.9) :
-    /// c'est là que la dictée va injecter, et ce n'est pas forcément l'écran principal —
-    /// donc pas forcément <c>SystemParameters.WorkArea</c>. Windows répond en pixels
-    /// physiques ; la conversion se fait avec le DPI de l'aperçu lui-même, puisque c'est lui
-    /// qu'on place. Repli sur l'écran principal si Windows se tait : un aperçu mal centré
-    /// vaut mieux que pas d'aperçu du tout.
-    /// </summary>
-    private static Rect WorkAreaOf(Window apercu, IntPtr target)
-    {
-        if (MonitorInfo.WorkAreaOfWindow(target) is not MonitorInfo.RECT zone)
-            return SystemParameters.WorkArea;
-
-        var dpi = VisualTreeHelper.GetDpi(apercu);
-        return new Rect(
-            zone.Left / dpi.DpiScaleX, zone.Top / dpi.DpiScaleY,
-            (zone.Right - zone.Left) / dpi.DpiScaleX, (zone.Bottom - zone.Top) / dpi.DpiScaleY);
-    }
-
-    /// <summary>Rectangle du badge s'il est activé ET déjà mesuré, sinon <c>null</c> —
-    /// l'aperçu se pose alors en bas du moniteur cible (§7.13.9, §7.4). S'ALIGNER sur le
-    /// badge n'est pas s'y ACCROCHER : l'accrochage a été écarté (plan 28, §4), le badge
-    /// étant désactivable et muet pendant toute la dictée (§7.13.5).</summary>
-    private Rect? BadgeRect(Settings settings)
-        => settings.Badge.Enabled
-           && _badge is { ActualWidth: > 0, ActualHeight: > 0 } badge
-           && !double.IsNaN(badge.Left) && !double.IsNaN(badge.Top)
-            ? new Rect(badge.Left, badge.Top, badge.ActualWidth, badge.ActualHeight)
-            : null;
 
     /// <summary>Décode le JPEG pour la vignette, EN MÉMOIRE et jamais depuis un chemin :
     /// l'image n'est écrite nulle part (§13). Un décodage raté n'est pas une panne — l'aperçu
@@ -1112,12 +1067,7 @@ public partial class App : Application
     /// <summary>Ferme l'aperçu s'il est encore ouvert. Idempotent : la croix a pu le fermer
     /// bien avant, et le chemin nominal le ferme dans le même geste que la lecture de son
     /// état (décision gelée 10).</summary>
-    private void CloseAttachmentPreview()
-    {
-        var apercu = _attachmentPreview;
-        _attachmentPreview = null;
-        apercu?.Close();
-    }
+    private void CloseAttachmentPreview() => _badge?.ClearAttachment();
 
     /// <summary>
     /// §7.13.4 : remise du texte retouché, en cascade — injection, sinon bulle, sinon

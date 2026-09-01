@@ -9,7 +9,7 @@
 // Deux fonctions et une traduction :
 //   • `ImageAttachmentRule.Plan`        — ce que l'utilisateur voit AVANT de dicter ;
 //   • `ImageAttachmentRule.Attachment`  — ce qui part, une fois l'état de l'aperçu lu ;
-//   • `AttachmentPreviewWindow.ModeOf`  — le pont entre le verdict (Core) et la fenêtre (UI).
+//   • `AttachmentPreview.ModeOf`  — le pont entre le verdict (Core) et la fenêtre (UI).
 using VoxLocal.Core;
 using VoxLocal.UI;
 using Xunit;
@@ -198,25 +198,25 @@ public class ImageAttachmentDecisionTests
         Assert.Null(ImageAttachmentRule.Attachment(null, attached: true));
     }
 
-    // ─── ModeOf : le pont entre le verdict et la fenêtre ─────────────────────
+    // ─── ModeOf : le pont entre le verdict et la pastille ────────────────────
 
-    /// <summary>`Aucun` n'a pas d'état à peindre : il n'ouvre PAS l'aperçu. Une traduction
-    /// qui rendrait un mode ici ferait apparaître une fenêtre vide à chaque question sans
-    /// image — le cas le plus fréquent.</summary>
+    /// <summary>`Aucun` n'a pas d'état à peindre : il ne montre RIEN. Une traduction qui
+    /// rendrait un mode ici déplierait un emplacement vide sur la pastille à chaque question
+    /// sans image — le cas le plus fréquent.</summary>
     [Fact]
-    public void ModeOf_Aucun_Nouvre_Aucune_Fenetre()
+    public void ModeOf_Aucun_Ne_Montre_Rien()
     {
-        Assert.Null(AttachmentPreviewWindow.ModeOf(AttachmentPlanKind.Aucun));
+        Assert.Null(AttachmentPreview.ModeOf(AttachmentPlanKind.Aucun));
     }
 
     [Fact]
     public void ModeOf_Traduit_Chaque_Etat()
     {
         Assert.Equal(AttachmentPreviewMode.Jointe,
-            AttachmentPreviewWindow.ModeOf(AttachmentPlanKind.Jointe));
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Jointe));
         Assert.Equal(AttachmentPreviewMode.Grisee,
-            AttachmentPreviewWindow.ModeOf(AttachmentPlanKind.Grisee));
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Grisee));
         Assert.Equal(AttachmentPreviewMode.Avertissement,
-            AttachmentPreviewWindow.ModeOf(AttachmentPlanKind.Avertissement));
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Avertissement));
     }
 }

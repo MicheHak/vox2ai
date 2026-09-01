@@ -307,6 +307,45 @@
         </Setter>
     </Style>
 
+    <!-- Croix « jeton » : la même action que Glass.Button.Material.Close, mais posée
+         SUR une surface compacte (la pastille du badge, §7.13.9) où un disque de 28 px
+         plein pèserait plus lourd que la vignette qu'il accompagne — vécu à la recette
+         du 01/09/2026. La cible garde ses 32 × 32 (règle 9.2 du design system) : c'est
+         le DISQUE peint qui rétrécit à 22, et il n'apparaît qu'au survol. Au repos, il
+         ne reste que le glyphe. -->
+    <Style x:Key="Glass.Button.Material.ChipClose" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Tertiary}" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <!-- Le fond transparent porte la CIBLE : sans lui, seuls les pixels du
+                         glyphe recevraient le clic, et une croix de 8 px serait injouable. -->
+                    <Grid Background="Transparent">
+                        <glass:SquircleBorder x:Name="Surface"
+                                              Width="22" Height="22"
+                                              CornerRadius="999"
+                                              Background="Transparent"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Glass.OnMaterial.Fill.Hover}" />
+                            <Setter Property="Foreground" Value="{DynamicResource Glass.OnMaterial.Primary}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ═══ Case à cocher ═════════════════════════════════════════════════════ -->
     <Style TargetType="CheckBox">
         <Setter Property="FontFamily" Value="{StaticResource Glass.Font}" />

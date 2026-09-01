@@ -361,8 +361,7 @@ VoxLocal/
 │   ├── SettingsWindow.xaml
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
 │   ├── SettingsWindow.Actions.cs    // partial : actions dictées (§7.14, §9.9)
-│   ├── AttachmentPreviewWindow.xaml     // aperçu de la pièce jointe image (§7.13.9)
-│   ├── AttachmentPreviewWindow.xaml.cs  // vignette, croix, « Joindre », placement (§7.13.9)
+│   ├── AttachmentPreview.cs            // états de la pièce jointe image (§7.13.9)
 │   ├── Glass/                   // langage visuel Liquid Glass (§7.10)
 │   │   ├── Theme.xaml           // styles des contrôles (fills, pas de matériau)
 │   │   ├── GlassTheme.cs        // jetons de couleur, clair/sombre
@@ -2757,18 +2756,32 @@ L'affordance disparaît exactement quand elle cesse d'agir : aucune course à ar
 latence ajoutée à chaque question — c'est pourquoi le délai de grâce d'1,5 s envisagé a été
 écarté.
 
-**Toute dégradation connue AVANT l'appel s'affiche AVANT l'envoi, sur la fenêtre d'aperçu —
-jamais en bandeau de réponse.** Une question qui échoue n'ouvre aucune bulle, et le badge est
-**muet pendant toute la dictée** (`ShowActivity` sort si `IsDictationLive`, §7.13.5) : un
-avertissement posé ailleurs ne serait tout simplement jamais vu. C'est aussi pourquoi
-l'aperçu est une **fenêtre à lui**, et non une décoration du badge — lequel est, en plus,
-désactivable.
+**Toute dégradation connue AVANT l'appel s'affiche AVANT l'envoi, sur la pastille du badge —
+jamais en bandeau de réponse.** Une question qui échoue n'ouvre aucune bulle : un
+avertissement qui l'attendrait ne serait tout simplement jamais vu.
+
+> **Révision du 01/09/2026 (première recette réelle) — l'aperçu vit SUR LA PASTILLE.** La
+> première rédaction en faisait une **fenêtre à lui**, au motif que le badge est désactivable
+> et **muet pendant toute la dictée** (`ShowActivity` sort si `IsDictationLive`, §7.13.5). Le
+> raisonnement était juste, la conclusion fausse. À la première question réelle avec image, la
+> fenêtre a été **créée, placée et journalisée — et l'utilisateur n'a rien vu** : pendant qu'on
+> dicte, l'œil ne quitte pas la pastille, et ce qui se pose ailleurs pendant ces quelques
+> secondes n'existe pas. La cause exacte de l'invisibilité n'a **pas** été établie : on n'a pas
+> cherché à réparer une surface dont la recette venait de prouver qu'elle était la mauvaise. Ce
+> qui est muet, c'est le **canal** `ShowActivity`, pas le badge : la pièce jointe y occupe donc
+> son propre emplacement, à côté du texte partiel, et n'emprunte pas ce canal.
+>
+> **Conséquence assumée : pas de pastille, pas de pièce jointe.** `badge.enabled` faux ⇒
+> l'image n'est jamais jointe, et le journal le dit. Sans surface il n'existe ni moyen de voir
+> ce qui part, ni croix pour le retirer : des pixels quitteraient la machine sans que rien ne
+> l'annonce, exactement ce que cette section refuse (décision gelée 11). Le réglage reste
+> visible et activable — c'est l'ENVOI qui s'abstient, pas la case.
 
 La décision elle-même est une **fonction pure**, et en deux temps : `ImageAttachmentRule.Plan`
 tranche ce que l'aperçu montre **avant** la dictée — rien du tout, vignette jointe, vignette
 grisée, ou avertissement seul — et `ImageAttachmentRule.Attachment` tranche ce qui **part**,
 une fois l'état de l'aperçu lu. `App` ne fait qu'appeler l'une puis l'autre, et
-`AttachmentPreviewWindow.ModeOf` traduit le verdict en état à peindre : ce qui décide d'un
+`AttachmentPreview.ModeOf` traduit le verdict en état à peindre : ce qui décide d'un
 envoi de PIXELS se réfute sans réseau, sans presse-papiers et sans machine graphique
 (Annexe D 92-93).
 
@@ -2883,23 +2896,22 @@ se demande pour le geste qui **envoie**.
 | `ai.imagesConsentGiven` | **faux** | le consentement distinct, nommant le prestataire |
 | `ai.compat.imagesAttested` | **faux** | attestation utilisateur hors préréglage OpenAI ; **révoquée** à toute écriture d'`ai.compat.preset` ou d'`ai.compat.model` |
 
-Les trois s'écrivent par `SettingsWindow.Save()` et par lui seul (§9.7). L'aperçu est une
-fenêtre non activable (`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, `Focusable=False`), comme le
-badge et les bulles (§7.9.3), en surface **claire** (§7.10.11) et en `SquircleBorder` —
-jamais un `CornerRadius` (§7.10).
+Les trois s'écrivent par `SettingsWindow.Save()` et par lui seul (§9.7).
 
-**Où l'aperçu se pose** — décidé par une **fonction pure**,
-`AttachmentPreviewWindow.Place(preview, workArea, badge)`, à qui l'appelant remet ce que
-Windows lui a déjà dit ; elle n'interroge rien elle-même. Badge **activé** ⇒ l'aperçu se pose
-**au-dessus de lui, centré sur lui** : c'est le seul repère que l'œil suit déjà pendant une
-dictée, et chercher la vignette ailleurs coûterait le regard qu'on venait d'économiser. Badge
-**désactivé** ⇒ **en bas, centré sur le moniteur portant la fenêtre cible** — la place par
-défaut du badge (§7.4), et le moniteur où la dictée va **injecter**, qui n'est pas forcément
-l'écran principal. Dans les deux cas, le rectangle rendu est **toujours contenu dans la zone
-de travail** : un badge collé à un bord, ou une vignette plus grande que l'écran, ne doivent
-jamais pousser l'aperçu hors champ, où il ne serait ni vu ni cliquable. S'**aligner** sur le
-badge n'est pas s'y **accrocher** : c'est l'accrochage qui a été écarté (plan 28, §4), parce
-que le badge est désactivable et muet pendant toute la dictée.
+**Où l'aperçu se pose : DANS la pastille** (révision du 01/09/2026). Le badge porte, entre le
+vu-mètre et le texte partiel, un emplacement de pièce jointe **replié par défaut** : une
+vignette à la hauteur de la pastille, une croix quand l'image est jointe, un bouton
+« Joindre » quand elle est grisée, un libellé seul quand il n'y a qu'un avertissement à dire.
+Il apparaît à l'ouverture de la question et disparaît quand la dictée se termine —
+l'affordance ne survit jamais au moment où elle agit (voir « pas de fenêtre de grâce »).
+
+La vignette y est **petite par nécessité** : elle dit qu'une image part, et laquelle en gros —
+pas de quoi relire un texte à l'écran. C'est le compromis arrêté avec l'utilisateur le
+01/09/2026, contre une pastille qui s'agrandirait ou une seconde fenêtre : **une seule surface
+à regarder**. La croix **consomme son clic** (`Handled`) pour ne pas déclencher le déplacement
+du badge (`OnDragStart`), et aucun de ces contrôles n'est focalisable — la pastille reste
+`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (§7.9.3), en `SquircleBorder` et jamais un
+`CornerRadius` (§7.10).
 
 ---
 
@@ -5861,6 +5873,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 163 | **Cinq sections décrivaient encore « l'API Claude » là où il n'y a plus qu'« un prestataire » (plan 27, tâche [S2]).** Suite de la ligne 162 : le §7.18 pose le contrat, mais les sections qui l'emploient continuaient de nommer un fournisseur unique — et une spec qui se contredit d'un § à l'autre laisse le code choisir. **§7.12 et §7.13** — le transport est celui de `ai.provider` (défaut `anthropic`) ; les quatre règles de confidentialité, la discipline de prompt (Annexe D 108), la sentinelle de capture et les gardes de lecture sont **inchangées** ; le consentement nomme le prestataire par son **nom d'affichage**, et **aucun re-consentement** n'est demandé — ni au parc existant (§2.1.9 du plan : prestataire implicite `anthropic`, mêmes destinataires qu'avant), ni au changement de prestataire dans les Paramètres, où le nom est sous les yeux. La sortie structurée n'étant garantie que chez `anthropic`, `kind` = « retouche » par défaut redevient un vrai filet. **§7.15** — le « modèle rapide » de la correction automatique est rendu par une fonction pure : `ai.autoCorrectModel` chez `anthropic`, `ai.compat.fastModel` sinon, **repli sur** `ai.compat.model` ; `ShouldAutoCorrect` teste la **disponibilité du prestataire** au lieu de la seule présence d'une clé (condition identique chez `anthropic`) ; fail-open silencieux, prompt dédié D2 et délai 5..30 s inchangés. **§7.16** — l'échelle de puissance et la molette restent **propres à `anthropic`** (§2.1.5, gelé) : cinq crans de modèles Claude et un vocabulaire d'effort qui n'existe nulle part ailleurs. Hors Anthropic, le hook ne consomme pas l'événement (il repart intact vers l'application dessous) et le pas-à-pas est **masqué plutôt que grisé** ; le cran restant déduit et jamais persisté, revenir à Claude le retrouve intact. **§9.8** — l'onglet nomme d'abord le destinataire : sélecteur en tête, panneau conditionnel (préréglage → base URL en lecture seule sauf « Personnalisé », modèle, modèle rapide facultatif), clé et « Tester la clé » portant sur le prestataire **sélectionné**, puissance masquée hors Anthropic. Tour de documentation : aucune ligne de code, suite verte inchangée. |
 | 164 | **Le prestataire compatible obligeait l'utilisateur à TAPER un nom de modèle, et son journal écrivait ce champ libre en clair (recette du 28/08/2026, 13 h 39-13 h 53).** La campagne du plan 27 avait gelé « aucun identifiant de modèle tiers en dur » (§7.18.6) et « molette réservée à Anthropic » (§7.18.3) parce que l'agent de la boucle n'avait pas le réseau et ne pouvait vérifier aucun nom — une décision d'**outillage** prise pour une contrainte de **produit**. Résultat mesuré à la première recette : l'utilisateur, pour qui « le modèle se choisit à la molette », a collé sa clé OpenAI dans le champ « Modèle » ; le prestataire restait indisponible (aucune clé au magasin), Ctrl+& ne produisait qu'une notification muette, puis — clé enregistrée mais modèle toujours égal à la clé — trois 404 d'affilée, et la ligne « Question IA démarrée (… modèle sk-proj-…) » a **écrit la clé dans le journal du jour**, en plus de `settings.json` : deux violations du §10.4/§13, et une clé à régénérer. Trois correctifs, tous en fonctions pures testées : (1) le préréglage pré-remplit les modèles, **vérifiés sur la documentation du fournisseur le 28/08/2026** (OpenAI famille GPT-5.6 avec tarifs, Groq, Mistral), et le préréglage OpenAI reçoit **sa propre échelle de cinq crans** (§7.16.2) sur la paire `ai.compat.model` + `ai.compat.effort` — sur OpenAI, l'utilisateur ne fait que coller sa clé ; le budget passe en `max_completion_tokens` et `reasoning_effort` part avec le cran (les modèles à raisonnement d'OpenAI refusent `max_tokens`, §7.18.4) ; (2) le champ « Modèle » passe dans un panneau « Avancé » replié, et une saisie à **forme de clé** (préfixe `sk-`, `gsk_` ou `AIza`, ou 32 caractères et plus sans séparateur) est refusée par l'onglet, vidée par `Sanitize` et remplacée par le défaut du préréglage ; (3) le modèle journalisé est **masqué** dès qu'il a cette forme (`MaskModelForLog`). Enseignement, double : une règle posée pour protéger la boucle autonome ne doit pas survivre telle quelle au retour en session interactive — le réseau revenu, « non vérifiable » redevient « vérifié à telle date » ; et tout champ **libre** qui atteint le journal est une fuite en attente, quel que soit son nom — le §13 ne se vérifie pas sur ce qu'un champ est censé contenir, mais sur ce qu'un utilisateur pressé peut y coller | §7.16.2, §7.18.4, §7.18.5, §7.18.6, §9.8 |
 | 165 | **La question dictée pouvait tout demander sauf ce qu'on avait sous les yeux — et son prompt le disait au modèle (plan 28, 31/08/2026).** Le §7.13.7 fait du geste sans sélection une **question**, dont le prompt affirmait au modèle qu'il ne disposait pas d'« informations qu'il n'a pas — l'écran de l'utilisateur ». Or c'est précisément ce qui manquait : la question qu'on pose le plus souvent porte sur une capture, une figure, un graphique — déjà dans le presse-papiers (`Impr. écran`, `Win+Maj+S`, une image copiée depuis un navigateur), à un `Ctrl+&` de distance. La décrire de vive voix pour qu'un modèle la devine était un détour absurde. Nouvelle section **§7.13.9** : l'image du presse-papiers est jointe **à la seule question**, avec aperçu retirable, fraîcheur mesurée (écouteur `AddClipboardFormatListener` qui ne mémorise que le couple `(séquence, TickCount64)` — jamais le contenu, jamais un format, jamais une taille ; moins de 60 s ⇒ joint d'office, âge inconnu ⇒ clic requis) et dégradation explicite quand le prestataire ou l'API n'accepte pas l'image. Trois amendements l'accompagnent : la capacité **`SupportsImages`** au §7.18.1 — vraie sur `anthropic`, vraie sur le **seul** préréglage OpenAI (vérifié sur la documentation du fournisseur le 31/08/2026, §7.18.6), ailleurs portée par une **attestation** utilisateur révoquée à toute écriture de `ai.compat.preset`/`ai.compat.model` ; la frontière de confidentialité au **§13** — ce qui sort (une image JPEG, une seule, dans le corps de la requête, sous trois conditions cumulatives) et ce qui n'est **jamais** écrit (ni disque, ni historique, ni journal ; le journal ne porte que dimensions, poids et âge) ; et le couple `UI/AttachmentPreviewWindow.xaml(.cs)` au **§4.1**. Le `CLAUDE.md` de la racine est corrigé de la même main : sa ligne « toujours du texte déjà transcrit, jamais l'audio » devenait fausse — c'était la seule phrase du dépôt qui résumait la frontière réseau, et la laisser périmée aurait fait mentir la relecture qui s'y fie. Ce qui **ne bouge pas**, écrit noir sur blanc pour que personne ne le « simplifie » : `SelectionCaptureResult.ShouldAskInstead` et le parcours retouche à l'octet près, le refus du statut `NonTextual` (il couvre aussi les fichiers de l'Explorateur : le faire basculer serait une révision normative du §7.13.7 pour un gain marginal), la dictée `Ctrl+²` et la correction automatique du §7.15 — aucun des trois ne voit jamais d'image. Enseignement : un prompt qui **décrit au modèle les limites du produit** est du code au même titre que le transport — quand la limite tombe, la phrase devient un mensonge actif, et c'est le prompt qu'il faut versionner (d'où deux prompts de question distincts, jamais une chaîne concaténée sous condition) ; et une promesse de confidentialité ne vaut que si elle s'arrête où le produit s'arrête : l'image est déjà dans l'historique `Win+V` de Windows, VoxLocal ne l'y a pas mise et ne peut pas l'en retirer — le dire est plus solide que de promettre trop | §7.13.9, §7.18.1, §13, §4.1 |
+| 166 | **L'aperçu de la pièce jointe était une fenêtre à part — créée, placée, journalisée, et JAMAIS VUE (première recette réelle, 01/09/2026).** Le §7.13.9 le justifiait pourtant bien : le badge est désactivable, et son canal `ShowActivity` est muet pendant toute la dictée (§7.13.5) — donc l'aperçu méritait sa propre fenêtre. Le raisonnement tenait, la conclusion était fausse. À la première question réelle avec image, le journal montre l'enchaînement complet — image lue (824 × 647, 88 Ko), aperçu créé, réponse de 394 caractères contre 73 sans image, donc un modèle qui a bel et bien vu l'écran — et l'utilisateur : « tu vois bien qu'il n'y a rien », capture à l'appui. **Pendant qu'on dicte, l'œil ne quitte pas la pastille** ; ce qui se pose ailleurs pendant ces six secondes n'existe pas. La cause exacte de l'invisibilité n'a pas été cherchée : réparer une surface que la recette venait de désigner comme la mauvaise aurait été du travail perdu. La pièce jointe vit désormais DANS la pastille, à côté du texte partiel — ce qui était muet, c'était le canal `ShowActivity`, pas le badge, distinction que la première rédaction avait manquée. Contrepartie assumée et arbitrée avec l'utilisateur : la vignette y est trop petite pour vérifier le détail de l'image, et **badge désactivé ⇒ image jamais jointe** — sans surface, ni regard ni croix, donc pas d'envoi. Enseignement : un raisonnement juste sur une contrainte technique (« ce canal est muet ») peut désigner la mauvaise surface si l'on n'a pas mesuré **où le regard se trouve** ; et une recette réelle de trente secondes réfute ce que deux modèles en débat contradictoire avaient validé — le duel avait examiné le badge et l'avait écarté sur la bonne preuve de code, sans jamais poser la question de l'attention | §7.13.9 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

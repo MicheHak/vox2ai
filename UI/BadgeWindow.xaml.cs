@@ -1,4 +1,4 @@
-﻿// UI/BadgeWindow.xaml.cs — badge flottant (§7).
+﻿﻿﻿// UI/BadgeWindow.xaml.cs — badge flottant (§7).
 // Impératif absolu : ne jamais voler le focus (§7.2) — WS_EX_NOACTIVATE +
 // WS_EX_TOOLWINDOW, Focusable=False partout, ShowActivated=False, et jamais
 // d'appel à Activate()/Focus().
@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Models;
@@ -881,5 +882,102 @@ public partial class BadgeWindow : Window
         _session.AccumulatedTextChanged -= OnAccumulatedText;
         _session.SessionEnded -= OnSessionEnded;
         base.OnClosed(e);
+    }
+
+    // ─── Pièce jointe image (§7.13.9, révision du 01/09/2026) ────────────────
+
+    /// <summary>Sérialise la décision « joindre ou non » : elle est écrite depuis le fil
+    /// d'interface (le clic sur la croix ou sur « Joindre ») et lue UNE FOIS en fin de
+    /// dictée, sous ce même verrou (décision gelée 10 — pas de fenêtre de grâce, donc
+    /// aucune course à arbitrer).</summary>
+    private readonly object _attachmentGate = new();
+
+    private bool _attachmentAttached;
+
+    /// <summary>L'emplacement montre-t-il des PIXELS ? Faux en
+    /// <see cref="AttachmentPreviewMode.Avertissement"/>, où il n'y a rien à joindre ni à
+    /// retirer — donc aucune des deux affordances n'a de sens (défaut vu à la passe de
+    /// finition du 01/09/2026 : « Joindre » s'affichait sur un avertissement).</summary>
+    private bool _attachmentShowsPixels;
+
+    /// <summary>La pièce jointe partira-t-elle avec la question ? Vrai d'office sur une
+    /// image fraîche, faux tant que l'état grisé n'a pas reçu son clic, faux dès que la
+    /// croix a été cliquée — et faux quand l'emplacement est replié.</summary>
+    internal bool IsAttachmentAttached
+    {
+        get { lock (_attachmentGate) return _attachmentAttached; }
+        private set { lock (_attachmentGate) _attachmentAttached = value; }
+    }
+
+    /// <summary>
+    /// §7.13.9 — montre la pièce jointe sur la pastille, dans l'un des trois états. La
+    /// vignette n'est lue que dans les deux premiers ; en
+    /// <see cref="AttachmentPreviewMode.Avertissement"/> aucun pixel n'est affiché, même
+    /// si l'appelant en fournit (étape 7).
+    /// </summary>
+    /// <param name="thumbnail">La vignette, déjà décodée EN MÉMOIRE — jamais un chemin :
+    /// l'image n'est écrite nulle part (§13).</param>
+    /// <param name="mode">L'état à peindre.</param>
+    /// <param name="warning">L'avertissement français à afficher, ou <c>null</c>.</param>
+    internal void ShowAttachment(BitmapSource? thumbnail, AttachmentPreviewMode mode, string? warning)
+    {
+        bool pixels = mode != AttachmentPreviewMode.Avertissement;
+
+        _attachmentShowsPixels = pixels;
+        ThumbFrame.Visibility = pixels ? Visibility.Visible : Visibility.Collapsed;
+        Thumb.Source = pixels ? thumbnail : null;
+
+        ApplyAttachment(mode == AttachmentPreviewMode.Jointe);
+
+        AttachmentWarning.Text = warning ?? string.Empty;
+        AttachmentWarning.Visibility = string.IsNullOrEmpty(warning)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        AttachmentSlot.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>§7.13.9 — replie l'emplacement et oublie la vignette. Idempotent : appelé
+    /// en fin de dictée, et de nouveau par le `finally` du parcours (Échap, silence
+    /// initial, échec micro). Remet TOUJOURS l'état à « non jointe » : une pastille repliée
+    /// ne peut plus rien montrer, donc plus rien promettre.</summary>
+    internal void ClearAttachment()
+    {
+        AttachmentSlot.Visibility = Visibility.Collapsed;
+        Thumb.Source = null;
+        AttachmentWarning.Text = string.Empty;
+        AttachmentWarning.Visibility = Visibility.Collapsed;
+        _attachmentShowsPixels = false;
+        IsAttachmentAttached = false;
+    }
+
+    /// <summary>Bascule les deux affordances et l'opacité de la vignette. Point unique :
+    /// l'état initial et le clic sur « Joindre » passent tous les deux par ici, sans quoi
+    /// l'un des deux chemins finirait par oublier une des trois retouches.</summary>
+    private void ApplyAttachment(bool attached)
+    {
+        IsAttachmentAttached = attached;
+        ThumbFrame.Opacity = attached ? 1.0 : AttachmentPreview.DimmedOpacity;
+        // Sans pixels, ni « Joindre » ni croix : il n'y a rien à joindre et rien à retirer.
+        AttachButton.Visibility = _attachmentShowsPixels && !attached
+            ? Visibility.Visible : Visibility.Collapsed;
+        RemoveButton.Visibility = _attachmentShowsPixels && attached
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>« Joindre » : le clic que réclame l'état grisé (décision gelée 8).</summary>
+    private void OnAttachClick(object sender, RoutedEventArgs e)
+    {
+        ApplyAttachment(true);
+        e.Handled = true;
+    }
+
+    /// <summary>La croix : l'image est retirée et l'emplacement se replie — l'affordance
+    /// disparaît exactement quand elle cesse d'agir. La dictée, elle, continue : la
+    /// question partira seule.</summary>
+    private void OnRemoveClick(object sender, RoutedEventArgs e)
+    {
+        ClearAttachment();
+        e.Handled = true;
     }
 }

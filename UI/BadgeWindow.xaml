@@ -94,6 +94,68 @@
 
                 <controls:LevelMeter x:Name="Meter" Width="48" Height="8" Margin="0,0,12,0"
                                      VerticalAlignment="Center" Visibility="Collapsed" />
+
+                <!-- §7.13.9, révision du 01/09/2026 (Annexe D 166) : la pièce jointe image
+                     vit ICI, et non dans une fenêtre à part. Celle-ci était créée, placée,
+                     journalisée — et jamais vue : pendant qu'on dicte, l'œil ne quitte pas
+                     la pastille. Ce qui est muet pendant la dictée, c'est le CANAL
+                     `ShowActivity` (§7.13.5), pas le badge : cet emplacement-ci ne l'emprunte
+                     pas. Replié par défaut, donc sans effet sur la largeur d'une dictée
+                     ordinaire — le poste de coût nº 1 du §7.5 reste intact. -->
+                <StackPanel x:Name="AttachmentSlot" Orientation="Horizontal" Margin="0,0,8,0"
+                            VerticalAlignment="Center" Visibility="Collapsed" Focusable="False">
+                    <!-- 30 × 20 : la hauteur tient DANS la ligne de texte (14 px Medium,
+                         boîte ≈ 19 px), donc la vignette ne fait pas grandir la pastille —
+                         le poste de coût nº 1 du §7.5. `UniformToFill` + `Clip` plutôt
+                         qu'`Uniform` : une capture 4/3 dans une boîte 3/2 laissait deux
+                         bandes vides, et l'image paraissait flotter dans son cadre (recette
+                         du 01/09/2026). Le rayon du clip (5) est celui du cadre (6) moins
+                         son trait (1) : les deux arrondis coïncident au pixel. -->
+                    <glass:SquircleBorder x:Name="ThumbFrame"
+                                          CornerRadius="6"
+                                          BorderBrush="{DynamicResource Glass.OnMaterial.Stroke}"
+                                          BorderThickness="1"
+                                          VerticalAlignment="Center">
+                        <Image x:Name="Thumb" Stretch="UniformToFill" Width="30" Height="20">
+                            <Image.Clip>
+                                <RectangleGeometry Rect="0,0,30,20" RadiusX="5" RadiusY="5" />
+                            </Image.Clip>
+                        </Image>
+                    </glass:SquircleBorder>
+
+                    <!-- Le seul texte de l'emplacement : l'avertissement d'une dégradation
+                         connue AVANT l'envoi (décision gelée 11). Une image qui part
+                         normalement ne dit rien — la vignette suffit. -->
+                    <TextBlock x:Name="AttachmentWarning"
+                               Visibility="Collapsed"
+                               VerticalAlignment="Center"
+                               Margin="0,0,4,0"
+                               MaxWidth="240" TextTrimming="CharacterEllipsis"
+                               FontSize="{StaticResource Glass.Size.Micro}"
+                               Foreground="{DynamicResource Glass.OnMaterial.Secondary}" />
+
+                    <!-- L'état grisé : rien ne part sans ce clic (décision gelée 8). -->
+                    <Button x:Name="AttachButton"
+                            Content="Joindre" Padding="8,2" Margin="8,0,0,0"
+                            MinHeight="0" Height="22"
+                            FontSize="{StaticResource Glass.Size.Micro}"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource Glass.Button.Material.Accent}"
+                            Focusable="False"
+                            ToolTip="Joindre cette image à la question"
+                            Click="OnAttachClick" />
+
+                    <!-- La croix RETIRE l'image ; la question part seule. Un `Button` marque
+                         `MouseLeftButtonDown` comme traité : `OnDragStart` du badge ne le
+                         voit donc pas, et cliquer la croix ne déplace pas la pastille. -->
+                    <Button x:Name="RemoveButton"
+                            Content="&#x2715;" FontSize="10"
+                            Margin="0" VerticalAlignment="Center"
+                            Style="{StaticResource Glass.Button.Material.ChipClose}"
+                            Focusable="False"
+                            ToolTip="Retirer l'image — la question partira seule"
+                            Click="OnRemoveClick" />
+                </StackPanel>
 <!-- §7.16.5 : aucun indicateur de puissance ICI. Il vit dans sa propre bulle
                      éphémère (`PowerHudWindow`), pour deux raisons qui valent aussi pour
                      les bulles de note : le badge porte le transcript en cours, et toute
