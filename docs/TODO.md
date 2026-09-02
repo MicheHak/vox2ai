@@ -2,6 +2,11 @@
 
 Mis à jour le 29/07/2026. Le détail de chaque point est dans la spec (`§x.y`, Annexe D) ou le plan cité.
 
+> **02/09/2026 — audit mémoire/perf/production readiness** : `AUDIT-2026-09-02-MEMOIRE-PERF.md`.
+> 13 défauts P2 dans le code (lots F et G exécutables tout de suite, dont un de **confidentialité** :
+> le courtier MCP peut remettre à l'agent une dictée humaine, `Core/DictationBroker.cs:90`), et les
+> points 1 à 3 ci-dessous confirmés inchangés. Aucune fuite progressive.
+
 1. **Rétablir l'auto-update** — ⚠️ HORS SERVICE depuis le passage du dépôt en privé (§12.5, Annexe D 141) : le flux Velopack est lu **sans authentification** → 404, panne **muette** (fail-open §13). **Seul point bloquant** : aucune correction n'atteint plus une install déployée. Trancher l'hébergement (dépôt public dédié aux binaires ≈ 10 min et 0 € / Cloudflare R2 le jour où tu vends), puis dérouler la recette turnkey : `PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md` §5 et §7. Le `--repoUrl` de la procédure de release change avec.
 2. **Retirer `VoxLocal.pdb` du paquet** — une ligne de `build-velopack.ps1`, risque nul (Annexe D 142 : les symboles rendent les noms de variables au décompilateur).
 3. **Retirer l'ancienne install Inno chirurgicalement** — ⚠️ son uninstaller fait un `DelTree` de `%LOCALAPPDATA%\VoxLocal`, devenue la racine Velopack : **ne jamais le lancer**. Repointer la clé Run « démarrer avec Windows » vers le stub Velopack, migrer vérif VC++ + démarrage Windows dans l'app, **signer** (Certum, `COMMERCIALISATION.md`). Détail : `PLAN-AUTOUPDATE.md`.
