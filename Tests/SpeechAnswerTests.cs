@@ -322,15 +322,17 @@ public class SpeechAnswerTests
     [Fact]
     public async Task La_requete_porte_l_adresse_le_bearer_et_le_corps_attendus()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, new byte[] { 1, 2, 3, 4 });
+        // Corps VIDE : sans octets, la lecture ne démarre pas et aucune carte son n'est
+        // ouverte — ce test porte sur ce qui PART, pas sur ce qui se joue.
+        var transport = new FauxTransport(HttpStatusCode.OK);
         var (voix, dossier) = Service(transport);
         try
         {
-            var octets = await voix.FetchAsync(
+            var octets = await voix.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-EXEMPLE-de-test",
                 CancellationToken.None);
 
-            Assert.Equal(new byte[] { 1, 2, 3, 4 }, octets);
+            Assert.Equal(0, octets);
             Assert.Equal(1, transport.Appels);
             Assert.Equal("POST", transport.Methode);
             Assert.Equal("https://api.openai.com/v1/audio/speech", transport.Adresse?.ToString());
@@ -348,12 +350,12 @@ public class SpeechAnswerTests
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task Un_refus_rend_null_sans_lever(HttpStatusCode code)
+    public async Task Un_refus_rend_zero_sans_lever(HttpStatusCode code)
     {
         var (voix, dossier) = Service(new FauxTransport(code));
         try
         {
-            Assert.Null(await voix.FetchAsync(
+            Assert.Equal(0, await voix.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-x",
                 CancellationToken.None));
         }
@@ -363,7 +365,7 @@ public class SpeechAnswerTests
     /// <summary>Échap pendant la synthèse : annulation, pas exception — et surtout aucune
     /// lecture. Le jeton déjà annulé est le cas le plus dur (rien n'a commencé).</summary>
     [Fact]
-    public async Task Une_annulation_rend_null_sans_lever()
+    public async Task Une_annulation_rend_zero_sans_lever()
     {
         var (voix, dossier) = Service(new FauxTransport(HttpStatusCode.OK, new byte[] { 9 }));
         try
@@ -371,7 +373,7 @@ public class SpeechAnswerTests
             using var cts = new CancellationTokenSource();
             await cts.CancelAsync();
 
-            Assert.Null(await voix.FetchAsync(
+            Assert.Equal(0, await voix.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-x", cts.Token));
         }
         finally { voix.Dispose(); Nettoyer(dossier); }
@@ -418,7 +420,7 @@ public class SpeechAnswerTests
     [Fact]
     public async Task SpeakAsync_arme_compose_l_adresse_et_envoie_la_cle_du_magasin()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, new byte[] { 1, 2, 3, 4 });
+        var transport = new FauxTransport(HttpStatusCode.OK);   // corps vide : aucune carte son
         var (voix, dossier, cles) = ServiceAvecMagasin(transport);
         try
         {
@@ -440,7 +442,7 @@ public class SpeechAnswerTests
     [Fact]
     public async Task Apres_Dispose_plus_rien_ne_part()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, new byte[] { 1, 2, 3, 4 });
+        var transport = new FauxTransport(HttpStatusCode.OK);
         var (voix, dossier, cles) = ServiceAvecMagasin(transport);
         try
         {
@@ -540,6 +542,72 @@ public class SpeechAnswerTests
         int total = 0, lu;
         while ((lu = lecteur.Read(tampon, 0, tampon.Length)) > 0) total += lu;
         Assert.Equal(taille, total);
+    }
+
+    // ─── 6 quinquies. La diffusion continue (§7.20.9) ───────────────────────
+
+    /// <summary>
+    /// §7.20.9 — la requête est montée par une fonction PURE : adresse, verbe, `Bearer` et
+    /// corps se vérifient sans réseau, sans magasin de clés et sans carte son. C'est le
+    /// contrat avec un service tiers, et un champ ajouté « pour voir » doit faire tomber
+    /// un test.
+    /// </summary>
+    [Fact]
+    public async Task BuildRequest_porte_l_adresse_le_verbe_le_bearer_et_le_corps()
+    {
+        using var r = SpeechService.BuildRequest(
+            "Bonjour", "https://api.openai.com/v1/audio/speech", "  sk-EXEMPLE  ");
+
+        Assert.Equal(HttpMethod.Post, r.Method);
+        Assert.Equal("https://api.openai.com/v1/audio/speech", r.RequestUri?.ToString());
+        // La clé est ROGNÉE : un espace collé avec la clé ferait un 401 indéchiffrable.
+        Assert.Equal("Bearer sk-EXEMPLE", r.Headers.Authorization?.ToString());
+        Assert.Equal(SpeechService.BuildSpeechBody("Bonjour"),
+            await r.Content!.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// §7.20.9 — le pré-remplissage est le seul réglage de la diffusion continue, et il
+    /// arbitre entre deux défauts opposés : trop court, un à-coup de liaison fait un blanc
+    /// au milieu d'un mot ; trop long, on rend au décalage ce qu'on venait de lui prendre.
+    /// La valeur est épinglée ici pour qu'un changement soit un ACTE, pas un glissement.
+    /// </summary>
+    [Fact]
+    public void Le_pre_remplissage_vaut_300_ms_soit_14400_octets()
+    {
+        Assert.Equal(300, SpeechService.PreRoll.TotalMilliseconds);
+
+        // Le seuil réellement employé se déduit du format porté — les deux ne peuvent
+        // pas diverger.
+        var seuil = SpeechService.PcmFormat.AverageBytesPerSecond
+                    * SpeechService.PreRoll.TotalSeconds;
+        Assert.Equal(14_400, seuil);
+    }
+
+    /// <summary>
+    /// §7.20.5 — micro ouvert : on ne demande MÊME PAS la synthèse. La garde est en tête
+    /// de `SpeakAsync`, avant tout octet réseau — inutile de payer une synthèse qu'on
+    /// s'interdit de jouer, et surtout : rien ne doit pouvoir sortir du haut-parleur
+    /// pendant qu'on dicte.
+    /// </summary>
+    [Fact]
+    public async Task Micro_ouvert_la_synthese_n_est_meme_pas_demandee()
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK);
+        var (voix, dossier, cles) = ServiceAvecMagasin(transport);
+        try
+        {
+            cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test");
+            voix.Suspend();                     // une dictée commence
+
+            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            Assert.Equal(0, transport.Appels);
+
+            voix.Resume();                      // retour à Idle
+            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            Assert.Equal(1, transport.Appels);
+        }
+        finally { voix.Dispose(); Nettoyer(dossier); }
     }
 
     // ─── 7. Ce que l'utilisateur VOIT (§7.20.2) ─────────────────────────────

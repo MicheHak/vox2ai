@@ -385,6 +385,28 @@ public partial class BadgeWindow : Window
         Root.BeginAnimation(GlassSurface.GlowProperty, null);
         Root.Glow = standby ? 0.45 : 0.0;
         Root.GlowOrigin = standby ? new Point(22, 8) : new Point(double.NaN, double.NaN);
+        // §7.19.3 (troisième retouche) : la croix de veille — en filigrane, pleine au
+        // survol (OnPillMouseEnter/Leave). Réarmée à 0,35 à chaque pose de l'habit.
+        StandbyClose.Visibility = standby ? Visibility.Visible : Visibility.Collapsed;
+        StandbyClose.Opacity = 0.35;
+    }
+
+    /// <summary>§7.19.3 — un clic sur la croix de veille demande le désarmement de la
+    /// dictée continue. Le badge ne connaît pas App : il lève, App décide (même chemin
+    /// que Ctrl + é).</summary>
+    public event Action? StandbyCloseRequested;
+
+    private void OnStandbyCloseClick(object sender, RoutedEventArgs e)
+        => StandbyCloseRequested?.Invoke();
+
+    private void OnPillMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (StandbyClose.Visibility == Visibility.Visible) StandbyClose.Opacity = 1.0;
+    }
+
+    private void OnPillMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (StandbyClose.Visibility == Visibility.Visible) StandbyClose.Opacity = 0.35;
     }
 
     // ─── Puissance de l'IA à la molette (§7.16.5) ────────────────────────────

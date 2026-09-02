@@ -4831,6 +4831,12 @@ Trois aménagements, parce qu'une veille peut durer des HEURES là où `Listenin
   une fois). Tout s'anime à nouveau — et reprend sa taille pleine — dès `Speaking`.
   Entre deux phrases, le badge suit les états comme aujourd'hui (bref passage par
   `Idle`) : le clignement est une contrepartie assumée v1.
+  Au survol, la capsule de veille révèle une **croix** (troisième retouche de recette,
+  02/09) — présente en filigrane (opacité 0,35) pour que la taille ne bouge pas d'un
+  pixel au survol — qui **désarme** le mode d'un clic : même chemin que `Ctrl + é`
+  (annulation silencieuse de la veille, son de fin). Bouton `ChipClose` réduit à 20 px,
+  `Focusable=False` comme tout le badge (§7.2) ; le clic est avalé par le bouton, le
+  glisser de la capsule ne le voit pas (précédent §7.13.9).
 - **Hook Échap posé pendant `Speaking` seulement** : le hook (§6.6) ne consomme rien, mais
   un Échap de veille — fermer une boîte de dialogue, un menu — désarmerait le mode par
   accident, des heures après l'avoir armé. En veille, Échap redevient une touche
@@ -5016,7 +5022,8 @@ Trois valeurs sont **en dur**, chacune argumentée :
   n'est plus deviné mais **porté** : 24 kHz, 16 bits signés, mono, vérifié sur la
   documentation du fournisseur le 02/09/2026. Le prix ne change pas : ~48 Ko par seconde de
   parole, **de l'ordre du méga-octet** pour une réponse de trente secondes — le MP3 en
-  ferait le dixième, et c'est le premier levier le jour où la latence gêne.
+  ferait le dixième. Ce coût est de la BANDE PASSANTE, pas de l'attente : la latence, elle,
+  se traite par la diffusion continue du §7.20.9, et non par le format (Annexe D 179).
 
 **Un plafond de longueur**, `MaxCharacters` = 4 000. Au-delà, on ne lit **rien** — ni un
 extrait, ni un début. L'endpoint refuse de toute façon les entrées trop longues, mais la
@@ -5139,6 +5146,78 @@ sonde rien. L'événement est levé hors verrou délibérément — un abonné q
 **À l'extinction**, `Dispose` pose sa garde **avant** d'arrêter : un appel en vol ne peut
 plus ni rouvrir un client HTTP que plus personne ne libérerait, ni rendre la parole à un
 périphérique qu'on vient de fermer.
+
+#### 7.20.9 Diffusion continue — la voix démarre sur les premiers octets
+
+*Ajouté le 02/09/2026, sur une mesure de recette : « il y a un décalage entre l'affichage
+de la bulle et la réponse audio, c'est normal ? »*
+
+Oui, ça l'était. Le journal donnait le chiffre exact :
+
+```
+21:52:34.024  Bulle de note affichée (6 caractères)
+21:52:34.030  §7.20 : lecture de la réponse demandée      ← 6 ms après la bulle
+21:52:35.380  §7.20 : lecture de 105 Ko de synthèse       ← la voix démarrait ici
+```
+
+**1,35 s** (0,75 s et 1,62 s sur les deux essais précédents). Le décalage n'est pas dans la
+lecture, il est dans la **fabrication** : ce sont deux appels réseau, et le second doit
+aboutir avant la première syllabe.
+
+**La première rédaction du §7.20.4 s'était trompée de levier.** Elle nommait le passage au
+MP3 — dix fois moins de données. Mais 105 Ko sur une liaison domestique se transfèrent en
+une fraction de seconde : l'essentiel des 1,35 s est du **temps de génération** chez le
+fournisseur, pas du transfert. Le MP3 aurait économisé de la bande passante, pas de
+l'attente. Le vrai levier est de **ne pas attendre la fin**.
+
+**L'audio est donc joué au fil de l'eau.** La réponse est lue en `ResponseHeadersRead`, les
+octets alimentent un `BufferedWaveProvider`, et la carte son démarre dès que
+`PreRoll` = **300 ms** d'audio sont en tampon. Ce pré-remplissage est le seul réglage de la
+section, et il arbitre entre deux défauts opposés : trop court, un à-coup de liaison fait un
+blanc au milieu d'un mot ; trop long, on rend au décalage ce qu'on venait de lui prendre.
+
+Le PCM brut du §7.20.4 — choisi contre un défaut — se trouve être la **condition** de tout
+ceci : il n'y a rien à décoder, donc les octets qui arrivent sont déjà des échantillons
+jouables. Un MP3 aurait demandé un décodeur incrémental.
+
+**Deux délais distincts, et c'est le point à ne jamais simplifier.** Le délai configuré
+(§7.12) couvre l'établissement de la réponse — **jusqu'aux en-têtes** — et surtout pas la
+diffusion, qui dure aussi longtemps que la parole. Les confondre couperait toute réponse
+plus longue que le délai, en plein milieu d'une phrase.
+
+Trois précautions accompagnent la boucle :
+
+- **Étranglement.** La synthèse arrive plus vite que le temps réel ; sans plafond, une
+  réponse de quatre minutes tiendrait entièrement en mémoire. Le tampon vaut 10 s et la
+  réception attend quand il est plein.
+- **`ReadFully`.** Le tampon rend du silence quand il se vide, plutôt que d'arrêter la
+  lecture : un à-coup ne doit pas terminer la voix. En contrepartie NAudio ne s'arrêtera
+  jamais de lui-même — **c'est nous qui constatons la fin**, tampon vide et flux épuisé.
+- **`Stop` coupe aussi la réception** (§7.20.8). Arrêter la carte son sans arrêter le
+  téléchargement laisserait une requête vivante alimenter un tampon que plus personne
+  n'écoute.
+
+##### Pourquoi le TEXTE, lui, n'est pas diffusé en continu
+
+La question s'est posée dans le même souffle, et la réponse est **non** — pour une raison
+d'abord contre-intuitive : **cela aggraverait le décalage au lieu de le réduire.** La bulle
+apparaîtrait plus tôt, alors que la voix attendrait toujours sa synthèse : l'écart que
+l'utilisateur a remarqué s'élargirait.
+
+Trois raisons techniques s'y ajoutent, chacune suffisante :
+
+1. **La remise dépend d'une sortie structurée.** Le prestataire rend un objet
+   `{text, kind}` que `TryReadOutput` lit (§7.18.4), et `AiOutputKind` décide du bandeau
+   (§7.13.4). Un objet JSON **partiel** ne se lit pas de façon fiable — on afficherait des
+   fragments d'accolades, ou l'on devinerait.
+2. **Les gardes portent sur le texte complet** : `IsPlausibleCorrection`, la délimitation
+   anti-injection du §7.13. Aucune ne se prononce sur un début de réponse.
+3. **La bulle est dimensionnée par son contenu** et vit dans un empilement à reflux
+   (§7.9.6). La faire grandir mot à mot relaierait tout l'empilement à chaque jeton, pour
+   un gain que la lecture à voix haute rend justement inutile.
+
+Ce qui **reste ouvert**, et se mesurera à l'usage : si l'attente résiduelle gêne encore,
+c'est le pré-remplissage qu'on baisse, pas le texte qu'on diffuse.
 
 ## 8. Injection du texte
 
@@ -6386,6 +6465,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 168 | **« J'en ai marre de faire Ctrl+² à chaque fois que je veux parler » (demande du 02/09/2026, lot 29).** Deux besoins : se réveiller AU SON, livrer AU FIL DE L'EAU. Relevé concurrentiel du jour (§7.19.1) : les « mains libres » grand public (Wispr Flow, Superwhisper) collent tout à la fin ; seul hyprwhspr émet par bloc de silence ; aucun outil toujours-à-l'écoute (Dragon, Voice Access, Talon) n'existe sans états veille/éveil ni geste explicite — Dragon documente le micro éveillé qui transcrit les conversations téléphoniques. Architecture retenue : AUCUN état neuf ni pipeline neuf — la dictée continue est une politique de RELANCE au-dessus du cycle existant (`Idle → Listening → … → Idle`), décidée par `ShouldRearmContinuous` (pure) ; la « session infinie », envisagée d'abord, était fausse à coût caché : `_sessionAudio` est un tampon LINÉAIRE de 57 s à comptage global, le plafond de 55 s serait tombé pendant la veille et le tampon aurait débordé en une minute. D'où trois aménagements mesurés : rognage de veille (queue de 1,5 s conservée tant qu'aucune parole n'est vue, `_audioBase`, §7.19.5), plafond compté depuis la première parole de la phrase (§7.19.4), cible refixée au début de CHAQUE phrase (§7.19.6). Enseignement principal : une veille de plusieurs heures change la CLASSE DE COÛT de tout ce qui était acceptable 15 s — le badge animé à 30 Hz (leçon 116 réutilisée : badge calme en veille), le hook clavier global (retiré en veille : un Échap de fermeture de menu aurait désarmé le mode des heures après l'armement), le tampon linéaire, la notification « aucun texte » (une toux = une notification) ont chacun dû être réexaminés à l'aune de la durée. Échap reste fail-safe : il jette la phrase ET désarme — après Échap, plus rien n'écoute. Révision du jour même (« plus simple ») : raccourci DÉDIÉ Ctrl + é (VK 0x32, 0xA003) pour armer/désarmer, enregistré seulement si le réglage est coché (§6.7) — Ctrl + ² garde partout son sens historique (premier jet : en mode armé il clôtait la phrase sans éteindre la veille). Seconde retouche de recette, une heure plus tard : des SONS PAR PHRASE — début à la parole détectée, fin à la clôture (le silence total désorientait ; seules les relances de veille restent muettes) — et tout geste vocal COUPE la veille : Ctrl + ² désarme (phrase livrée), la retouche/question coupe et ENCHAÎNE (phrase jetée) | §7.19, §4.4, §6.7, §9.3, Annexe B |
 | 177 | **« Que quand je parle à l'IA, elle me réponde en vocal » (demande du 02/09/2026, lot 30).** La réponse d'une question dictée (§7.13.7) arrive en bulle et s'y lit en silence — c'est le seul texte de l'application qu'on **attend sans le regarder**, et c'est ce qui justifie de le porter à l'oreille plutôt qu'une retouche (qu'on a sous les yeux) ou une correction (qui tourne à chaque dictée). Le §7.20 le fait lire par le prestataire qui vient de l'écrire (`POST /v1/audio/speech`, `gpt-4o-mini-tts`, vérifié sur la documentation du fournisseur le 02/09/2026). **Deux pièges, trouvés tous les deux en lisant le code AVANT de l'écrire**, aucun à la recette. (a) La formulation naturelle du besoin — « s'il y a une clé OpenAI, la voix s'active » — était **dangereuse** : `credentials-openai-compat.dat` est le MÊME fichier pour les cinq préréglages (§7.18.7), donc « une clé existe » est vrai chez un utilisateur Mistral, et la règle aurait envoyé **une clé Mistral dans un en-tête `Authorization` vers `api.openai.com`**. C'est la leçon 167 rejouée un cran plus haut : là un logo mentait, ici un **secret fuit chez un tiers**. La capacité se lit donc sur le COUPLE `ai.provider` + `ai.compat.preset`, comme `ProviderBrand.Of`. (b) Le défaut du parc est `anthropic` (§7.18.2), qui **ne publie aucune API de synthèse** : la fonctionnalité est donc invisible sur la configuration par défaut — dit et arbitré avec l'utilisateur avant d'écrire, jamais découvert après. Trois formes reprises telles quelles d'ailleurs dans le dépôt : le réglage vit **dans le panneau du prestataire** (§7.18.4 — sinon un aller-retour entre prestataires l'écrase) ; il **disparaît** hors préréglage OpenAI comme `AiPowerSection` hors échelle, jamais un contrôle grisé que personne ne sait expliquer ; et la décision d'envoi est une **fonction pure** `ShouldSpeak` à cinq termes, testée sans clé ni réseau (doctrine §7.15, Annexe D 92-93) — parce que masquer une case ne la remet pas à `false` dans `settings.json`. Le seul point capable de casser autre chose que lui-même : le **demi-duplex**. Avec un AGC ×15 (§5.3) et un VAD (§5.4), un haut-parleur qui récite pendant que le micro est ouvert fait transcrire à VoxLocal **sa propre voix**, et la session ne se termine plus puisque le silence de 2 s n'arrive jamais ; toute transition vers `Listening` coupe donc la lecture, marshalée sur le Dispatcher pour la raison C6 (Annexe D 149). Enseignement : **la formulation d'un besoin par son utilisateur est une spécification, pas une implémentation** — « s'il y a une clé » disait exactement la bonne intention et exactement la mauvaise condition, et c'est la lecture du magasin de clés, pas le débat, qui a fait apparaître l'écart. **Quatre défauts trouvés à la relecture, sur la seule question « est-ce production ready ? »** — aucun n'aurait été vu autrement, et c'est l'enseignement secondaire : (i) la garde du demi-duplex n'était lue qu'AVANT l'appel réseau, si bien que `Suspend` pouvait passer entre le contrôle et le démarrage du son — elle se relit désormais sous le verrou de lecture ; (ii) le TRANSPORT n'avait aucun test, sur une fonctionnalité dont l'échec est silencieux par construction, donc invisible à jamais — d'où `FetchAsync` extraite et un faux `HttpMessageHandler` ; (iii) le poids annoncé du WAV était faux d'un facteur quatre (~1 Mo, pas « quelques centaines de Ko ») — un chiffre inventé dans une spec normative vaut moins que pas de chiffre ; (iv) **rien n'arrêtait la voix** (§7.20.8), le seul moyen étant d'ouvrir une dictée. La voie **locale** (`OfflineTts` de sherpa-onnx, déjà référencé pour la transcription, voix Piper française de 20 Mo) est consignée au §7.20.7 : elle reste le seul chemin vers une voix qui marche sur `anthropic` | §7.20, §7.20.8, §7.18.1, §7.18.7, §9.8, §4.1 |
 | 178 | **La voix ne sortait pas, et le journal disait que tout allait bien (recette réelle du 02/09/2026, 17:03 et 19:07).** Réglages parfaits — préréglage OpenAI, clé en place, case cochée —, appel réseau réussi, **117 Ko de synthèse reçus**, et pas un son. Trois lignes de journal séparaient le succès de l'échec : `lecture de 117 Ko de synthèse.` puis `§7.20.4 : lecture audio impossible — silence. — ArgumentOutOfRangeException`. **Cause** : l'endpoint `/v1/audio/speech` écrit son audio **en flux**, si bien que l'en-tête RIFF d'une sortie `wav` porte une taille de bloc `data` **provisoire** — la vraie n'est pas connue au moment où l'en-tête part. `WaveFileReader` en tire une longueur invalide et lève. Le §7.20.4 avait pourtant choisi le WAV **contre** le MP3 pour « un mode de panne en moins » (pas d'ACM à installer) : le raisonnement était juste, la prémisse fausse — un WAV de flux n'est pas un fichier WAV. Corrigé en demandant du **PCM brut** et en portant le format nous-mêmes (`PcmFormat`, 24 kHz/16 bits/mono, vérifié le jour même) : sans en-tête, il n'y a plus rien à mal lire, et la classe entière de défauts disparaît au lieu du seul défaut du jour. **Deux enseignements, et le second est le plus cher.** (a) Un format « standard » choisi pour sa robustesse peut être le maillon fragile quand la source l'écrit en flux — le format le plus sûr est celui qui n'a **rien à analyser**. (b) Le **fail-open silencieux** (§7.20.4), posé pour qu'un échec de synthèse ne ressemble jamais à un échec de la question, a transformé une panne **totale** en non-événement : la fonctionnalité n'a jamais fonctionné une seule fois, et rien à l'écran ne l'a dit. Le journal, lui, l'a dit exactement — d'où le fait qu'un WARN avec le type d'exception soit la contrepartie NON NÉGOCIABLE de tout fail-open, et que la première recette réelle reste la seule preuve qui compte (leçon 166, rejouée un lot plus loin sur le même produit). Ce qui **ne bouge pas** : le fail-open lui-même, qui reste le bon choix — un confort qui échoue doit se taire, pas alarmer | §7.20.4 |
+| 179 | **« Il y a un décalage entre l'affichage de la bulle et la réponse audio, c'est normal ? » (recette du 02/09/2026, après le correctif 178).** Oui, et le journal le chiffrait : bulle à 21:52:34.024, requête de synthèse 6 ms plus tard, voix à 21:52:35.380 — **1,35 s** (0,75 s et 1,62 s aux essais précédents). Le décalage n'était pas dans la lecture mais dans la FABRICATION : deux appels réseau, le second devant aboutir avant la première syllabe. **Le §7.20.4 avait nommé le mauvais levier** : il annonçait le passage au MP3 (dix fois moins de données) comme « premier levier si la latence gêne ». Faux — 105 Ko sur une liaison domestique se transfèrent en une fraction de seconde, donc l'essentiel du délai est du temps de GÉNÉRATION chez le fournisseur ; le MP3 aurait économisé de la bande passante, pas de l'attente. Une optimisation raisonnée sans mesure désigne la mauvaise pièce, et l'avait écrite dans une spec normative. Corrigé par la **diffusion continue** (§7.20.9) : `ResponseHeadersRead`, `BufferedWaveProvider`, la carte son démarre sur 300 ms d'audio en tampon. Le PCM brut du 178 — choisi contre un défaut — se trouve être la **condition** de ce gain : rien à décoder, les octets reçus sont déjà des échantillons jouables. Trois précautions : étranglement de la réception (la synthèse arrive plus vite que le temps réel, sans plafond une réponse de quatre minutes tiendrait en mémoire), `ReadFully` pour qu'un à-coup rende du silence au lieu de terminer la voix — d'où une fin que **nous** constatons, NAudio ne s'arrêtant plus de lui-même —, et `Stop` qui coupe **aussi la réception**, sans quoi une requête vivante alimenterait un tampon que plus personne n'écoute. Le piège à ne jamais simplifier : **deux délais distincts** — le délai configuré (§7.12) couvre jusqu'aux EN-TÊTES, pas la diffusion, qui dure aussi longtemps que la parole ; les confondre couperait toute réponse longue en plein milieu d'une phrase. **Et le texte ?** Question posée dans le même souffle, réponse NON, d'abord pour une raison contre-intuitive : diffuser le texte **aggraverait** l'écart remarqué, la bulle arrivant encore plus tôt pendant que la voix attend toujours sa synthèse. S'y ajoutent trois empêchements, chacun suffisant : la remise lit un objet structuré `{text, kind}` qu'on ne peut pas parser à moitié (§7.18.4), les gardes portent sur le texte complet, et la bulle est dimensionnée par son contenu dans un empilement à reflux (§7.9.6). Enseignement : **mesurer avant de nommer un levier** — la question naïve d'un utilisateur (« c'est normal ? ») a produit le chiffre qui a défait une phrase de spec écrite avec assurance | §7.20.9, §7.20.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

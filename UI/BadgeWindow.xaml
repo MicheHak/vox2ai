@@ -49,7 +49,9 @@
                             Focusable="False"
                             RenderTransformOrigin="0.5,0.5"
                             MouseLeftButtonDown="OnDragStart"
-                            PreviewMouseWheel="OnRootWheel">
+                            PreviewMouseWheel="OnRootWheel"
+                            MouseEnter="OnPillMouseEnter"
+                            MouseLeave="OnPillMouseLeave">
             <glass:GlassSurface.RenderTransform>
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
             </glass:GlassSurface.RenderTransform>
@@ -197,6 +199,22 @@
                                    Fill="{DynamicResource Glass.OnMaterial.Primary}" />
                     </StackPanel>
                 </Grid>
+
+                <!-- §7.19.3 (troisième retouche de recette) : la croix de VEILLE — un clic
+                     désarme la dictée continue, même chemin que Ctrl + é. En filigrane
+                     (opacité 0,35) plutôt que révélée : la capsule s'ajuste au contenu, une
+                     croix qui apparaîtrait au survol la ferait CHANGER DE TAILLE sous le
+                     curseur. 20 px et non les 32 du style : la capsule de veille est réduite
+                     (§7.19.3). Un Button avale MouseLeftButtonDown : le glisser (OnDragStart)
+                     ne voit jamais ce clic — précédent §7.13.9. -->
+                <Button x:Name="StandbyClose"
+                        Content="&#x2715;" FontSize="9"
+                        Width="20" Height="20"
+                        Margin="6,0,-6,0" VerticalAlignment="Center"
+                        Style="{StaticResource Glass.Button.Material.ChipClose}"
+                        Focusable="False" Visibility="Collapsed" Opacity="0.35"
+                        ToolTip="Arrêter la dictée continue"
+                        Click="OnStandbyCloseClick" />
             </StackPanel>
         </glass:GlassSurface>
     </Grid>

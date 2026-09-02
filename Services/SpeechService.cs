@@ -5,6 +5,9 @@
 // destinataire (§7.20.6). Elle ne lit QUE la réponse d'une question dictée (§7.13.7) —
 // jamais une retouche, jamais une correction, jamais une dictée (§7.20.7).
 //
+// L'audio est joué EN DIFFUSION CONTINUE (§7.20.9) : la voix démarre sur les premiers
+// octets reçus, pas à la fin de la synthèse.
+//
 // Tout y est FAIL-OPEN et silencieux (§7.20.4) : la réponse est déjà dans la bulle, et
 // l'échec de sa lecture ne doit jamais ressembler à l'échec de la question.
 using System.IO;
@@ -50,13 +53,9 @@ public sealed class SpeechService : IDisposable
     /// jusqu'à cette ligne.</para>
     ///
     /// <para>Le PCM brut supprime la classe entière de défauts : <b>il n'y a pas
-    /// d'en-tête</b>, donc rien à mal lire. Le format n'est plus deviné, il est
-    /// <see cref="PcmFormat"/> — porté ici, en dur, parce que c'est celui que le
-    /// fournisseur documente pour ce format de sortie.</para>
-    ///
-    /// <para>Le prix reste le même qu'en WAV, et il est réel : ~48 Ko par seconde de
-    /// parole, de l'ordre du méga-octet pour une réponse de trente secondes. C'est le
-    /// premier levier si la latence gêne — mais le MP3 rendrait un ACM obligatoire.</para>
+    /// d'en-tête</b>, donc rien à mal lire. Il est aussi le seul format qu'on puisse jouer
+    /// <b>au fil de l'eau</b> sans rien décoder (§7.20.9) — un choix fait contre un défaut,
+    /// et qui se trouve être la condition de la fonctionnalité suivante.</para>
     /// </summary>
     internal const string ResponseFormat = "pcm";
 
@@ -74,6 +73,23 @@ public sealed class SpeechService : IDisposable
     /// </summary>
     internal const int MaxCharacters = 4000;
 
+    /// <summary>
+    /// §7.20.9 — ce qu'on met de côté avant de lancer la carte son. 300 ms : assez pour
+    /// absorber un hoquet de liaison sans que la voix hoquette, assez peu pour ne pas
+    /// reconstituer l'attente qu'on vient de supprimer.
+    ///
+    /// <para>Le compromis est réel et se règle ici, en un seul endroit : plus court, la voix
+    /// démarre plus tôt mais un à-coup se traduit par un blanc au milieu d'un mot ; plus
+    /// long, on rend au décalage ce qu'on venait de lui prendre.</para>
+    /// </summary>
+    internal static readonly TimeSpan PreRoll = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>§7.20.9 — capacité du tampon de lecture. La synthèse arrive plus vite que le
+    /// temps réel : sans plafond, une réponse de quatre minutes tiendrait entièrement en
+    /// mémoire. Dix secondes suffisent à absorber l'avance, et la boucle de réception
+    /// s'étrangle d'elle-même au-delà.</summary>
+    private static readonly TimeSpan BufferCapacity = TimeSpan.FromSeconds(10);
+
     private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly CredentialStore _credentials;
@@ -85,8 +101,18 @@ public sealed class SpeechService : IDisposable
     private readonly object _playGate = new();
     private volatile bool _disposed;
     private WaveOutEvent? _sortie;
-    private WaveStream? _lecteur;
-    private MemoryStream? _flux;
+
+    /// <summary>§7.20.9 — de quoi interrompre la boucle de RÉCEPTION, pas seulement la carte
+    /// son : en diffusion continue, arrêter la lecture sans arrêter le téléchargement
+    /// laisserait une requête vivante alimenter un tampon que plus personne n'écoute.</summary>
+    private CancellationTokenSource? _lectureCts;
+
+    /// <summary>
+    /// §7.20.5 — armé par <see cref="Suspend"/> dès l'entrée en <c>Listening</c>, désarmé au
+    /// retour à <c>Idle</c>. Volatile parce qu'il est écrit depuis le fil d'interface et lu
+    /// depuis la continuation d'un appel réseau.
+    /// </summary>
+    private volatile bool _suspendu;
 
     public SpeechService(Logger log, SettingsService settings, CredentialStore credentials,
         HttpMessageHandler? handler = null)
@@ -158,12 +184,26 @@ public sealed class SpeechService : IDisposable
         return Encoding.UTF8.GetString(flux.ToArray());
     }
 
+    /// <summary>§7.20.4 — la requête complète, montée à partir du seul triplet (texte,
+    /// adresse, clé). Extraite pour rester testable sans réseau ni carte son : c'est elle
+    /// qui porte l'adresse, le <c>Bearer</c> et le corps, donc tout ce qu'un test doit
+    /// pouvoir épingler.</summary>
+    internal static HttpRequestMessage BuildRequest(string text, string adresse, string cle)
+    {
+        var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
+        {
+            Content = new StringContent(BuildSpeechBody(text), Encoding.UTF8, "application/json"),
+        };
+        requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cle.Trim());
+        return requete;
+    }
+
     /// <summary>§7.20.3 — la lecture est-elle armée MAINTENANT ? Le pendant impur de
     /// <see cref="ShouldSpeak"/> : lui seul touche le magasin de clés.</summary>
     public bool IsEnabled => ShouldSpeak(
         _settings.Current.Ai, _credentials.HasKey(OpenAiCompatProvider.ProviderId));
 
-    // ─── L'appel (§7.20.4) ───────────────────────────────────────────────────
+    // ─── L'appel (§7.20.4, §7.20.9) ──────────────────────────────────────────
 
     /// <summary>
     /// §7.20 — lit la réponse. Ne lève JAMAIS et ne rend rien : un échec se journalise et
@@ -174,6 +214,7 @@ public sealed class SpeechService : IDisposable
     public async Task SpeakAsync(string text, CancellationToken ct)
     {
         if (_disposed) return;   // extinction en cours : plus rien ne part, plus rien ne joue
+        if (_suspendu) return;   // §7.20.5 : le micro est ouvert, on ne demande même pas
         if (string.IsNullOrWhiteSpace(text)) return;
         if (!IsEnabled) return;
 
@@ -191,40 +232,46 @@ public sealed class SpeechService : IDisposable
         var cle = _credentials.Load(OpenAiCompatProvider.ProviderId);
         if (string.IsNullOrWhiteSpace(cle)) return;   // ShouldSpeak l'a vu, la clé a pu partir depuis
 
-        var wav = await FetchAsync(text, adresse, cle, ct).ConfigureAwait(false);
-        if (wav is null || wav.Length == 0) return;
-
-        _log.Info($"§7.20 : lecture de {wav.Length / 1024} Ko de synthèse.");
-        Jouer(wav);
+        await StreamAsync(text, adresse, cle, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// §7.20.4 — l'aller-retour HTTP, et rien d'autre : ni décision, ni périphérique audio.
-    /// Extraite de <see cref="SpeakAsync"/> pour être TESTABLE — un `HttpMessageHandler` à
-    /// réponses préenregistrées suffit alors à prouver l'adresse, l'en-tête d'autorisation
-    /// et le corps envoyés, ce qu'aucun test ne pourrait faire si l'appel se terminait par
-    /// l'ouverture d'une carte son.
+    /// §7.20.9 — l'appel ET la lecture, en DIFFUSION CONTINUE. La voix démarre dès que
+    /// <see cref="PreRoll"/> d'audio est en tampon, et non à la fin de la synthèse : sur la
+    /// mesure du 02/09/2026, l'attente passe d'environ 1,35 s à quelques centaines de
+    /// millisecondes, parce que l'essentiel du délai était du temps de GÉNÉRATION chez le
+    /// fournisseur — pas du transfert (Annexe D 179).
     ///
-    /// <para>Rend <c>null</c> à la moindre difficulté : c'est le fail-open du §7.20.4, et
-    /// l'appelant n'a ainsi qu'un seul cas à traiter.</para>
+    /// <para><b>Deux délais distincts, et c'est le point à ne pas simplifier</b> : le délai
+    /// configuré (§7.12) couvre l'établissement de la réponse — jusqu'aux EN-TÊTES — et
+    /// surtout PAS la diffusion, qui dure aussi longtemps que la parole. Les confondre
+    /// couperait toute réponse plus longue que le délai, en plein milieu d'une phrase.</para>
+    ///
+    /// <para>Rend le nombre d'octets reçus. Ne lève jamais : fail-open du §7.20.4.</para>
     /// </summary>
-    internal async Task<byte[]?> FetchAsync(string text, string adresse, string cle,
+    internal async Task<long> StreamAsync(string text, string adresse, string cle,
         CancellationToken ct)
     {
+        var propre = new CancellationTokenSource();
+        lock (_playGate)
+        {
+            LibererSousVerrou();     // une lecture plus ancienne cède la place
+            _lectureCts = propre;
+        }
+
+        long total = 0;
+        bool demarree = false;
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(_settings.Current.Ai.TimeoutSeconds));
+            using var enTetes = CancellationTokenSource.CreateLinkedTokenSource(ct, propre.Token);
+            enTetes.CancelAfter(TimeSpan.FromSeconds(_settings.Current.Ai.TimeoutSeconds));
+            using var diffusion = CancellationTokenSource.CreateLinkedTokenSource(ct, propre.Token);
 
-            using var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
-            {
-                Content = new StringContent(BuildSpeechBody(text), Encoding.UTF8, "application/json"),
-            };
-            requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cle.Trim());
-
+            using var requete = BuildRequest(text, adresse, cle);
             _log.Info($"§7.20 : lecture de la réponse demandée ({text.Length} caractères).");
+
             using var http = await Client()
-                .SendAsync(requete, HttpCompletionOption.ResponseContentRead, cts.Token)
+                .SendAsync(requete, HttpCompletionOption.ResponseHeadersRead, enTetes.Token)
                 .ConfigureAwait(false);
 
             if (!http.IsSuccessStatusCode)
@@ -232,33 +279,77 @@ public sealed class SpeechService : IDisposable
                 // §7.20.4 : fail-open. Le CODE suffit au diagnostic, le corps n'est pas lu
                 // — même discipline qu'au §7.13.9, pour la même raison (§13).
                 _log.Warn($"§7.20.4 : synthèse refusée (code {(int)http.StatusCode}) — silence.");
-                return null;
+                return 0;
             }
 
-            var wav = await http.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
-            if (wav.Length == 0) _log.Warn("§7.20.4 : synthèse vide — silence.");
-            return wav;
+            var tampon = new BufferedWaveProvider(PcmFormat)
+            {
+                BufferDuration = BufferCapacity,
+                // Silence plutôt qu'arrêt quand le tampon se vide : un à-coup de liaison ne
+                // doit pas terminer la lecture. La fin est décidée ici, pas par NAudio.
+                ReadFully = true,
+                DiscardOnBufferOverflow = false,
+            };
+
+            int seuil = (int)(PcmFormat.AverageBytesPerSecond * PreRoll.TotalSeconds);
+            var morceau = new byte[8192];
+
+            using var flux = await http.Content.ReadAsStreamAsync(diffusion.Token).ConfigureAwait(false);
+            while (true)
+            {
+                int lu = await flux.ReadAsync(morceau, diffusion.Token).ConfigureAwait(false);
+                if (lu == 0) break;
+                total += lu;
+
+                // Étranglement : la synthèse arrive plus vite que le temps réel, on ne
+                // télécharge donc pas plus vite que la carte son ne consomme.
+                while (tampon.BufferedBytes + lu > tampon.BufferLength - morceau.Length)
+                    await Task.Delay(50, diffusion.Token).ConfigureAwait(false);
+
+                tampon.AddSamples(morceau, 0, lu);
+
+                if (!demarree && tampon.BufferedBytes >= seuil)
+                {
+                    demarree = Demarrer(tampon);
+                    if (!demarree) return total;   // périphérique refusé, ou micro rouvert
+                }
+            }
+
+            // Réponse plus courte que le pré-remplissage : on la joue quand même.
+            if (!demarree && total > 0) demarree = Demarrer(tampon);
+            if (!demarree) return total;
+
+            _log.Info($"§7.20 : {total / 1024} Ko de synthèse reçus, lecture en cours.");
+
+            // Fin RÉELLE : le tampon rend du silence quand il est vide (ReadFully), donc
+            // NAudio ne s'arrêtera jamais de lui-même — c'est à nous de constater la fin.
+            while (tampon.BufferedBytes > 0)
+                await Task.Delay(100, diffusion.Token).ConfigureAwait(false);
+
+            return total;
         }
         catch (OperationCanceledException)
         {
-            // Échap de l'appelant ou délai dépassé : dans les deux cas, on se tait.
-            _log.Info("§7.20.4 : synthèse abandonnée (annulation ou délai) — silence.");
-            return null;
+            // Échap, dictée qui démarre, délai dépassé : dans tous les cas, on se tait.
+            _log.Info("§7.20.4 : lecture interrompue (annulation ou délai) — silence.");
+            return total;
         }
         catch (Exception ex)
         {
-            _log.Warn("§7.20.4 : synthèse impossible — silence.", ex);
-            return null;
+            _log.Warn("§7.20.4 : lecture impossible — silence.", ex);
+            return total;
+        }
+        finally
+        {
+            // Rend le périphérique et lève SpeakingChanged(false) si quelque chose jouait.
+            // Appelé sur TOUTES les sorties, y compris la nominale : sans lui, la carte son
+            // resterait ouverte à jouer du silence après la dernière syllabe.
+            Stop();
+            propre.Dispose();
         }
     }
 
-    /// <summary>
-    /// §7.20.5 — armé par <see cref="Suspend"/> dès l'entrée en <c>Listening</c>, désarmé au
-    /// retour à <c>Idle</c>. Volatile parce qu'il est écrit depuis le fil d'interface et lu
-    /// depuis la continuation d'un appel réseau.
-    /// </summary>
-    private volatile bool _suspendu;
-
+    // ─── Le demi-duplex (§7.20.5) ────────────────────────────────────────────
 
     /// <summary>
     /// §7.20.5 — le micro s'ouvre : on coupe la lecture en cours et on interdit d'en
@@ -292,64 +383,42 @@ public sealed class SpeechService : IDisposable
     // ─── La lecture audio ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Un WAV en mémoire, joué par NAudio. Le flux n'atteint JAMAIS le disque (§7.20.6) :
-    /// il vit le temps de la lecture, puis disparaît.
+    /// §7.20.9 — ouvre la carte son sur le tampon qu'alimente la boucle de réception. Le
+    /// contrôle de <c>_suspendu</c> se fait ICI, sous le verrou, et pas seulement à
+    /// l'entrée : entre la décision d'appeler et cette ligne, le micro a pu s'ouvrir
+    /// (§7.20.5).
     /// </summary>
-    private void Jouer(byte[] wav)
+    private bool Demarrer(IWaveProvider source)
     {
-        bool demarree = false;
         lock (_playGate)
         {
-            // §7.20.5 — la garde se relit ICI, sous le verrou, et pas seulement avant
-            // l'appel : entre le contrôle de l'appelant et cette ligne, `Suspend` a pu
-            // passer sur le fil d'interface. Sans cette seconde lecture, le micro
-            // s'ouvrirait et la voix démarrerait juste après — exactement le larsen que
-            // toute la section existe pour empêcher. Le coût est une comparaison.
-            if (_suspendu)
+            if (_suspendu || _disposed)
             {
                 _log.Info("§7.20.5 : dictée démarrée pendant la synthèse — lecture abandonnée.");
-                return;
+                return false;
             }
-
-            LibererSousVerrou();
-
-            var flux = new MemoryStream(wav, writable: false);
-            WaveStream? lecteur = null;
-            WaveOutEvent? sortie = null;
             try
             {
-                // Aucun en-tête à analyser : les octets SONT les échantillons, et le format
-                // vient de nous (§7.20.4, Annexe D 178).
-                lecteur = new RawSourceWaveStream(flux, PcmFormat);
                 var s = new WaveOutEvent();
-                sortie = s;
-                s.Init(lecteur);
-                // Fin naturelle : on rend le périphérique. Le contrôle d'identité évite
-                // qu'une lecture terminée ne libère celle qui lui a succédé.
-                s.PlaybackStopped += (_, _) => LibererSi(s);
+                s.Init(source);
                 s.Play();
-
-                _flux = flux;
-                _lecteur = lecteur;
                 _sortie = s;
-                demarree = true;
             }
             catch (Exception ex)
             {
-                // §7.20.4 : périphérique absent, WAV illisible — on se tait.
-                _log.Warn("§7.20.4 : lecture audio impossible — silence.", ex);
-                sortie?.Dispose();
-                lecteur?.Dispose();
-                flux.Dispose();
+                // §7.20.4 : périphérique absent ou occupé — on se tait.
+                _log.Warn("§7.20.4 : ouverture de la sortie audio impossible — silence.", ex);
+                return false;
             }
         }
 
-        if (demarree) SpeakingChanged?.Invoke(true);
+        SpeakingChanged?.Invoke(true);
+        return true;
     }
 
-    /// <summary>§7.20.5 — coupe la lecture en cours, s'il y en a une. Idempotent : appelable
-    /// depuis Échap, une dictée qui démarre ou l'extinction, sans que l'appelant ait à
-    /// savoir si quelque chose jouait.</summary>
+    /// <summary>§7.20.5 — coupe la lecture en cours, s'il y en a une, ET la réception qui
+    /// l'alimente. Idempotent : appelable depuis Échap, une dictée qui démarre ou
+    /// l'extinction, sans que l'appelant ait à savoir si quelque chose jouait.</summary>
     public void Stop()
     {
         bool arretee;
@@ -362,35 +431,26 @@ public sealed class SpeechService : IDisposable
         if (arretee) SpeakingChanged?.Invoke(false);
     }
 
-    private void LibererSi(WaveOutEvent sortie)
-    {
-        lock (_playGate)
-        {
-            // Une lecture plus récente a pris la main : ce n'est plus à celle-ci de libérer.
-            if (!ReferenceEquals(_sortie, sortie)) return;
-            LibererSousVerrou();
-        }
-
-        SpeakingChanged?.Invoke(false);
-    }
-
     /// <summary>
-    /// §7.20.8 — libère le périphérique et le flux. Les champs sont détachés <b>avant</b>
-    /// toute libération, et ce n'est pas du style : <c>Stop()</c> peut notifier
-    /// <c>PlaybackStopped</c>, qui rappelle <see cref="LibererSi"/> ; le verrou étant
-    /// ré-entrant pour le même fil, seul le contrôle d'identité arrête la récursion — et il
-    /// ne peut le faire que si <c>_sortie</c> est DÉJÀ détaché. Écrit ainsi, le cas est
-    /// impossible par construction plutôt que par pari sur les entrailles de NAudio.
+    /// §7.20.9 — libère le périphérique ET annule la réception. Les champs sont détachés
+    /// <b>avant</b> toute libération : <c>Stop()</c> de NAudio peut notifier, et un
+    /// gestionnaire qui rappellerait ici ne doit rien trouver à libérer une seconde fois.
+    /// Le cas est ainsi impossible par construction, plutôt que par pari sur les entrailles
+    /// de la bibliothèque.
     /// </summary>
     private void LibererSousVerrou()
     {
-        var sortie = _sortie;
-        var lecteur = _lecteur;
-        var flux = _flux;
-        _sortie = null;
-        _lecteur = null;
-        _flux = null;
+        var cts = _lectureCts;
+        _lectureCts = null;
+        if (cts is not null)
+        {
+            // Ne jamais laisser une requête vivante alimenter un tampon que plus personne
+            // n'écoute : c'est du réseau et de la mémoire pour rien.
+            try { cts.Cancel(); } catch (ObjectDisposedException) { /* déjà terminée */ }
+        }
 
+        var sortie = _sortie;
+        _sortie = null;
         if (sortie is not null)
         {
             // `Stop()` sur une sortie déjà arrêtée est sans effet, mais NAudio peut lever
@@ -399,15 +459,14 @@ public sealed class SpeechService : IDisposable
             try { sortie.Stop(); } catch (Exception ex) { _log.Warn("§7.20.5 : arrêt audio", ex); }
             sortie.Dispose();
         }
-        lecteur?.Dispose();
-        flux?.Dispose();
     }
 
     // ─── Le transport ────────────────────────────────────────────────────────
 
     /// <summary>Un client pour tout le service, même raison qu'au §7.18.4 : en construire
     /// un par appel épuise les ports éphémères. <c>Timeout</c> infini, chaque appel tenant
-    /// SON délai par <see cref="CancellationTokenSource.CancelAfter(TimeSpan)"/>.</summary>
+    /// SON délai par <see cref="CancellationTokenSource.CancelAfter(TimeSpan)"/> — et, en
+    /// diffusion continue, ce délai ne couvre que les en-têtes (§7.20.9).</summary>
     private HttpClient Client()
     {
         lock (_clientGate)

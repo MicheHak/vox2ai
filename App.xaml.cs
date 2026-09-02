@@ -264,6 +264,14 @@ public partial class App : Application
         _badge = new BadgeWindow(_log, _settings, _state, _capture, _session, _aiPower);
         new System.Windows.Interop.WindowInteropHelper(_badge).EnsureHandle();
 
+        // §7.19.3 : la croix de la capsule de veille désarme la dictée continue —
+        // même chemin que Ctrl + é (ToggleContinuous gère le désarmement, quel que
+        // soit l'état de la phrase). Clic sur le thread UI, comme le raccourci.
+        _badge.StandbyCloseRequested += () =>
+        {
+            if (_continuousArmed) ToggleContinuous();
+        };
+
         // §7.14.6 : une action dure 10 à 40 s et le bandeau de la bulle ne suffit pas —
         // l'utilisateur regarde ailleurs. Le PREMIER libellé allume le badge, les suivants
         // ne font que le réétiqueter : `ShowActivity` rallumerait un badge que
