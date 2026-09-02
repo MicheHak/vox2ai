@@ -36,13 +36,35 @@ public sealed class SpeechService : IDisposable
     /// demandé une voix, pas un studio (§7.20.7, hors périmètre).</summary>
     internal const string Voice = "alloy";
 
-    /// <summary>§7.20.4 — WAV et non MP3 : <see cref="WaveFileReader"/> le lit sans codec, là
-    /// où le MP3 dépend d'un ACM installé sur la machine. Le prix est réel et mesurable :
-    /// du PCM 24 kHz 16 bits mono coûte ~48 Ko par seconde de parole, soit de l'ordre du
-    /// MÉGA-OCTET pour une réponse d'une trentaine de secondes, là où le MP3 en ferait le
-    /// dixième. Accepté pour un mode de panne en moins, et parce que rien n'est écrit sur
-    /// disque (§7.20.6) — mais c'est le premier levier si la latence gêne.</summary>
-    internal const string ResponseFormat = "wav";
+    /// <summary>
+    /// §7.20.4 — PCM <b>brut</b>, ni WAV ni MP3, et les deux refus sont argumentés.
+    ///
+    /// <para>Pas de MP3 : il dépend d'un ACM installé sur la machine.</para>
+    ///
+    /// <para>Pas de WAV, et c'est du VÉCU (Annexe D 178, journal du 02/09/2026 à 17:03:47) :
+    /// l'endpoint écrit son audio <b>en flux</b>, donc son en-tête RIFF porte une taille de
+    /// bloc <c>data</c> provisoire — la vraie n'est pas connue quand l'en-tête part.
+    /// <c>WaveFileReader</c> en tire une longueur invalide et lève
+    /// <c>ArgumentOutOfRangeException</c> ; le fail-open du §7.20.4 avalait l'exception, et
+    /// la fonctionnalité était TOTALEMENT muette avec un journal parfaitement normal
+    /// jusqu'à cette ligne.</para>
+    ///
+    /// <para>Le PCM brut supprime la classe entière de défauts : <b>il n'y a pas
+    /// d'en-tête</b>, donc rien à mal lire. Le format n'est plus deviné, il est
+    /// <see cref="PcmFormat"/> — porté ici, en dur, parce que c'est celui que le
+    /// fournisseur documente pour ce format de sortie.</para>
+    ///
+    /// <para>Le prix reste le même qu'en WAV, et il est réel : ~48 Ko par seconde de
+    /// parole, de l'ordre du méga-octet pour une réponse de trente secondes. C'est le
+    /// premier levier si la latence gêne — mais le MP3 rendrait un ACM obligatoire.</para>
+    /// </summary>
+    internal const string ResponseFormat = "pcm";
+
+    /// <summary>§7.20.4 — le format du PCM rendu par l'endpoint, vérifié sur la
+    /// documentation du fournisseur le 02/09/2026 : 24 kHz, 16 bits signés, petit-boutiste,
+    /// MONO. Rien ici ne se déduit des octets reçus — un format porté est un format qui ne
+    /// peut pas être mal lu.</summary>
+    internal static WaveFormat PcmFormat => new(24_000, 16, 1);
 
     /// <summary>
     /// §7.20.4 — au-delà, on ne lit RIEN. L'endpoint refuse les entrées trop longues, et
@@ -63,7 +85,7 @@ public sealed class SpeechService : IDisposable
     private readonly object _playGate = new();
     private volatile bool _disposed;
     private WaveOutEvent? _sortie;
-    private WaveFileReader? _lecteur;
+    private WaveStream? _lecteur;
     private MemoryStream? _flux;
 
     public SpeechService(Logger log, SettingsService settings, CredentialStore credentials,
@@ -292,11 +314,13 @@ public sealed class SpeechService : IDisposable
             LibererSousVerrou();
 
             var flux = new MemoryStream(wav, writable: false);
-            WaveFileReader? lecteur = null;
+            WaveStream? lecteur = null;
             WaveOutEvent? sortie = null;
             try
             {
-                lecteur = new WaveFileReader(flux);
+                // Aucun en-tête à analyser : les octets SONT les échantillons, et le format
+                // vient de nous (§7.20.4, Annexe D 178).
+                lecteur = new RawSourceWaveStream(flux, PcmFormat);
                 var s = new WaveOutEvent();
                 sortie = s;
                 s.Init(lecteur);

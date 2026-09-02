@@ -18,6 +18,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using NAudio.Wave;
 using VoxLocal.Models;
 using VoxLocal.Services;
 using VoxLocal.UI;
@@ -190,7 +191,7 @@ public class SpeechAnswerTests
         // tiers, et un champ ajouté « pour voir » doit faire tomber un test.
         Assert.Equal(
             "{\"model\":\"gpt-4o-mini-tts\",\"input\":\"Bonjour\",\"voice\":\"alloy\"," +
-            "\"response_format\":\"wav\"}",
+            "\"response_format\":\"pcm\"}",
             SpeechService.BuildSpeechBody("Bonjour"));
     }
 
@@ -475,6 +476,70 @@ public class SpeechAnswerTests
             Assert.Equal(0, evenements);
         }
         finally { voix.Dispose(); Nettoyer(dossier); }
+    }
+
+    // ─── 6 quater. Le décodage audio (§7.20.4, Annexe D 178) ────────────────
+
+    /// <summary>
+    /// Le défaut VÉCU du 02/09/2026 (journal 17:03:47 et 19:07:34) : l'appel réussissait,
+    /// 117 Ko de synthèse arrivaient, et la lecture levait `ArgumentOutOfRangeException` —
+    /// avalée par le fail-open du §7.20.4. La fonctionnalité était TOTALEMENT muette avec
+    /// un journal d'apparence normale.
+    ///
+    /// <para>Cause : l'endpoint écrit son audio EN FLUX, donc l'en-tête RIFF d'un `wav`
+    /// porte une taille de bloc `data` provisoire. Ce test épingle le format demandé — le
+    /// jour où quelqu'un le repassera à `wav` « parce que c'est plus standard », il
+    /// tombera.</para>
+    /// </summary>
+    [Fact]
+    public void Le_format_demande_est_du_PCM_BRUT_sans_en_tete()
+    {
+        Assert.Equal("pcm", SpeechService.ResponseFormat);
+        Assert.Contains("\"response_format\":\"pcm\"",
+            SpeechService.BuildSpeechBody("Bonjour"), StringComparison.Ordinal);
+    }
+
+    /// <summary>§7.20.4 — le format est PORTÉ, jamais déduit des octets reçus : 24 kHz,
+    /// 16 bits, mono, vérifié sur la documentation du fournisseur le 02/09/2026. Un format
+    /// porté est un format qui ne peut pas être mal lu.</summary>
+    [Fact]
+    public void Le_format_PCM_est_celui_documente_par_le_fournisseur()
+    {
+        var f = SpeechService.PcmFormat;
+
+        Assert.Equal(24_000, f.SampleRate);
+        Assert.Equal(16, f.BitsPerSample);
+        Assert.Equal(1, f.Channels);
+        Assert.Equal(48_000, f.AverageBytesPerSecond);   // ~48 Ko par seconde de parole
+    }
+
+    /// <summary>
+    /// La raison de fond du correctif : sans en-tête, il n'y a RIEN à mal lire. Le décodeur
+    /// accepte n'importe quels octets — y compris un compte impair, une longueur nulle ou
+    /// des octets qui ne sont pas de l'audio — sans jamais lever. C'est ce qui fait
+    /// disparaître la classe entière de défauts, pas seulement celui d'hier.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]        // compte IMPAIR : un demi-échantillon 16 bits
+    [InlineData(2)]
+    [InlineData(48_000)]
+    public void Le_decodage_PCM_ne_leve_jamais_quels_que_soient_les_octets(int taille)
+    {
+        var octets = new byte[taille];
+        for (int i = 0; i < taille; i++) octets[i] = (byte)(i % 251);
+
+        using var flux = new MemoryStream(octets, writable: false);
+        using var lecteur = new RawSourceWaveStream(flux, SpeechService.PcmFormat);
+
+        Assert.Equal(taille, lecteur.Length);
+        Assert.Equal(24_000, lecteur.WaveFormat.SampleRate);
+
+        // Et il se lit jusqu'au bout, ce qui est la seule chose que la carte son demande.
+        var tampon = new byte[4096];
+        int total = 0, lu;
+        while ((lu = lecteur.Read(tampon, 0, tampon.Length)) > 0) total += lu;
+        Assert.Equal(taille, total);
     }
 
     // ─── 7. Ce que l'utilisateur VOIT (§7.20.2) ─────────────────────────────
