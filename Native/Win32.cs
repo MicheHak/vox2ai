@@ -34,6 +34,10 @@ internal static class Win32
     /// l'identifiant en argument, le partager en désenregistrerait deux d'un coup.</summary>
     internal const int HOTKEY_ID_SELECTION = 0xA002;
 
+    /// <summary>§6.7, §7.19.2 : troisième raccourci global — armement/désarmement de la
+    /// dictée continue (Ctrl + é par défaut), non enregistré tant que le réglage est décoché.</summary>
+    internal const int HOTKEY_ID_CONTINUOUS = 0xA003;
+
     /// <summary>Parent des fenêtres message-only.</summary>
     internal static readonly IntPtr HWND_MESSAGE = new(-3);
 

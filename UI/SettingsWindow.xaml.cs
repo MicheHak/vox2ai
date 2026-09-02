@@ -159,6 +159,11 @@ public partial class SettingsWindow : Window
             SilenceSlider.Value = s.Audio.SilenceDurationMs;
             AutoStopBox.IsChecked = s.Transcription.AutoStopEnabled;
             AutoStopSlider.Value = s.Transcription.AutoStopSilenceMs;
+            ContinuousBox.IsChecked = s.Transcription.ContinuousEnabled;   // §7.19
+            // §7.19.2 : le libellé nomme le raccourci réellement configuré (Ctrl + é
+            // par défaut — pas d'enregistreur §6.5 sur ce raccourci pour l'instant).
+            ContinuousBox.Content =
+                $"Dictée continue — {s.Transcription.ContinuousHotkey.Display} arme et désarme l'écoute";
             PartialSlider.Value = s.Transcription.PartialIntervalMs;
             ThreadsSlider.Value = s.Transcription.FinalThreads;
             ShowPartialBox.IsChecked = s.Transcription.ShowPartialText;
@@ -537,6 +542,7 @@ public partial class SettingsWindow : Window
             s.Transcription.AutoStopSilenceMs = SettingsBounds.AutoStopFloor(s.Audio.SilenceDurationMs);
             AutoStopSlider.Value = s.Transcription.AutoStopSilenceMs;
         }
+        s.Transcription.ContinuousEnabled = ContinuousBox.IsChecked == true;   // §7.19
         s.Transcription.PartialIntervalMs = (int)PartialSlider.Value;
         s.Transcription.FinalThreads = (int)ThreadsSlider.Value;
         s.Transcription.ShowPartialText = ShowPartialBox.IsChecked == true;

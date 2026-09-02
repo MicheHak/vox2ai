@@ -204,10 +204,16 @@ public partial class App : Application
         // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
         // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
         _session.SessionEnded += result =>
-            Dispatcher.BeginInvoke(new Action(() => OnSessionDelivered(result)));
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                OnSessionDelivered(result);
+                ContinuousRearm(result);
+            }));
 
         // §7.8 : retour sonore — début d'enregistrement et fin d'enregistrement
         // (arrêt, annulation ou timeout ; jamais sur les transitions internes).
+        // §7.19.7 : la relance de la dictée continue se décide APRÈS la remise du texte —
+        // ici, jamais dans OnSessionDelivered, qui a des sorties anticipées.
         // C6 (§5.5.1/§7.8, Annexe D 149) : StateChanged est levé SOUS le verrou de
         // StateMachine, et TryTransition est parfois appelé depuis OnSamples sous
         // _vadGate (chaîne OnSamples → lock(_vadGate) → DrainClosedSegmentsLocked →
@@ -219,7 +225,20 @@ public partial class App : Application
         _state.StateChanged += (_, args) =>
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (args.From == AppState.Idle && args.To == AppState.Listening)
+                // §7.19.2 (seconde révision de recette) : mode continu armé — des sons
+                // PAR PHRASE : début à la parole détectée, fin à la clôture. Les
+                // relances de veille (Idle → Listening) restent muettes ; l'armement
+                // joue son son explicitement (ToggleContinuous), le désarmement retombe
+                // sur le chemin normal car le drapeau est déjà baissé.
+                if (_continuousArmed)
+                {
+                    if (args.From == AppState.Listening && args.To == AppState.Speaking)
+                        _sounds!.PlayStart();
+                    else if (args.From == AppState.Speaking &&
+                             args.To is AppState.Processing or AppState.Idle or AppState.Error)
+                        _sounds!.PlayEnd();
+                }
+                else if (args.From == AppState.Idle && args.To == AppState.Listening)
                     _sounds!.PlayStart();
                 else if (args.From is AppState.Listening or AppState.Speaking &&
                          args.To is AppState.Processing or AppState.Idle or AppState.Error)
@@ -263,6 +282,7 @@ public partial class App : Application
         // reste disponible pour les autres applications.
         if (_settings.Current.SelectionRewrite.Enabled)
         {
+            else if (id == HotkeyManager.ContinuousId) ToggleContinuous();
             var selection = _settings.Current.SelectionRewrite.Hotkey;
             if (!_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId,
                     selection.Modifiers, selection.VirtualKey, out var selectionError))
@@ -283,6 +303,17 @@ public partial class App : Application
         _updateService = new UpdateService(_log!, UpdateFeedUrl);
         _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
             ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
+        // §7.19.2 : troisième raccourci — armement de la dictée continue (Ctrl + é).
+        // Même règle qu'au §6.7 : réglage décoché ⇒ pas enregistré du tout, la
+        // combinaison reste libre pour les autres applications.
+        if (_settings.Current.Transcription.ContinuousEnabled)
+        {
+            var continuous = _settings.Current.Transcription.ContinuousHotkey;
+            if (!_hotkeys.TryRegister(HotkeyManager.ContinuousId,
+                    continuous.Modifiers, continuous.VirtualKey, out var continuousError))
+                ShowTrayNotification($"Dictée continue : {continuousError}");
+        }
+
 
         // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
         // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
@@ -303,12 +334,22 @@ public partial class App : Application
         _hotkeys.CtrlTapped += OpenFavoritesPalette;
         _ctrlTapHook.Install();
 
-        // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture
+        // §6.6 : Échap annule la dictée — hook installé uniquement pendant la capture.
+        // §7.19.2 : Échap jette la phrase ET désarme la dictée continue — fail-safe :
+        // après Échap, plus rien n'écoute (l'annulation suffit à empêcher la relance).
         _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
-        _hotkeys.EscapePressed += (_, _) => _session!.Cancel();
+        _hotkeys.EscapePressed += (_, _) =>
+        {
+            _continuousArmed = false;
+            _session!.Cancel();
+        };
         _state.StateChanged += (_, args) => Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (args.To is AppState.Listening or AppState.Speaking)
+            // §7.19.3 : PAS de hook pendant la veille continue (Listening armé) — un
+            // Échap de fermeture de menu, des heures après l'armement, désarmerait le
+            // mode par accident. Il se pose au début de la phrase (Speaking).
+            if (args.To == AppState.Speaking ||
+                (args.To == AppState.Listening && !_continuousArmed))
                 _escapeHook!.Install();
             else
                 _escapeHook!.Uninstall();
@@ -336,6 +377,22 @@ public partial class App : Application
             // rappel sur place plutôt qu'en note de spec seule.
             try
             {
+
+        // §7.19.6 : en dictée continue, la cible d'injection est la fenêtre au premier
+        // plan au DÉBUT de la phrase — pas celle de l'armement. Mêmes règles qu'au
+        // déclenchement manuel (§8.6, §7.9.2), appliquées sur le thread UI.
+        _state.StateChanged += (_, args) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_continuousArmed) return;
+            if (args.From != AppState.Listening || args.To != AppState.Speaking) return;
+            var target = Win32.GetForegroundWindow();
+            if (Win32.IsShellWindow(target)) target = IntPtr.Zero;
+            var hasInput = _settings!.Current.Bubble.Enabled
+                ? FocusProbe.HasTextInputAsync(target, _log!)
+                : null;
+            _session!.Retarget(target, hasInput);
+        }));
+
                 _log!.Info("Reprise du système — réénumération des périphériques dans 2 s (§5.1.8).");
                 await Task.Delay(2000);
                 // La session d'avant-veille a normalement été annulée à la suspension.
@@ -366,6 +423,12 @@ public partial class App : Application
 
         // §3.2, §3.4, §5.8 : le chargement — et, au premier lancement (installeur
         // léger), le téléchargement — du modèle est déclenché une fois la boucle de
+            // §7.19.7 : au réveil de la machine, rien ne doit écouter sans un geste.
+            if (_continuousArmed)
+            {
+                _continuousArmed = false;
+                _log!.Info("Suspension du système — dictée continue désarmée (§7.19.7).");
+            }
         // messages démarrée, pour pouvoir afficher l'écran de téléchargement si besoin.
         // L'état reste Loading (icône bleue, raccourci inopérant) pendant l'opération.
         Dispatcher.BeginInvoke(new Action(EnsureModelThenLoad));
@@ -685,8 +748,11 @@ public partial class App : Application
 
     /// <summary>
     /// Bascule dictée (§6.1) : premier appui = démarrer, second = arrêter et
-    /// transcrire. Appelé sur le thread UI par HotkeyManager, le menu et le
-    /// double-clic sur l'icône.
+    /// transcrire — le raccourci de dictée garde partout son sens historique
+    /// (§7.19.2, révision : l'armement du mode continu a son raccourci DÉDIÉ).
+    /// Mode continu armé : COUPE la veille (phrase en cours livrée, veille éteinte
+    /// en silence — seconde révision de recette). Appelé sur le thread UI par
+    /// HotkeyManager, le menu et le double-clic sur l'icône.
     /// </summary>
     private void ToggleDictation()
     {
@@ -725,6 +791,11 @@ public partial class App : Application
                 break;
 
             // Processing / Injecting / Error : appui ignoré
+    /// <summary>§7.19.2 — la dictée continue est armée : chaque fin de session non
+    /// annulée relance une veille (ContinuousRearm) ; Ctrl + é et Échap désarment.
+    /// Lu et écrit sur le thread UI uniquement.</summary>
+    private bool _continuousArmed;
+
         }
     }
 
@@ -762,12 +833,25 @@ public partial class App : Application
         // Sans ce retour, « pas de bulle faute de texte » est indistinguable de
         // « pas de bulle parce qu'un champ de saisie a été détecté » — confusion
         // vécue au test terrain du 25/07/2026, l'utilisateur a conclu à une panne.
-        if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null)
+        // §7.19.8 : SAUF en dictée continue armée — une toux qui réveille le VAD
+        // produirait une notification par quinte ; le journal garde la trace.
+        if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null &&
+            !_continuousArmed)
             ShowTrayNotification("Aucun texte n'a été transcrit.");
     }
 
     // ─── Retouche de la sélection (§7.13, lot 18) ────────────────────────────
 
+                if (_continuousArmed)
+                {
+                    // §7.19.2 (seconde révision de recette) : tout geste vocal COUPE la
+                    // veille. En phrase : livrée puis fin de mode ; en veille :
+                    // extinction silencieuse. Le prochain appui repart en dictée simple.
+                    _continuousArmed = false;
+                    if (_state.State == AppState.Speaking) _session!.RequestStop();
+                    else _session!.Cancel(null);
+                    break;
+                }
     /// <summary>Une seule retouche de sélection à la fois : la seconde trouverait la
     /// dictée d'instruction occupée (le broker est sérialisé) après avoir copié la
     /// sélection pour rien.</summary>
@@ -775,6 +859,104 @@ public partial class App : Application
 
     /// <summary>
     /// §7.13 : le texte SÉLECTIONNÉ dans l'application active est remplacé par sa
+    /// <summary>
+    /// §7.19.2 (révision du 02/09/2026) — Ctrl + é : ARME la dictée continue depuis
+    /// Idle, la DÉSARME depuis n'importe quel état ; ignoré pendant une dictée SIMPLE.
+    /// Le son d'armement est joué ici (le gestionnaire du §7.8 se tait dès que le
+    /// drapeau est levé) ; au désarmement le drapeau est déjà baissé, donc les
+    /// transitions de fin sonnent normalement — sauf pendant une finalisation, où
+    /// aucune transition éligible ne suivra, d'où le PlayEnd explicite.
+    /// </summary>
+    private void ToggleContinuous()
+    {
+        if (_state!.State == AppState.Loading)
+        {
+            ShowTrayNotification("Le modèle se charge encore — réessayez dans quelques secondes.");
+            return;
+        }
+
+        if (_continuousArmed)
+        {
+            _continuousArmed = false;
+            if (_session!.IsActive && _state.State == AppState.Listening)
+                _session.Cancel(null);      // veille : annulation silencieuse (§7.19.2)
+            else if (_session.IsActive && _state.State == AppState.Speaking)
+                _session.RequestStop();     // phrase : livrée, puis la relance s'abstient
+            else
+                _sounds!.PlayEnd();         // finalisation en cours : le drapeau suffit
+            return;
+        }
+
+        if (_state.State != AppState.Idle)
+        {
+            _log!.Info("§7.19.2 : armement de la dictée continue ignoré — une dictée simple est en cours.");
+            return;
+        }
+
+        _continuousArmed = true;
+        if (StartContinuousStandby(out var error))
+        {
+            _sounds!.PlayStart();
+        }
+        else
+        {
+            _continuousArmed = false;
+            if (error is not null) ShowTrayNotification(error);
+        }
+    }
+
+    /// <summary>§7.19 — démarre une veille de dictée continue : cible vide (fixée au
+    /// début de la phrase par Retarget, §7.19.6), repli presse-papiers si une phrase
+    /// se termine malgré tout sans cible.</summary>
+    private bool StartContinuousStandby(out string? error)
+        => _session!.TryStart(IntPtr.Zero, clipboardFallbackIfNoTarget: true, out error,
+            continuous: true);
+
+    /// <summary>
+    /// §7.19.7 — relance de la veille après chaque phrase. La finalisation (compaction
+    /// LOH comprise) peut déborder SessionEnded de quelques dizaines de ms : tant
+    /// qu'IsActive n'est pas retombé, on réessaie sur le Dispatcher, borné à ~2 s.
+    /// Tout échec de relance désarme et LE DIT (jamais un silence, §7.19.7).
+    /// </summary>
+    private void ContinuousRearm(SessionResult result, int attempt = 0)
+    {
+        if (!TranscriptionSession.ShouldRearmContinuous(
+                _continuousArmed, _settings!.Current.Transcription.ContinuousEnabled, result.Cancelled))
+        {
+            _continuousArmed = false;
+            return;
+        }
+
+        if (_session!.IsActive)
+        {
+            if (attempt >= 40)
+            {
+                _continuousArmed = false;
+                _sounds!.PlayEnd();
+                ShowTrayNotification("Dictée continue interrompue — la session précédente ne s'est pas terminée.");
+                return;
+            }
+            var retry = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(50),
+            };
+            retry.Tick += (_, _) =>
+            {
+                retry.Stop();
+                ContinuousRearm(result, attempt + 1);
+            };
+            retry.Start();
+            return;
+        }
+
+        if (!StartContinuousStandby(out var error))
+        {
+            _continuousArmed = false;
+            _sounds!.PlayEnd();
+            ShowTrayNotification("Dictée continue interrompue — " + (error ?? "relance impossible."));
+        }
+    }
+
     /// version retouchée. Aucune brique d'appel n'est réécrite — capture (§7.13.3),
     /// puis DictationBroker, AiRewriteService et TextInjector tels quels.
     /// </summary>
@@ -830,6 +1012,17 @@ public partial class App : Application
             // DISTINCT (celui du §7.13.1 promet « Rien d'autre ne sort jamais » : des pixels
             // le contrediraient), la bascule « poser une question » (sans elle le geste sans
             // sélection est refusé, et lire des pixels serait lire pour rien) et la CAPACITÉ
+        // §7.19.8 (seconde révision de recette) : le geste de retouche/question COUPE
+        // la veille continue et ENCHAÎNE — le refus du premier jet obligeait à désarmer
+        // d'abord, à contre-sens du geste. Une phrase en cours est JETÉE : qui presse ce
+        // raccourci a changé d'intention. La capture de sélection qui suit (~1 s) laisse
+        // largement le temps à la finalisation de rendre la session.
+        if (_continuousArmed)
+        {
+            _continuousArmed = false;
+            if (_session!.IsActive) _session.Cancel(null);
+        }
+
             // du prestataire, qu'on demande sans jamais demander son nom (§7.18.1). L'une
             // manque ⇒ le presse-papiers n'est même pas ouvert, et le parcours retouche ne
             // paie rien du tout (plan 28, §4, ligne « lire l'image avant le Ctrl+C »).
@@ -1354,6 +1547,26 @@ public partial class App : Application
         _sounds?.Dispose();
         _state?.Dispose();
         if (_createdMutex)
+            // §7.19.2/§7.19.7 : la case « dictée continue » a pu changer — le raccourci
+            // dédié suit (enregistré coché, libéré décoché, §6.7), et un mode encore
+            // armé avec la case décochée est désarmé ici : la relance relit aussi le
+            // réglage, mais une veille en cours n'aurait sinon aucune fin.
+            if (_settings!.Current.Transcription.ContinuousEnabled)
+            {
+                var continuous = _settings.Current.Transcription.ContinuousHotkey;
+                if (!_hotkeys!.TryRegister(HotkeyManager.ContinuousId,
+                        continuous.Modifiers, continuous.VirtualKey, out var continuousError))
+                    ShowTrayNotification($"Dictée continue : {continuousError}");
+            }
+            else
+            {
+                _hotkeys!.Unregister(HotkeyManager.ContinuousId);
+                if (_continuousArmed)
+                {
+                    _continuousArmed = false;
+                    if (_session!.IsActive) _session.Cancel(null);
+                }
+            }
         {
             try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         }

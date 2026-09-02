@@ -94,6 +94,22 @@ public sealed class HotkeySettings
             Display = "Ctrl + Alt + " + (dictation.VirtualKey == 0xDE ? "²" : "`"),
         };
     }
+
+    /// <summary>§7.19.2, Annexe B : raccourci d'armement de la dictée continue —
+    /// Ctrl + é (VK 0x32, la touche « 2 » du rang supérieur), voisin immédiat du
+    /// Ctrl + ² de la dictée. Choisi par l'utilisateur le 02/09/2026 (« plus simple »).
+    /// Enregistré seulement quand la dictée continue est cochée (§6.7).</summary>
+    public static HotkeySettings CreateContinuousDefault()
+    {
+        long layout = Win32.GetKeyboardLayout(0).ToInt64();
+        bool isFrench = ((int)(layout & 0xFFFF) & 0x3FF) == 0x0C;   // LANG_FRENCH
+        return new HotkeySettings
+        {
+            Modifiers = 0x0002,   // MOD_CONTROL
+            VirtualKey = 0x32,
+            Display = isFrench ? "Ctrl + é" : "Ctrl + 2",
+        };
+    }
 }
 
 public sealed class AudioSettings
@@ -126,6 +142,13 @@ public sealed class TranscriptionSettings
     public bool LowMemoryMode { get; set; }
     public bool AutoStopEnabled { get; set; } = true;      // arrêt automatique mains libres (§4.4)
     public int AutoStopSilenceMs { get; set; } = 2000;
+
+    // Lot 29 (§7.19) : dictée continue — un raccourci DÉDIÉ (révision du 02/09 : Ctrl + é)
+    // arme une veille, chaque phrase (close par AutoStopSilenceMs) est livrée puis
+    // l'écoute reprend. Défaut FALSE : le micro ne reste jamais ouvert sans un choix
+    // explicite (§7.19.8), et décoché ⇒ le raccourci n'est pas enregistré (§6.7).
+    public bool ContinuousEnabled { get; set; }
+    public HotkeySettings ContinuousHotkey { get; set; } = HotkeySettings.CreateContinuousDefault();
 
     // Lot 16 (§3) : mode de post-traitement par défaut d'une nouvelle dictée.
     // Prompt = comportement historique (le vocabulaire exact s'applique déjà aujourd'hui).

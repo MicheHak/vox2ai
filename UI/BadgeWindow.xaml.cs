@@ -217,15 +217,22 @@ public partial class BadgeWindow : Window
     /// moment de la séquence où le libellé ne l'annonçait pas déjà — partout ailleurs, le
     /// bandeau de la bulle ou le libellé d'activité s'en chargent.
     /// </summary>
-    private string ListeningLabel => _session.IsInstruction ? "Dites l'instruction…" : "À l'écoute…";
+    private string ListeningLabel => _session.IsContinuous
+        ? "Veille"   // §7.19.3 : la veille continue se nomme — et reste calme
+        : _session.IsInstruction ? "Dites l'instruction…" : "À l'écoute…";
 
     private void HandleState(AppState state, string reason)
     {
+        // §7.19.3 : la veille continue peut durer des HEURES — aucune horloge (leçon
+        // Annexe D 116) : ni liquide, ni curseur, ni impulsion, ni aura. Tout revient
+        // dès Speaking.
+        bool standby = state == AppState.Listening && _session.IsContinuous;
         // §7.10.9 : l'ondulation entretenue n'existe que pendant l'écoute et la
         // parole ; les branches concernées la réactivent juste après.
-        bool live = state is AppState.Listening or AppState.Speaking;
+        bool live = (state is AppState.Listening or AppState.Speaking) && !standby;
         if (!live) Root.SetLiquid(false);
         SetCaret(live);   // §7.5
+        ApplyStandbyLook(standby);   // §7.19.3 : habit de veille posé/retiré à CHAQUE état
 
         switch (state)
         {
@@ -257,20 +264,38 @@ public partial class BadgeWindow : Window
             case AppState.Listening:
                 _hideTimer.Stop();
                 SetDot("Glass.State.Listening");
-                // §7.10.9 : pendant la dictée le badge est VIVANT — son contour ondule
-                // en continu. Coupé partout ailleurs (coût d'un rendu à 30 Hz).
-                Root.SetLiquid(true, 1.3);
-                SetAura(_session.IsInstruction
-                    ? GlassTheme.AuraActionListening : GlassTheme.AuraListening);
-                StartListeningPulse();
+                if (standby)
+                {
+                    // §7.19.3 : badge CALME en veille — pastille statique, rien ne bat.
+                    StopListeningPulse();
+                    StopAura();
+                }
+                else
+                {
+                    // §7.10.9 : pendant la dictée le badge est VIVANT — son contour ondule
+                    // en continu. Coupé partout ailleurs (coût d'un rendu à 30 Hz).
+                    Root.SetLiquid(true, 1.3);
+                    SetAura(_session.IsInstruction
+                        ? GlassTheme.AuraActionListening : GlassTheme.AuraListening);
+                    StartListeningPulse();
+                }
                 _meterTimer.Stop();
                 Meter.Visibility = Visibility.Collapsed;
                 StopWaiting();
                 HeadRun.Text = "";
                 AccumRun.Text = "";
                 PartialRun.Text = ListeningLabel;
-                BeginLiveWidth();
-                UpdateTextWidth(ListeningLabel);
+                if (standby)
+                {
+                    // §7.19.3 (recette) : la capsule de veille s'ajuste EXACTEMENT au
+                    // libellé — pas de palier §7.5, rien ne grandira tant qu'on se tait.
+                    EndLiveWidth();
+                }
+                else
+                {
+                    BeginLiveWidth();
+                    UpdateTextWidth(ListeningLabel);
+                }
                 ShowBadge();
                 break;
 
@@ -336,6 +361,30 @@ public partial class BadgeWindow : Window
         // l'utilisateur croirait l'action perdue — c'était la limite assumée du §7.13.5.
         if (state == AppState.Idle && _activityLabel is not null)
             RenderActivity();
+    }
+
+    /// <summary>
+    /// §7.19.3 (révision de recette du 02/09/2026) — l'habit de VEILLE : capsule
+    /// AJUSTÉE au libellé (le MinWidth de 204 de la fenêtre est levé — c'était lui,
+    /// l'espace perdu à droite), plus PETITE (padding et corps de texte réduits), et
+    /// un dégradé STATIQUE pour qu'elle ne soit pas triste : une teinte ambrée d'un
+    /// souffle (0x16 d'alpha, très sous le plafond achromatique de 0x2E du §7.11.4)
+    /// et une lueur figée posée près de la pastille. Tout est propriété écrite une
+    /// fois — AUCUNE horloge (leçon Annexe D 116). Le BeginAnimation(null) libère
+    /// GlowProperty d'un éventuel Illuminate (clic) dont le HoldEnd écraserait la
+    /// valeur locale. Restauré à l'identique dès qu'on quitte la veille.
+    /// </summary>
+    private void ApplyStandbyLook(bool standby)
+    {
+        MinWidth = standby ? 0 : 204;
+        Root.Padding = standby ? new Thickness(14, 7, 14, 7) : new Thickness(18, 11, 18, 11);
+        BadgeText.FontSize = standby ? 12.5 : 14;
+        Root.Tint = standby
+            ? Color.FromArgb(0x16, 0xF5, 0xA5, 0x24)   // l'ambre de Glass.State.Listening
+            : Colors.Transparent;
+        Root.BeginAnimation(GlassSurface.GlowProperty, null);
+        Root.Glow = standby ? 0.45 : 0.0;
+        Root.GlowOrigin = standby ? new Point(22, 8) : new Point(double.NaN, double.NaN);
     }
 
     // ─── Puissance de l'IA à la molette (§7.16.5) ────────────────────────────

@@ -153,6 +153,18 @@
                                        Text="Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement." />
                         </StackPanel>
 
+                        <!-- §7.19.2 : dictée continue — un raccourci DÉDIÉ (Ctrl + é par
+                             défaut) arme une veille, chaque phrase est livrée après la
+                             pause, puis l'écoute reprend. Le libellé est complété au
+                             chargement avec le raccourci réellement configuré. -->
+                        <StackPanel Margin="-12,0,-12,4">
+                            <CheckBox x:Name="ContinuousBox" Style="{StaticResource Glass.Switch}"
+                                      Content="Dictée continue"
+                                      Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
+                                   Text="Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — dans la fenêtre active au moment où vous parlez, avec un son au début et à la fin de chaque phrase. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. La durée de silence ci-dessus délimite les phrases, même si l'arrêt automatique est décoché. Le micro reste ouvert tant que l'écoute est armée. Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications." />
+
                         <Grid>
                             <TextBlock Text="Intervalle des aperçus"
                                        Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,6" />

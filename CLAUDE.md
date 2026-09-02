@@ -66,6 +66,9 @@ HotkeyManager (fenêtre message-only, WM_HOTKEY + debounce 250 ms par raccourci 
         VocabularyService (§9.6) puis, si activée, correction IA (§7.15, fail-open)
     → TextInjector (thread STA : presse-papiers + Ctrl+V, réactivation de la cible)
     → HistoryService (toujours AVANT l'injection : le texte n'est jamais perdu)
+Dictée continue (§7.19, réglage) : Ctrl+é (raccourci DÉDIÉ, §7.19.2) arme/désarme une
+  veille — même cycle, relancé par App après chaque phrase (ShouldRearmContinuous) ;
+  cible refixée au début de phrase ; Ctrl+² et la retouche COUPENT la veille.
 BadgeWindow et le tray ne font qu'écouter StateChanged + les événements de texte.
 ```
 
@@ -109,6 +112,7 @@ Produit — la justification est au § cité, ne pas « simplifier » sans le li
 - Actions (§7.14) : la barrière est le **refus nominal** `--disallowedTools` (l'allowlist pré-approuve, le reçu `init` est aveugle au MCP) ; tout refusé sauf `ToolSearch` ; `mcp__voxlocal__*` jamais (interblocage) ; `claude` via `cmd.exe`, prompt par **stdin** ; jamais `--strict-mcp-config`.
 - Puissance et molette : **Anthropic seulement** (`Capabilities.SupportsPowerScale`) — ailleurs la molette ne consomme rien et l'échelle est masquée dans les Paramètres (§7.18.1, §7.16.4). Sur Anthropic : le cran n'est **jamais persisté** (déduit de `ai.model` + `ai.effort`) ; cran 3 = comportement d'avant ; `SupportsEffort` avant tout appel — **Haiku 4.5 refuse `effort`** (Annexe D 113).
 - **Marque du prestataire (§7.18.11)** : `ProviderBrand.Of` (fonction pure) décide du logo sur le **couple** `ai.provider` + `ai.compat.preset` — jamais sur le seul prestataire, sinon la fleur d'OpenAI atterrit sur un Mistral (Annexe D 167) ; tout préréglage non vérifié prend le **repli neutre** (initiale sur pastille), et en ajouter un = une ligne dans la table. La marque est **figée à l'appel** et voyage avec le bandeau (`SelectionDelivery.Banner`), jamais relue à la peinture — sauf l'incrustation de puissance, qui parle du réglage courant. Peinte par `UI/Controls/BrandBadge.cs` (`FrameworkElement` + `OnRender`), **jamais** par un arbre visuel posé en `Content` d'un `ComboBoxItem` : un élément n'a qu'un parent et saute de la liste ouverte à la zone fermée. Les tracés sont gelés ; celui d'OpenAI exige `F1` (WPF remplit en EvenOdd, SVG en nonzero).
+- **Dictée continue (§7.19)** : la veille EST l'état `Listening` — aucun état neuf, App relance après chaque phrase (`ShouldRearmContinuous`, pure). Une veille dure des HEURES : badge **calme** (aucune horloge, leçon Annexe D 116), hook Échap posé pendant `Speaking` seulement, sons PAR PHRASE (début à la parole détectée, fin à la clôture — les relances de veille restent muettes), notification « aucun texte » supprimée. Le tampon audio est **linéaire** (57 s) → rognage de veille (`ApplyStandbyTrim`, `_audioBase`) tant qu'aucune parole — ne pas « simplifier » : sans lui, plafond atteint et tampon débordé pendant la veille. Échap = phrase jetée ET mode désarmé (fail-safe).
 - Journal : un refus d'ouverture est un **signal** → repli `…-pid{n}.log`, jamais `FileShare.ReadWrite` (§10.3).
 - Ce qui décide d'un envoi réseau ou d'un écrasement de texte est une **fonction pure testée** (`BuildInvocation`, `ShouldAutoCorrect`, `TryReadOutput`, `WheelNotch`…) — la suite de tests n'atteint jamais le réseau, le micro ni un processus externe.
 

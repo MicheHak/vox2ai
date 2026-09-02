@@ -36,6 +36,9 @@ public sealed class HotkeyManager : IDisposable
     /// <summary>Retouche de la sélection (§7.13).</summary>
     public const int SelectionRewriteId = Win32.HOTKEY_ID_SELECTION;
 
+    /// <summary>Dictée continue — armement/désarmement (§7.19.2).</summary>
+    public const int ContinuousId = Win32.HOTKEY_ID_CONTINUOUS;
+
     /// <summary>Un raccourci vivant. Le compteur de debounce est PAR raccourci
     /// (§6.7) : un compteur global rendrait le second muet pendant 250 ms après un
     /// appui sur le premier, c'est-à-dire quand on enchaîne les deux.</summary>
@@ -286,6 +289,7 @@ public sealed class HotkeyManager : IDisposable
     {
         DictationId => "la dictée",
         SelectionRewriteId => "la retouche de la sélection",
+        ContinuousId => "la dictée continue",
         _ => $"le raccourci 0x{id:X}",
     };
 

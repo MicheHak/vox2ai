@@ -508,6 +508,8 @@ Cinq limites distinctes :
 Contraintes de cohérence : `AutoStopSilenceMs` doit rester strictement supérieur à `SilenceDurationMs` (l'UI l'impose). Si l'arrêt automatique est désactivé, seuls le raccourci, `Échap` et `MaxSessionDuration` terminent la session.
 
 ---
+> **Révision lot 29 — dictée continue (§7.19).** Une session démarrée en mode continu change la lecture de trois lignes du tableau, pour la seule durée de ce mode : `InitialSilenceTimeoutMs` est **sans objet** (la veille attend la parole indéfiniment) ; l'arrêt automatique est **forcé** même si `AutoStopEnabled` est décoché — il est la frontière de phrase, par le mécanisme `forceAutoStop` du lot 14 ; `MaxSessionDuration` se compte **depuis la première parole** de la phrase, non depuis le début de la session, et son échéance LIVRE puis RELANCE au lieu d'arrêter. La garantie « aucun échantillon écrasé avant décodage » tient par le rognage de veille (§7.19.5) : tant qu'aucune parole n'est vue, seule la queue de 1,5 s d'audio est conservée. Aucun état nouveau au §4.3 : la veille EST `Listening`, relancé en cycle (§7.19.3).
+
 
 ## 5. Pipeline audio et transcription
 
@@ -950,6 +952,7 @@ Jusqu'à la 1.2.0, VoxLocal n'avait qu'un raccourci et `HotkeyManager` ne savait
 | `0xA001` | `HOTKEY_ID` | Dictée (§6.1) | `Ctrl + ²` |
 | `0xA002` | `HOTKEY_ID_SELECTION` | Retouche de la sélection (§7.13) | `Ctrl + Alt + ²` (`Ctrl + Alt + \`` en QWERTY, même règle qu'au §6.1), **non enregistré** tant que la fonctionnalité est désactivée |
 
+| `0xA003` | `HOTKEY_ID_CONTINUOUS` | Dictée continue (§7.19) | `Ctrl + é` (`Ctrl + 2` hors AZERTY, VK `0x32`), **non enregistré** tant que la dictée continue est désactivée |
 Règles, toutes conservées **par raccourci** :
 
 - **`MOD_NOREPEAT` sur chacun** — le drapeau est propre à un enregistrement, pas au processus.
@@ -4746,6 +4749,170 @@ Méthode la plus fiable. La saisie caractère par caractère via `SendInput` est
 1. Mémoriser le contenu texte actuel du presse-papiers
 2. Placer le texte transcrit dans le presse-papiers
 3. Attendre 40 ms   (propagation du presse-papiers)
+### 7.19 Dictée continue (lot 29)
+
+> **Ajout lot 29 (02/09/2026)** — demande utilisateur : « VoxLocal actif : je parle, un champ
+> a le focus, ça s'écrit dedans — sans refaire Ctrl+² à chaque phrase. » Deux besoins
+> distincts : se réveiller **au son** plutôt qu'au raccourci, et livrer **au fil de l'eau**
+> plutôt qu'en un seul collage final.
+
+#### 7.19.1 Ce que font les autres, et ce qu'on en retient
+
+Relevé du 02/09/2026 : Wispr Flow (« hands-free », plafond 20 min) et Superwhisper collent
+TOUT à la fin ; hyprwhspr est le seul relevé à émettre PAR BLOC (mode `continuous_silence` :
+2 s de silence par défaut, l'écoute reprend après chaque émission) — exactement le schéma
+VAD + modèle hors ligne recommandé par sherpa-onnx, celui de VoxLocal ; Dragon, Voice Access
+et Talon, les outils « toujours à l'écoute », n'existent JAMAIS sans garde-fou : états
+veille/écoute et geste ou mot de réveil (Dragon documente qu'un micro éveillé transcrit les
+conversations téléphoniques) ; Windows Voice Typing et Aqua Voice écrivent mot à mot dans la
+cible, ce qui exige de réécrire du texte déjà posé — impossible proprement par
+presse-papiers + Ctrl+V (§8.1). Retenu : l'émission par phrase de hyprwhspr, la veille
+armée/désarmée par un geste explicite à la Dragon, et le mot à mot confiné au badge — la
+boucle partielle (§5.5) le fait déjà, l'application cible ne reçoit que la phrase propre.
+
+#### 7.19.2 Principe
+
+> **Révision du jour même (recette du 02/09/2026)** : le premier jet faisait de `Ctrl + ²`
+> un geste à double sens — dictée simple ou armement, selon le réglage. « Plus simple »
+> a tranché : un raccourci **dédié** arme et désarme, et `Ctrl + ²` garde partout son
+> sens historique.
+
+Un réglage, `transcription.continuousEnabled` (défaut **désactivé**, §9.3), et un
+raccourci dédié, `transcription.continuousHotkey` (défaut **`Ctrl + é`** — VK `0x32`,
+Annexe B ; affiché `Ctrl + 2` hors AZERTY). Règle du §6.7 : réglage décoché ⇒ le
+raccourci n'est **pas enregistré du tout**, la combinaison reste libre pour les autres
+applications. L'enregistreur du §6.5 n'est pas encore posé sur ce raccourci (TODO) : la
+valeur se change dans `settings.json`.
+- **`Ctrl + é` ARME le mode** (depuis `Idle`) et le **DÉSARME** depuis n'importe quel
+  état — en veille : annulation silencieuse ; en phrase : la phrase est livrée puis le
+  mode s'éteint ; pendant la finalisation d'une phrase : le drapeau tombe et la relance
+  s'abstient. Pendant une dictée SIMPLE, `Ctrl + é` est ignoré (journalisé).
+- **Des sons par phrase** (seconde révision de recette, 02/09) : l'armement et le
+  désarmement jouent les sons de début et de fin (§7.8), et chaque phrase a les siens —
+  début à la **parole détectée**, fin à la **clôture**. Le premier jet rendait les
+  frontières de phrase muettes ; au micro, sans repère sonore, on ne sait ni quand la
+  phrase part ni quand elle est close. Seules les **relances de veille** restent muettes.
+- **Tout autre geste vocal COUPE la veille** (seconde révision de recette) : `Ctrl + ²`
+  garde son sens de dictée simple depuis `Idle` — le mode continu ne s'y arme jamais —
+  et, mode armé, il **désarme** : en phrase, la phrase est livrée puis le mode s'éteint ;
+  en veille, extinction silencieuse. Le raccourci de **retouche/question** (§7.13) coupe
+  la veille et **enchaîne** sur son parcours normal — une phrase en cours est JETÉE :
+  qui presse ce raccourci a changé d'intention. Après l'un ou l'autre, plus rien
+  n'écoute sans un nouveau `Ctrl + é`. (Premier jet : « clôt sans désarmer » pour
+  `Ctrl + ²` et refus pour la retouche — la recette a tranché l'inverse.)
+- Armé, VoxLocal est en **veille** : capture + VAD seulement (les deux reconnaisseurs ne
+  travaillent pas), aucun délai d'abandon. Le VAD est le détecteur de réveil — pas de mot
+  de réveil vocal en v1 (§7.19.8).
+- La parole détectée déroule la session ordinaire (§5) ; le silence de `AutoStopSilenceMs`
+  clôt la **phrase**, qui est livrée sur-le-champ — redécodage intégral (§5.6),
+  post-traitement (lot 16), correction IA éventuelle (§7.15, en série), historique,
+  injection — puis App **relance** une veille neuve.
+- **Échap jette la phrase ET désarme** — fail-safe : après Échap, l'utilisateur doit
+  pouvoir tenir pour acquis que plus rien n'écoute.
+#### 7.19.3 La veille est l'état `Listening` — pas un état neuf
+
+Aucune valeur nouvelle dans `AppState`, aucune transition nouvelle au §4.3 : le mode est un
+CYCLE de sessions ordinaires (`Idle → Listening → Speaking → Processing → Injecting → Idle`),
+relancé par App (`ShouldRearmContinuous`, fonction pure, §7.19.7) à chaque `SessionEnded`
+non annulé. La relance attend qu'`IsActive` retombe — la finalisation (compaction LOH
+comprise, §5.5.1-P3) peut déborder l'événement de quelques dizaines de ms — par une courte
+reprise sur le Dispatcher, bornée à ~2 s.
+
+Trois aménagements, parce qu'une veille peut durer des HEURES là où `Listening` durait 15 s :
+
+- **Badge calme en veille — mais pas triste** (révisé à la recette du 02/09) : ni
+  liquide, ni impulsion, ni aura — aucune horloge (leçon Annexe D 116, règle §7.10.1).
+  Pastille `Listening` statique, libellé « Veille », et un **habit de veille** posé en
+  propriétés statiques : capsule **ajustée exactement au libellé** (le `MinWidth` de 204
+  de la fenêtre est levé — c'était lui, l'espace perdu à droite du premier jet), padding
+  et corps de texte **réduits** (14/7 et 12,5 contre 18/11 et 14), une teinte ambrée
+  d'un souffle (alpha `0x16`, très sous le plafond achromatique de `0x2E` du §7.11.4)
+  et une **lueur figée** près de la pastille (`Glow`/`GlowOrigin` du matériau, rendu
+  une fois). Tout s'anime à nouveau — et reprend sa taille pleine — dès `Speaking`.
+  Entre deux phrases, le badge suit les états comme aujourd'hui (bref passage par
+  `Idle`) : le clignement est une contrepartie assumée v1.
+- **Hook Échap posé pendant `Speaking` seulement** : le hook (§6.6) ne consomme rien, mais
+  un Échap de veille — fermer une boîte de dialogue, un menu — désarmerait le mode par
+  accident, des heures après l'avoir armé. En veille, Échap redevient une touche
+  ordinaire ; le raccourci désarme.
+- **Des sons par phrase, pas par relance** (voir §7.19.2) : début à la parole détectée
+  (`Listening → Speaking`), fin à la clôture (`Speaking → Processing`) ; la relance de
+  veille après chaque livraison, elle, reste muette.
+
+#### 7.19.4 Horloges du mode continu
+
+Voir la révision du §4.4 : pas de délai initial (la veille attend indéfiniment), arrêt sur
+silence FORCÉ même si `AutoStopEnabled` est décoché — il est la définition de la frontière
+de phrase, et c'est le mécanisme `forceAutoStop` du lot 14, réutilisé tel quel — et
+`MaxSessionDuration` compté depuis la **première parole** de la phrase, non depuis le début
+de la session. Son échéance ne dit plus « Dictée trop longue » pour s'arrêter : elle livre
+ce qui existe, l'avis s'affiche, et la relance poursuit — un monologue de trois minutes
+sort en tranches de 55 s.
+
+#### 7.19.5 Rognage de veille : la mémoire ne dépend pas de la durée d'écoute
+
+`_sessionAudio` (§5.6) est un tampon LINÉAIRE de 57 s — pas l'anneau du §5.3 — et tout le
+comptage de session (indices VAD, bornes de segments, délais) est GLOBAL et monotone. En
+veille, l'audio s'accumulerait sans parole et déborderait en une minute. Tant qu'**aucune
+parole n'est vue**, on ne conserve donc que la **queue de 1,5 s** : toutes les ~30 s
+d'audio accumulé, la queue est recopiée en tête du tampon et `_audioBase` — l'indice
+global du premier échantillon conservé — avance d'autant (`ApplyStandbyTrim`, fonction
+interne pure, testée sans micro ni modèle). Tous les accès au tampon deviennent
+`indice global − _audioBase` ; en mode normal `_audioBase` reste 0 et rien ne change
+(non-régression à l'identique).
+
+1,5 s suffit par construction : la latence de détection du VAD (~300 ms) plus l'amont de
+0,5 s que se réserve le redécodage intégral (§5.6) restent sous la queue conservée, et le
+rognage CESSE à la première parole — la phrase tient ensuite dans le plafond de 55 s
+compté depuis cette première parole, soit au plus ~56,5 s de tampon pour 57 de capacité.
+
+#### 7.19.6 La cible est résolue au début de CHAQUE phrase
+
+La cible d'injection du mode continu n'est ni la fenêtre de l'armement (on arme le matin,
+on travaille ailleurs l'après-midi) ni celle de la fin de phrase (le regard part dès la
+dernière syllabe) : c'est la fenêtre au premier plan **au moment où la parole commence** —
+transition `Listening → Speaking`, observée par App sur le thread UI, qui applique alors
+les mêmes règles qu'au déclenchement manuel : `GetForegroundWindow`, filtre `IsShellWindow`
+(§8.6), sonde `FocusProbe` (§7.9.2). `TranscriptionSession.Retarget` fixe la cible de la
+session en cours ; la livraison n'arrivant jamais moins d'`AutoStopSilenceMs` plus tard, la
+course avec la finalisation est théorique. Sans champ de saisie : bulle de note (§7.9.1) ;
+sans cible : presse-papiers — comme aujourd'hui, phrase par phrase.
+
+#### 7.19.7 Ce qui arrête la relance
+
+`ShouldRearmContinuous(armé, réglage coché, session annulée)` — pure : la relance exige
+les deux premiers et l'absence d'annulation. Concrètement, arrêtent le mode : le
+**raccourci** (la phrase en cours est livrée), **Échap** (phrase jetée), la **suspension
+système** (§5.1.8 annule déjà la session ; le mode est désarmé explicitement — au réveil,
+rien n'écoute sans un geste), **décocher le réglage** (appliqué à la fermeture des
+Paramètres — la relance relit aussi le réglage, mais une veille en cours n'aurait sinon
+aucune fin), et tout **échec de relance** (`TryStart` en échec : micro disparu, état
+`Error`) — notification « Dictée continue interrompue », jamais un silence. Un micro
+débranché EN COURS de phrase livre l'audio déjà capturé (§5.1.5), puis la relance retombe
+d'elle-même sur le nouveau périphérique par défaut (résolution §5.1.3) : l'auto-guérison
+est un sous-produit du cycle, pas un mécanisme.
+
+#### 7.19.8 Exclusions v1 et frontière de confidentialité
+
+- **Le geste de retouche/question coupe la veille et enchaîne** (§7.19.2, seconde
+  révision de recette — le refus du premier jet obligeait à désarmer d'abord, à
+  contre-sens du geste) ; une phrase en cours est jetée. Les dictées MCP (`ask_user`)
+  reçoivent toujours `Busy` pendant le mode ; suspendre puis reprendre la veille autour
+  d'elles est l'évolution naturelle, pas le socle.
+- **Pas de mot de réveil vocal** (« VoxLocal, dors ») ni de **mot d'envoi** (« envoie » →
+  collage + Entrée) en v1 — notés au TODO. Le badge et le raccourci tiennent le rôle.
+- **Une phrase vide est muette** : en mode continu, « Aucun texte n'a été transcrit »
+  (§7.9.1) n'est PAS notifié — une toux qui réveille le VAD produirait une notification
+  par quinte. Le journal garde la trace. Hors mode continu, le retour du §7.9.1 est
+  inchangé.
+- **Le micro est ouvert tant que le mode est armé**, et tout ce qui ressemble à de la
+  parole — la vôtre, un collègue, une vidéo — sera transcrit et ÉCRIT dans la fenêtre
+  active : c'est la nature du mode (Dragon documente le même travers), et la raison du
+  défaut « désactivé », du geste d'armement explicite et du badge visible en veille.
+  L'indicateur micro de Windows le montre en permanence. La frontière du §13 ne bouge pas
+  d'un pouce : audio jamais écrit sur disque, journal sans texte transcrit, veille 100 %
+  locale ; la correction IA (§7.15), si elle est active, s'applique par phrase, en série,
+  exactement comme à une dictée ordinaire.
 4. Envoyer Ctrl+V via SendInput
 5. Attendre 120 ms  (traitement du collage par l'application cible)
 6. Restaurer le contenu initial
@@ -5086,10 +5253,14 @@ processus tiers est lancé sur la machine.
   "transcription": {
     "partialIntervalMs": 400,
     "finalThreads": 4,
+- **Dictée continue** (défaut désactivé) — arme le raccourci dédié `Ctrl + é` (§7.19.2) : ce geste arme et désarme une veille ; chaque phrase est livrée après la durée de silence ci-dessus, puis l'écoute reprend (§7.19)
+  - Aide : « Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — chaque phrase sonne à son début et à sa fin. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. »
     "showPartialText": true,
     "lowMemoryMode": false,
     "autoStopEnabled": true,
-    "autoStopSilenceMs": 2000
+    "autoStopSilenceMs": 2000,
+    "continuousEnabled": false,
+    "continuousHotkey": { "modifiers": 2, "virtualKey": 50, "display": "Ctrl + é" }
   },
   "badge": {
     "enabled": true,
@@ -5888,6 +6059,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 93 | **La découverte refusait le serveur qu'elle découvrait (audit du 27/07)** : la correction 92 refuse nommément tout serveur du relevé « qui ne fournit aucun outil autorisé » ; l'appel de découverte ayant par construction une allowlist **vide**, elle les refusait **tous**, cible comprise. Mesuré : `ToolSearch` → « No matching deferred tools found », aucun texte produit, `result` vide → `Unreadable` → « Réponse inattendue ». Sans ce refus : **52 outils Linear en 62 s**. La correction 92 avait réparé les appels 1 et 2 et cassé la découverte dans le même geste — et comme la découverte les précède obligatoirement, la fonctionnalité entière était morte, bouton ⚡ Agir jamais affiché | §7.14.3, §7.14.7 |
 | 94 | **Le reçu `init` est aveugle aux outils MCP — la règle 5 promettait ce qu'elle ne pouvait pas tenir** : avec `--settings '{"permissions":{"allow":["mcp__claude_ai_Linear__list_teams"]}}'` et `--allowedTools ToolSearch`, l'outil **s'exécute**, `permission_denials` est vide, et `init.tools` vaut toujours `["ToolSearch"]`. Les schémas MCP sont différés : ils n'entrent jamais dans `init.tools`. La garantie « l'appel 1 ne peut rien écrire » dépendait donc des réglages personnels de Claude Code. Le reçu couvre les outils **intégrés**, et rien d'autre | §7.14.4 |
 | 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
+| `é` (AZERTY) | `0x32` | touche « 2 » du rang supérieur — défaut du raccourci de dictée continue (§7.19.2) |
 | 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
 | 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
 | 103 | **« ACTION EXÉCUTÉE » sur une action qui n'a pas eu lieu (test terrain du 27/07)** : `Action : terminée (112 caractères rendus)`, aucune alerte, bandeau vert — et aucune issue créée ni modifiée dans Linear. `AgentStatus.Ok` ne veut dire que « le CLI a rendu du texte », et le prompt demande lui-même au modèle de *raconter* un échec en une phrase : un échec sort donc avec le même code qu'un succès. Le succès d'une opération ne se lit pas dans la prose — il se lit dans le flux : l'outil confirmé a-t-il été appelé, et son `tool_result` porte-t-il `is_error` ? Nouveau statut `ToolFailed`, bandeau « ACTION NON EXÉCUTÉE », exclu du repli automatique. Troisième cas du même lot où l'interface affirmait ce que le code ne savait pas (cf. 100 et 101) — d'où la règle transverse : **ne jamais afficher une affirmation dont on n'a pas le signal** | §7.14.9 |
@@ -5990,3 +6162,4 @@ VoxLocal vise l'équivalent libre et gratuit de Superwhisper (macOS/Windows/iOS,
 | Modes par contexte (message, e-mail…), reformulation LLM à la volée | ✘ Hors périmètre v1 (§1.2) — la retouche (§7.12/§7.13) couvre le besoin sur demande explicite |
 | Vocabulaire personnalisé | ✘ Piste v2 — réalisable via les « hotwords » de sherpa-onnx |
 | Transcription de fichiers audio/vidéo, notes de réunion | ✘ Hors périmètre v1 (§1.2) |
+| 168 | **« J'en ai marre de faire Ctrl+² à chaque fois que je veux parler » (demande du 02/09/2026, lot 29).** Deux besoins : se réveiller AU SON, livrer AU FIL DE L'EAU. Relevé concurrentiel du jour (§7.19.1) : les « mains libres » grand public (Wispr Flow, Superwhisper) collent tout à la fin ; seul hyprwhspr émet par bloc de silence ; aucun outil toujours-à-l'écoute (Dragon, Voice Access, Talon) n'existe sans états veille/éveil ni geste explicite — Dragon documente le micro éveillé qui transcrit les conversations téléphoniques. Architecture retenue : AUCUN état neuf ni pipeline neuf — la dictée continue est une politique de RELANCE au-dessus du cycle existant (`Idle → Listening → … → Idle`), décidée par `ShouldRearmContinuous` (pure) ; la « session infinie », envisagée d'abord, était fausse à coût caché : `_sessionAudio` est un tampon LINÉAIRE de 57 s à comptage global, le plafond de 55 s serait tombé pendant la veille et le tampon aurait débordé en une minute. D'où trois aménagements mesurés : rognage de veille (queue de 1,5 s conservée tant qu'aucune parole n'est vue, `_audioBase`, §7.19.5), plafond compté depuis la première parole de la phrase (§7.19.4), cible refixée au début de CHAQUE phrase (§7.19.6). Enseignement principal : une veille de plusieurs heures change la CLASSE DE COÛT de tout ce qui était acceptable 15 s — le badge animé à 30 Hz (leçon 116 réutilisée : badge calme en veille), le hook clavier global (retiré en veille : un Échap de fermeture de menu aurait désarmé le mode des heures après l'armement), le tampon linéaire, la notification « aucun texte » (une toux = une notification) ont chacun dû être réexaminés à l'aune de la durée. Échap reste fail-safe : il jette la phrase ET désarme — après Échap, plus rien n'écoute. Révision du jour même (« plus simple ») : raccourci DÉDIÉ Ctrl + é (VK 0x32, 0xA003) pour armer/désarmer, enregistré seulement si le réglage est coché (§6.7) — Ctrl + ² garde partout son sens historique (premier jet : en mode armé il clôtait la phrase sans éteindre la veille). Seconde retouche de recette, une heure plus tard : des SONS PAR PHRASE — début à la parole détectée, fin à la clôture (le silence total désorientait ; seules les relances de veille restent muettes) — et tout geste vocal COUPE la veille : Ctrl + ² désarme (phrase livrée), la retouche/question coupe et ENCHAÎNE (phrase jetée) | §7.19, §4.4, §6.7, §9.3, Annexe B |
