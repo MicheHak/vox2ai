@@ -68,6 +68,7 @@ public partial class App : Application
     private NoteBubbleManager? _bubbles;
     private CredentialStore? _credentials;
     private AiRewriteService? _aiRewrite;
+    private SpeechService? _speech;          // §7.20 : la réponse lue à voix haute
     private AiPowerController? _aiPower;
     private ClaudeCodeAgent? _agent;
     private ActionService? _actions;
@@ -170,6 +171,10 @@ public partial class App : Application
         // que `ai.provider` ne le désigne pas.
         _aiRewrite = new AiRewriteService(_log, _settings, _credentials,
             new IAiProvider[] { new OpenAiCompatProvider(_log, _settings, _credentials) });
+        // §7.20 (lot 30) : la lecture de la réponse d'une question dictée. Construit
+        // toujours, comme le prestataire compatible ci-dessus : il ne tient ni client HTTP
+        // ni clé tant que `ShouldSpeak` ne l'autorise pas (§7.20.3).
+        _speech = new SpeechService(_log, _settings, _credentials);
         // §7.16 : le cran de puissance, partagé par les bulles, le badge et les Paramètres.
         // Un seul porteur de la politique — deux anti-rebonds concurrents donneraient une
         // course à l'écriture de settings.json.
@@ -203,6 +208,8 @@ public partial class App : Application
 
         // Fin de session : bulle de note (§7.9.1) si le texte n'a pas trouvé de champ,
         // sinon avis (fenêtre perdue, presse-papiers occupé…) → notification.
+        // §7.19.7 : la relance de la dictée continue se décide APRÈS la remise du texte —
+        // ici, jamais dans OnSessionDelivered, qui a des sorties anticipées.
         _session.SessionEnded += result =>
             Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -212,8 +219,6 @@ public partial class App : Application
 
         // §7.8 : retour sonore — début d'enregistrement et fin d'enregistrement
         // (arrêt, annulation ou timeout ; jamais sur les transitions internes).
-        // §7.19.7 : la relance de la dictée continue se décide APRÈS la remise du texte —
-        // ici, jamais dans OnSessionDelivered, qui a des sorties anticipées.
         // C6 (§5.5.1/§7.8, Annexe D 149) : StateChanged est levé SOUS le verrou de
         // StateMachine, et TryTransition est parfois appelé depuis OnSamples sous
         // _vadGate (chaîne OnSamples → lock(_vadGate) → DrainClosedSegmentsLocked →
@@ -243,6 +248,15 @@ public partial class App : Application
                 else if (args.From is AppState.Listening or AppState.Speaking &&
                          args.To is AppState.Processing or AppState.Idle or AppState.Error)
                     _sounds!.PlayEnd();
+
+                // §7.20.5 : DEMI-DUPLEX — le micro s'ouvre, la voix se tait. Non
+                // négociable : avec l'AGC ×15 (§5.3) et le VAD (§5.4), un haut-parleur qui
+                // récite pendant que le micro est ouvert fait transcrire à VoxLocal sa
+                // propre voix, et la session ne se termine JAMAIS puisque le silence de
+                // 2 s n'arrive pas. Ici plutôt que dans un second abonnement : même
+                // transition, même marshalage C6 (Annexe D 149), un seul BeginInvoke.
+                if (args.To == AppState.Listening) _speech!.Suspend();
+                else if (args.To == AppState.Idle) _speech!.Resume();
             }));
 
         // §7 : badge flottant — HWND créé tout de suite (styles étendus appliqués),
@@ -268,6 +282,7 @@ public partial class App : Application
         {
             if (id == HotkeyManager.DictationId) ToggleDictation();
             else if (id == HotkeyManager.SelectionRewriteId) StartSelectionRewrite();
+            else if (id == HotkeyManager.ContinuousId) ToggleContinuous();
         };
         if (!_hotkeys.TryRegister(HotkeyManager.DictationId,
                 _settings.Current.Hotkey.Modifiers, _settings.Current.Hotkey.VirtualKey, out var hotkeyError))
@@ -282,11 +297,21 @@ public partial class App : Application
         // reste disponible pour les autres applications.
         if (_settings.Current.SelectionRewrite.Enabled)
         {
-            else if (id == HotkeyManager.ContinuousId) ToggleContinuous();
             var selection = _settings.Current.SelectionRewrite.Hotkey;
             if (!_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId,
                     selection.Modifiers, selection.VirtualKey, out var selectionError))
                 ShowTrayNotification($"Retouche de la sélection : {selectionError}");
+        }
+
+        // §7.19.2 : troisième raccourci — armement de la dictée continue (Ctrl + é).
+        // Même règle qu'au §6.7 : réglage décoché ⇒ pas enregistré du tout, la
+        // combinaison reste libre pour les autres applications.
+        if (_settings.Current.Transcription.ContinuousEnabled)
+        {
+            var continuous = _settings.Current.Transcription.ContinuousHotkey;
+            if (!_hotkeys.TryRegister(HotkeyManager.ContinuousId,
+                    continuous.Modifiers, continuous.VirtualKey, out var continuousError))
+                ShowTrayNotification($"Dictée continue : {continuousError}");
         }
 
         // §7.13.9, étape 2 : l'écouteur de presse-papiers tourne EN FOND, et c'est lui seul
@@ -303,17 +328,6 @@ public partial class App : Application
         _updateService = new UpdateService(_log!, UpdateFeedUrl);
         _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
             ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
-        // §7.19.2 : troisième raccourci — armement de la dictée continue (Ctrl + é).
-        // Même règle qu'au §6.7 : réglage décoché ⇒ pas enregistré du tout, la
-        // combinaison reste libre pour les autres applications.
-        if (_settings.Current.Transcription.ContinuousEnabled)
-        {
-            var continuous = _settings.Current.Transcription.ContinuousHotkey;
-            if (!_hotkeys.TryRegister(HotkeyManager.ContinuousId,
-                    continuous.Modifiers, continuous.VirtualKey, out var continuousError))
-                ShowTrayNotification($"Dictée continue : {continuousError}");
-        }
-
 
         // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
         // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
@@ -340,6 +354,12 @@ public partial class App : Application
         _escapeHook = new EscapeHook(_log, _hotkeys.Handle);
         _hotkeys.EscapePressed += (_, _) =>
         {
+            // §7.20.8 : Échap arrête AUSSI la lecture à voix haute. En premier, et sans
+            // condition : c'est le geste universel d'interruption de l'application, et
+            // `Stop` ne fait rien quand rien ne joue. Sans lui, une réponse de trente
+            // secondes partie sur un malentendu ne pouvait s'interrompre qu'en ouvrant
+            // une dictée — subir n'est pas une commande.
+            _speech!.Stop();
             _continuousArmed = false;
             _session!.Cancel();
         };
@@ -351,32 +371,32 @@ public partial class App : Application
             if (args.To == AppState.Speaking ||
                 (args.To == AppState.Listening && !_continuousArmed))
                 _escapeHook!.Install();
-            else
+            // §7.20.8 : ne pas retirer le hook sous une lecture en cours — elle se
+            // déroule à `Idle`, l'état même qui déposerait le hook.
+            else if (!_speechSpeaking)
                 _escapeHook!.Uninstall();
         }));
 
-        // §5.1.8 : reprise après veille — réénumération après 2 s
-        _powerMonitor = new PowerMonitor(_log, _hotkeys.Handle);
-
-        // §5.1.8 point 4 (correction v1.3, Annexe D 154) : la SUSPENSION annule la
-        // dictée. Cancel, jamais RequestStop — en veille l'audio ne coule plus, donc
-        // aucun délai de session ne peut expirer (ils se comptent en échantillons), et
-        // décoder au réveil injecterait le fragment d'avant-veille dans la fenêtre au
-        // premier plan à cet instant, pas dans la cible mémorisée (§8.6).
-        _hotkeys.SystemSuspending += (_, _) =>
+        // §7.20.8 : pendant qu'on parle — et seulement pendant — Échap est écouté et le
+        // badge dit comment s'en servir. Deux surfaces, une seule source : l'événement du
+        // service. Le badge est le bon endroit par la leçon 166 (Annexe D) : c'est là que
+        // l'œil se trouve quand l'IA travaille. Badge désactivé ⇒ pas d'incrustation, mais
+        // Échap fonctionne quand même — la commande ne dépend pas de son affichage.
+        _speech!.SpeakingChanged += parle => Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (_session is null || !_session.IsActive) return;
-            _log!.Info("Suspension du système — dictée en cours ANNULÉE, audio jeté (§5.1.8).");
-            _session.Cancel();
-        };
-
-        _hotkeys.SystemResumed += async (_, _) =>
-        {
-            // §5.1.8 point 5 : lambda `async void` — une exception y est NON rattrapable
-            // et terminerait le processus. Invisible à un grep « async void », d'où ce
-            // rappel sur place plutôt qu'en note de spec seule.
-            try
+            _speechSpeaking = parle;
+            if (parle)
             {
+                _escapeHook!.Install();
+                _badge?.ShowActivity("Lecture… (Échap pour arrêter)");
+            }
+            else
+            {
+                _badge?.ClearActivity();
+                // Le hook ne se retire QUE si aucune dictée ne le réclame par ailleurs.
+                if (_state!.State == AppState.Idle) _escapeHook!.Uninstall();
+            }
+        }));
 
         // §7.19.6 : en dictée continue, la cible d'injection est la fenêtre au premier
         // plan au DÉBUT de la phrase — pas celle de l'armement. Mêmes règles qu'au
@@ -393,6 +413,34 @@ public partial class App : Application
             _session!.Retarget(target, hasInput);
         }));
 
+        // §5.1.8 : reprise après veille — réénumération après 2 s
+        _powerMonitor = new PowerMonitor(_log, _hotkeys.Handle);
+
+        // §5.1.8 point 4 (correction v1.3, Annexe D 154) : la SUSPENSION annule la
+        // dictée. Cancel, jamais RequestStop — en veille l'audio ne coule plus, donc
+        // aucun délai de session ne peut expirer (ils se comptent en échantillons), et
+        // décoder au réveil injecterait le fragment d'avant-veille dans la fenêtre au
+        // premier plan à cet instant, pas dans la cible mémorisée (§8.6).
+        _hotkeys.SystemSuspending += (_, _) =>
+        {
+            // §7.19.7 : au réveil de la machine, rien ne doit écouter sans un geste.
+            if (_continuousArmed)
+            {
+                _continuousArmed = false;
+                _log!.Info("Suspension du système — dictée continue désarmée (§7.19.7).");
+            }
+            if (_session is null || !_session.IsActive) return;
+            _log!.Info("Suspension du système — dictée en cours ANNULÉE, audio jeté (§5.1.8).");
+            _session.Cancel();
+        };
+
+        _hotkeys.SystemResumed += async (_, _) =>
+        {
+            // §5.1.8 point 5 : lambda `async void` — une exception y est NON rattrapable
+            // et terminerait le processus. Invisible à un grep « async void », d'où ce
+            // rappel sur place plutôt qu'en note de spec seule.
+            try
+            {
                 _log!.Info("Reprise du système — réénumération des périphériques dans 2 s (§5.1.8).");
                 await Task.Delay(2000);
                 // La session d'avant-veille a normalement été annulée à la suspension.
@@ -423,12 +471,6 @@ public partial class App : Application
 
         // §3.2, §3.4, §5.8 : le chargement — et, au premier lancement (installeur
         // léger), le téléchargement — du modèle est déclenché une fois la boucle de
-            // §7.19.7 : au réveil de la machine, rien ne doit écouter sans un geste.
-            if (_continuousArmed)
-            {
-                _continuousArmed = false;
-                _log!.Info("Suspension du système — dictée continue désarmée (§7.19.7).");
-            }
         // messages démarrée, pour pouvoir afficher l'écran de téléchargement si besoin.
         // L'état reste Loading (icône bleue, raccourci inopérant) pendant l'opération.
         Dispatcher.BeginInvoke(new Action(EnsureModelThenLoad));
@@ -746,6 +788,16 @@ public partial class App : Application
         _tray.ForceCreate(enablesEfficiencyMode: false);
     }
 
+    /// <summary>§7.19.2 — la dictée continue est armée : chaque fin de session non
+    /// annulée relance une veille (ContinuousRearm) ; Ctrl + é et Échap désarment.
+    /// Lu et écrit sur le thread UI uniquement.</summary>
+    private bool _continuousArmed;
+
+    /// <summary>§7.20.8 — une lecture à voix haute est en cours. Sert à ne pas retirer le
+    /// hook Échap sous elle : la lecture se déroule à `Idle`, l'état qui le déposerait.
+    /// Lu et écrit sur le thread UI uniquement.</summary>
+    private bool _speechSpeaking;
+
     /// <summary>
     /// Bascule dictée (§6.1) : premier appui = démarrer, second = arrêter et
     /// transcrire — le raccourci de dictée garde partout son sens historique
@@ -787,61 +839,6 @@ public partial class App : Application
 
             case AppState.Listening:
             case AppState.Speaking:
-                _session!.RequestStop();
-                break;
-
-            // Processing / Injecting / Error : appui ignoré
-    /// <summary>§7.19.2 — la dictée continue est armée : chaque fin de session non
-    /// annulée relance une veille (ContinuousRearm) ; Ctrl + é et Échap désarment.
-    /// Lu et écrit sur le thread UI uniquement.</summary>
-    private bool _continuousArmed;
-
-        }
-    }
-
-    /// <summary>
-    /// §7.9.1 : remise du texte final. Si l'injection n'a pas eu lieu (aucune cible,
-    /// aucun champ de saisie focalisé, cible perdue), le texte est présenté dans une
-    /// bulle flottante plutôt que dans une notification qui disparaît. Le texte est
-    /// de toute façon déjà dans l'historique et le presse-papiers.
-    /// </summary>
-    private void OnSessionDelivered(SessionResult result)
-    {
-        bool bubbled = false;
-        if (!result.Cancelled &&
-            result.Text.Length > 0 &&
-            result.Delivery is TextDelivery.NoTarget or TextDelivery.TargetLost &&
-            _settings!.Current.Bubble.Enabled)
-        {
-            // §7.18.11, quatrième point : une dictée ne porte de marque que si la
-            // correction automatique l'a RÉELLEMENT relue (§7.15) — c'est la seule
-            // fonctionnalité qui envoie du texte sans que l'utilisateur ait rien cliqué,
-            // et rien ne le disait après coup. Sans correction, le bandeau reste nu et la
-            // promesse du 100 % hors ligne reste lisible à l'œil.
-            bubbled = _bubbles!.Show(result.Text, result.AudioSeconds, null,
-                result.AiCorrected ? ProviderBrand.Of(_settings.Current) : null);
-        }
-
-        // La bulle remplace la notification : elle dit la même chose, en persistant.
-        if (result.Notice is not null && !bubbled)
-        {
-            ShowTrayNotification(result.Notice);
-            return;
-        }
-
-        // §7.9.1 : une dictée qui ne produit aucun texte ne doit JAMAIS être muette.
-        // Sans ce retour, « pas de bulle faute de texte » est indistinguable de
-        // « pas de bulle parce qu'un champ de saisie a été détecté » — confusion
-        // vécue au test terrain du 25/07/2026, l'utilisateur a conclu à une panne.
-        // §7.19.8 : SAUF en dictée continue armée — une toux qui réveille le VAD
-        // produirait une notification par quinte ; le journal garde la trace.
-        if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null &&
-            !_continuousArmed)
-            ShowTrayNotification("Aucun texte n'a été transcrit.");
-    }
-
-    // ─── Retouche de la sélection (§7.13, lot 18) ────────────────────────────
-
                 if (_continuousArmed)
                 {
                     // §7.19.2 (seconde révision de recette) : tout geste vocal COUPE la
@@ -852,13 +849,13 @@ public partial class App : Application
                     else _session!.Cancel(null);
                     break;
                 }
-    /// <summary>Une seule retouche de sélection à la fois : la seconde trouverait la
-    /// dictée d'instruction occupée (le broker est sérialisé) après avoir copié la
-    /// sélection pour rien.</summary>
-    private bool _selectionRewriteBusy;
+                _session!.RequestStop();
+                break;
 
-    /// <summary>
-    /// §7.13 : le texte SÉLECTIONNÉ dans l'application active est remplacé par sa
+            // Processing / Injecting / Error : appui ignoré
+        }
+    }
+
     /// <summary>
     /// §7.19.2 (révision du 02/09/2026) — Ctrl + é : ARME la dictée continue depuis
     /// Idle, la DÉSARME depuis n'importe quel état ; ignoré pendant une dictée SIMPLE.
@@ -957,6 +954,56 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// §7.9.1 : remise du texte final. Si l'injection n'a pas eu lieu (aucune cible,
+    /// aucun champ de saisie focalisé, cible perdue), le texte est présenté dans une
+    /// bulle flottante plutôt que dans une notification qui disparaît. Le texte est
+    /// de toute façon déjà dans l'historique et le presse-papiers.
+    /// </summary>
+    private void OnSessionDelivered(SessionResult result)
+    {
+        bool bubbled = false;
+        if (!result.Cancelled &&
+            result.Text.Length > 0 &&
+            result.Delivery is TextDelivery.NoTarget or TextDelivery.TargetLost &&
+            _settings!.Current.Bubble.Enabled)
+        {
+            // §7.18.11, quatrième point : une dictée ne porte de marque que si la
+            // correction automatique l'a RÉELLEMENT relue (§7.15) — c'est la seule
+            // fonctionnalité qui envoie du texte sans que l'utilisateur ait rien cliqué,
+            // et rien ne le disait après coup. Sans correction, le bandeau reste nu et la
+            // promesse du 100 % hors ligne reste lisible à l'œil.
+            bubbled = _bubbles!.Show(result.Text, result.AudioSeconds, null,
+                result.AiCorrected ? ProviderBrand.Of(_settings.Current) : null);
+        }
+
+        // La bulle remplace la notification : elle dit la même chose, en persistant.
+        if (result.Notice is not null && !bubbled)
+        {
+            ShowTrayNotification(result.Notice);
+            return;
+        }
+
+        // §7.9.1 : une dictée qui ne produit aucun texte ne doit JAMAIS être muette.
+        // Sans ce retour, « pas de bulle faute de texte » est indistinguable de
+        // « pas de bulle parce qu'un champ de saisie a été détecté » — confusion
+        // vécue au test terrain du 25/07/2026, l'utilisateur a conclu à une panne.
+        // §7.19.8 : SAUF en dictée continue armée — une toux qui réveille le VAD
+        // produirait une notification par quinte ; le journal garde la trace.
+        if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null &&
+            !_continuousArmed)
+            ShowTrayNotification("Aucun texte n'a été transcrit.");
+    }
+
+    // ─── Retouche de la sélection (§7.13, lot 18) ────────────────────────────
+
+    /// <summary>Une seule retouche de sélection à la fois : la seconde trouverait la
+    /// dictée d'instruction occupée (le broker est sérialisé) après avoir copié la
+    /// sélection pour rien.</summary>
+    private bool _selectionRewriteBusy;
+
+    /// <summary>
+    /// §7.13 : le texte SÉLECTIONNÉ dans l'application active est remplacé par sa
     /// version retouchée. Aucune brique d'appel n'est réécrite — capture (§7.13.3),
     /// puis DictationBroker, AiRewriteService et TextInjector tels quels.
     /// </summary>
@@ -964,6 +1011,17 @@ public partial class App : Application
     {
         var settings = _settings!.Current;
         if (!settings.SelectionRewrite.Enabled) return;   // le raccourci ne devrait même pas exister
+
+        // §7.19.8 (seconde révision de recette) : le geste de retouche/question COUPE
+        // la veille continue et ENCHAÎNE — le refus du premier jet obligeait à désarmer
+        // d'abord, à contre-sens du geste. Une phrase en cours est JETÉE : qui presse ce
+        // raccourci a changé d'intention. La capture de sélection qui suit (~1 s) laisse
+        // largement le temps à la finalisation de rendre la session.
+        if (_continuousArmed)
+        {
+            _continuousArmed = false;
+            if (_session!.IsActive) _session.Cancel(null);
+        }
 
         if (!_aiRewrite!.IsAvailable)
         {
@@ -1012,17 +1070,6 @@ public partial class App : Application
             // DISTINCT (celui du §7.13.1 promet « Rien d'autre ne sort jamais » : des pixels
             // le contrediraient), la bascule « poser une question » (sans elle le geste sans
             // sélection est refusé, et lire des pixels serait lire pour rien) et la CAPACITÉ
-        // §7.19.8 (seconde révision de recette) : le geste de retouche/question COUPE
-        // la veille continue et ENCHAÎNE — le refus du premier jet obligeait à désarmer
-        // d'abord, à contre-sens du geste. Une phrase en cours est JETÉE : qui presse ce
-        // raccourci a changé d'intention. La capture de sélection qui suit (~1 s) laisse
-        // largement le temps à la finalisation de rendre la session.
-        if (_continuousArmed)
-        {
-            _continuousArmed = false;
-            if (_session!.IsActive) _session.Cancel(null);
-        }
-
             // du prestataire, qu'on demande sans jamais demander son nom (§7.18.1). L'une
             // manque ⇒ le presse-papiers n'est même pas ouvert, et le parcours retouche ne
             // paie rien du tout (plan 28, §4, ligne « lire l'image avant le Ctrl+C »).
@@ -1175,6 +1222,13 @@ public partial class App : Application
                 // choisi par la fonction PURE `SelectionDelivery.Banner`, jamais composé ici.
                 HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft,
                     SelectionDelivery.Banner(AiOutputKind.Draft, question: true, result.ImageOmitted));
+                // §7.20 : la réponse est POSÉE, puis lue — cet ordre est normatif
+                // (§7.20.7). La lecture est un épiphénomène de la remise : elle ne la
+                // conditionne pas, et son échec ne se voit nulle part (§7.20.4). Elle
+                // n'attend rien non plus quand elle n'est pas armée : `SpeakAsync` rend
+                // la main aussitôt si `ShouldSpeak` est faux, ce qui est le cas de tout
+                // le parc par défaut (§7.20.1).
+                await _speech!.SpeakAsync(result.Text!, cts.Token);
                 return;
             }
 
@@ -1493,6 +1547,26 @@ public partial class App : Application
             // pose ou se retire ici, jamais au moment de la question (il serait alors trop
             // tard pour dater quoi que ce soit).
             ApplyClipboardWatch();
+            // §7.19.2/§7.19.7 : la case « dictée continue » a pu changer — le raccourci
+            // dédié suit (enregistré coché, libéré décoché, §6.7), et un mode encore
+            // armé avec la case décochée est désarmé ici : la relance relit aussi le
+            // réglage, mais une veille en cours n'aurait sinon aucune fin.
+            if (_settings!.Current.Transcription.ContinuousEnabled)
+            {
+                var continuous = _settings.Current.Transcription.ContinuousHotkey;
+                if (!_hotkeys!.TryRegister(HotkeyManager.ContinuousId,
+                        continuous.Modifiers, continuous.VirtualKey, out var continuousError))
+                    ShowTrayNotification($"Dictée continue : {continuousError}");
+            }
+            else
+            {
+                _hotkeys!.Unregister(HotkeyManager.ContinuousId);
+                if (_continuousArmed)
+                {
+                    _continuousArmed = false;
+                    if (_session!.IsActive) _session.Cancel(null);
+                }
+            }
         };
         _settingsWindow.Show();
     }
@@ -1545,28 +1619,9 @@ public partial class App : Application
         _engine?.Dispose();
         _devices?.Dispose();
         _sounds?.Dispose();
+        _speech?.Dispose();     // §7.20 : coupe la lecture en cours et rend le périphérique
         _state?.Dispose();
         if (_createdMutex)
-            // §7.19.2/§7.19.7 : la case « dictée continue » a pu changer — le raccourci
-            // dédié suit (enregistré coché, libéré décoché, §6.7), et un mode encore
-            // armé avec la case décochée est désarmé ici : la relance relit aussi le
-            // réglage, mais une veille en cours n'aurait sinon aucune fin.
-            if (_settings!.Current.Transcription.ContinuousEnabled)
-            {
-                var continuous = _settings.Current.Transcription.ContinuousHotkey;
-                if (!_hotkeys!.TryRegister(HotkeyManager.ContinuousId,
-                        continuous.Modifiers, continuous.VirtualKey, out var continuousError))
-                    ShowTrayNotification($"Dictée continue : {continuousError}");
-            }
-            else
-            {
-                _hotkeys!.Unregister(HotkeyManager.ContinuousId);
-                if (_continuousArmed)
-                {
-                    _continuousArmed = false;
-                    if (_session!.IsActive) _session.Cancel(null);
-                }
-            }
         {
             try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         }

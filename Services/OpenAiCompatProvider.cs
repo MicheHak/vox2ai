@@ -93,7 +93,12 @@ public sealed class OpenAiCompatProvider : IAiProvider
     public AiProviderCapabilities Capabilities => new(
         SupportsPowerScale: AiPower.HasCompatScale(_settings.Current.Ai.Compat.Preset),
         GuaranteedStructuredOutput: false, KeyOptional: true,
-        SupportsImages: SupportsImagesFor(_settings.Current.Ai.Compat));
+        SupportsImages: SupportsImagesFor(_settings.Current.Ai.Compat),
+        // §7.20.1 : le PRÉRÉGLAGE, jamais le prestataire ni la présence d'une clé — les
+        // cinq préréglages partagent UN fichier de clé (§7.18.7), si bien qu'un test sur
+        // « une clé existe » enverrait une clé Mistral à api.openai.com (Annexe D 169).
+        SupportsSpeech: SettingsBounds.CompatPresetSupportsSpeech(
+            _settings.Current.Ai.Compat.Preset));
 
     /// <summary>
     /// §7.13.9 (plan 28, décisions §2.4-15 et §2.4-16) — la capacité « images » en fonction

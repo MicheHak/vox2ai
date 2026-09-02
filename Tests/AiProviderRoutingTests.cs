@@ -38,7 +38,7 @@ internal sealed class FauxPrestataire : IAiProvider
     public bool IsAvailable { get; }
     public AiProviderCapabilities Capabilities { get; } = new(
         SupportsPowerScale: false, GuaranteedStructuredOutput: false, KeyOptional: true,
-        SupportsImages: false);
+        SupportsImages: false, SupportsSpeech: false);
 
     /// <summary>Les appels reçus, dans l'ordre — c'est la preuve du routage.</summary>
     public List<string> Appels { get; } = new();

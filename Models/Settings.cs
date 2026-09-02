@@ -418,6 +418,21 @@ public sealed class CompatProviderSettings
     public string Effort { get; set; } = "medium";
 
     /// <summary>
+    /// §7.20.2 (lot 30) — LIRE À VOIX HAUTE la réponse d'une question dictée (§7.13.7).
+    ///
+    /// <para>Ici, et non dans <see cref="AiSettings"/>, pour la raison du §7.18.4 : les
+    /// réglages d'un prestataire vivent chez lui, sinon un aller-retour entre prestataires
+    /// écrase ceux de l'autre. La capacité n'existe qu'au préréglage OpenAI (§7.20.1), et
+    /// l'onglet IA (§9.8) n'affiche la case que là.</para>
+    ///
+    /// <para>Défaut FAUX, deux raisons cumulées : le geste ENVOIE sur le réseau, et il fait
+    /// du bruit dans une pièce. Jamais lu seul — c'est
+    /// <see cref="Services.SpeechService.ShouldSpeak"/> qui décide, parce que masquer une
+    /// case ne la remet pas à <c>false</c> dans le fichier (§7.20.3).</para>
+    /// </summary>
+    public bool SpeakAnswer { get; set; }
+
+    /// <summary>
     /// §7.13.9 (plan 28, décisions §2.4-15 et §2.4-16) — l'utilisateur ATTESTE que le
     /// modèle qu'il a saisi accepte les images. Ne sert QUE hors préréglage OpenAI :
     /// <c>anthropic</c> et le préréglage OpenAI portent <c>SupportsImages</c> d'origine,

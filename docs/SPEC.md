@@ -28,7 +28,7 @@
 
 | Principe | Implication |
 |---|---|
-| **Transcription 100 % locale** | La reconnaissance vocale ne quitte jamais la machine : aucun audio, aucun transcript n'est envoyé nulle part **pour être transcrit**. Aucune télémétrie. **Trois** fonctionnalités **optionnelles et désactivées par défaut** font des requêtes réseau, et elles seules : la vérification des mises à jour (§12.5), la **retouche IA** (§7.12 pour une bulle, §7.13 pour la sélection — qui n'envoient du texte que sur action explicite), et la **correction automatique des dictées** (§7.15), la seule qui envoie sans geste : une fois activée, tout ce qui est dicté part se faire relire. Dans les trois cas c'est du **texte déjà transcrit** qui circule, jamais l'audio. |
+| **Transcription 100 % locale** | La reconnaissance vocale ne quitte jamais la machine : aucun audio, aucun transcript n'est envoyé nulle part **pour être transcrit**. Aucune télémétrie. **Quatre** fonctionnalités **optionnelles et désactivées par défaut** font des requêtes réseau, et elles seules : la vérification des mises à jour (§12.5), la **retouche IA** (§7.12 pour une bulle, §7.13 pour la sélection — qui n'envoient du texte que sur action explicite), la **correction automatique des dictées** (§7.15), la seule qui envoie sans geste : une fois activée, tout ce qui est dicté part se faire relire, et la **lecture à voix haute de la réponse** (§7.20), qui renvoie au prestataire le texte qu'il vient d'écrire — sans nouveau destinataire. Ce qui circule est du **texte**, jamais l'audio du micro ; la seule exception est l'image du presse-papiers jointe à une question (§7.13.9). |
 | **Rien ne fuit par le presse-papiers** | Le texte dicté y transite pour être collé (§8), mais chaque écriture porte les trois formats d'exclusion Windows : ni l'historique Win+V, ni la synchronisation entre appareils, ni un gestionnaire tiers ne le conservent (§8.4). Ajouté en v1.3 — c'était jusque-là le seul chemin par lequel une transcription pouvait quitter la machine sans consentement. |
 | **100 % gratuit** | Toutes les dépendances sont sous licence permissive (MIT / Apache-2.0 / CC-BY-4.0). |
 | **Latence perçue nulle** | Le texte apparaît pendant que l'utilisateur parle, et se corrige progressivement. |
@@ -347,6 +347,7 @@ VoxLocal/
 │   ├── AiProvider.cs            // contrat IAiProvider + capacités (§7.18.1)
 │   ├── AnthropicApiProvider.cs  // prestataire de référence, SDK Anthropic (§7.18.3)
 │   ├── OpenAiCompatProvider.cs  // chat/completions, HttpClient nu (§7.18.4)
+│   ├── SpeechService.cs         // réponse lue à voix haute, /audio/speech (§7.20)
 │   ├── ModelDownloader.cs       // secours uniquement
 │   └── Logger.cs
 ├── UI/
@@ -507,9 +508,9 @@ Cinq limites distinctes :
 
 Contraintes de cohérence : `AutoStopSilenceMs` doit rester strictement supérieur à `SilenceDurationMs` (l'UI l'impose). Si l'arrêt automatique est désactivé, seuls le raccourci, `Échap` et `MaxSessionDuration` terminent la session.
 
----
 > **Révision lot 29 — dictée continue (§7.19).** Une session démarrée en mode continu change la lecture de trois lignes du tableau, pour la seule durée de ce mode : `InitialSilenceTimeoutMs` est **sans objet** (la veille attend la parole indéfiniment) ; l'arrêt automatique est **forcé** même si `AutoStopEnabled` est décoché — il est la frontière de phrase, par le mécanisme `forceAutoStop` du lot 14 ; `MaxSessionDuration` se compte **depuis la première parole** de la phrase, non depuis le début de la session, et son échéance LIVRE puis RELANCE au lieu d'arrêter. La garantie « aucun échantillon écrasé avant décodage » tient par le rognage de veille (§7.19.5) : tant qu'aucune parole n'est vue, seule la queue de 1,5 s d'audio est conservée. Aucun état nouveau au §4.3 : la veille EST `Listening`, relancé en cycle (§7.19.3).
 
+---
 
 ## 5. Pipeline audio et transcription
 
@@ -951,8 +952,8 @@ Jusqu'à la 1.2.0, VoxLocal n'avait qu'un raccourci et `HotkeyManager` ne savait
 |---|---|---|---|
 | `0xA001` | `HOTKEY_ID` | Dictée (§6.1) | `Ctrl + ²` |
 | `0xA002` | `HOTKEY_ID_SELECTION` | Retouche de la sélection (§7.13) | `Ctrl + Alt + ²` (`Ctrl + Alt + \`` en QWERTY, même règle qu'au §6.1), **non enregistré** tant que la fonctionnalité est désactivée |
-
 | `0xA003` | `HOTKEY_ID_CONTINUOUS` | Dictée continue (§7.19) | `Ctrl + é` (`Ctrl + 2` hors AZERTY, VK `0x32`), **non enregistré** tant que la dictée continue est désactivée |
+
 Règles, toutes conservées **par raccourci** :
 
 - **`MOD_NOREPEAT` sur chacun** — le drapeau est propre à un enregistrement, pas au processus.
@@ -4470,6 +4471,19 @@ ou non de la clé.
 > choisir son bandeau et devrait deviner ce que le prestataire vient de faire — soit
 > exactement le défaut de l'Annexe D 103 : afficher une affirmation dont on n'a pas le signal.
 
+> **Ajout (lot 30, 02/09/2026) — la capacité `SupportsSpeech`.** Elle déclare si le
+> prestataire sait **lire une réponse à voix haute** (§7.20), et suit la même règle que
+> `SupportsImages` : **sans valeur par défaut**, un prestataire ajouté demain doit
+> trancher. Valeurs : `anthropic` → **faux** (aucune API de synthèse vocale publiée —
+> un fait, pas une prudence) ; `openai-compat` → **vrai au seul préréglage OpenAI**
+> (`POST /v1/audio/speech`, modèle `gpt-4o-mini-tts`, vérifié sur la documentation du
+> fournisseur le 02/09/2026, §7.18.6), **faux partout ailleurs** et sans attestation
+> possible — contrairement aux images, rien ici ne dépend d'un catalogue de compte :
+> l'endpoint existe ou n'existe pas. Elle se lit sur le **couple** `ai.provider` +
+> `ai.compat.preset`, jamais sur la seule présence d'une clé : les cinq préréglages
+> partagent UN fichier de clé (§7.18.7), et « une clé existe » enverrait la clé d'un
+> autre fournisseur à OpenAI. Annexe D 169.
+
 #### 7.18.2 La façade — `AiRewriteService` ne change pas de signature
 
 `AiRewriteService` reste le point d'entrée unique et garde ses signatures publiques :
@@ -4735,20 +4749,6 @@ d'un nom ou d'un libellé, `AutomationProperties.Name` conservé sur chaque cont
 jamais en position d'endossement : l'usage est **nominatif** (dire quel service répond),
 pas une revendication de partenariat.
 
----
-
-## 8. Injection du texte
-
-### 8.1 Méthode : presse-papiers + Ctrl+V
-
-Méthode la plus fiable. La saisie caractère par caractère via `SendInput` est lente sur les textes longs et échoue avec de nombreuses applications sur les caractères accentués — rédhibitoire en français.
-
-### 8.2 Séquence
-
-```
-1. Mémoriser le contenu texte actuel du presse-papiers
-2. Placer le texte transcrit dans le presse-papiers
-3. Attendre 40 ms   (propagation du presse-papiers)
 ### 7.19 Dictée continue (lot 29)
 
 > **Ajout lot 29 (02/09/2026)** — demande utilisateur : « VoxLocal actif : je parle, un champ
@@ -4913,6 +4913,240 @@ est un sous-produit du cycle, pas un mécanisme.
   d'un pouce : audio jamais écrit sur disque, journal sans texte transcrit, veille 100 %
   locale ; la correction IA (§7.15), si elle est active, s'applique par phrase, en série,
   exactement comme à une dictée ordinaire.
+---
+
+### 7.20 Réponse lue à voix haute (lot 30)
+
+*Ajouté le 02/09/2026 (demande utilisateur : « que quand je parle à l'IA, elle me réponde en vocal »).*
+
+Le §7.13.7 fait du geste sans sélection une **question**, et sa réponse arrive en bulle.
+Cette section la fait **lire à voix haute**, et elle seule.
+
+Rien d'autre n'est jamais lu, et chacune de ces exclusions a sa raison : une **retouche**
+(§7.12, §7.13) remplace un texte qu'on a précisément sous les yeux ; une **correction
+automatique** (§7.15) tourne à chaque dictée et parlerait sans arrêt ; une **dictée**
+(§7.11) est ce que l'utilisateur vient de dire. La réponse à une question est le seul
+texte de l'application que l'on **attend sans le regarder** — c'est ce qui justifie qu'on
+la porte à l'oreille, et rien de plus.
+
+#### 7.20.1 Une capacité, jamais un prestataire
+
+`SupportsSpeech` rejoint `AiProviderCapabilities` (§7.18.1). **Sans valeur par défaut**,
+pour la raison exacte de `SupportsImages` : un prestataire ajouté demain DOIT trancher.
+
+- `anthropic` : **faux**. Anthropic ne publie aucune API de synthèse vocale — un fait
+  vérifiable, pas une prudence.
+- `openai-compat` : vrai au **seul préréglage OpenAI**, vérifié sur la documentation du
+  fournisseur le **02/09/2026** (`POST /v1/audio/speech`, modèle `gpt-4o-mini-tts`), selon
+  la règle du §7.18.6. Faux sur Mistral, Groq, OpenRouter, Ollama et « Personnalisé ».
+
+**La capacité se lit sur le COUPLE** `ai.provider` + `ai.compat.preset`, comme
+`ProviderBrand.Of` (§7.18.11) — jamais sur le prestataire seul, et surtout jamais sur
+« une clé existe-t-elle ». C'est la leçon 167 de l'Annexe D, avec un enjeu d'un cran
+supérieur : `credentials-openai-compat.dat` est **le même fichier pour les cinq
+préréglages** (§7.18.7), si bien qu'une règle fondée sur la présence d'une clé enverrait
+une clé **Mistral** dans un en-tête `Authorization` vers `api.openai.com`. Là où la leçon
+167 posait un mauvais logo, la même erreur ferait ici **fuiter un secret chez un tiers**.
+
+#### 7.20.2 Le réglage vit dans le panneau du prestataire compatible
+
+`ai.compat.speakAnswer`, **décoché par défaut**.
+
+Il est déclaré dans `CompatProviderSettings` et non dans `AiSettings`, pour la raison du
+§7.18.4 : les réglages d'un prestataire vivent chez lui, sans quoi un aller-retour entre
+prestataires écrase ceux de l'autre.
+
+Dans l'onglet IA (§9.8) il se pose **dans `CompatPanel`**, et visible au **seul préréglage
+OpenAI**. La sous-condition est nécessaire, pas décorative : `CompatPanel` s'affiche pour
+les cinq préréglages, et sans elle un utilisateur Mistral verrait une case qui ne peut
+rien faire. La forme est celle d'`AiPowerSection`, masquée hors échelle de puissance
+(§7.16.4) : une capacité absente fait **disparaître** la section, jamais un contrôle grisé
+que personne ne sait expliquer.
+
+Défaut FAUX pour deux raisons qui se cumulent : le geste **envoie sur le réseau**, et il
+**fait du bruit dans une pièce**.
+
+#### 7.20.3 `ShouldSpeak` — la décision est une fonction PURE
+
+Masquer un réglage ne le remet pas à zéro. Coché sous OpenAI puis bascule vers Mistral :
+`settings.json` garde `true`, et la case n'est plus à l'écran pour le démentir. **La
+décision de parler ne lit donc jamais le réglage seul.**
+
+```
+ShouldSpeak(ai, hasKey) =
+       ai.Enabled                                        // §7.12.1 — l'interrupteur maître
+    && ai.Provider          == "openai-compat"           // le couple, §7.20.1
+    && CompatPresetSupportsSpeech(ai.Compat.Preset)      // …vérifié, §7.18.6
+    && ai.Compat.SpeakAnswer                             // le consentement, §7.20.2
+    && hasKey                                            // un booléen, JAMAIS la clé
+```
+
+Cinq termes, tous nécessaires. C'est la doctrine du §7.15 et de l'Annexe D 92-93 : ce qui
+déclenche un envoi réseau se décide en **fonction pure**, testable sans clé, sans magasin
+et sans réseau. L'affichage de la case est une **conséquence** de la même fonction, jamais
+une règle parallèle qui divergerait au premier ajout.
+
+Pas d'exception « boucle locale » ici, contrairement à `IsUsable` (§7.18.4.2) : le
+préréglage OpenAI fixe la base URL à `api.openai.com`, où une requête sans clé n'est
+jamais un choix.
+
+#### 7.20.4 Le transport — un POST de plus, le même client
+
+`POST {base}/audio/speech`, corps `{model, input, voice, response_format}`.
+`BuildSpeechEndpoint` normalise la barre finale exactement comme `BuildEndpoint`
+(§7.18.4), et pour le même piège.
+
+Trois valeurs sont **en dur**, chacune argumentée :
+
+- **modèle `gpt-4o-mini-tts`.** Exception assumée au §7.18.6, et elle tient à ce que la
+  règle protégeait : le §7.18.6 vise les **catalogues de conversation**, qui bougent et que
+  l'utilisateur arbitre à la molette. Ici il n'y a rien à arbitrer — c'est le modèle de
+  synthèse du fournisseur, vérifié sur sa documentation le 02/09/2026. S'il disparaît,
+  l'appel échoue et la voix se tait, ce qui est le comportement voulu de toute façon.
+- **voix `alloy`.** La voix historique de l'endpoint. Aucun réglage : l'utilisateur a
+  demandé une voix, pas un studio.
+- **`response_format: "wav"`**, et non `mp3`. NAudio lit le WAV sans codec
+  (`WaveFileReader`), là où le MP3 dépend d'un ACM installé sur la machine. **Le prix est
+  réel** : du PCM 24 kHz 16 bits mono coûte ~48 Ko par seconde de parole, soit **de l'ordre
+  du méga-octet** pour une réponse d'une trentaine de secondes — le MP3 en ferait le
+  dixième. On l'accepte pour un mode de panne en moins, et parce que rien n'est écrit sur
+  disque (§7.20.6) ; c'est néanmoins le **premier levier** le jour où la latence gêne, et
+  c'est écrit ici pour que personne n'ait à le remesurer.
+
+**Un plafond de longueur**, `MaxCharacters` = 4 000. Au-delà, on ne lit **rien** — ni un
+extrait, ni un début. L'endpoint refuse de toute façon les entrées trop longues, mais la
+raison de ne pas tronquer est celle du §7.13.3 : une réponse coupée au milieu d'une phrase
+est pire que le silence, et le texte entier est déjà dans la bulle, où l'œil le reprend
+sans effort. Le journal en garde la trace (une longueur, jamais le texte).
+
+**Fail-open silencieux**, la règle du §7.15 : la voix est un confort. Un 401, un 429, un
+délai dépassé, un périphérique audio absent, un corps illisible — on **journalise et on se
+tait**. La réponse est déjà dans la bulle : elle n'est jamais perdue, et l'échec de la
+lecture ne doit jamais ressembler à un échec de la question.
+
+**Aucune diffusion en continu.** L'audio est reçu **en entier** avant que la lecture ne
+commence : la voix démarre donc une à trois secondes après la réponse, selon sa longueur
+et la liaison. C'est assumé pour ce lot — le texte, lui, est déjà lisible dans la bulle
+pendant ce temps — et c'est le second levier de latence après le format.
+
+#### 7.20.5 Demi-duplex — la voix se tait dès qu'on dicte
+
+C'est le seul point de cette section qui peut casser autre chose que lui-même, et il n'est
+donc pas négociable.
+
+La capture tourne avec un **AGC ×15** (§5.3) et un **VAD** (§5.4). Un haut-parleur qui
+récite pendant que le micro est ouvert fait transcrire à VoxLocal **sa propre voix** —
+larsen logiciel, phrases fantômes, et une session qui ne se termine plus puisque le
+silence de 2 s (§5.4) n'arrive jamais.
+
+Donc, deux règles :
+
+1. **Toute transition vers `Listening`** (§4.3) coupe la lecture en cours, immédiatement.
+   L'abonnement se pose à côté du retour sonore du §7.8 et se marshale comme lui sur le
+   Dispatcher — `StateChanged` est levé **sous le verrou** de `StateMachine`, et un appel
+   audio synchrone y retarderait le callback WASAPI (C6, Annexe D 149).
+2. **La lecture ne démarre jamais hors `Idle`.** La remise du §7.13.7 a lieu à `Idle`
+   (§7.13.5), donc le cas nominal est déjà satisfait ; la règle existe pour la dictée
+   continue (§7.19), qui peut réarmer le micro pendant qu'une réponse arrive.
+
+#### 7.20.6 Frontière de confidentialité
+
+**Ce qui sort** : le **texte de la réponse**, vers le fournisseur qui vient de l'écrire,
+avec la même clé et sur le même compte. Aucun destinataire nouveau — et c'est ce qui
+distingue cette option des autres du §1.1 : elle n'élargit pas le cercle, elle rallonge
+d'un aller-retour une conversation déjà consentie.
+
+**Ce qui ne sort jamais** : l'audio du micro (inchangé, §1.1), le texte d'une dictée
+ordinaire, celui d'une retouche, celui d'une correction automatique.
+
+**Ce qui n'est jamais écrit** : l'audio de synthèse ne touche **pas le disque** — il vit en
+mémoire le temps de la lecture, puis disparaît. Le journal porte la **longueur** du texte
+envoyé et l'issue de l'appel, jamais le texte (§10.4).
+
+#### 7.20.7 Ce qui ne bouge pas
+
+Écrit noir sur blanc pour que personne ne le « simplifie » :
+
+- **Le parcours du §7.13.7 à l'octet près.** La réponse va en bulle, le bandeau ne change
+  pas, `AiOutputKind.Draft` non plus. La lecture est un **épiphénomène** de la remise, posé
+  après elle ; jamais une remise concurrente, jamais une condition de la remise.
+- **Aucun autre texte n'est lu** : ni retouche (§7.12, §7.13), ni correction (§7.15), ni
+  dictée (§7.11), ni note ouverte à la main.
+- **Les autres options réseau**, leurs consentements et leurs défauts.
+- **`anthropic`** : strictement rien à faire. La capacité est fausse, la section n'existe
+  pas dans les Paramètres, et le parcours est identique à celui d'avant ce lot.
+
+**Hors périmètre, explicitement** : le choix de la voix, la vitesse de lecture, un bouton
+« relire » sur la bulle, et la **synthèse locale**. Cette dernière a été étudiée le
+02/09/2026 et écartée *pour ce lot seulement* : `sherpa-onnx`, déjà référencé pour la
+transcription, expose `OfflineTts` et sait charger une voix Piper française
+(`vits-piper-fr_FR-tom-medium-int8`, 20 Mo) — donc zéro dépendance nouvelle, zéro coût,
+zéro réseau. Ce qu'elle demande en revanche : un modèle à télécharger, un chemin de
+téléchargement à câbler et une section à elle. Elle reste **la** voie du jour où la voix
+devra fonctionner sur `anthropic`, c'est-à-dire sur la configuration par défaut.
+
+#### 7.20.8 Arrêter la lecture — Échap, et le badge qui le dit
+
+*Ajouté le 02/09/2026, à la relecture « est-ce production ready ? ».*
+
+Le §7.20.7 laissait un trou que la première version n'avait pas nommé : **rien n'arrêtait
+la voix.** Le seul moyen était d'ouvrir une dictée (§7.20.5). Sur une réponse de trente
+secondes partie sur un malentendu, l'utilisateur la subissait. Subir n'est pas une
+commande, et une fonctionnalité de confort qu'on ne peut pas interrompre cesse d'en être
+une.
+
+**C'est `Échap`**, et pas un bouton neuf. Trois raisons, dans cet ordre :
+
+1. C'est déjà le vocabulaire d'interruption de l'application — Échap annule une dictée
+   (§6.6), une retouche (§7.13.4), une phrase en dictée continue (§7.19.2). Un utilisateur
+   qui veut que ça s'arrête l'a déjà sous les doigts.
+2. Une bulle ne prend **jamais** le focus clavier (§7.9.3) : un contrôle posé dessus ne
+   répondrait qu'à la souris, ce qui est le geste le plus lent quand on veut du silence.
+3. Le geste ne coûte rien à câbler et ne peut pas se tromper de cible : `Stop` ne fait rien
+   quand rien ne joue. Il est donc appelé **en premier** dans le gestionnaire, sans
+   condition — ce que la suite de tests épingle (aucun événement parasite).
+
+**Le hook ne vit que pendant la lecture.** `EscapeHook` (§6.6) est posé à l'entrée dans la
+lecture et retiré à sa sortie, quelle que soit la cause. C'est la leçon du §7.19.3, à
+l'échelle inverse : là un hook Échap posé pendant des heures désarmait le mode continu sur
+une fermeture de menu ; ici la fenêtre est de quelques secondes, et c'est ce qui la rend
+acceptable. Une subtilité qui vaut d'être écrite : **la lecture se déroule à `Idle`**,
+c'est-à-dire l'état même dont la transition retire le hook — d'où le drapeau
+`_speechSpeaking`, qui empêche la machine à états de déposer sous la lecture ce que la
+lecture vient de poser.
+
+**Le badge le dit** — « Lecture… (Échap pour arrêter) », sur le canal `ShowActivity` du
+§7.13.5. C'est la leçon 166 appliquée d'emblée plutôt qu'après coup : pendant que l'IA
+travaille, l'œil est sur la pastille, et une commande que personne ne découvre n'existe
+pas.
+
+**Badge désactivé ⇒ pas d'incrustation, mais Échap fonctionne quand même.** Différence
+assumée avec le §7.13.9, où l'absence de surface supprime la fonctionnalité : là il y
+avait un **consentement** à donner (des pixels partaient), et sans surface il n'y avait ni
+regard ni croix ; ici il n'y a rien à consentir — la commande existe, seule son annonce
+dépend du badge.
+
+**Un seul point de vérité** : l'événement `SpeechService.SpeakingChanged`, levé **hors du
+verrou** de lecture. Le service ne connaît ni les hooks ni les fenêtres ; l'application ne
+sonde rien. L'événement est levé hors verrou délibérément — un abonné qui rappellerait
+`Stop` depuis son gestionnaire ré-entrerait sinon dans la section critique au pire moment.
+
+**À l'extinction**, `Dispose` pose sa garde **avant** d'arrêter : un appel en vol ne peut
+plus ni rouvrir un client HTTP que plus personne ne libérerait, ni rendre la parole à un
+périphérique qu'on vient de fermer.
+
+## 8. Injection du texte
+
+### 8.1 Méthode : presse-papiers + Ctrl+V
+
+Méthode la plus fiable. La saisie caractère par caractère via `SendInput` est lente sur les textes longs et échoue avec de nombreuses applications sur les caractères accentués — rédhibitoire en français.
+
+### 8.2 Séquence
+
+```
+1. Mémoriser le contenu texte actuel du presse-papiers
+2. Placer le texte transcrit dans le presse-papiers
+3. Attendre 40 ms   (propagation du presse-papiers)
 4. Envoyer Ctrl+V via SendInput
 5. Attendre 120 ms  (traitement du collage par l'application cible)
 6. Restaurer le contenu initial
@@ -5019,6 +5253,8 @@ Clic droit sur l'icône de notification → « Paramètres ». Fenêtre normale 
 - **Arrêt automatique après silence** (défaut activé) — mode mains libres (§4.4)
 - Durée de silence avant arrêt automatique — 1000 à 5000 ms, défaut **2000 ms**, toujours supérieure à la durée de fin de segment (l'UI l'impose)
   - Aide : « Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement. »
+- **Dictée continue** (défaut désactivé) — arme le raccourci dédié `Ctrl + é` (§7.19.2) : ce geste arme et désarme une veille ; chaque phrase est livrée après la durée de silence ci-dessus, puis l'écoute reprend (§7.19)
+  - Aide : « Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — chaque phrase sonne à son début et à sa fin. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. »
 - Intervalle des aperçus — 200 à 1000 ms, défaut **400 ms**
 - Threads du décodage final — 1 à 8, défaut `ProcessorCount / 2`
 - Afficher le texte provisoire (défaut activé)
@@ -5253,8 +5489,6 @@ processus tiers est lancé sur la machine.
   "transcription": {
     "partialIntervalMs": 400,
     "finalThreads": 4,
-- **Dictée continue** (défaut désactivé) — arme le raccourci dédié `Ctrl + é` (§7.19.2) : ce geste arme et désarme une veille ; chaque phrase est livrée après la durée de silence ci-dessus, puis l'écoute reprend (§7.19)
-  - Aide : « Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — chaque phrase sonne à son début et à sa fin. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. »
     "showPartialText": true,
     "lowMemoryMode": false,
     "autoStopEnabled": true,
@@ -5825,6 +6059,7 @@ Forker Handy et y ajouter ces deux éléments est probablement plus rapide que d
 | Touche | Code | Note |
 |---|---|---|
 | `²` (AZERTY) | `0xDE` | `VK_OEM_7` — défaut recommandé |
+| `é` (AZERTY) | `0x32` | touche « 2 » du rang supérieur — défaut du raccourci de dictée continue (§7.19.2) |
 | `` ` `` (QWERTY) | `0xC0` | `VK_OEM_3` — défaut sur QWERTY |
 | `Espace` | `0x20` | conflit IME probable |
 | `F13`–`F24` | `0x7C`–`0x87` | inaccessibles sans clavier programmable |
@@ -6059,7 +6294,6 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 93 | **La découverte refusait le serveur qu'elle découvrait (audit du 27/07)** : la correction 92 refuse nommément tout serveur du relevé « qui ne fournit aucun outil autorisé » ; l'appel de découverte ayant par construction une allowlist **vide**, elle les refusait **tous**, cible comprise. Mesuré : `ToolSearch` → « No matching deferred tools found », aucun texte produit, `result` vide → `Unreadable` → « Réponse inattendue ». Sans ce refus : **52 outils Linear en 62 s**. La correction 92 avait réparé les appels 1 et 2 et cassé la découverte dans le même geste — et comme la découverte les précède obligatoirement, la fonctionnalité entière était morte, bouton ⚡ Agir jamais affiché | §7.14.3, §7.14.7 |
 | 94 | **Le reçu `init` est aveugle aux outils MCP — la règle 5 promettait ce qu'elle ne pouvait pas tenir** : avec `--settings '{"permissions":{"allow":["mcp__claude_ai_Linear__list_teams"]}}'` et `--allowedTools ToolSearch`, l'outil **s'exécute**, `permission_denials` est vide, et `init.tools` vaut toujours `["ToolSearch"]`. Les schémas MCP sont différés : ils n'entrent jamais dans `init.tools`. La garantie « l'appel 1 ne peut rien écrire » dépendait donc des réglages personnels de Claude Code. Le reçu couvre les outils **intégrés**, et rien d'autre | §7.14.4 |
 | 95 | **Le refus nominal ferme ce que le reçu ne voyait pas** : `--disallowedTools mcp__claude_ai_Linear__save_issue` bat un `permissions.allow` portant sur ce même outil — il disparaît jusque des résultats de `ToolSearch`. Mesuré sur 52 outils connus dont 3 autorisés : 49 refusés, **1 917 caractères** de ligne de commande, aucune écriture malgré l'`allow` hostile. Effet de bord instructif : privé de `save_issue`, le modèle a proposé `create_issue`, **qui n'existe pas** — d'où l'obligation de donner les outils d'écriture par leur **nom dans le prompt** et de vérifier la proposition contre le cache | §7.14.4, §7.14.5 |
-| `é` (AZERTY) | `0x32` | touche « 2 » du rang supérieur — défaut du raccourci de dictée continue (§7.19.2) |
 | 96 | **Le repli « appel autonome » de l'appel 2 était du code mort** : `--resume` sur une session inconnue rend un code 1, **aucun** événement `init`, et un `result` de sous-type `error_during_execution` **sans champ `result`** → texte vide → `Unreadable`. Or le repli n'était armé que sur `Failed`. L'utilisateur perdait l'action qu'il venait de confirmer, avec « Réponse inattendue de l'agent. » | §7.14.5 |
 | 97 | **`--json-schema` existe (2.1.218) et périme le piège 8** : la proposition est contrainte comme au §7.12, `arguments` compris. Corollaire mesuré : le drapeau **ajoute `StructuredOutput`** à `init.tools` — l'attendre inconditionnellement perdrait la détection d'un ajout futur, ne pas l'attendre du tout ferait abandonner tous les appels de proposition | §7.14.4, §7.14.7 |
 | 103 | **« ACTION EXÉCUTÉE » sur une action qui n'a pas eu lieu (test terrain du 27/07)** : `Action : terminée (112 caractères rendus)`, aucune alerte, bandeau vert — et aucune issue créée ni modifiée dans Linear. `AgentStatus.Ok` ne veut dire que « le CLI a rendu du texte », et le prompt demande lui-même au modèle de *raconter* un échec en une phrase : un échec sort donc avec le même code qu'un succès. Le succès d'une opération ne se lit pas dans la prose — il se lit dans le flux : l'outil confirmé a-t-il été appelé, et son `tool_result` porte-t-il `is_error` ? Nouveau statut `ToolFailed`, bandeau « ACTION NON EXÉCUTÉE », exclu du repli automatique. Troisième cas du même lot où l'interface affirmait ce que le code ne savait pas (cf. 100 et 101) — d'où la règle transverse : **ne jamais afficher une affirmation dont on n'a pas le signal** | §7.14.9 |
@@ -6144,6 +6378,8 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 165 | **La question dictée pouvait tout demander sauf ce qu'on avait sous les yeux — et son prompt le disait au modèle (plan 28, 31/08/2026).** Le §7.13.7 fait du geste sans sélection une **question**, dont le prompt affirmait au modèle qu'il ne disposait pas d'« informations qu'il n'a pas — l'écran de l'utilisateur ». Or c'est précisément ce qui manquait : la question qu'on pose le plus souvent porte sur une capture, une figure, un graphique — déjà dans le presse-papiers (`Impr. écran`, `Win+Maj+S`, une image copiée depuis un navigateur), à un `Ctrl+&` de distance. La décrire de vive voix pour qu'un modèle la devine était un détour absurde. Nouvelle section **§7.13.9** : l'image du presse-papiers est jointe **à la seule question**, avec aperçu retirable, fraîcheur mesurée (écouteur `AddClipboardFormatListener` qui ne mémorise que le couple `(séquence, TickCount64)` — jamais le contenu, jamais un format, jamais une taille ; moins de 60 s ⇒ joint d'office, âge inconnu ⇒ clic requis) et dégradation explicite quand le prestataire ou l'API n'accepte pas l'image. Trois amendements l'accompagnent : la capacité **`SupportsImages`** au §7.18.1 — vraie sur `anthropic`, vraie sur le **seul** préréglage OpenAI (vérifié sur la documentation du fournisseur le 31/08/2026, §7.18.6), ailleurs portée par une **attestation** utilisateur révoquée à toute écriture de `ai.compat.preset`/`ai.compat.model` ; la frontière de confidentialité au **§13** — ce qui sort (une image JPEG, une seule, dans le corps de la requête, sous trois conditions cumulatives) et ce qui n'est **jamais** écrit (ni disque, ni historique, ni journal ; le journal ne porte que dimensions, poids et âge) ; et le couple `UI/AttachmentPreviewWindow.xaml(.cs)` au **§4.1**. Le `CLAUDE.md` de la racine est corrigé de la même main : sa ligne « toujours du texte déjà transcrit, jamais l'audio » devenait fausse — c'était la seule phrase du dépôt qui résumait la frontière réseau, et la laisser périmée aurait fait mentir la relecture qui s'y fie. Ce qui **ne bouge pas**, écrit noir sur blanc pour que personne ne le « simplifie » : `SelectionCaptureResult.ShouldAskInstead` et le parcours retouche à l'octet près, le refus du statut `NonTextual` (il couvre aussi les fichiers de l'Explorateur : le faire basculer serait une révision normative du §7.13.7 pour un gain marginal), la dictée `Ctrl+²` et la correction automatique du §7.15 — aucun des trois ne voit jamais d'image. Enseignement : un prompt qui **décrit au modèle les limites du produit** est du code au même titre que le transport — quand la limite tombe, la phrase devient un mensonge actif, et c'est le prompt qu'il faut versionner (d'où deux prompts de question distincts, jamais une chaîne concaténée sous condition) ; et une promesse de confidentialité ne vaut que si elle s'arrête où le produit s'arrête : l'image est déjà dans l'historique `Win+V` de Windows, VoxLocal ne l'y a pas mise et ne peut pas l'en retirer — le dire est plus solide que de promettre trop | §7.13.9, §7.18.1, §13, §4.1 |
 | 166 | **L'aperçu de la pièce jointe était une fenêtre à part — créée, placée, journalisée, et JAMAIS VUE (première recette réelle, 01/09/2026).** Le §7.13.9 le justifiait pourtant bien : le badge est désactivable, et son canal `ShowActivity` est muet pendant toute la dictée (§7.13.5) — donc l'aperçu méritait sa propre fenêtre. Le raisonnement tenait, la conclusion était fausse. À la première question réelle avec image, le journal montre l'enchaînement complet — image lue (824 × 647, 88 Ko), aperçu créé, réponse de 394 caractères contre 73 sans image, donc un modèle qui a bel et bien vu l'écran — et l'utilisateur : « tu vois bien qu'il n'y a rien », capture à l'appui. **Pendant qu'on dicte, l'œil ne quitte pas la pastille** ; ce qui se pose ailleurs pendant ces six secondes n'existe pas. La cause exacte de l'invisibilité n'a pas été cherchée : réparer une surface que la recette venait de désigner comme la mauvaise aurait été du travail perdu. La pièce jointe vit désormais DANS la pastille, à côté du texte partiel — ce qui était muet, c'était le canal `ShowActivity`, pas le badge, distinction que la première rédaction avait manquée. Contrepartie assumée et arbitrée avec l'utilisateur : la vignette y est trop petite pour vérifier le détail de l'image, et **badge désactivé ⇒ image jamais jointe** — sans surface, ni regard ni croix, donc pas d'envoi. Enseignement : un raisonnement juste sur une contrainte technique (« ce canal est muet ») peut désigner la mauvaise surface si l'on n'a pas mesuré **où le regard se trouve** ; et une recette réelle de trente secondes réfute ce que deux modèles en débat contradictoire avaient validé — le duel avait examiné le badge et l'avait écarté sur la bonne preuve de code, sans jamais poser la question de l'attention | §7.13.9 |
 | 167 | **L'application savait toujours quel prestataire répondait, et ne le disait nulle part où l'on regarde (demande du 01/09/2026 : « savoir avec qui je parle et qui me répond »).** Le nom du prestataire n'apparaissait qu'à la configuration (§9.8) et au consentement (§7.18.8) — jamais sur les surfaces où l'on parle réellement à l'IA. Quatre points corrigés (§7.18.11). Trois enseignements, dont deux qui ont failli produire du faux. (a) **Un invariant peut interdire plus qu'il ne voulait** : « aucun consommateur n'apprend jamais quel prestataire a répondu » (§7.18.1) se lisait comme une interdiction d'AFFICHER, alors qu'il visait le **branchement** — le lire au pied de la lettre aurait fait refuser une demande légitime, le contourner en douce aurait défait la section. La distinction est désormais écrite : comportement contre ornement, et la fonction rend une valeur affichable, jamais un identifiant à tester. (b) **Le logo aurait menti quatre fois sur six** : `openai-compat` s'affiche « Compatible OpenAI » mais couvre aussi Mistral, Groq, OpenRouter, Ollama et « Personnalisé » (§7.18.4.1) ; router la marque sur le seul `ai.provider` — le réflexe, puisque c'est là que vit `DisplayNameOf` — aurait posé la fleur d'OpenAI sur un Mistral, soit l'inverse exact du besoin. La marque se décide sur le COUPLE prestataire + préréglage, avec repli neutre : le même raisonnement qu'au §7.18.6, où un modèle non vérifié n'entre pas en dur. (c) **La marque devait être figée à l'appel** : relue à la peinture, elle aurait changé sur une bulle déjà ouverte au moment où l'on change de prestataire dans les Paramètres — faux témoignage silencieux. Elle voyage donc avec le bandeau, comme lui. Deux notes d'exécution : le `.svg` officiel du logo Claude n'était **qu'un PNG encapsulé en base64**, d'où une vectorisation maison (arêtes orientées + Douglas-Peucker, 100 sommets, `#D97757` relevé sur les pixels) ; et le tracé OpenAI exige `F1` — WPF remplit en `EvenOdd` là où SVG est en `nonzero`, et l'entrelacement des anneaux se remplissait à l'envers. **Révision, recette du même jour** : deux corrections, et la même erreur derrière les deux — avoir raisonné sur la liste des surfaces plutôt que sur le regard. (a) Dans une bulle, la marque **remplace** la pastille d'état au lieu de l'accompagner : la spec avait argumenté l'inverse (« on échangerait qui a répondu contre par où c'est passé »), l'écran a répondu « ça fait doublon » — quand une marque est là, la pastille ne dit rien de plus qu'elle, et la marque le dit mieux puisqu'elle nomme le destinataire. (b) La **pastille** (§7.2) n'était pas dans la liste des surfaces, alors que c'est la seule qu'on regarde pendant qu'on attend l'IA — exactement le constat de la ligne 166, non réutilisé un jour plus tard sur le même écran | §7.18.11, §7.9.7, §7.13.5, §7.16.5, §9.8 |
+| 168 | **« J'en ai marre de faire Ctrl+² à chaque fois que je veux parler » (demande du 02/09/2026, lot 29).** Deux besoins : se réveiller AU SON, livrer AU FIL DE L'EAU. Relevé concurrentiel du jour (§7.19.1) : les « mains libres » grand public (Wispr Flow, Superwhisper) collent tout à la fin ; seul hyprwhspr émet par bloc de silence ; aucun outil toujours-à-l'écoute (Dragon, Voice Access, Talon) n'existe sans états veille/éveil ni geste explicite — Dragon documente le micro éveillé qui transcrit les conversations téléphoniques. Architecture retenue : AUCUN état neuf ni pipeline neuf — la dictée continue est une politique de RELANCE au-dessus du cycle existant (`Idle → Listening → … → Idle`), décidée par `ShouldRearmContinuous` (pure) ; la « session infinie », envisagée d'abord, était fausse à coût caché : `_sessionAudio` est un tampon LINÉAIRE de 57 s à comptage global, le plafond de 55 s serait tombé pendant la veille et le tampon aurait débordé en une minute. D'où trois aménagements mesurés : rognage de veille (queue de 1,5 s conservée tant qu'aucune parole n'est vue, `_audioBase`, §7.19.5), plafond compté depuis la première parole de la phrase (§7.19.4), cible refixée au début de CHAQUE phrase (§7.19.6). Enseignement principal : une veille de plusieurs heures change la CLASSE DE COÛT de tout ce qui était acceptable 15 s — le badge animé à 30 Hz (leçon 116 réutilisée : badge calme en veille), le hook clavier global (retiré en veille : un Échap de fermeture de menu aurait désarmé le mode des heures après l'armement), le tampon linéaire, la notification « aucun texte » (une toux = une notification) ont chacun dû être réexaminés à l'aune de la durée. Échap reste fail-safe : il jette la phrase ET désarme — après Échap, plus rien n'écoute. Révision du jour même (« plus simple ») : raccourci DÉDIÉ Ctrl + é (VK 0x32, 0xA003) pour armer/désarmer, enregistré seulement si le réglage est coché (§6.7) — Ctrl + ² garde partout son sens historique (premier jet : en mode armé il clôtait la phrase sans éteindre la veille). Seconde retouche de recette, une heure plus tard : des SONS PAR PHRASE — début à la parole détectée, fin à la clôture (le silence total désorientait ; seules les relances de veille restent muettes) — et tout geste vocal COUPE la veille : Ctrl + ² désarme (phrase livrée), la retouche/question coupe et ENCHAÎNE (phrase jetée) | §7.19, §4.4, §6.7, §9.3, Annexe B |
+| 169 | **« Que quand je parle à l'IA, elle me réponde en vocal » (demande du 02/09/2026, lot 30).** La réponse d'une question dictée (§7.13.7) arrive en bulle et s'y lit en silence — c'est le seul texte de l'application qu'on **attend sans le regarder**, et c'est ce qui justifie de le porter à l'oreille plutôt qu'une retouche (qu'on a sous les yeux) ou une correction (qui tourne à chaque dictée). Le §7.20 le fait lire par le prestataire qui vient de l'écrire (`POST /v1/audio/speech`, `gpt-4o-mini-tts`, vérifié sur la documentation du fournisseur le 02/09/2026). **Deux pièges, trouvés tous les deux en lisant le code AVANT de l'écrire**, aucun à la recette. (a) La formulation naturelle du besoin — « s'il y a une clé OpenAI, la voix s'active » — était **dangereuse** : `credentials-openai-compat.dat` est le MÊME fichier pour les cinq préréglages (§7.18.7), donc « une clé existe » est vrai chez un utilisateur Mistral, et la règle aurait envoyé **une clé Mistral dans un en-tête `Authorization` vers `api.openai.com`**. C'est la leçon 167 rejouée un cran plus haut : là un logo mentait, ici un **secret fuit chez un tiers**. La capacité se lit donc sur le COUPLE `ai.provider` + `ai.compat.preset`, comme `ProviderBrand.Of`. (b) Le défaut du parc est `anthropic` (§7.18.2), qui **ne publie aucune API de synthèse** : la fonctionnalité est donc invisible sur la configuration par défaut — dit et arbitré avec l'utilisateur avant d'écrire, jamais découvert après. Trois formes reprises telles quelles d'ailleurs dans le dépôt : le réglage vit **dans le panneau du prestataire** (§7.18.4 — sinon un aller-retour entre prestataires l'écrase) ; il **disparaît** hors préréglage OpenAI comme `AiPowerSection` hors échelle, jamais un contrôle grisé que personne ne sait expliquer ; et la décision d'envoi est une **fonction pure** `ShouldSpeak` à cinq termes, testée sans clé ni réseau (doctrine §7.15, Annexe D 92-93) — parce que masquer une case ne la remet pas à `false` dans `settings.json`. Le seul point capable de casser autre chose que lui-même : le **demi-duplex**. Avec un AGC ×15 (§5.3) et un VAD (§5.4), un haut-parleur qui récite pendant que le micro est ouvert fait transcrire à VoxLocal **sa propre voix**, et la session ne se termine plus puisque le silence de 2 s n'arrive jamais ; toute transition vers `Listening` coupe donc la lecture, marshalée sur le Dispatcher pour la raison C6 (Annexe D 149). Enseignement : **la formulation d'un besoin par son utilisateur est une spécification, pas une implémentation** — « s'il y a une clé » disait exactement la bonne intention et exactement la mauvaise condition, et c'est la lecture du magasin de clés, pas le débat, qui a fait apparaître l'écart. **Quatre défauts trouvés à la relecture, sur la seule question « est-ce production ready ? »** — aucun n'aurait été vu autrement, et c'est l'enseignement secondaire : (i) la garde du demi-duplex n'était lue qu'AVANT l'appel réseau, si bien que `Suspend` pouvait passer entre le contrôle et le démarrage du son — elle se relit désormais sous le verrou de lecture ; (ii) le TRANSPORT n'avait aucun test, sur une fonctionnalité dont l'échec est silencieux par construction, donc invisible à jamais — d'où `FetchAsync` extraite et un faux `HttpMessageHandler` ; (iii) le poids annoncé du WAV était faux d'un facteur quatre (~1 Mo, pas « quelques centaines de Ko ») — un chiffre inventé dans une spec normative vaut moins que pas de chiffre ; (iv) **rien n'arrêtait la voix** (§7.20.8), le seul moyen étant d'ouvrir une dictée. La voie **locale** (`OfflineTts` de sherpa-onnx, déjà référencé pour la transcription, voix Piper française de 20 Mo) est consignée au §7.20.7 : elle reste le seul chemin vers une voix qui marche sur `anthropic` | §7.20, §7.20.8, §7.18.1, §7.18.7, §9.8, §4.1 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
@@ -6162,4 +6398,3 @@ VoxLocal vise l'équivalent libre et gratuit de Superwhisper (macOS/Windows/iOS,
 | Modes par contexte (message, e-mail…), reformulation LLM à la volée | ✘ Hors périmètre v1 (§1.2) — la retouche (§7.12/§7.13) couvre le besoin sur demande explicite |
 | Vocabulaire personnalisé | ✘ Piste v2 — réalisable via les « hotwords » de sherpa-onnx |
 | Transcription de fichiers audio/vidéo, notes de réunion | ✘ Hors périmètre v1 (§1.2) |
-| 168 | **« J'en ai marre de faire Ctrl+² à chaque fois que je veux parler » (demande du 02/09/2026, lot 29).** Deux besoins : se réveiller AU SON, livrer AU FIL DE L'EAU. Relevé concurrentiel du jour (§7.19.1) : les « mains libres » grand public (Wispr Flow, Superwhisper) collent tout à la fin ; seul hyprwhspr émet par bloc de silence ; aucun outil toujours-à-l'écoute (Dragon, Voice Access, Talon) n'existe sans états veille/éveil ni geste explicite — Dragon documente le micro éveillé qui transcrit les conversations téléphoniques. Architecture retenue : AUCUN état neuf ni pipeline neuf — la dictée continue est une politique de RELANCE au-dessus du cycle existant (`Idle → Listening → … → Idle`), décidée par `ShouldRearmContinuous` (pure) ; la « session infinie », envisagée d'abord, était fausse à coût caché : `_sessionAudio` est un tampon LINÉAIRE de 57 s à comptage global, le plafond de 55 s serait tombé pendant la veille et le tampon aurait débordé en une minute. D'où trois aménagements mesurés : rognage de veille (queue de 1,5 s conservée tant qu'aucune parole n'est vue, `_audioBase`, §7.19.5), plafond compté depuis la première parole de la phrase (§7.19.4), cible refixée au début de CHAQUE phrase (§7.19.6). Enseignement principal : une veille de plusieurs heures change la CLASSE DE COÛT de tout ce qui était acceptable 15 s — le badge animé à 30 Hz (leçon 116 réutilisée : badge calme en veille), le hook clavier global (retiré en veille : un Échap de fermeture de menu aurait désarmé le mode des heures après l'armement), le tampon linéaire, la notification « aucun texte » (une toux = une notification) ont chacun dû être réexaminés à l'aune de la durée. Échap reste fail-safe : il jette la phrase ET désarme — après Échap, plus rien n'écoute. Révision du jour même (« plus simple ») : raccourci DÉDIÉ Ctrl + é (VK 0x32, 0xA003) pour armer/désarmer, enregistré seulement si le réglage est coché (§6.7) — Ctrl + ² garde partout son sens historique (premier jet : en mode armé il clôtait la phrase sans éteindre la veille). Seconde retouche de recette, une heure plus tard : des SONS PAR PHRASE — début à la parole détectée, fin à la clôture (le silence total désorientait ; seules les relances de veille restent muettes) — et tout geste vocal COUPE la veille : Ctrl + ² désarme (phrase livrée), la retouche/question coupe et ENCHAÎNE (phrase jetée) | §7.19, §4.4, §6.7, §9.3, Annexe B |

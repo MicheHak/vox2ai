@@ -228,6 +228,20 @@ public partial class SettingsWindow
                     : OpenAiCompatProvider.IsLoopbackBase(compat.BaseUrl)
                         ? "Service local : aucune clé n'est nécessaire, et rien ne quitte cette machine."
                         : "Renseignez une clé API : elle n'est facultative que pour un service tournant sur cette machine.";
+
+        // §7.20.2 : la voix ne s'affiche qu'au préréglage dont l'API de synthèse a été
+        // VÉRIFIÉE (§7.18.6). Ici et non dans `RefreshAiUi` : c'est un réglage du
+        // préréglage, et ce site est déjà relu à chaque changement de préréglage comme
+        // de prestataire — un seul point d'appel, aucun oubli possible.
+        SpeakAnswerPanel.Visibility = LectureVoixVisible(AiProviderId, compat.Preset)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        // Masquer la case ne remet PAS le réglage à faux (§7.20.3) : elle doit donc
+        // refléter le fichier sans rappeler son gestionnaire, qui le réécrirait.
+        bool avant = _initializing;
+        _initializing = true;
+        SpeakAnswerBox.IsChecked = compat.SpeakAnswer;
+        _initializing = avant;
     }
 
     /// <summary>§7.18.2 — changer de prestataire change le DESTINATAIRE, pas les réglages
@@ -845,6 +859,22 @@ public partial class SettingsWindow
         + "l'historique du presse-papiers de Windows (Win+V), où VoxLocal ne l'a pas mise et ne "
         + "peut pas l'en retirer.";
 
+    /// <summary>
+    /// §7.20.2 — la case « Lire la réponse à voix haute » n'apparaît QUE là où la capacité
+    /// existe : sur le prestataire compatible, au seul préréglage dont l'API de synthèse a
+    /// été vérifiée (OpenAI, le 02/09/2026, §7.18.6). Elle vit dans <c>CompatPanel</c>, déjà
+    /// masqué hors compatible — mais la règle COMPLÈTE est écrite ici, prestataire compris :
+    /// une visibilité qui s'appuierait sur l'imbrication d'un panneau se casserait en
+    /// silence le jour où l'on déplace la case, et la ferait apparaître sur `anthropic`, qui
+    /// ne sait pas parler.
+    ///
+    /// <para>Fonction PURE, comme <see cref="AttestationImagesVisible"/> : ce qui décide de
+    /// ce que l'utilisateur VOIT se teste sans ouvrir la fenêtre.</para>
+    /// </summary>
+    internal static bool LectureVoixVisible(string? providerId, string? preset) =>
+        string.Equals(providerId, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal)
+        && SettingsBounds.CompatPresetSupportsSpeech(preset);
+
     /// <summary>§7.18.6, décision §2.4-15 — la case d'attestation n'apparaît QUE là où la
     /// question se pose : sur le prestataire compatible, hors des préréglages dont la
     /// documentation a été vérifiée (le seul OpenAI, le 31/08/2026). Ailleurs la capacité
@@ -921,6 +951,24 @@ public partial class SettingsWindow
 
     /// <summary>§7.18.6 — hors préréglage vérifié, l'utilisateur seul peut dire si son
     /// modèle accepte une image : rien d'autre ne porte la capacité là-bas.</summary>
+    /// <summary>
+    /// §7.20.2 — la lecture à voix haute. <b>Aucun consentement séparé</b>, et c'est
+    /// argumenté : le §7.15.4 en exige un parce qu'il ouvre un envoi que rien ne
+    /// déclenchait ; ici le texte part chez le prestataire qui vient de l'écrire, avec la
+    /// même clé et sur le même compte (§7.20.6). Le consentement du §7.12.1 couvre déjà
+    /// ce destinataire — en redemander un pour le même flux vers le même tiers userait
+    /// la valeur des trois autres.
+    /// </summary>
+    private void OnSpeakAnswerChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool lire = SpeakAnswerBox.IsChecked == true;
+        _settings.Current.Ai.Compat.SpeakAnswer = lire;
+        Save();
+        _log.Info($"Lecture de la réponse à voix haute {(lire ? "activée" : "désactivée")} (§7.20.2).");
+    }
+
     private void OnImagesAttestedChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;

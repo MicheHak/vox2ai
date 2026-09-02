@@ -32,11 +32,18 @@ namespace VoxLocal.Services;
 /// l'utilisateur. Faux ⇒ aucun pixel ne quitte la machine : la question part en texte seul.
 /// Sans valeur par défaut, et c'est délibéré : un prestataire ajouté demain DOIT trancher
 /// — un défaut silencieux enverrait des pixels que personne n'a autorisés.</param>
+/// <param name="SupportsSpeech">§7.20.1 (lot 30) — le prestataire sait LIRE une réponse
+/// à voix haute. Faux sur le prestataire de référence : Anthropic ne publie aucune API de
+/// synthèse vocale, ce qui est un fait vérifiable et non une prudence. Sur le compatible,
+/// vrai au seul préréglage VÉRIFIÉ (§7.18.6), sans attestation possible — un endpoint
+/// existe ou n'existe pas. Sans valeur par défaut, comme <c>SupportsImages</c> et pour la
+/// même raison : un prestataire ajouté demain DOIT trancher.</param>
 public sealed record AiProviderCapabilities(
     bool SupportsPowerScale,
     bool GuaranteedStructuredOutput,
     bool KeyOptional,
-    bool SupportsImages);
+    bool SupportsImages,
+    bool SupportsSpeech);
 
 /// <summary>
 /// §7.18.1 — un prestataire d'IA. Il ne porte que trois choses : le transport, le

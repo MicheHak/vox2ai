@@ -646,6 +646,27 @@
                             <TextBlock x:Name="CompatHint" Style="{StaticResource Glass.Caption}"
                                        MaxWidth="620" HorizontalAlignment="Left" Margin="0,12,0,0"
                                        TextWrapping="Wrap" />
+
+                            <!-- §7.20.2 : la voix n'existe qu'au préréglage OpenAI, le seul
+                                 dont l'API de synthèse ait été vérifiée (02/09/2026, §7.18.6).
+                                 La sous-condition n'est pas décorative : `CompatPanel`
+                                 s'affiche pour les CINQ préréglages, et sans elle un
+                                 utilisateur Mistral verrait une case qui ne peut rien faire.
+                                 Masquée et non grisée, comme l'échelle de puissance hors
+                                 Anthropic (§7.16.4) : un contrôle grisé promet qu'il servira. -->
+                            <StackPanel x:Name="SpeakAnswerPanel" Visibility="Collapsed"
+                                        Margin="-12,16,-12,-6">
+                                <CheckBox x:Name="SpeakAnswerBox" Style="{StaticResource Glass.Switch}"
+                                          AutomationProperties.Name="Lire la réponse à voix haute"
+                                          Checked="OnSpeakAnswerChanged" Unchecked="OnSpeakAnswerChanged">
+                                    <StackPanel>
+                                        <TextBlock Text="Lire la réponse à voix haute" />
+                                        <TextBlock Style="{StaticResource Glass.Caption}"
+                                                   Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
+                                                   Text="Quand vous posez une question sans rien avoir sélectionné, la réponse est LUE à voix haute en plus de s'afficher dans la bulle. Le texte de la réponse repart chez OpenAI pour y être synthétisé — même clé, même compte, aucun nouveau destinataire ; votre voix, elle, ne sort toujours jamais de cette machine. La lecture s'arrête net dès que vous rouvrez le micro, et rien n'est jamais lu d'une retouche, d'une correction ou d'une dictée." />
+                                    </StackPanel>
+                                </CheckBox>
+                            </StackPanel>
                         </StackPanel>
 
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />

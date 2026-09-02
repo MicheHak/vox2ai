@@ -170,6 +170,25 @@ internal static class SettingsBounds
     internal static bool CompatPresetSupportsImages(string? preset)
         => string.Equals(preset, "openai", StringComparison.Ordinal);
 
+    /// <summary>
+    /// §7.20.1, §7.18.6 (lot 30) — le préréglage sait-il LIRE une réponse à voix haute ?
+    /// Vrai sur le seul OpenAI, VÉRIFIÉ sur la documentation du fournisseur le
+    /// 02/09/2026 : <c>POST /v1/audio/speech</c>, modèle <c>gpt-4o-mini-tts</c>.
+    ///
+    /// <para>Faux partout ailleurs — Mistral, Groq, OpenRouter, Ollama, « Personnalisé » —
+    /// et, contrairement aux images (<see cref="CompatPresetSupportsImages"/>), <b>sans
+    /// attestation possible</b> : une image dépend du modèle choisi dans un catalogue que
+    /// l'utilisateur seul connaît, là où un endpoint de synthèse existe ou n'existe pas.
+    /// Rien à attester, donc rien à demander.</para>
+    ///
+    /// <para>Jumelle littérale de <see cref="CompatPresetSupportsImages"/> aujourd'hui, et
+    /// SÉPARÉE délibérément : deux capacités distinctes que le prochain préréglage vérifié
+    /// dissociera (un fournisseur peut accepter des images sans publier de voix). Les
+    /// fusionner ferait entrer un préréglage muet par la porte des images.</para>
+    /// </summary>
+    internal static bool CompatPresetSupportsSpeech(string? preset)
+        => string.Equals(preset, "openai", StringComparison.Ordinal);
+
     /// <summary>§7.18.4.4 — le préréglage OpenAI parle à des modèles à RAISONNEMENT, qui
     /// refusent <c>max_tokens</c> et exigent <c>max_completion_tokens</c> ; les autres
     /// implémentations compatibles comprennent <c>max_tokens</c>, le nom historique.</summary>
