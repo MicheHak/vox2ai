@@ -156,6 +156,41 @@ public partial class SettingsWindow
         RefreshAutoCorrectUi();
         RefreshSelectionRewriteUi();
         RefreshAiPowerUi();   // §7.16.2 : l'échelle et sa légende changent avec le prestataire
+        RefreshBrandUi();     // §7.18.11 : la marque suit le prestataire ET le préréglage
+    }
+
+    /// <summary>
+    /// §7.18.11 — repose les marques de l'onglet : l'entrée du prestataire compatible dans
+    /// sa liste, et le titre de la section « Puissance ». Appelée depuis
+    /// <see cref="RefreshProviderUi"/>, donc aux trois moments où la marque bouge : au
+    /// chargement, au changement de prestataire, au changement de préréglage.
+    ///
+    /// <para>L'entrée « Compatible OpenAI » est REMPLACÉE plutôt que la liste reconstruite :
+    /// vider une liste déroulante déclenche <c>SelectionChanged</c>, et ce handler-là écrit
+    /// dans les réglages. Sa marque dépend du préréglage courant — c'est tout l'intérêt :
+    /// sous un préréglage Mistral, l'entrée montre « M », pas la fleur d'OpenAI.</para>
+    ///
+    /// <para>La liste des PRÉRÉGLAGES, elle, ne bouge jamais : chaque entrée porte sa propre
+    /// marque, fixée à la construction.</para>
+    /// </summary>
+    private void RefreshBrandUi()
+    {
+        var ai = _settings.Current.Ai;
+
+        for (int i = 0; i < AiProviderCombo.Items.Count; i++)
+        {
+            if (AiProviderCombo.Items[i] is not BrandChoice choix) continue;
+            var marque = ProviderBrand.Of(choix.Id, ai.Compat.Preset);
+            if (marque == choix.Brand) continue;
+
+            // Remplacement en place, sélection préservée : réaffecter `Items[i]` remet
+            // SelectedIndex à -1 quand c'est l'entrée sélectionnée qui change.
+            var selection = AiProviderCombo.SelectedIndex;
+            AiProviderCombo.Items[i] = choix with { Brand = marque };
+            AiProviderCombo.SelectedIndex = selection;
+        }
+
+        AiPowerBrand.Brand = ProviderBrand.Of(ai.Provider, ai.Compat.Preset);
     }
 
     /// <summary>§7.18.4.1 — la base URL n'est saisissable QUE sous « Personnalisé » : hors
@@ -202,7 +237,7 @@ public partial class SettingsWindow
     private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing) return;
-        if (AiProviderCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+        if (AiProviderCombo.SelectedItem is not BrandChoice { Id: var id }) return;
         if (string.Equals(id, _settings.Current.Ai.Provider, StringComparison.Ordinal)) return;
 
         _settings.Current.Ai.Provider = id;
@@ -219,7 +254,7 @@ public partial class SettingsWindow
     private void OnCompatPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing) return;
-        if (CompatPresetCombo.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+        if (CompatPresetCombo.SelectedItem is not BrandChoice { Id: var id }) return;
 
         var compat = _settings.Current.Ai.Compat;
         compat.Preset = id;

@@ -104,6 +104,19 @@ internal static class SettingsBounds
         return null;
     }
 
+    /// <summary>§7.18.4.1, §7.18.11 : le NOM d'affichage d'un préréglage, ou
+    /// « Personnalisé » pour tout identifiant hors table — même repli que
+    /// <see cref="CompatPresetBaseUrl"/> et que <c>Sanitize</c>. Existe pour que la marque
+    /// du prestataire (§7.18.11) lise le libellé au même endroit que la liste déroulante :
+    /// deux tables jumelles auraient divergé d'un nom au premier ajout (§2-O3).</summary>
+    internal static string CompatPresetLabel(string? preset)
+    {
+        foreach (var p in CompatPresets)
+            if (string.Equals(p.Id, preset, StringComparison.Ordinal))
+                return p.Label;
+        return CompatPresetCustomLabel;
+    }
+
     /// <summary>§7.18.4 : longueur maximale d'un identifiant de modèle saisi. Généreuse —
     /// les noms d'OpenRouter portent l'éditeur (<c>fournisseur/modèle-date</c>) — mais
     /// bornée : au-delà, c'est un collage accidentel, pas un modèle.</summary>

@@ -467,6 +467,7 @@ public partial class BadgeWindow : Window
         _activityLabel = null;
         _flashTimer.Stop();
         StopWaiting();
+        RefreshBrand();   // §7.18.11 : plus d'activité, plus de marque
         if (IsDictationLive) return;
         HideBadge();
     }
@@ -855,8 +856,40 @@ public partial class BadgeWindow : Window
 
     /// <summary>Règle 10.4 : morphing plutôt que remplacement — la pastille
     /// interpole d'une couleur d'état à l'autre au lieu de sauter.</summary>
+    /// <summary>Jeton d'état d'un REFUS. Un refus n'a rien envoyé : il ne se signe pas du
+    /// nom d'un prestataire (§7.18.11).</summary>
+    private const string ErrorToken = "Glass.State.Error";
+
+    /// <summary>
+    /// §7.18.11 — la pastille doit-elle porter la marque du prestataire ? Deux moments, les
+    /// deux où l'on ATTEND l'IA : on lui dicte une instruction, ou elle travaille. Une
+    /// dictée ordinaire, un refus, un repos : jamais.
+    /// </summary>
+    private bool MarqueDue => IsDictationLive
+        ? _session.IsInstruction
+        : _activityLabel is not null
+          && !string.Equals(_activityColorKey, ErrorToken, StringComparison.Ordinal);
+
+    /// <summary>
+    /// §7.18.11 — pose la marque à la place du point, ou rend le point. Relue à chaque
+    /// changement d'état, et c'est correct ici comme pour l'incrustation de puissance : la
+    /// pastille parle du PRÉSENT, elle ne témoigne pas d'un appel passé (contrairement au
+    /// bandeau d'une bulle, qui fige la sienne).
+    /// </summary>
+    private void RefreshBrand()
+    {
+        var marque = MarqueDue ? ProviderBrand.Of(_settings.Current) : null;
+        BrandMark.Brand = marque;
+        BrandMark.Visibility = marque is null ? Visibility.Collapsed : Visibility.Visible;
+        Dot.Visibility = marque is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SetDot(string token)
     {
+        // Point de passage UNIQUE de tout changement d'état visible du badge : la marque
+        // s'y raccroche plutôt qu'aux six appelants, qui divergeraient au premier ajout.
+        RefreshBrand();
+
         var color = GlassTheme.ColorOf(token);
         if (!GlassEnvironment.AllowMotion)
         {

@@ -17,9 +17,15 @@ public enum TextDelivery
     TargetLost,     // cible disparue ou irrécupérable pendant la dictée (§8.6)
 }
 
+/// <param name="AiCorrected">§7.15, §7.18.11 — la correction automatique a RÉELLEMENT
+/// remplacé le texte de cette dictée. Faux quand le mode est éteint, quand la garde
+/// <see cref="AiRewriteService.ShouldAutoCorrect"/> a refusé, et quand l'appel a échoué :
+/// le fail-open rend le texte d'origine, qui n'a alors rien à annoncer. C'est ce drapeau,
+/// et lui seul, qui pose la marque du prestataire sur le bandeau d'une dictée — sans quoi
+/// une transcription 100 % locale porterait le logo de quelqu'un.</param>
 public sealed record SessionResult(
     string Text, double AudioSeconds, bool Cancelled, string? Notice,
-    TextDelivery Delivery = TextDelivery.None);
+    TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false);
 
 public sealed class TranscriptionSession : IDisposable
 {
@@ -75,6 +81,11 @@ public sealed class TranscriptionSession : IDisposable
     // une seule fois par exécution. Le répéter à chaque dictée serait le même défaut
     // que celui d'Annexe D 82, à la cadence de la parole.
     private bool _keyNoticeShown;
+
+    /// <summary>§7.18.11 — la correction automatique a remplacé le texte de la session en
+    /// cours. Porté jusqu'au <see cref="SessionResult"/>, où la bulle le lit pour poser (ou
+    /// non) la marque du prestataire sur son bandeau.</summary>
+    private bool _aiCorrected;
 
     private readonly object _vadGate = new();
     private VoiceActivityDetector? _vad;
@@ -239,6 +250,7 @@ public sealed class TranscriptionSession : IDisposable
         _maxRms = 0f;
         _stopRequested = 0;
         _cancelled = false;
+        _aiCorrected = false;   // §7.18.11 : par session, comme tout ce qui précède
         _endNotice = resolution.UserNotice;
         // Jeton neuf à chaque session (§7.15.6, piège 1). L'ancien est libéré ici, où
         // IsActive est faux : personne ne peut plus l'annuler.
@@ -745,7 +757,8 @@ public sealed class TranscriptionSession : IDisposable
                     ? $"session terminée — {text.Length} caractères, {audioSeconds:F1} s d'audio"
                     : "session terminée — texte vide");
 
-            SessionEnded?.Invoke(new SessionResult(text, audioSeconds, _cancelled, _endNotice, delivery));
+            SessionEnded?.Invoke(new SessionResult(
+                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected));
         }
         catch (Exception ex)
         {
@@ -797,7 +810,14 @@ public sealed class TranscriptionSession : IDisposable
                 .CorrectAsync(text, _sessionCts?.Token ?? CancellationToken.None)
                 .GetAwaiter().GetResult();
 
-            if (result.IsOk) return result.Text!;
+            if (result.IsOk)
+            {
+                // §7.18.11 : ici, et nulle part ailleurs — c'est le seul point du parcours
+                // où la dictée a VRAIMENT été relue par un tiers. Tous les chemins qui
+                // suivent rendent le texte d'origine (fail-open, §7.15).
+                _aiCorrected = true;
+                return result.Text!;
+            }
 
             // §7.15.6, piège 7 : Offline / TimedOut / RateLimited sont SILENCIEUX — le
             // journal suffit. Une notification à chaque dictée dans un train serait

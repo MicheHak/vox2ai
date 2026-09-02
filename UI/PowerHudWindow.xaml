@@ -49,6 +49,15 @@
                             MouseEnter="OnPointerEnter"
                             MouseLeave="OnPointerLeave">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Focusable="False">
+                <!-- §7.18.11 : la marque du prestataire, AVANT la jauge. Régler la
+                     puissance, c'est choisir un modèle et son effort — savoir chez qui
+                     fait partie de ce qu'on règle. Cas le plus simple des quatre : la
+                     molette n'existe que là où `SupportsPowerScale` est vraie (§7.18.1),
+                     donc jamais de repli neutre ici. Vide tant qu'`Attach` n'a pas eu
+                     lieu (test de fumée) : une incrustation sans marque reste juste. -->
+                <controls:BrandBadge x:Name="BrandMark" Size="16" Margin="0,0,10,0"
+                                     VerticalAlignment="Center"
+                                     Ink="{DynamicResource Glass.OnMaterial.Primary}" />
                 <controls:PowerMeter x:Name="Meter" VerticalAlignment="Center" />
                 <TextBlock x:Name="ValueText" Margin="12,0,0,0"
                            FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"

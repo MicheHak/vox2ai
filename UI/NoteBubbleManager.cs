@@ -61,7 +61,13 @@ public sealed class NoteBubbleManager
     /// c'est le cas de la retouche de sélection. Null pour une dictée ordinaire, qui
     /// n'a jamais quitté la machine.
     /// </summary>
-    public bool Show(string text, double audioSeconds = 0, string? aiBanner = null)
+    /// <param name="brand">§7.18.11 — la marque du prestataire qui a répondu, FIGÉE au
+    /// moment de l'appel, ou <c>null</c> quand rien n'est sorti de la machine. Elle ne suit
+    /// pas <paramref name="aiBanner"/> : une dictée simplement CORRIGÉE (§7.15) garde son
+    /// bandeau « TRANSCRIPTION PRÊTE » et porte pourtant la marque, parce que son texte est
+    /// bel et bien passé chez un tiers.</param>
+    public bool Show(string text, double audioSeconds = 0, string? aiBanner = null,
+                     ProviderBrand? brand = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
 
@@ -71,7 +77,7 @@ public sealed class NoteBubbleManager
 
             var bubble = new NoteBubbleWindow(_log, _settings, _injector, _broker, _ai,
                                               _actions, text, audioSeconds, aiBanner, _power,
-                                              _favorites);
+                                              _favorites, brand);
             // §7.12.5, piège n°1 : une retouche change la hauteur de la bulle. Sans ce
             // reflux, elle déborde vers le bas et chevauche ses voisines — exactement le
             // défaut qui avait imposé le toast superposé au §7.9.7.

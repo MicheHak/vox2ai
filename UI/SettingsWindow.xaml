@@ -12,6 +12,26 @@
         FontSize="{StaticResource Glass.Size.Body}"
         Foreground="{DynamicResource Glass.Text.Primary}"
         Background="{DynamicResource Glass.Window.Solid}">
+    <Window.Resources>
+        <!-- §7.18.11 : le gabarit des deux listes de l'onglet IA — la marque, puis le nom.
+             Un GABARIT et non un `ComboBoxItem` porteur d'un visuel : un élément n'a qu'un
+             parent, et le même StackPanel présenté à la fois dans la liste ouverte et dans
+             la zone fermée saute de l'un à l'autre. Ici chaque usage instancie son propre
+             `BrandBadge` (Annexe D 167).
+
+             Le nom reste écrit EN TOUTES LETTRES à droite de la marque : le glyphe s'ajoute,
+             il ne remplace jamais un nom — sinon la liste devient illisible pour qui ne
+             connaît pas les logos, et le lecteur d'écran n'a plus rien à annoncer. -->
+        <DataTemplate x:Key="Ai.BrandChoice">
+            <StackPanel Orientation="Horizontal">
+                <controls:BrandBadge Brand="{Binding Brand}" Size="13"
+                                     VerticalAlignment="Center"
+                                     Ink="{DynamicResource Glass.Text.Primary}" />
+                <TextBlock Text="{Binding Label}" Margin="8,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+
     <!-- §9.1 : contrairement au badge, cette fenêtre PEUT prendre le focus.
 
          §7.10.7 : c'est le seul endroit où le flou est RÉEL — backdrop DWM (Acrylic),
@@ -559,6 +579,7 @@
                                    Text="Qui traite vos retouches. Claude (Anthropic) par défaut. « Compatible OpenAI » parle à tout service exposant /chat/completions — OpenAI, Mistral, Groq, OpenRouter, ou un Ollama installé sur cette machine. Chaque prestataire a sa PROPRE clé : passer de l'un à l'autre n'efface ni ne dévoile celle de l'autre." />
                         <ComboBox x:Name="AiProviderCombo" AutomationProperties.Name="Prestataire d'IA"
                                   HorizontalAlignment="Left" MinWidth="300"
+                                  ItemTemplate="{StaticResource Ai.BrandChoice}"
                                   SelectionChanged="OnAiProviderChanged" />
 
                         <!-- Le panneau n'apparaît QUE sur le prestataire compatible : sur
@@ -571,6 +592,7 @@
                                        Text="Un préréglage remplit la base URL et pré-remplit les modèles ; il ne reste qu'à coller la clé plus bas. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste." />
                             <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="Préréglage du prestataire compatible"
                                       HorizontalAlignment="Left" MinWidth="300"
+                                      ItemTemplate="{StaticResource Ai.BrandChoice}"
                                       SelectionChanged="OnCompatPresetChanged" />
 
                             <TextBlock Text="Base URL" Style="{StaticResource Glass.SectionTitle}"
@@ -689,7 +711,17 @@
                              compatible. Sur les préréglages sans échelle elle ne commanderait
                              RIEN — elle est donc masquée, pas grisée (§7.18.4). -->
                         <StackPanel x:Name="AiPowerSection">
-                        <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,8" />
+                        <!-- §7.18.11 : la marque À CÔTÉ du titre. Les cinq crans nomment des modèles
+                             (Haiku, Sonnet, Opus… ou la famille GPT sur le préréglage OpenAI) :
+                             sans elle, la légende plus bas est le seul indice de chez qui ils
+                             viennent. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <controls:BrandBadge x:Name="AiPowerBrand" Size="14"
+                                                 VerticalAlignment="Center" Margin="0,0,8,0"
+                                                 Ink="{DynamicResource Glass.Text.Primary}" />
+                            <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <!-- La molette est posée sur le RAIL seulement : le ScrollViewer
                                  de l'onglet garde la sienne partout ailleurs. -->

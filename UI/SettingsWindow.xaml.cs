@@ -215,13 +215,15 @@ public partial class SettingsWindow : Window
             // l'onglet (panneau « compatible », échelle de puissance, clé affichée). Les
             // libellés viennent des prestataires eux-mêmes : la liste et les consentements
             // ne peuvent pas diverger d'un nom (§7.18.8).
+            //
+            // §7.18.11 : les entrées sont des DONNÉES (`BrandChoice`), peintes par le
+            // gabarit `Ai.BrandChoice` — la marque du prestataire à gauche du nom. Un
+            // `ComboBoxItem` portant un visuel ne tiendrait pas : un élément n'a qu'un
+            // parent, et le même sauterait de la liste ouverte à la zone fermée.
             AiProviderCombo.Items.Clear();
             foreach (var id in AiSettings.AvailableProviders)
-                AiProviderCombo.Items.Add(new ComboBoxItem
-                {
-                    Content = AiRewriteService.DisplayNameOf(id),
-                    Tag = id,
-                });
+                AiProviderCombo.Items.Add(new BrandChoice(id, AiRewriteService.DisplayNameOf(id),
+                    ProviderBrand.Of(id, s.Ai.Compat.Preset)));
             AiProviderCombo.SelectedIndex = Math.Max(0,
                 Array.IndexOf(AiSettings.AvailableProviders, s.Ai.Provider));
 
@@ -229,12 +231,12 @@ public partial class SettingsWindow : Window
             // la base URL est saisissable.
             CompatPresetCombo.Items.Clear();
             foreach (var (id, label, _) in SettingsBounds.CompatPresets)
-                CompatPresetCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
-            CompatPresetCombo.Items.Add(new ComboBoxItem
-            {
-                Content = SettingsBounds.CompatPresetCustomLabel,
-                Tag = SettingsBounds.CompatPresetCustom,
-            });
+                CompatPresetCombo.Items.Add(new BrandChoice(id, label,
+                    ProviderBrand.Of(OpenAiCompatProvider.ProviderId, id)));
+            CompatPresetCombo.Items.Add(new BrandChoice(
+                SettingsBounds.CompatPresetCustom,
+                SettingsBounds.CompatPresetCustomLabel,
+                ProviderBrand.Of(OpenAiCompatProvider.ProviderId, SettingsBounds.CompatPresetCustom)));
             var iPreset = Array.FindIndex(SettingsBounds.CompatPresets,
                 p => p.Id == s.Ai.Compat.Preset);
             // Introuvable ⇒ « Personnalisé », la dernière entrée : même repli que Sanitize.

@@ -176,7 +176,8 @@ public partial class NoteBubbleWindow : Window
     public NoteBubbleWindow(Logger log, SettingsService settings, TextInjector injector,
         DictationBroker? broker, AiRewriteService? ai, ActionService? actions,
         string text, double audioSeconds = 0, string? aiBanner = null,
-        AiPowerController? power = null, FavoritesService? favorites = null)
+        AiPowerController? power = null, FavoritesService? favorites = null,
+        ProviderBrand? brand = null)
     {
         InitializeComponent();
         _log = log;
@@ -218,6 +219,12 @@ public partial class NoteBubbleWindow : Window
         // l'ouverture. Le XAML annonce « TRANSCRIPTION PRÊTE » par défaut, ce qu'une
         // bulle née d'une retouche de sélection n'est précisément pas.
         if (_aiOrigin is not null) SetStatus(_aiOrigin, RestingColorKey);
+
+        // §7.18.11 : QUI a répondu. La marque est reçue toute faite, FIGÉE au moment de
+        // l'appel — la relire ici la ferait changer sur une bulle déjà ouverte dès qu'on
+        // change de prestataire dans les Paramètres. Indépendante du bandeau : une dictée
+        // simplement CORRIGÉE (§7.15) garde « TRANSCRIPTION PRÊTE » et reçoit la marque.
+        ShowBrand(brand);
 
         // §7.9.7 : durée de la dictée d'origine. Chiffres tabulaires impossibles sur
         // un TextBlock WPF sans police à variantes — le format à une décimale suffit
@@ -466,6 +473,17 @@ public partial class NoteBubbleWindow : Window
 
     /// <summary>Bandeau de statut : pastille + étiquette. C'est le seul endroit qui dit
     /// à l'utilisateur qu'un texte a quitté sa machine (§7.12.1).</summary>
+    /// <summary>§7.18.11 — pose (ou retire) la marque du prestataire dans le bandeau, À LA
+    /// PLACE de la pastille d'état.</summary>
+    private void ShowBrand(ProviderBrand? brand)
+    {
+        BrandMark.Brand = brand;
+        BrandMark.Visibility = brand is null ? Visibility.Collapsed : Visibility.Visible;
+        // Recette du 01/09/2026 : les deux côte à côte faisaient doublon. La pastille ne
+        // revient que sans marque — là, elle est le seul signe d'état (§7.12.4).
+        StatusDot.Visibility = brand is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SetStatus(string label, string colorKey)
     {
         StatusText.Text = label;
@@ -594,6 +612,9 @@ public partial class NoteBubbleWindow : Window
 
         // Marqueur permanent : ce texte est passé par un service en ligne (§7.12.1).
         SetStatus("RETOUCHÉ PAR IA", "Glass.State.Processing");
+        // §7.18.11 : l'appel vient d'avoir lieu, la marque est donc celle de MAINTENANT —
+        // c'est bien le « figée à l'appel » de la règle, pas une relecture tardive.
+        ShowBrand(ProviderBrand.Of(_settings.Current));
         SetAura(GlassTheme.AuraSuccess, 0.95, 240);
 
         // La retombée doit être DIFFÉRÉE : enchaîner deux Glow() dans la même passe

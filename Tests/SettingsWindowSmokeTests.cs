@@ -7,6 +7,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Models;
@@ -73,6 +74,96 @@ public class SettingsWindowSmokeTests
     /// historiques lisent le settings.json de la machine et n'écrivent rien) ; renseigné,
     /// la fenêtre travaille sur un dossier jetable — c'est ce qu'exige le test du
     /// sélecteur de prestataire, qui passe par <c>Save()</c> (§9.7).</param>
+    /// <summary>
+    /// §7.18.11 — les marques de l'onglet IA. Le défaut à empêcher est nommé à l'Annexe
+    /// D 167 : l'entrée « Compatible OpenAI » ne doit PAS porter la fleur d'OpenAI quand le
+    /// préréglage est un autre fournisseur. Ce test suit le même parcours que
+    /// l'utilisateur — il change de prestataire, puis de préréglage — et regarde la marque
+    /// après chaque pas.
+    /// </summary>
+    [Fact]
+    public void LesMarquesDeLOngletIaSuiventLePrestataireEtLePrereglage()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "voxlocal-brand-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out _, dir);
+                window.Show();
+                window.UpdateLayout();
+
+                var provider = (ComboBox)window.FindName("AiProviderCombo");
+                var preset = (ComboBox)window.FindName("CompatPresetCombo");
+                var puissance = (BrandBadge)window.FindName("AiPowerBrand");
+
+                // Au départ : Claude partout.
+                Assert.Equal(BrandKind.Claude, ((BrandChoice)provider.Items[0]).Brand.Kind);
+                Assert.Equal(BrandKind.Claude, puissance.Brand!.Kind);
+
+                // Chaque préréglage porte SA marque, et une seule a un tracé.
+                var marques = preset.Items.Cast<BrandChoice>().ToList();
+                Assert.Equal(SettingsBounds.CompatPresets.Length + 1, marques.Count);
+                Assert.Single(marques, m => m.Brand.Kind == BrandKind.OpenAi);
+
+                // Passage au compatible, préréglage OpenAI (le premier de la table).
+                provider.SelectedIndex =
+                    Array.IndexOf(AiSettings.AvailableProviders, OpenAiCompatProvider.ProviderId);
+                preset.SelectedIndex = 0;
+                window.UpdateLayout();
+                Assert.Equal(BrandKind.OpenAi, puissance.Brand!.Kind);
+                Assert.Equal(BrandKind.OpenAi,
+                    ((BrandChoice)provider.Items[provider.SelectedIndex]).Brand.Kind);
+
+                // Mistral : l'entrée du PRESTATAIRE doit suivre, sinon elle mentirait.
+                preset.SelectedIndex = Array.FindIndex(SettingsBounds.CompatPresets,
+                    p => p.Id == "mistral");
+                window.UpdateLayout();
+                var apres = (BrandChoice)provider.Items[provider.SelectedIndex];
+                Assert.Equal(BrandKind.Neutre, apres.Brand.Kind);
+                Assert.Equal("Mistral", apres.Brand.Name);
+                // Et la sélection n'a pas sauté au remplacement de l'entrée.
+                Assert.Equal(OpenAiCompatProvider.ProviderId, apres.Id);
+
+                // Le GABARIT des deux listes fabrique UNE INSTANCE PAR USAGE, et c'est
+                // le piège évité (Annexe D 167) : un élément visuel posé en `Content` d'un
+                // `ComboBoxItem` n'aurait qu'un parent, si bien que le même badge sauterait
+                // de la liste ouverte à la zone fermée, laissant l'une des deux sans marque.
+                //
+                // Ce que ce test NE prouve pas, faute de pouvoir le prouver ici : la valeur
+                // effectivement liée. Un gabarit chargé hors arbre monté n'évalue pas ses
+                // liaisons, et le popup d'une liste ne se monte pas sans fenêtre réelle. La
+                // marque affichée est vérifiée autrement — sur la zone fermée, par
+                // `puissance.Brand` et les entrées `BrandChoice` ci-dessus.
+                var gabarit = (DataTemplate)window.FindResource("Ai.BrandChoice");
+                var vue1 = (DependencyObject)gabarit.LoadContent();
+                var vue2 = (DependencyObject)gabarit.LoadContent();
+                Assert.NotSame(vue1, vue2);
+                Assert.NotNull(BadgeDe(vue1));
+                Assert.NotNull(BadgeDe(vue2));
+                Assert.NotSame(BadgeDe(vue1), BadgeDe(vue2));
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>Premier <see cref="BrandBadge"/> de l'arbre visuel, ou <c>null</c>.</summary>
+    private static BrandBadge? BadgeDe(DependencyObject racine)
+    {
+        if (racine is BrandBadge b) return b;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(racine); i++)
+        {
+            var trouve = BadgeDe(VisualTreeHelper.GetChild(racine, i));
+            if (trouve is not null) return trouve;
+        }
+        return null;
+    }
+
     private static SettingsWindow NewWindow(out SettingsService settings, string? dataDir = null)
     {
         var log = TestLog.Create();

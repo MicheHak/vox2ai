@@ -34,12 +34,22 @@ public partial class PowerHudWindow : Window
 
     private static PowerHudWindow? _instance;
     private static AiPowerController? _controller;
+    private static SettingsService? _settings;
 
     /// <summary>Branche le contrôleur, une fois, depuis la racine de composition. Sans lui
     /// la bulle sait s'afficher mais pas RÉGLER — et c'est ce dont elle a besoin depuis
     /// qu'elle est survolable : une surface qui prend la molette doit savoir quoi en faire,
-    /// sinon elle l'avale.</summary>
-    public static void Attach(AiPowerController controller) => _controller = controller;
+    /// sinon elle l'avale.
+    ///
+    /// <para>§7.18.11 : les réglages viennent en second pour la MARQUE du prestataire, et
+    /// non par le contrôleur — <c>Services/</c> ne dépend jamais de <c>UI/</c>, et
+    /// <see cref="ProviderBrand"/> vit dans <c>UI/</c>. Le paramètre est optionnel : sans
+    /// lui l'incrustation s'affiche sans marque, ce qui reste juste.</para></summary>
+    public static void Attach(AiPowerController controller, SettingsService? settings = null)
+    {
+        _controller = controller;
+        _settings = settings;
+    }
 
     /// <summary>L'instance partagée, ou <c>null</c> si le geste n'a jamais eu lieu. Exposée
     /// parce qu'elle n'est PAS trouvable autrement : <c>Application.Windows</c> ne recense
@@ -96,6 +106,13 @@ public partial class PowerHudWindow : Window
 
     private void Render(AiRung rung)
     {
+        // §7.18.11 : qui répondra si l'on envoie maintenant. Relue à chaque affichage, et
+        // c'est le SEUL des quatre points où c'est correct — l'incrustation vit 1,6 s et
+        // parle du réglage COURANT, là où un bandeau de bulle témoigne d'un appel passé et
+        // doit donc figer sa marque. Le badge ne se repeint que si la marque a changé
+        // (`AffectsRender` sur une valeur égale ne redessine pas).
+        if (_settings is not null) BrandMark.Brand = ProviderBrand.Of(_settings.Current);
+
         Meter.Level = rung.Level;
         ValueText.Text = $"{rung.Level}/{AiPower.MaxLevel}";
         LabelText.Text = $"· {rung.ShortLabel} — {rung.Label}";

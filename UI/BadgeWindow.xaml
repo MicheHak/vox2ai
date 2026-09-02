@@ -54,6 +54,17 @@
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
             </glass:GlassSurface.RenderTransform>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Focusable="False">
+                <!-- §7.18.11 (recette du 01/09/2026) : la marque du prestataire, À LA
+                     PLACE du point d'état, pendant les deux moments où l'on ATTEND l'IA —
+                     la dictée d'une instruction et l'activité en cours. C'est le point qui
+                     manquait le plus : pendant ces secondes-là, l'œil ne quitte pas la
+                     pastille (Annexe D 166), et la marque était partout SAUF là où l'on
+                     regarde. Une dictée ordinaire n'en porte jamais : rien ne part, et la
+                     promesse du 100 % hors ligne doit rester lisible à l'œil. -->
+                <controls:BrandBadge x:Name="BrandMark" Size="14" Margin="0,0,12,0"
+                                     VerticalAlignment="Center"
+                                     Visibility="Collapsed"
+                                     Ink="{DynamicResource Glass.OnMaterial.Primary}" />
                 <!-- Règle 7.6 : la couleur ne porte jamais l'information seule — la
                      pastille est doublée du texte d'état et du vumètre. -->
                 <Ellipse x:Name="Dot" Width="10" Height="10" Margin="0,0,12,0"

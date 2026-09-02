@@ -362,6 +362,7 @@ VoxLocal/
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
 │   ├── SettingsWindow.Actions.cs    // partial : actions dictées (§7.14, §9.9)
 │   ├── AttachmentPreview.cs            // états de la pièce jointe image (§7.13.9)
+│   ├── ProviderBrand.cs                // marque du prestataire, fonction PURE (§7.18.11)
 │   ├── Glass/                   // langage visuel Liquid Glass (§7.10)
 │   │   ├── Theme.xaml           // styles des contrôles (fills, pas de matériau)
 │   │   ├── GlassTheme.cs        // jetons de couleur, clair/sombre
@@ -4429,6 +4430,14 @@ l'invariant de la section : **aucun consommateur n'apprend jamais quel prestatai
 répondu**. Le badge (§7.13.5), les toasts des bulles (§7.9.7) et le fail-open silencieux
 du §7.15 continuent de ne connaître que ces neuf issues.
 
+> **Révision (01/09/2026) — l'invariant porte sur le COMPORTEMENT, pas sur l'affichage.**
+> Le §7.18.11 ajoute une **identité visuelle** montrée à l'utilisateur (« savoir avec qui
+> je parle et qui me répond »). Elle ne relâche rien de ce qui précède : aucun consommateur
+> ne **branche** sur le prestataire, les neuf statuts restent la seule chose dont dépend le
+> code, et un appelant qui ignore la marque fonctionne à l'identique. La forme de la
+> fonction l'impose — `ProviderBrand.Of` rend une valeur **affichable**, jamais un
+> identifiant à tester.
+
 `AiProviderCapabilities` remplace les tests par identifiant de prestataire : le code
 appelant demande une **capacité**, jamais « est-ce Anthropic ? ». Elle déclare au moins
 le nom d'affichage (celui qui apparaît dans les consentements, §7.18.8), la prise en
@@ -4634,6 +4643,94 @@ version antérieure doit retrouver sa clé exactement là où il l'a laissée.
 - Le streaming des réponses.
 - Un service VoxLocal qui porterait la clé à la place de l'utilisateur.
 - Le bouton « Actualiser » du catalogue de modèles (§7.18.6).
+
+#### 7.18.11 L'identité visuelle du prestataire (révision du 01/09/2026)
+
+Demande utilisateur du 01/09 : « l'idée, c'est de savoir avec qui je parle et qui me
+répond ». Jusqu'ici l'application ne le disait **qu'en toutes lettres**, et seulement là
+où l'on configure (§9.8) ou là où l'on consent (§7.18.8). Les trois surfaces où l'on est
+effectivement en train de parler à l'IA — le bandeau d'une bulle, l'incrustation de
+puissance, la liste des modèles — ne portaient aucun repère. Sur une installation qui a
+deux prestataires configurés, rien ne distinguait une réponse de l'autre.
+
+**La marque ne se déduit pas du seul prestataire, et c'est tout le sujet.**
+`openai-compat` couvre six préréglages (§7.18.4.1) : poser la fleur d'OpenAI sur un
+Mistral serait un mensonge — l'inverse exact du besoin. La marque se décide donc sur le
+**couple** (`ai.provider`, `ai.compat.preset`), par une fonction **pure** :
+
+| `ai.provider` | `ai.compat.preset` | Marque |
+|---|---|---|
+| `anthropic` | — (sans objet) | **Claude** — l'astérisque, `#D97757` |
+| `openai-compat` | `openai` | **OpenAI** — la fleur, monochrome, à l'encre du texte |
+| `openai-compat` | `mistral`, `groq`, `openrouter`, `ollama`, `custom` | **repli neutre** — l'initiale du préréglage sur une pastille de verre |
+
+Le repli n'est **pas un manque à combler** : c'est le comportement correct. Un fournisseur
+dont le logo n'a pas été vérifié n'en reçoit pas un approchant, exactement comme un modèle
+non vérifié n'entre pas en dur (§7.18.6). Ajouter une marque plus tard = **ajouter une
+ligne à la table**, sans toucher à aucune des quatre surfaces.
+
+**Les deux tracés sont des `Geometry`, jamais des images.** Trois raisons, dans l'ordre :
+la marque est peinte de 14 px (un bandeau) à 150 px (une capture), et un bitmap y baverait
+sur un écran à 150 % ; le tracé OpenAI doit prendre l'**encre du texte** selon la surface,
+ce qu'un PNG ne sait pas faire ; et un vectoriel ne pèse rien dans le binaire ni dans
+l'arborescence (§4.1). Le tracé OpenAI vient du SVG officiel, en `F1` — **nonzero**, car
+WPF est en `EvenOdd` par défaut là où SVG est en `nonzero`, et l'entrelacement des anneaux
+se remplirait à l'envers. Le tracé Claude a été **vectorisé** depuis le PNG fourni (le
+« SVG » officiel n'encapsulait qu'un bitmap) : contour par arêtes orientées puis
+Douglas-Peucker, 100 sommets, la couleur relevée sur les pixels eux-mêmes.
+
+**Où la marque apparaît — cinq points, et pas un de plus :**
+
+1. **Paramètres (§9.8)** : la liste des prestataires, la liste des préréglages, et le titre
+   de la section « Puissance de l'IA » — c'est là qu'on choisit, donc là qu'il faut voir.
+2. **Bandeau d'une bulle (§7.9.7)** : **à la place** de la pastille d'état, quand le texte
+   de la bulle **arrive** d'un service en ligne (« RÉPONSE DE L'IA », « RETOUCHÉ PAR IA »,
+   « RÉDIGÉ PAR IA »). Sans marque — une transcription locale — la pastille reste, avec sa
+   couleur d'état (§7.12.4).
+
+   > **Révision, recette du 01/09/2026.** La première rédaction posait l'inverse : « la
+   > marque accompagne la pastille, elle ne la remplace pas », au motif qu'on échangerait
+   > « qui a répondu » contre « par où c'est passé ». À l'écran, l'utilisateur : « ça fait
+   > doublon ». Il a raison, et le raisonnement était faux d'un cran : quand une marque est
+   > là, la pastille ne dit RIEN de plus qu'elle. Les deux signes portaient la même
+   > information — « ce texte est sorti de la machine » — et la marque la porte **mieux**,
+   > puisqu'elle nomme le destinataire. La règle 7.6 (la couleur ne porte jamais
+   > l'information seule) reste tenue : le libellé du bandeau la double, comme avant.
+3. **Incrustation de puissance (§7.16.5)** : à gauche de la jauge. Cas le plus simple des
+   cinq — l'échelle n'existe que là où `SupportsPowerScale` est vraie (§7.18.1), donc la
+   marque n'y est jamais celle du repli.
+4. **Bandeau d'une dictée corrigée (§7.15)** : « TRANSCRIPTION PRÊTE » porte la marque
+   **si et seulement si** la correction automatique était active sur cette dictée. C'est la
+   seule fonctionnalité qui envoie du texte sans que l'utilisateur ait rien cliqué, et rien
+   ne le disait après coup.
+5. **La pastille (§7.2, §7.13.5)**, à la place de son point d'état — ajouté à la recette du
+   01/09/2026, et c'est le point qui manquait le plus. Deux moments, les deux où l'on
+   ATTEND l'IA : la dictée d'une **instruction** (`TranscriptionSession.IsInstruction`,
+   « Dites l'instruction… ») et l'**activité** en cours (« Question… », « Retouche… »,
+   « Exécution… »). C'est là que se joue l'Annexe D 166 : pendant ces secondes-là, l'œil ne
+   quitte pas la pastille — mettre la marque partout ailleurs et pas ici, c'était la mettre
+   partout sauf là où on regarde.
+
+   Trois bornes. La pastille d'une **dictée ordinaire** ne porte jamais de marque : rien ne
+   part, et la promesse du 100 % hors ligne doit rester lisible à l'œil. Un **refus**
+   (`FlashActivity`, état d'erreur) non plus : « aucun texte sélectionné » n'a envoyé nulle
+   part, et signer un refus du nom d'un prestataire laisserait croire qu'il a répondu.
+   Enfin la marque y est **relue au moment de l'affichage**, comme pour l'incrustation de
+   puissance et pour la même raison : la pastille parle du présent, elle ne témoigne pas
+   d'un appel passé.
+
+**La marque est FIGÉE à l'appel, jamais relue à la peinture.** Elle voyage avec le bandeau,
+comme lui (`SelectionDelivery.Banner`, §7.13.9). Une bulle épinglée hier doit montrer qui a
+répondu **hier** : relire `ai.provider` au moment de peindre ferait changer la marque d'une
+bulle ouverte quand on change de prestataire dans les Paramètres — un faux témoignage, et
+d'autant plus trompeur qu'il serait silencieux.
+
+**Ce que la marque ne fait pas.** Elle n'est jamais posée là où rien n'est parti chez un
+tiers : une dictée sans correction automatique garde son bandeau nu, et la promesse du
+100 % hors ligne reste lisible à l'œil. Elle n'est jamais seule non plus — toujours à côté
+d'un nom ou d'un libellé, `AutomationProperties.Name` conservé sur chaque contrôle. Et
+jamais en position d'endossement : l'usage est **nominatif** (dire quel service répond),
+pas une revendication de partenariat.
 
 ---
 
@@ -5874,6 +5971,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 164 | **Le prestataire compatible obligeait l'utilisateur à TAPER un nom de modèle, et son journal écrivait ce champ libre en clair (recette du 28/08/2026, 13 h 39-13 h 53).** La campagne du plan 27 avait gelé « aucun identifiant de modèle tiers en dur » (§7.18.6) et « molette réservée à Anthropic » (§7.18.3) parce que l'agent de la boucle n'avait pas le réseau et ne pouvait vérifier aucun nom — une décision d'**outillage** prise pour une contrainte de **produit**. Résultat mesuré à la première recette : l'utilisateur, pour qui « le modèle se choisit à la molette », a collé sa clé OpenAI dans le champ « Modèle » ; le prestataire restait indisponible (aucune clé au magasin), Ctrl+& ne produisait qu'une notification muette, puis — clé enregistrée mais modèle toujours égal à la clé — trois 404 d'affilée, et la ligne « Question IA démarrée (… modèle sk-proj-…) » a **écrit la clé dans le journal du jour**, en plus de `settings.json` : deux violations du §10.4/§13, et une clé à régénérer. Trois correctifs, tous en fonctions pures testées : (1) le préréglage pré-remplit les modèles, **vérifiés sur la documentation du fournisseur le 28/08/2026** (OpenAI famille GPT-5.6 avec tarifs, Groq, Mistral), et le préréglage OpenAI reçoit **sa propre échelle de cinq crans** (§7.16.2) sur la paire `ai.compat.model` + `ai.compat.effort` — sur OpenAI, l'utilisateur ne fait que coller sa clé ; le budget passe en `max_completion_tokens` et `reasoning_effort` part avec le cran (les modèles à raisonnement d'OpenAI refusent `max_tokens`, §7.18.4) ; (2) le champ « Modèle » passe dans un panneau « Avancé » replié, et une saisie à **forme de clé** (préfixe `sk-`, `gsk_` ou `AIza`, ou 32 caractères et plus sans séparateur) est refusée par l'onglet, vidée par `Sanitize` et remplacée par le défaut du préréglage ; (3) le modèle journalisé est **masqué** dès qu'il a cette forme (`MaskModelForLog`). Enseignement, double : une règle posée pour protéger la boucle autonome ne doit pas survivre telle quelle au retour en session interactive — le réseau revenu, « non vérifiable » redevient « vérifié à telle date » ; et tout champ **libre** qui atteint le journal est une fuite en attente, quel que soit son nom — le §13 ne se vérifie pas sur ce qu'un champ est censé contenir, mais sur ce qu'un utilisateur pressé peut y coller | §7.16.2, §7.18.4, §7.18.5, §7.18.6, §9.8 |
 | 165 | **La question dictée pouvait tout demander sauf ce qu'on avait sous les yeux — et son prompt le disait au modèle (plan 28, 31/08/2026).** Le §7.13.7 fait du geste sans sélection une **question**, dont le prompt affirmait au modèle qu'il ne disposait pas d'« informations qu'il n'a pas — l'écran de l'utilisateur ». Or c'est précisément ce qui manquait : la question qu'on pose le plus souvent porte sur une capture, une figure, un graphique — déjà dans le presse-papiers (`Impr. écran`, `Win+Maj+S`, une image copiée depuis un navigateur), à un `Ctrl+&` de distance. La décrire de vive voix pour qu'un modèle la devine était un détour absurde. Nouvelle section **§7.13.9** : l'image du presse-papiers est jointe **à la seule question**, avec aperçu retirable, fraîcheur mesurée (écouteur `AddClipboardFormatListener` qui ne mémorise que le couple `(séquence, TickCount64)` — jamais le contenu, jamais un format, jamais une taille ; moins de 60 s ⇒ joint d'office, âge inconnu ⇒ clic requis) et dégradation explicite quand le prestataire ou l'API n'accepte pas l'image. Trois amendements l'accompagnent : la capacité **`SupportsImages`** au §7.18.1 — vraie sur `anthropic`, vraie sur le **seul** préréglage OpenAI (vérifié sur la documentation du fournisseur le 31/08/2026, §7.18.6), ailleurs portée par une **attestation** utilisateur révoquée à toute écriture de `ai.compat.preset`/`ai.compat.model` ; la frontière de confidentialité au **§13** — ce qui sort (une image JPEG, une seule, dans le corps de la requête, sous trois conditions cumulatives) et ce qui n'est **jamais** écrit (ni disque, ni historique, ni journal ; le journal ne porte que dimensions, poids et âge) ; et le couple `UI/AttachmentPreviewWindow.xaml(.cs)` au **§4.1**. Le `CLAUDE.md` de la racine est corrigé de la même main : sa ligne « toujours du texte déjà transcrit, jamais l'audio » devenait fausse — c'était la seule phrase du dépôt qui résumait la frontière réseau, et la laisser périmée aurait fait mentir la relecture qui s'y fie. Ce qui **ne bouge pas**, écrit noir sur blanc pour que personne ne le « simplifie » : `SelectionCaptureResult.ShouldAskInstead` et le parcours retouche à l'octet près, le refus du statut `NonTextual` (il couvre aussi les fichiers de l'Explorateur : le faire basculer serait une révision normative du §7.13.7 pour un gain marginal), la dictée `Ctrl+²` et la correction automatique du §7.15 — aucun des trois ne voit jamais d'image. Enseignement : un prompt qui **décrit au modèle les limites du produit** est du code au même titre que le transport — quand la limite tombe, la phrase devient un mensonge actif, et c'est le prompt qu'il faut versionner (d'où deux prompts de question distincts, jamais une chaîne concaténée sous condition) ; et une promesse de confidentialité ne vaut que si elle s'arrête où le produit s'arrête : l'image est déjà dans l'historique `Win+V` de Windows, VoxLocal ne l'y a pas mise et ne peut pas l'en retirer — le dire est plus solide que de promettre trop | §7.13.9, §7.18.1, §13, §4.1 |
 | 166 | **L'aperçu de la pièce jointe était une fenêtre à part — créée, placée, journalisée, et JAMAIS VUE (première recette réelle, 01/09/2026).** Le §7.13.9 le justifiait pourtant bien : le badge est désactivable, et son canal `ShowActivity` est muet pendant toute la dictée (§7.13.5) — donc l'aperçu méritait sa propre fenêtre. Le raisonnement tenait, la conclusion était fausse. À la première question réelle avec image, le journal montre l'enchaînement complet — image lue (824 × 647, 88 Ko), aperçu créé, réponse de 394 caractères contre 73 sans image, donc un modèle qui a bel et bien vu l'écran — et l'utilisateur : « tu vois bien qu'il n'y a rien », capture à l'appui. **Pendant qu'on dicte, l'œil ne quitte pas la pastille** ; ce qui se pose ailleurs pendant ces six secondes n'existe pas. La cause exacte de l'invisibilité n'a pas été cherchée : réparer une surface que la recette venait de désigner comme la mauvaise aurait été du travail perdu. La pièce jointe vit désormais DANS la pastille, à côté du texte partiel — ce qui était muet, c'était le canal `ShowActivity`, pas le badge, distinction que la première rédaction avait manquée. Contrepartie assumée et arbitrée avec l'utilisateur : la vignette y est trop petite pour vérifier le détail de l'image, et **badge désactivé ⇒ image jamais jointe** — sans surface, ni regard ni croix, donc pas d'envoi. Enseignement : un raisonnement juste sur une contrainte technique (« ce canal est muet ») peut désigner la mauvaise surface si l'on n'a pas mesuré **où le regard se trouve** ; et une recette réelle de trente secondes réfute ce que deux modèles en débat contradictoire avaient validé — le duel avait examiné le badge et l'avait écarté sur la bonne preuve de code, sans jamais poser la question de l'attention | §7.13.9 |
+| 167 | **L'application savait toujours quel prestataire répondait, et ne le disait nulle part où l'on regarde (demande du 01/09/2026 : « savoir avec qui je parle et qui me répond »).** Le nom du prestataire n'apparaissait qu'à la configuration (§9.8) et au consentement (§7.18.8) — jamais sur les surfaces où l'on parle réellement à l'IA. Quatre points corrigés (§7.18.11). Trois enseignements, dont deux qui ont failli produire du faux. (a) **Un invariant peut interdire plus qu'il ne voulait** : « aucun consommateur n'apprend jamais quel prestataire a répondu » (§7.18.1) se lisait comme une interdiction d'AFFICHER, alors qu'il visait le **branchement** — le lire au pied de la lettre aurait fait refuser une demande légitime, le contourner en douce aurait défait la section. La distinction est désormais écrite : comportement contre ornement, et la fonction rend une valeur affichable, jamais un identifiant à tester. (b) **Le logo aurait menti quatre fois sur six** : `openai-compat` s'affiche « Compatible OpenAI » mais couvre aussi Mistral, Groq, OpenRouter, Ollama et « Personnalisé » (§7.18.4.1) ; router la marque sur le seul `ai.provider` — le réflexe, puisque c'est là que vit `DisplayNameOf` — aurait posé la fleur d'OpenAI sur un Mistral, soit l'inverse exact du besoin. La marque se décide sur le COUPLE prestataire + préréglage, avec repli neutre : le même raisonnement qu'au §7.18.6, où un modèle non vérifié n'entre pas en dur. (c) **La marque devait être figée à l'appel** : relue à la peinture, elle aurait changé sur une bulle déjà ouverte au moment où l'on change de prestataire dans les Paramètres — faux témoignage silencieux. Elle voyage donc avec le bandeau, comme lui. Deux notes d'exécution : le `.svg` officiel du logo Claude n'était **qu'un PNG encapsulé en base64**, d'où une vectorisation maison (arêtes orientées + Douglas-Peucker, 100 sommets, `#D97757` relevé sur les pixels) ; et le tracé OpenAI exige `F1` — WPF remplit en `EvenOdd` là où SVG est en `nonzero`, et l'entrelacement des anneaux se remplissait à l'envers. **Révision, recette du même jour** : deux corrections, et la même erreur derrière les deux — avoir raisonné sur la liste des surfaces plutôt que sur le regard. (a) Dans une bulle, la marque **remplace** la pastille d'état au lieu de l'accompagner : la spec avait argumenté l'inverse (« on échangerait qui a répondu contre par où c'est passé »), l'écran a répondu « ça fait doublon » — quand une marque est là, la pastille ne dit rien de plus qu'elle, et la marque le dit mieux puisqu'elle nomme le destinataire. (b) La **pastille** (§7.2) n'était pas dans la liste des surfaces, alors que c'est la seule qu'on regarde pendant qu'on attend l'IA — exactement le constat de la ligne 166, non réutilisé un jour plus tard sur le même écran | §7.18.11, §7.9.7, §7.13.5, §7.16.5, §9.8 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

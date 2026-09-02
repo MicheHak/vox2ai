@@ -176,7 +176,8 @@ public partial class App : Application
         _aiPower = new AiPowerController(_log, _settings, _aiRewrite);
         // §7.16.5 : la bulle de puissance est survolable, donc elle prend la molette à son
         // compte — il lui faut le contrôleur, sinon elle avalerait le geste sans rien régler.
-        PowerHudWindow.Attach(_aiPower);
+        // §7.18.11 : les réglages en second, pour la marque du prestataire.
+        PowerHudWindow.Attach(_aiPower, _settings);
 
         // Lot 20 (§7.15) : correction automatique des dictées. Attache APRÈS coup — la
         // session est construite plus haut, bien avant ce service (§7.15.6, piège 4).
@@ -741,7 +742,13 @@ public partial class App : Application
             result.Delivery is TextDelivery.NoTarget or TextDelivery.TargetLost &&
             _settings!.Current.Bubble.Enabled)
         {
-            bubbled = _bubbles!.Show(result.Text, result.AudioSeconds);
+            // §7.18.11, quatrième point : une dictée ne porte de marque que si la
+            // correction automatique l'a RÉELLEMENT relue (§7.15) — c'est la seule
+            // fonctionnalité qui envoie du texte sans que l'utilisateur ait rien cliqué,
+            // et rien ne le disait après coup. Sans correction, le bandeau reste nu et la
+            // promesse du 100 % hors ligne reste lisible à l'œil.
+            bubbled = _bubbles!.Show(result.Text, result.AudioSeconds, null,
+                result.AiCorrected ? ProviderBrand.Of(_settings.Current) : null);
         }
 
         // La bulle remplace la notification : elle dit la même chose, en persistant.
@@ -1125,7 +1132,10 @@ public partial class App : Application
         // n'y est jointe, donc rien à dégrader.
         banner ??= SelectionDelivery.Banner(kind, question: false, imageOmitted: false);
 
-        if (_settings!.Current.Bubble.Enabled && _bubbles!.Show(text, 0, banner))
+        // §7.18.11 : ce texte vient d'un appel qui vient d'avoir lieu — la marque est
+        // celle du prestataire de MAINTENANT, et elle part figée avec le bandeau.
+        if (_settings!.Current.Bubble.Enabled
+            && _bubbles!.Show(text, 0, banner, ProviderBrand.Of(_settings.Current)))
             return;
         if (_injector!.CopyToClipboard(text))
             ShowTrayNotification(kind == AiOutputKind.Draft
