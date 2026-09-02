@@ -4,7 +4,7 @@
 //   1. `ShouldSpeak` ne s'ouvre JAMAIS sur un préréglage non vérifié, même avec une clé
 //      enregistrée — les cinq préréglages partagent un seul fichier de clé (§7.18.7), et
 //      une règle fondée sur « une clé existe » enverrait une clé Mistral à api.openai.com
-//      (Annexe D 169). C'est le test de sécurité de la section.
+//      (Annexe D 177). C'est le test de sécurité de la section.
 //   2. La capacité est fausse sur le prestataire de référence : Anthropic ne publie pas
 //      d'API de synthèse, donc la voix est absente de la configuration PAR DÉFAUT du parc.
 //   3. L'adresse et le corps de la requête, littéraux.
@@ -76,7 +76,7 @@ public class SpeechAnswerTests
         => Assert.True(SpeechService.ShouldSpeak(Armes(), hasKey: true));
 
     /// <summary>
-    /// LE test de la section (Annexe D 169). Un utilisateur Mistral a bel et bien une clé
+    /// LE test de la section (Annexe D 177). Un utilisateur Mistral a bel et bien une clé
     /// dans `credentials-openai-compat.dat` — le MÊME fichier que celui d'OpenAI (§7.18.7).
     /// Une règle écrite « s'il y a une clé, la voix s'active » serait donc vraie ici, et
     /// enverrait **une clé Mistral** dans un en-tête `Authorization` vers api.openai.com.

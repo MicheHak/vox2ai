@@ -96,7 +96,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         SupportsImages: SupportsImagesFor(_settings.Current.Ai.Compat),
         // §7.20.1 : le PRÉRÉGLAGE, jamais le prestataire ni la présence d'une clé — les
         // cinq préréglages partagent UN fichier de clé (§7.18.7), si bien qu'un test sur
-        // « une clé existe » enverrait une clé Mistral à api.openai.com (Annexe D 169).
+        // « une clé existe » enverrait une clé Mistral à api.openai.com (Annexe D 177).
         SupportsSpeech: SettingsBounds.CompatPresetSupportsSpeech(
             _settings.Current.Ai.Compat.Preset));
 

@@ -70,7 +70,7 @@ public sealed class AnthropicApiProvider : IAiProvider
         SupportsPowerScale: true, GuaranteedStructuredOutput: true, KeyOptional: false,
         // §7.20.1 : Anthropic ne publie aucune API de synthèse vocale. Un fait, pas une
         // prudence — et la raison pour laquelle la voix est absente de la configuration
-        // par DÉFAUT du parc (§7.18.2), ce que l'Annexe D 169 consigne explicitement.
+        // par DÉFAUT du parc (§7.18.2), ce que l'Annexe D 177 consigne explicitement.
         SupportsImages: true, SupportsSpeech: false);
 
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1) : activé ET

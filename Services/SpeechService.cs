@@ -85,7 +85,7 @@ public sealed class SpeechService : IDisposable
     /// remet pas à <c>false</c> dans le fichier, si bien qu'un utilisateur qui coche sous
     /// OpenAI puis bascule vers Mistral garderait un <c>true</c> que plus rien n'affiche.
     /// C'est la capacité — donc le COUPLE prestataire + préréglage — qui tranche
-    /// (§7.20.1, Annexe D 169).</para>
+    /// (§7.20.1, Annexe D 177).</para>
     ///
     /// <para>Aucune exception « boucle locale » ici, contrairement à
     /// <see cref="OpenAiCompatProvider.IsUsable"/> : le préréglage OpenAI fixe la base URL
