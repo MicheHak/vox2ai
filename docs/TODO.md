@@ -2,6 +2,14 @@
 
 Mis à jour le 02/09/2026. Le détail de chaque point est dans la spec (`§x.y`, Annexe D) ou le plan cité.
 
+> **08/09/2026 — plan Audit Astra prêt pour correction** :
+> [`PLAN-AUDIT-ASTRA-2026-09-08.md`](PLAN-AUDIT-ASTRA-2026-09-08.md).
+> 14 constats priorisés, preuves et scénarios, lots de correction, tests d'acceptation,
+> baseline Windows et journal de passage. **Aucun correctif livré par ce plan.**
+> Pour cette campagne, suivre son registre de gravité : la mention historique
+> « seul point bloquant » ci-dessous ne couvre pas les blocages de confidentialité,
+> de consentement aux actions et de migration identifiés par Astra.
+
 > **02/09/2026 — audit mémoire/perf/production readiness** : `AUDIT-2026-09-02-MEMOIRE-PERF.md`.
 > 13 défauts P2 dans le code (lots F et G exécutables tout de suite, dont un de **confidentialité** :
 > le courtier MCP peut remettre à l'agent une dictée humaine, `Core/DictationBroker.cs:90`), et les
