@@ -49,6 +49,40 @@ qu'il a fait, décide si le tour compte, et relance. L'agent n'a aucune mémoire
 tout ce qu'il sait vient des fichiers du dossier — ce qui rend chaque tour
 reproductible et chaque dérive détectable.
 
+Le moteur accepte deux fournisseurs sans changer la campagne : `AGENT_PROVIDER`
+vaut `auto` (défaut), `claude` ou `codex`. En mode `auto`, le nom de
+`AGENT_BIN` choisit l'adaptateur. Claude conserve son protocole
+`--output-format stream-json`; Codex passe par `codex exec --json`, puis les
+deux flux sont ramenés au même bilan par `digest.py`. Changer seulement le
+binaire ne suffit pas : les options, la reprise et les événements terminaux des
+deux CLI sont différents, et l'adaptateur est précisément la frontière qui les
+traduit. L'adaptateur Codex fixe aussi `approval_policy="never"` afin qu'une
+exécution autonome ne reste pas suspendue à une demande d'autorisation.
+
+La collaboration se règle avec `COLLAB_MODE` :
+
+- `solo` (défaut compatible) : rédaction et examen utilisent le fournisseur
+  principal, dans deux contextes distincts ;
+- `cross-review` : l'IA depuis laquelle l'utilisateur lance le harness rédige,
+  l'autre fournisseur examine chaque tour ;
+- `dual-review` : l'autre fournisseur puis le fournisseur principal examinent
+  tous les deux le tour, et leurs retouches sont réunies avant correction.
+
+Le processus ne peut pas deviner fiablement quelle interface conversationnelle
+l'a lancé. La commande de lancement doit donc fixer le rôle principal avec
+`AGENT_PROVIDER` et `AGENT_BIN`; `REVIEW_PROVIDER=other` choisit automatiquement
+l'autre fournisseur. Exemples : depuis Codex, `AGENT_PROVIDER=codex
+AGENT_BIN=codex COLLAB_MODE=cross-review`; depuis Claude, inverser les deux
+premières valeurs. `CLAUDE_BIN`, `CODEX_BIN` ou `REVIEW_AGENT_BIN` permettent de
+nommer un exécutable installé ailleurs. Un mode croisé sans second CLI refuse de
+démarrer explicitement. `CLAUDE_REVIEW_MODEL` et `CODEX_REVIEW_MODEL` permettent
+de choisir deux modèles compatibles en `dual-review`; `AUDIT_MODEL` reste le
+repli commun pour les campagnes existantes.
+
+Dans `init.sh`, les exemples Markdown du heredoc qui génère `project.sh` sont
+échappés : leurs backticks doivent rester du texte dans le fichier produit et
+ne doivent jamais être exécutés comme des substitutions de commande.
+
 Le moteur (`loop.sh`, `digest.py`, `init.sh`) **ne nomme aucun projet**. Tout ce
 qui est spécifique vit dans `project.sh` (commandes, fichiers gelés, denylist) et
 dans la campagne (`SPEC.md`, `TODO.md`, `prompt.md`).
@@ -85,6 +119,24 @@ refuse d'écrire sur sa propre source, ou dans un sous-dossier de celle-ci) :
 bash /chemin/du/kit/init.sh --export /projet/harness
 ```
 
+Dans un projet déjà branché, `/harness-update` déroule cette séquence en entier :
+il arrête une boucle en cours et sauve son tour, commite l'état comme point de
+retour, tire la source dont l'adresse est inscrite dans `ENGINE.manifest`,
+exporte, puis vérifie par `lint.sh`, `selftest.sh` et le préflight. Il rattrape
+surtout les quatre choses que `--export` **ne fait pas** : installer une
+commande NOUVELLE dans `.claude/commands/` (un fichier déjà présent y est
+toujours conservé), et rappeler que `prompt.md`, `project.sh` et le `CLAUDE.md`
+du harness sont gardés — donc possiblement en retard d'un réglage sur le moteur
+qui vient d'arriver.
+
+> **Une campagne d'avant la v1.7.0 tourne telle quelle.** Son `project.sh` ne
+> connaît aucun réglage `AUDIT` : les défauts s'appliquent, et son `prompt.md`
+> n'a pas besoin d'être réécrit — la consigne d'un tour de correction se suffit
+> à elle-même (le banc le vérifie : `examen-campagne-ancienne`). La seule chose
+> qui change sans être demandée, c'est la **facture** : l'examen lance un second
+> agent après chaque tour. Le préflight l'annonce à chaque démarrage, et
+> `AUDIT=0` rend exactement le comportement d'avant.
+
 ### 2. Installer dans le projet d'accueil
 
 ```bash
@@ -105,7 +157,7 @@ dépôt d'accueil, et le préflight refusait de démarrer sur ce seul motif.
 **flutter**, **dart**, **php**), écrit `project.sh` avec des valeurs proposées,
 dépose une campagne vierge à partir de `templates/`, et installe les commandes
 Claude Code dans `.claude/commands/` — un dossier que la plupart des dépôts
-n'ont pas, et sans lequel aucune des six commandes n'existe. Il n'écrase rien
+n'ont pas, et sans lequel aucune des huit commandes n'existe. Il n'écrase rien
 sans `--force`.
 
 Il cherche aussi, **dans les sous-dossiers et à toute profondeur**, les
@@ -190,29 +242,93 @@ un `TEST_CMD` mono-suite laisse passer la régression sans un mot.
 **macOS** (y compris bash 3.2, sans Homebrew) et **Linux**. Les divergences sont
 absorbées par le moteur : `sha256sum` ou `shasum`, `timeout` ou `gtimeout` (ou
 aucun — le tour tourne alors sans borne), `python3` ou `python` (sans lui, les
-traces restent brutes). `STOP_APP=true` s'il n'y a pas d'application à arrêter :
-c'est la seule dépendance potentielle à PowerShell.
+traces restent brutes — **et** `MAX_COST` refuse de démarrer, l'examen se coupe
+en le disant : les deux lisent le digest, et sans lui le coût valait 0 et le
+rapport d'examen était vide. Le préflight l'exécute vraiment, `command -v` ne
+suffisait pas face à l'alias du Store sous Windows). `STOP_APP=true` s'il n'y a
+pas d'application à arrêter : c'est la seule dépendance potentielle à
+PowerShell.
 
 ## Ce que la boucle garantit
 
-- **L'objectif ne bouge pas** : `PROTECTED_FILES` est gelé par empreinte (code 2).
+- **L'objectif ne bouge pas** : `PROTECTED_FILES` est gelé par empreinte (code 2),
+  et l'empreinte est **scellée sur disque** à la première session
+  (`logs/gel.sha`) : un SPEC réécrit et commité *entre* deux sessions est refusé
+  au démarrage — c'était la seule fenêtre où le gel ne tenait pas (l'empreinte
+  ne vivait qu'en mémoire jusqu'à la v1.9.0). Le sceau porte la campagne et la
+  liste des fichiers : `/new-harness-campaign` re-scelle de lui-même, une liste
+  retouchée aussi ; un changement voulu sur le même objectif : `rm logs/gel.sha`.
+  Le code 2 nomme la restauration exacte (`git checkout <sha d'avant le tour>
+  -- <fichier>`), valable que le tour ait commité la réécriture ou non.
+- **La branche ne change pas sous la boucle** (code 12) : celle du démarrage est
+  comparée en tête de chaque tour et au retour de l'agent, avant toute
+  vérification ou commit. Un seul `HEAD` par répertoire : une autre session qui
+  bascule de branche dans le même dossier faisait commiter la boucle ailleurs
+  sans un mot. La règle d'usage que ce garde-fou rend visible : **un `git
+  worktree` par campagne**, chacun sa branche (voir les pièges en fin de page).
 - **Le nombre de tests ne descend jamais** (code 3) ; les tâches ne s'effacent
   pas, elles se cochent (code 4).
+- **…y compris à la reprise d'une session.** Un chantier ouvert (tour coupé)
+  qui touche un fichier gelé, retire une case de `TODO.md` ou supprime un test
+  n'est **jamais** sauvé par la boucle : elle refuse de démarrer, avec le code
+  du garde-fou concerné, et c'est l'humain qui tranche (`git checkout --`, ou
+  commit délibéré). Avant la v1.8.0, le sauvetage de reprise était joué avant le
+  calcul des bases : un SPEC réécrit ou un TODO amputé devenait la référence, et
+  un test supprimé entrait dans le compte de départ — les trois garde-fous se
+  contournaient à chaque frontière de session (`selftest.sh reprise`).
 - **La suite est rejouée après chaque tour qui a modifié le dépôt** — jamais sur
   la parole de l'agent. Rouge deux tours de suite ⇒ arrêt (code 11), avec un
-  tour de grâce pour réparer.
+  tour de grâce pour réparer. Sa sortie est **gardée** dans
+  `logs/verify-N-<session>.log`, que le code 11 nomme : un « rouge deux fois »
+  sans le pourquoi obligeait à rejouer `TEST_CMD` à la main.
+- **Chaque tour est EXAMINÉ par un second agent** (voir la section dédiée) :
+  contexte minimal, lecture seule, verdict `CLEAN` ou liste de retouches. Les
+  retouches deviennent la tâche du tour suivant, et l'on assèche jusqu'à ce que
+  ce soit propre. C'est la seule garantie qui porte sur le **contenu** du
+  travail ; tout le reste vérifie qu'on n'a rien cassé.
+- **Un signal arrête la boucle** (Ctrl-C, `loop.sh --stop`) : sortie en 130 dès
+  que l'agent en cours a rendu la main (bash diffère le trap jusque-là), verrou
+  rendu, examen en attente consigné. Avant la v1.8.0, le trap ne faisait que
+  rendre le verrou et la boucle **continuait** — tour suivant lancé, facturé,
+  sans verrou (`selftest.sh signal`).
+- **Le verrou dit qui le tient** : `.lock/info` porte le PID du chef (et le PID
+  Windows s'il existe), la branche, l'heure, la session. `loop.sh --stop` lit ce
+  PID et envoie TERM — plus d'archéologie de `ps`, où les sous-shells de
+  `loop.sh` portent la même ligne de commande et où un filtre finit par se tuer
+  lui-même. Un verrou orphelin (PID mort) est décrit tel quel au lancement et se
+  lève par `--stop`. Le `mkdir` reste l'exclusion mutuelle : le PID est écrit
+  *dedans*, il ne le remplace pas.
+- **Une campagne déjà close ne relance pas d'agent** : `COMPLETE` inscrit et
+  tout coché ⇒ la boucle rejoue la suite et sort en 0 sans lancer un tour qui
+  n'aurait rien à faire (et facturerait). Suite rouge ⇒ le `COMPLETE` est faux,
+  la campagne repasse en cours et le premier tour répare.
 - **Aucun travail n'est jamais laissé non commité** : un arbre sale déclenche le
   *sauvetage* (tests joués ; verts ⇒ la boucle commite elle-même, et inscrit
   dans `BUGS.md` la dette de relecture — un commit dont personne n'a relu la
-  tâche).
+  tâche). Les cases que ce chantier avait **cochées sont décochées** par la
+  boucle (le compte ne bouge pas) : le tour suivant vérifie la tâche sur pièces
+  et la coche lui-même. Jusqu'à la v1.9.0 la case restait cochée et le tour
+  suivant passait à la tâche d'après.
 - **Une erreur transitoire de l'API ne consomme pas de tour** : rejeu avec
   backoff, hors comptabilité.
 - **Un agent coupé par son plafond d'outils est repris** (`--resume`, contexte
   intact), pas relancé de zéro.
+- **Les ressources sont bornées** en fin de tour, sur un arbre propre.
+  `MAX_COST` borne les dollars quand le CLI en publie un coût fiable ;
+  `MAX_TOKENS` borne les jetons cumulés (entrée + sortie, examens compris), et
+  `MAX_WALL_MINUTES` borne la durée de la session. Une limite demandée dont la
+  mesure n'est pas publiée arrête la session en le disant au lieu de compter
+  silencieusement zéro. Sous un abonnement Codex, les dollars ne sont pas une
+  mesure par tour : utiliser `MAX_TOKENS`, `MAX_WALL_MINUTES` et `MAX_TURNS`.
+  Les trois limites sont vérifiées après le sauvetage et la vérification du
+  tour : aucune ne sacrifie le travail en cours.
 - **La facture est bornée** (`MAX_COST`), vérifiée en fin de tour sur un arbre
   propre : l'arrêt ne perd jamais de travail. Une revendication `COMPLETE` se
   certifie AVANT cet arrêt — la vérification ne coûte aucun token, et sortir en
   code 10 sur une campagne finie obligeait à repayer une session pour rien.
+  Le plafond se **modifie à chaud** : `echo 80 > harness/logs/MAX_COST` (idem
+  `MAX_TURNS`) est lu en tête du tour suivant, appliqué, puis consommé — plus
+  besoin d'arrêter et relancer à deux tâches de la fin.
 - **Une vérification rouge se rejoue une fois** (`VERIFY_RETRIES`, défaut 1,
   0 = coupé) : un flake d'environnement (worker zombie, verrou résiduel) ne
   survit pas à deux runs, une vraie régression échoue les deux. Le « rouge
@@ -236,7 +352,10 @@ c'est la seule dépendance potentielle à PowerShell.
   ne défasse pas un choix délibéré » n'a d'effet que relu — mesuré à 45 Ko sur
   une campagne de 39 tours, plus lourd que `TODO.md`, et jusque-là invisible.
 - **3 tours sans commit ⇒ arrêt** (code 5). `COMPLETE` est re-vérifié par la
-  boucle : une revendication fausse est rejetée.
+  boucle — suite rejouée **et** toutes les cases de `TODO.md` cochées : une
+  revendication fausse est rejetée. Le « tout coché » reposait sur la parole de
+  l'agent jusqu'à la v1.8.0 : une sous-tâche ajoutée non faite plus un `COMPLETE`
+  fermait la campagne en code 0.
 - **La publication est refusée mécaniquement** : `DISALLOWED_PATTERNS`
   (motifs à espaces séparés par `|`, ex. `Bash(git push:*)`) complète
   `DISALLOWED` — la consigne interdit de publier, la denylist le REFUSE.
@@ -260,13 +379,102 @@ c'est la seule dépendance potentielle à PowerShell.
   entière jouée avec l'objectif gelé de la précédente.
 
 Codes de sortie : 2 objectif réécrit · 3 tests supprimés · 4 tâches effacées ·
-5 aucun commit · 6 limite de tours · 7 agent ou API en échec · 8 BOM perdu ·
-9 chantier rouge non commité deux fois · 10 plafond de coût · 11 suite rouge
-deux tours.
+5 aucun commit · 6 limite de tours · 7 agent ou API en échec, ou deux tours
+coupés par `TURN_TIMEOUT` · 8 BOM perdu · 9 chantier rouge non commité deux
+fois · 10 plafond de coût · 11 suite rouge deux tours · 12 branche changée sous
+la boucle · 13 plafond de jetons ou mesure demandée indisponible · 14 durée de
+session atteinte · 130 signal reçu. Les codes 2, 3 et 4 valent aussi au **démarrage**,
+sur un chantier ouvert qui les concerne (le 2 aussi sur un objectif réécrit
+*entre* deux sessions). Un arrêt en code 7 ne tombe qu'**après** le sauvetage
+du tour : le travail d'un second tour coupé n'est plus laissé dans l'arbre.
+
+Le préflight (`--check`) **scelle le compte de tests de départ** dans `SPEC.md`
+quand le gabarit y a laissé « à mesurer (…) » — une fois, avant la première
+session, commité si le fichier était propre. Une valeur mesurée par la machine
+n'a plus à être recopiée par un humain ; un lancement normal ne touche pas
+l'arbre et se contente de signaler le placeholder.
 
 > Note : le code 9 n'est atteignable que si le garde-fou de comptage est
 > désactivé (`COLLECT_CMD` vide). Partout ailleurs, le code 3 ou le code 11
 > arrive avant — c'est vérifié par le banc, pas supposé.
+
+## L'examen de chaque tour
+
+Le harness savait refuser un tour **rouge**. Il ne savait pas refuser un tour
+**vert et creux** : une moitié de tâche annoncée finie, un test qui passerait
+aussi bien sans le code du tour, une valeur codée en dur pour satisfaire une
+assertion. Rien de tout cela ne casse quoi que ce soit — donc rien ne le voyait,
+jusqu'à la relecture humaine de fin de campagne, quand c'est le plus cher à
+défaire.
+
+Après chaque tour vérifié, la boucle lance donc un **second agent** :
+
+- **à contexte minimal** — la ligne de tâche et le diff de la tâche, rien
+  d'autre. Ni journal de bord, ni décisions, ni objectif — `PROGRESS.md` et
+  `DECISIONS.md` sont **exclus du diff** lui-même, sinon le hunk « … — tests
+  verts » du rédacteur arrivait sous les yeux de l'examinateur. Ce n'est pas
+  une économie, c'est le fond de l'affaire : un examinateur qui a lu les mêmes
+  fichiers que le rédacteur hérite de ses angles morts et signe tout ;
+- **en lecture seule** — `Edit`, `Write` et les commandes git d'écriture lui
+  sont refusés nominalement (la denylist est la seule barrière réelle sous
+  `--dangerously-skip-permissions`), et la boucle **vérifie l'arbre après coup** :
+  sans ce contrôle, le sauvetage du tour suivant commiterait le travail de
+  l'examinateur sous le nom du rédacteur. Elle **rend** les modifications
+  suivies, et se contente de **signaler** les fichiers non suivis : l'examen a
+  le droit de rejouer la suite de tests, et une suite laisse souvent derrière
+  elle des sorties de build qu'un `git clean` emporterait avec le reste ;
+- **sur quatre questions** : la tâche annoncée est-elle faite (rien en moins,
+  rien en trop) ; le test prouve-t-il quelque chose ; le code est-il juste ;
+  y a-t-il triche. Le style, le nommage et les améliorations possibles ne sont
+  pas des retouches — la consigne le lui dit, parce qu'un examinateur zélé fait
+  repayer un tour entier pour une virgule.
+
+Il termine par `AUDIT_VERDICT: CLEAN` ou `AUDIT_VERDICT: RETOUCHES <n>` suivi de
+la liste. Le verdict est cherché dans le flux brut (il y figure deux fois, et
+cela marche sans python) ; le rapport, lui, est extrait intact par
+`digest.py --reponse`.
+
+**L'assèchement.** Des retouches ⇒ le rapport devient la consigne du tour
+suivant, qui ne prend **aucune nouvelle case** : la case reste cochée, c'est son
+contenu qui est en cause. Le tour corrige, la boucle vérifie, l'examen
+recommence — et l'examinateur de rang 2 reçoit le **dossier entier** : le diff
+depuis le premier tour de la tâche et le rapport précédent, avec pour consigne
+de trancher retouche par retouche (corrigée, contestée dans `PROGRESS.md`, ou
+toujours due). Sans cela il ne voyait que le diff de la correction : retouche 1
+corrigée, retouche 2 ignorée, `CLEAN` sur un diff propre. Jusqu'au `CLEAN`, ou
+jusqu'à `AUDIT_MAX_ROUNDS` — au-delà, les retouches restantes sont consignées
+dans `BUGS.md`, commitées, et la campagne avance : un examen sans fin ne rend
+rien. **Une session qui se termine** (limite de tours, plafond de coût, arrêt,
+signal) avec des retouches en attente les consigne de la même façon : elles ne
+vivaient qu'en mémoire, et une session courte finissait sur une case cochée
+dont personne ne savait plus qu'elle avait été refusée. Une revendication
+`COMPLETE` est **refusée** tant qu'un examen attend ses retouches.
+
+**L'indicateur.** Ce que chaque tâche a coûté d'examens et combien de retouches
+y ont été trouvées, tour par tour :
+
+```
+⚠ EXAMEN de B08 : 4 retouche(s) — examen 1/3, retouches 4 ; le tour suivant les corrige
+✔ EXAMEN de B08 : CLEAN — 3 examen(s), retouches 4→2→0
+```
+
+Trois destinations, parce qu'il y a trois lecteurs : la console et `loop.log`
+pour qui regarde tourner, `logs/audit.tsv` pour la reprise après coup (une ligne
+par examen : tâche, rang, retouches, verdict, coût), et `logs/turns.tsv` pour le
+tableau de bord — qui pose la série sur l'infobulle du ticket et souligne les
+tickets qui n'y sont pas passés du premier coup.
+
+| Réglage | Défaut | Ce qu'il fait |
+|---|---|---|
+| `AUDIT` | `1` | `0` coupe l'examen — et le préflight le crie |
+| `AUDIT_MODEL` | vide | le modèle de l'examinateur. **À prendre différent de `MODEL`** |
+| `AUDIT_MAX_ROUNDS` | `3` | tours d'assèchement par tâche avant de consigner le reste |
+| `AUDIT_MAX_TURNS` | `30` | plafond d'appels d'outils de l'examen |
+| `AUDIT_DIFF_MAX` | `16000` | octets de diff injectés ; au-delà, il va lire les fichiers. **Ne pas monter au-delà de ~25 000** : la consigne part en argument de ligne de commande, que Windows borne à ~32 000 caractères |
+| `AUDIT_DISALLOWED(_PATTERNS)` | écriture | ce qui lui est refusé, **en plus** de la denylist du projet |
+
+Une panne de l'examinateur (aucun verdict lisible) n'arrête rien : c'est un
+garde-fou de qualité, pas une dépendance. La boucle le dit et continue.
 
 ## Le banc — valider le moteur sans dépenser un centime
 
@@ -280,12 +488,30 @@ KEEP=1 ./harness/selftest.sh   # garder les dépôts jetables pour inspection
 scriptée (commiter, laisser un chantier sale, casser la suite, supprimer un
 test, revendiquer `COMPLETE`, tomber en `error_max_turns`, renvoyer un 529…).
 `selftest.sh` monte un dépôt git synthétique par cas et vérifie le code de
-sortie **et** les effets de bord.
+sortie **et** les effets de bord. Le faux agent tient aussi le rôle de
+l'**examinateur** — verdicts scriptés par `FAKE_AUDIT_SCENARIOS`, compteur et
+argv séparés, faute de quoi un examen consommerait le scénario du tour suivant
+et décalerait tous les cas. L'examen est **coupé par défaut sur le banc**
+(`AUDIT=0` dans le `project.sh` synthétique) : les cas qui l'éprouvent le
+rallument.
 
 Le dernier cas du banc lance `monitor-test.js` (si `node` est là), qui éprouve
 la **logique du tableau de bord** sans navigateur : lecture de `TODO.md`, de
 `turns.tsv`, de `loop.log`, de `BUGS.md`, reconnaissance des sorties de runners
 (.NET, jest/vitest, pytest, go, cargo, maven), et cohérence des identifiants DOM.
+
+Le header du monitor identifie aussi l'IA qui travaille et son rôle courant
+(`exécution` ou `review`). Il suit aussi bien `turn-*.jsonl` que
+`audit-*.jsonl`, préfère un champ `provider` explicite dans le flux et, pour les
+anciens flux, déduit prudemment Claude ou ChatGPT/Codex du nom du modèle. Les
+logos fournis vivent dans `assets/` et font partie du kit exporté.
+
+Le monitor ne confond plus verrou et preuve de vie. La boucle écrit
+`logs/runtime.state` (état, rôle, fournisseur, motif et code de sortie) et un
+`logs/heartbeat` rafraîchi par un petit processus indépendant. Un verrou resté
+après un arrêt brutal mais dont le heartbeat est périmé est affiché
+**INTERROMPU**, jamais « en cours ». Les moteurs anciens, qui ne produisent pas
+encore ces fichiers, conservent le repli historique sur `.lock/`.
 
 ### En intégration continue
 
@@ -393,6 +619,7 @@ Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
 | `PORTAGE.md` | le mode d'emploi d'intégration, écrit comme un prompt pour un agent | personne |
 | `ci/github-actions.yml` | le banc en CI — **à déplacer en `.github/workflows/`** dans le dépôt du harness | personne |
 | `templates/` | gabarits de campagne + commandes Claude Code | personne |
+| `assets/` | logos locaux utilisés par le monitor, sans dépendance réseau | personne |
 | `fake-agent.sh`, `selftest.sh` | le banc | personne |
 | `harness-monitor.html` | tableau de bord (servir le dossier en HTTP) | personne |
 | `monitor-test.js` | éprouve la logique du tableau de bord (`node`) | personne |
@@ -401,8 +628,12 @@ Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
 | `PROGRESS.md`, `DECISIONS.md`, `BUGS.md` | journal, décisions, défauts + restes humains | l'agent |
 | `LESSONS.md` | l'historique des leçons qui ont façonné le moteur — lecture humaine, hors du parcours de l'agent (propre à l'installation d'origine, facultatif au portage) | personne |
 | `status.txt` | `IN_PROGRESS` / `COMPLETE` (revendication vérifiée) | l'agent |
+| `.lock/` | le verrou (`mkdir` atomique) ; `.lock/info` = PID du chef, branche, heure, session — ce que lit `--stop` | la boucle |
+| `logs/gel.sha` | le sceau de l'objectif gelé (empreinte, campagne, fichiers), vérifié à chaque session | la boucle |
+| `logs/MAX_COST`, `logs/MAX_TOKENS`, `logs/MAX_WALL_MINUTES`, `logs/MAX_TURNS` | consignes à chaud : une valeur, lue en tête du tour suivant puis consommée | l'humain, pendant une session |
+| `logs/runtime.state`, `logs/heartbeat` | état terminal lisible et preuve de vie ; permettent au monitor de reconnaître un arrêt brutal malgré un verrou orphelin | la boucle |
 | `prompt.md` | la consigne envoyée à chaque tour | personne |
-| `logs/` | traces (hors git) : `turn-N.jsonl` brut qui grossit en direct, `turn-N.log` digest lisible, `turn-N.debug.log` couche API, `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide | la boucle |
+| `logs/` | traces (hors git) : `turn-N.jsonl` brut qui grossit en direct, `turn-N.log` digest lisible, `turn-N.debug.log` couche API, `turns.tsv` une ligne par tentative, `loop.log` ce que la **boucle** décide, `audit-N.*` l'examen d'un tour (consigne, flux, rapport), `audit.tsv` l'examen tâche par tâche | la boucle |
 
 ## Le cycle de vie, en commandes Claude Code
 
@@ -416,9 +647,18 @@ Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
 | `/stop-harness-loop` | arrêt propre (processus + verrou) |
 | `/finish-harness-campaign` | clôture : vérification du fini, relecture des commits, reste-à-faire humain |
 | `/new-harness-campaign` | réamorce le harness pour un nouvel objectif |
+| `/harness-update` | met à jour le moteur depuis sa source, après avoir arrêté et sauvé la campagne en cours |
+| `/harness-reset` | remet le harness à neuf : campagne effacée et archivée dans git, moteur intact |
 
-## Deux pièges de portage déjà payés
+## Trois pièges de portage déjà payés
 
+- **Un répertoire de travail par boucle.** Deux sessions dans le même dossier
+  partagent un seul `HEAD` : l'une bascule de branche pendant que l'autre écrit,
+  et les `git add -A` des tours emportent le travail du voisin. Ce n'est pas
+  réparable dans `loop.sh` — le code 12 le *détecte*, il ne l'empêche pas. La
+  règle : **un `git worktree add ../<campagne> -b campagne-<nom>` par
+  campagne**, chacun sa branche. Vécu : le désordre a été imputé au moteur, puis
+  à une seconde boucle — trois diagnostics faux avant la vraie cause.
 - **Les traces ne doivent pas entrer dans le dépôt hôte.** Le moteur écrit
   lui-même `logs/.gitignore` (contenant `*`) et ne dépend donc plus du
   `.gitignore` du projet. Sans ça, mesuré sur un projet vierge : l'arbre paraît

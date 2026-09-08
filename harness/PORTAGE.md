@@ -42,8 +42,10 @@ Arrête et rends la main à l'humain si **l'une** de ces conditions est vraie :
   campagne, ni `logs/` — il annonce d'ailleurs ce qu'il a laissé en place.
 - `harness/logs/turns.tsv` existe et n'est pas vide → une campagne a déjà tourné
   ici. Rien ne doit être réécrit sans décision humaine explicite.
-- `harness/.lock` existe → une boucle tourne peut-être en ce moment. Vérifie
-  (`ps aux | grep loop.sh`) avant quoi que ce soit.
+- `harness/.lock` existe → une boucle tourne peut-être en ce moment. Lis
+  `harness/.lock/info` (PID, branche, heure) et vérifie que le PID vit
+  (`kill -0 <pid>`) avant quoi que ce soit ; verrou orphelin :
+  `./harness/loop.sh --stop` le lève.
 
 Si `PROJECT_NAME` désigne un **autre** projet, ce n'est pas un blocage : c'est
 le cas de l'étape 1 (dossier copié en entier).
@@ -95,10 +97,11 @@ ls .claude/commands/
 cat harness/logs/.gitignore
 ```
 
-- `.claude/commands/` doit contenir **les six commandes** :
+- `.claude/commands/` doit contenir **les huit commandes** :
   `prepare-plan-to-harness-loop.md`, `start-harness-loop.md`,
   `harness-status.md`, `stop-harness-loop.md`, `finish-harness-campaign.md`,
-  `new-harness-campaign.md`. Beaucoup de dépôts n'ont pas de `.claude/commands/`
+  `new-harness-campaign.md`, `harness-update.md`,
+  `harness-reset.md`. Beaucoup de dépôts n'ont pas de `.claude/commands/`
   du tout : c'est `init.sh` qui le crée, et lui seul. Tant qu'il n'a pas tourné,
   aucune de ces commandes n'existe.
 - `harness/logs/.gitignore` doit contenir `*`. Sans lui, les traces entrent dans
@@ -224,7 +227,23 @@ for f in $PROTECTED_FILES; do [ -f "$f" ] && echo "ok   $f" || echo "ABSENT $f";
 
 **Preuve** : cette sortie, sans aucun `ABSENT`.
 
-### `DISALLOWED` — la seule barrière réelle, et elle dépend de la MACHINE
+### Fournisseur et permissions
+
+Choisir `AGENT_BIN` et `AGENT_PROVIDER` explicitement. Claude applique la
+denylist ci-dessous. Codex est lancé par l'adaptateur via `codex exec --json`,
+en sandbox `workspace-write` pour l'exécution et `read-only` pour l'examen : la
+denylist Claude n'est pas transposable et le préflight le signale. Sa politique
+d'approbation vaut `never` : une capacité hors sandbox échoue explicitement au
+lieu de suspendre silencieusement une campagne sans personne devant le terminal.
+
+Pour une collaboration croisée, l'agent qui reçoit la demande de l'utilisateur
+se déclare principal (`AGENT_PROVIDER`, `AGENT_BIN`) et lance avec
+`COLLAB_MODE=cross-review`; `REVIEW_PROVIDER=other` sélectionne alors l'autre
+fournisseur. `dual-review` fait examiner chaque livraison par les deux
+fournisseurs. `solo` conserve un examen indépendant mais chez le fournisseur
+principal. Les modes croisés exigent que les deux CLI soient installés.
+
+### `DISALLOWED` — la barrière Claude, dépendante de la MACHINE
 
 L'agent tourne en `--dangerously-skip-permissions` : le refus nominal est la
 seule barrière. Une allowlist ne fait que pré-approuver, elle n'interdit rien.
@@ -250,6 +269,19 @@ palier inférieur, pour un travail souvent équivalent sur des tâches cadrées)
 gamme se justifie pour une campagne de conception ; pour un lot de corrections
 guidées par un document, le palier en dessous suffit le plus souvent. Demande à
 l'humain — c'est sa facture.
+
+### `AUDIT_MODEL` — celui qui décide de la valeur de l'examen
+
+Après chaque tour vérifié, un **second agent** relit le diff et rend un verdict ;
+ses retouches deviennent la tâche du tour suivant (voir *L'examen de chaque tour*
+dans `README.md`). Il tourne sur `AUDIT_MODEL`, et le laisser vide fait tourner
+l'examinateur sur le même modèle que le rédacteur — ce qui lui fait hériter des
+mêmes angles morts, et signer à peu près tout.
+
+**Preuve** : la valeur retenue, et la raison. Un modèle du palier en dessous
+suffit largement à relire un diff, et l'examen coûte alors une fraction du tour
+qu'il vérifie. `AUDIT=0` coupe l'examen — c'est aussi ce qui rend à une campagne
+déjà en cours le comportement exact qu'elle avait avant la v1.7.0.
 
 ### `STOP_APP`, `BUILD_CMD`, `PROJECT_NOTES`, `COMMIT_PREFIX`, `FINISH_HINT`
 
@@ -369,6 +401,9 @@ résumé.
 - `lint.sh` : code 0. S'il rougit, **répare** — ne désactive pas le contrôle.
 - `loop.sh --check` : doit afficher `✔ préflight ok`, la **version du moteur**,
   et le **nombre de tests découverts**. Ce nombre est celui vérifié à l'étape 3.
+  Avant la première session, `--check` le **scelle lui-même** dans `SPEC.md`
+  (à la place de « à mesurer (…) ») et le commite si le fichier était propre —
+  sinon il dit « à COMMITER » : fais-le avant de lancer.
   Tout `⚠` affiché ici est un garde-fou **inactif** : note-le pour l'étape 8.
 - `selftest.sh` : tous les cas au vert. Il monte des dépôts git jetables et ne
   touche pas à ce dépôt. S'il échoue, le moteur est cassé ou incomplètement
@@ -416,10 +451,13 @@ sache — une campagne peut se dérouler « parfaitement » avec l'anti-triche i
 | Tâches jamais effacées (code 4) | `TODO.md` | actif / — | |
 | Suite rejouée à chaque tour (code 11) | `TEST_CMD` | actif / — | vide ⇒ le préflight refuse |
 | Sauvetage d'un arbre sale | `TEST_CMD` + `TEST_PATHS_RE` | actif / **inactif** | motif qui ne colle pas à l'arborescence |
-| Refus nominal des outils | `DISALLOWED` | actif / **inactif** | vide ⇒ agent sans barrière, réseau compris |
+| Permissions de l'agent | `AGENT_PROVIDER` + `DISALLOWED` ou sandbox Codex | actif / **inactif** | fournisseur non choisi ou barrière non vérifiée |
 | BOM UTF-8 (code 8) | `BOM_REQUIRED_FILES` | actif / **inactif** | vide ⇒ normal si le dépôt n'a pas ce piège |
 | Plafond de coût (code 10) | `MAX_COST` | actif / **inactif** | 0 ⇒ aucun plafond |
+| Plafond de jetons (code 13) | `MAX_TOKENS` | actif / **inactif** | 0 ⇒ aucun plafond ; à privilégier avec un abonnement Codex |
+| Durée de session (code 14) | `MAX_WALL_MINUTES` | actif / **inactif** | 0 ⇒ aucune limite temporelle globale |
 | Poids du chemin de lecture | `CONTEXT_BUDGET` | actif / **inactif** | 0 ⇒ capteur coupé |
+| Examen de chaque tour | `AUDIT` + `AUDIT_MODEL` | actif / **inactif** | 0 ⇒ personne ne vérifie que les tâches sont FAITES ; `AUDIT_MODEL` vide ⇒ examinateur aux angles morts du rédacteur |
 | Couverture des deux suites | `TEST_CMD` composé | actif / **inactif** | une seule suite jouée (étape 4) |
 
 Ajoute, en clair :
@@ -432,5 +470,5 @@ Ajoute, en clair :
 - la **durée de `TEST_CMD`**, et son double, qui est le coût par tour ;
 - ce qui reste **en attente de réponse humaine**.
 
-Puis, et seulement alors : `./harness/loop.sh` — ou `/start-harness-loop` dans
-Claude Code.
+Puis, et seulement alors : `./harness/loop.sh` — ou la commande de lancement
+de l'agent interactif utilisé.

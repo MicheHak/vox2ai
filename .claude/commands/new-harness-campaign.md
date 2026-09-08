@@ -23,7 +23,7 @@ Commiter l'état courant de `harness/` avant toute réécriture : `git add harne
 
 Les gabarits vierges sont dans `harness/templates/` — partir de là plutôt que d'inventer un format.
 
-- `SPEC.md` : le nouvel objectif GELÉ — périmètre, critères d'acceptation numérotés (dont le nombre de tests de départ, mesuré par `./harness/loop.sh --check`), ce que « fini » ne couvre pas.
+- `SPEC.md` : le nouvel objectif GELÉ — périmètre, critères d'acceptation numérotés (dont le nombre de tests de départ : laisse « à mesurer (`./harness/loop.sh --check`) » comme dans le gabarit, `--check` le scelle lui-même avant la première session), ce que « fini » ne couvre pas. Le sceau de l'ancien objectif (`harness/logs/gel.sha`) se renouvelle de lui-même quand le titre de campagne du `TODO.md` change ; si tu gardes le même titre, supprime-le (`rm harness/logs/gel.sha`), sinon la première session refusera en code 2.
 - `TODO.md` : les nouvelles tâches, ordonnées (mêmes règles d'écriture que `/prepare-plan-to-harness-loop` §4).
 - `PROGRESS.md`, `DECISIONS.md`, `BUGS.md` : repartir des gabarits vides, en posant D'AVANCE le reste-à-faire humain connu dans `BUGS.md`.
 - `status.txt` : `IN_PROGRESS`.

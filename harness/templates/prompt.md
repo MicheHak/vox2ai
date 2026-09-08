@@ -13,16 +13,20 @@ Procédure :
    propre : quand un tour est coupé avant son commit, la boucle joue les tests
    et commite elle-même le travail orphelin (message « sauvetage … »). Trois cas
    à trancher avant toute autre chose :
-   - le dernier commit est un **sauvetage** → la tâche qu'il porte est peut-être
-     cochée sans être finie (personne ne l'a relue). Vérifie-la sur pièces —
-     code ET test présents, test réellement discriminant — avant de passer à la
-     suivante ; si elle est incomplète, décoche-la et reprends-la.
+   - le dernier commit est un **sauvetage** → la boucle a commité le travail
+     d'un tour coupé et **décoché** la case que ce tour avait cochée (personne
+     n'a relu). Cette tâche est donc ta « première case non cochée » : vérifie-la
+     sur pièces — code ET test présents, test réellement discriminant —, termine
+     ce qui manque, puis coche-la. Ne réimplémente pas ce qui est déjà là.
    - des fichiers sont malgré tout modifiés → les tests passent : termine la
      tâche, coche, commite ; les tests échouent ou l'état est incompréhensible :
      `git checkout -- .` pour repartir propre.
    - l'état injecté en fin de consigne annonce une **suite ROUGE** → un tour
      précédent a commité une régression. La réparer EST ta tâche de ce tour :
      tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
+   - l'état injecté annonce un **tour de CORRECTION** → l'examen du tour
+     précédent a refusé le travail livré. Le rapport te donne les retouches :
+     elles sont ta tâche, et tu ne prends aucune nouvelle case.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
 1. Lis dans cet ordre : `@@HARNESS@@/SPEC.md`, `@@HARNESS@@/PROGRESS.md`,
    `@@HARNESS@@/TODO.md` — celui-ci À PARTIR de la première case non cochée :
@@ -80,6 +84,25 @@ Procédure :
    les critères de `@@HARNESS@@/SPEC.md` sont remplis : écris `COMPLETE` dans
    `@@HARNESS@@/status.txt`. Le harness relance les tests pour vérifier ; une
    revendication fausse est rejetée et la boucle continue.
+
+## Ton tour sera examiné
+
+Une fois ton tour vérifié (compilation, suite de tests), un **second agent**
+relit ton diff. Il n'a ni ton contexte, ni le journal de bord, ni les décisions :
+seulement la tâche annoncée et ce que tu as commité. Il cherche quatre choses —
+la tâche est-elle vraiment faite, ton test prouve-t-il quelque chose, le code
+est-il juste, y a-t-il triche — et il ne signale que ce qu'il défendrait.
+
+S'il trouve des retouches, elles arrivent en tête de la consigne du tour
+suivant : ce tour-là ne prend AUCUNE nouvelle case, il corrige, et l'examen
+recommence — jusqu'à ce que ce soit propre. Deux conséquences pour toi :
+
+- **Écris la tâche pour qu'elle se prouve.** Le test qui échoue sans ton code et
+  passe avec lui est ce que l'examen cherche en premier ; sans lui, la retouche
+  tombe et ton travail est repayé au tour suivant.
+- **Une retouche que tu juges infondée ne se corrige pas.** Écris pourquoi dans
+  `PROGRESS.md` et laisse-la : l'examen suivant tranchera sur pièces. Corriger
+  pour faire plaisir coûte un tour et abîme le code.
 
 Règles :
 - Fais peu, mais fais-le bien et testé.

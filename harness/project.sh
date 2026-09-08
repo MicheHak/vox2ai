@@ -12,6 +12,21 @@
 # Nom affiché dans la bannière de démarrage.
 PROJECT_NAME="${PROJECT_NAME:-VoxLocal}"
 
+# Adaptateurs et examen du moteur : voir README.md. Le lancement choisit
+# explicitement Codex ou Claude ; les modèles vides utilisent le défaut du CLI.
+AGENT_BIN="${AGENT_BIN:-claude}"
+AGENT_PROVIDER="${AGENT_PROVIDER:-auto}"
+COLLAB_MODE="${COLLAB_MODE:-solo}"
+REVIEW_PROVIDER="${REVIEW_PROVIDER:-other}"
+CLAUDE_BIN="${CLAUDE_BIN:-claude}"
+CODEX_BIN="${CODEX_BIN:-codex}"
+MODEL="${MODEL:-}"
+AUDIT="${AUDIT:-1}"
+AUDIT_MODEL="${AUDIT_MODEL:-}"
+CLAUDE_REVIEW_MODEL="${CLAUDE_REVIEW_MODEL:-}"
+CODEX_REVIEW_MODEL="${CODEX_REVIEW_MODEL:-}"
+AUDIT_MAX_ROUNDS="${AUDIT_MAX_ROUNDS:-3}"
+
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
 # dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
 COMMIT_PREFIX="${COMMIT_PREFIX:-ia}"
@@ -114,3 +129,7 @@ project_preflight() {
 # est la SEULE barrière (leçon §7.14.4 du dépôt : une allowlist ne fait que
 # pré-approuver, elle n'interdit rien). Réseau et serveurs MCP refusés.
 DISALLOWED="${DISALLOWED:-WebFetch WebSearch Artifact CronCreate CronList CronDelete Workflow SendMessage PushNotification RemoteTrigger ToolSearch mcp__voxlocal mcp__claude_ai_Linear mcp__claude_ai_Sentry mcp__claude_ai_higgsfield mcp__claude_ai_Gmail mcp__keyword-planner mcp__google-ads}"
+
+# Motifs Claude à espaces : la publication reste réservée à la clôture humaine.
+# Avec Codex, ces refus ne se transposent pas : voir l'adaptateur dans README.md.
+DISALLOWED_PATTERNS="${DISALLOWED_PATTERNS:-Bash(git push:*)|Bash(gh pr create:*)|Bash(gh pr merge:*)|Bash(gh release:*)}"

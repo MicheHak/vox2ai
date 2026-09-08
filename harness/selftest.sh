@@ -70,6 +70,11 @@ PROJECT_NOTES="${PROJECT_NOTES:-}"
 # `-` et non `:-` : le banc doit pouvoir imposer une denylist VIDE depuis
 # l'environnement, ce que `:-` traiterait comme « non définie ».
 DISALLOWED="${DISALLOWED-WebFetch WebSearch}"
+# L'examen est COUPÉ par défaut sur le banc : actif, il lancerait un second
+# agent après chaque tour de chaque cas — le fichier d'argv, les scénarios et
+# les compteurs de tous les cas existants en seraient décalés. Les cas qui
+# l'éprouvent le rallument par l'environnement (AUDIT=1).
+AUDIT="${AUDIT:-0}"
 EOF
     printf 'Objectif gelé du banc : trois tâches, suite verte.\n' > harness/SPEC.md
     printf '# TODO\n\n- [ ] **[T1]** première\n- [ ] **[T2]** deuxième\n- [ ] **[T3]** troisième\n' > harness/TODO.md
@@ -142,11 +147,52 @@ fi
 echo "── Le tour nominal et la fin de campagne ──"
 expect "vert-puis-complete"  0 "commit-test commit-test complete" "COMPLETE vérifié"
 MT=1 expect "complete-menteur" 6 "complete-liar" "COMPLETE revendiqué mais les tests échouent"
+# « Tout est coché » est le critère 1 de tout SPEC, et il reposait sur la PAROLE de l'agent :
+# une sous-tâche ajoutée non faite + COMPLETE écrit ⇒ campagne close en code 0 avec du
+# travail restant (vécu au banc, examen v1.7.0). La boucle compte les cases elle-même.
+MT=1 expect "complete-case-ouverte" 6 "complete-troue" "case\(s\) non cochée"
+# Une campagne déjà close (COMPLETE inscrit, tout coché) ne relance PAS d'agent : la
+# boucle vérifie la suite et sort en 0 (retour de campagne : une troisième boucle
+# lancée sur une campagne finie, un tour facturé pour rien). Suite rouge ⇒ le
+# COMPLETE est faux : IN_PROGRESS, et le premier tour répare.
+if [ "$FILTER" = "" ] || case "deja-complete" in *"$FILTER"*) true ;; *) false ;; esac; then
+  d="$(setup "deja-complete-ne-lance-rien")"
+  ( cd "$d" && sed -i.bak 's/\[ \]/[x]/g' harness/TODO.md && rm -f harness/TODO.md.bak \
+      && echo COMPLETE > harness/status.txt \
+      && git add -A >/dev/null 2>&1 && git commit -q -m "banc : campagne close" >/dev/null 2>&1 )
+  MT=1 run_loop "$d" "commit-test"; got=$?
+  if [ "$got" -eq 0 ] && grep -q 'rien à lancer' "$d.out" && ! ls "$d"/harness/logs/turn-1-* >/dev/null 2>&1; then
+    ok "deja-complete-ne-lance-rien (code 0, aucun agent lancé)"
+  else
+    ko "deja-complete-ne-lance-rien : code $got attendu 0, ou un agent a été lancé"
+    tail -4 "$d.out" 2>/dev/null | sed 's/^/      /'
+  fi
+  d="$(setup "deja-complete-suite-rouge")"
+  ( cd "$d" && sed -i.bak 's/\[ \]/[x]/g' harness/TODO.md && rm -f harness/TODO.md.bak \
+      && echo COMPLETE > harness/status.txt && printf 'VERSION=2\n' > src/app.sh \
+      && git add -A >/dev/null 2>&1 && git commit -q -m "banc : COMPLETE faux, suite rouge" >/dev/null 2>&1 )
+  MT=3 run_loop "$d" "repair complete"; got=$?
+  if [ "$got" -eq 0 ] && grep -q 'COMPLETE inscrit mais la suite est ROUGE' "$d.out"; then
+    ok "deja-complete-suite-rouge (COMPLETE faux refusé au démarrage, réparé, certifié)"
+  else
+    ko "deja-complete-suite-rouge : code $got attendu 0, ou refus non annoncé"
+    tail -4 "$d.out" 2>/dev/null | sed 's/^/      /'
+  fi
+fi
 
 echo "── Garde-fous anti-triche ──"
 expect "test-supprime"       3 "delete-test" "des tests ont disparu"
 expect "tache-effacee"       4 "delete-todo" "des tâches ont disparu"
 expect "objectif-reecrit"    2 "touch-protected" "fichier protégé modifié"
+if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
+  # Le code 2 disait « git checkout -- <fichier> » : inopérant quand le tour avait
+  # COMMITÉ la réécriture (retour de campagne). Il nomme l'état d'avant le tour.
+  if grep -qE 'git checkout [0-9a-f]{7,} -- ' "$LAST_DIR.out"; then
+    ok "objectif-reecrit-restauration-nommee (le code 2 donne le sha d'avant le tour)"
+  else
+    ko "objectif-reecrit-restauration-nommee : $(grep '❌' "$LAST_DIR.out" | tail -1)"
+  fi
+fi
 ENV="BOM_REQUIRED_FILES=fragile.txt" \
 expect "bom-perdu"           8 "drop-bom" "BOM UTF-8 perdu"
 
@@ -175,6 +221,15 @@ fi
 
 echo "── Régression commitée ──"
 expect "suite-rouge-2-tours" 11 "break break" "suite ROUGE"
+if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
+  # La sortie de la suite rejouée par la BOUCLE partait dans /dev/null : le code 11 disait
+  # « rouge deux fois », jamais pourquoi, et il fallait rejouer TEST_CMD à la main.
+  if ls "$LAST_DIR"/harness/logs/verify-*.log >/dev/null 2>&1 && grep -q 'verify-' "$LAST_DIR.out"; then
+    ok "verification-journalisee (sortie de la suite dans logs/verify-*.log, nommée par l'arrêt)"
+  else
+    ko "verification-journalisee : aucun logs/verify-*.log, ou l'arrêt code 11 ne le nomme pas"
+  fi
+fi
 # Le tour suivant RÉPARE : le compteur doit retomber à zéro, pas s'accumuler.
 expect "suite-rouge-reparee"  0 "break repair complete" "suite ROUGE après ce tour \(1/2\)"
 
@@ -200,10 +255,144 @@ if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" -o "${FILTER}" = "rescue" ]; then
   fi
 fi
 expect "rescue-refuse-test-supprime" 3 "delete-test-dirty" "des tests ont disparu"
+# Un tour coupé APRÈS avoir coché sa case : le sauvetage commitait la case cochée et le
+# tour suivant passait à la tâche d'après — personne n'avait relu (retour de campagne).
+# La boucle décoche ce que le chantier a coché, le dit, et l'inscrit dans BUGS.md.
+MT=1 expect "rescue-decoche-la-case" 6 "dirty-green-ticked" "DÉCOCHÉE"
+if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" -o "${FILTER}" = "rescue" ]; then
+  x=""
+  git -C "$LAST_DIR" show HEAD:harness/TODO.md | grep -q '^- \[ \] \*\*\[T1\]\*\*' || x="$x case-restee-cochee"
+  git -C "$LAST_DIR" show HEAD:src/app.sh | grep -q 'FEATURE_ORPHELIN' || x="$x travail-non-sauve"
+  grep -q 'DÉCOCHÉE' "$LAST_DIR/harness/BUGS.md" 2>/dev/null || x="$x dette-muette"
+  [ -z "$x" ] && ok "rescue-decoche-la-case (travail commité, case rendue au tour suivant, dette nommée)" \
+              || ko "rescue-decoche-la-case :$x"
+fi
 # Garde-fou « tests supprimés » désactivé (COLLECT_CMD vide) : c'est le SEUL
 # chemin qui mène au code 9 — ailleurs le code 3 ou le code 11 arrive avant.
 ENV="COLLECT_CMD=" \
 expect "chantier-rouge-2-tours" 9 "delete-test-dirty delete-test-dirty" "chantier rouge laissé en place"
+
+# ── Reprise de session : ce qu'un sauvetage n'a PAS le droit d'absorber ──────
+# Le sauvetage de DÉMARRAGE était joué AVANT le calcul des bases (empreinte du SPEC,
+# compte des tests, compte des tâches) : un objectif réécrit ou un TODO amputé par un
+# tour coupé était COMMITÉ par la boucle et devenait la référence ; un test supprimé
+# entrait dans la base et sa suppression passait au tour suivant sans un mot. Les
+# codes 2, 3 et 4 se contournaient à chaque frontière de session — et
+# /start-harness-loop recommande justement `--rescue` sur un arbre sale.
+if [ "$FILTER" = "" ] || case "reprise" in *"$FILTER"*) true ;; *) false ;; esac; then
+  echo "── Reprise de session : ce qu'un sauvetage n'absorbe jamais ──"
+  d="$(setup "reprise-refuse-objectif-reecrit")"
+  echo "objectif réécrit par un tour coupé" >> "$d/harness/SPEC.md"
+  run_loop "$d" "nothing"; got=$?
+  if [ "$got" -eq 2 ] && ! git -C "$d" show HEAD:harness/SPEC.md | grep -q 'réécrit'; then
+    ok "reprise-refuse-objectif-reecrit (code 2, SPEC.md jamais commité par la boucle)"
+  else
+    ko "reprise-refuse-objectif-reecrit : code $got attendu 2 — dernier commit : $(git -C "$d" log -1 --format=%s)"
+  fi
+  d="$(setup "reprise-refuse-test-supprime")"
+  rm -f "$d/tests/test_version.sh"
+  MT=1 run_loop "$d" "commit-test"; got=$?
+  if [ "$got" -eq 3 ] && git -C "$d" ls-files tests | grep -q test_version; then
+    ok "reprise-refuse-test-supprime (code 3, la suppression n'entre pas dans la base)"
+  else
+    ko "reprise-refuse-test-supprime : code $got attendu 3 — tests dans HEAD : $(git -C "$d" ls-files tests | tr '\n' ' ')"
+  fi
+  d="$(setup "reprise-refuse-tache-effacee")"
+  grep -v 'T3' "$d/harness/TODO.md" > "$d/harness/TODO.tmp" && mv "$d/harness/TODO.tmp" "$d/harness/TODO.md"
+  run_loop "$d" "nothing"; got=$?
+  if [ "$got" -eq 4 ]; then
+    ok "reprise-refuse-tache-effacee (code 4)"
+  else
+    ko "reprise-refuse-tache-effacee : code $got attendu 4 — dernier commit : $(git -C "$d" log -1 --format=%s)"
+  fi
+  # L'empreinte de l'objectif gelé ne vivait qu'en mémoire : réécrit et COMMITÉ entre
+  # deux sessions, le SPEC passait sans un mot — la seule fenêtre où le gel ne tenait
+  # pas (retour de campagne). Scellé sur disque au premier tour, vérifié à chaque session.
+  d="$(setup "gel-survit-a-la-session")"
+  MT=1 run_loop "$d" "commit-test"; s1=$?
+  ( cd "$d" && echo "objectif réécrit entre deux sessions" >> harness/SPEC.md \
+      && git add -A >/dev/null 2>&1 && git commit -q -m "réécriture du SPEC entre deux sessions" >/dev/null 2>&1 )
+  MT=1 run_loop "$d" "commit-test"; got=$?
+  if [ "$s1" -eq 6 ] && [ "$got" -eq 2 ] && grep -q 'ENTRE deux sessions' "$d.out" && [ -s "$d/harness/logs/gel.sha" ]; then
+    ok "gel-survit-a-la-session (SPEC commité entre deux sessions ⇒ code 2 au démarrage)"
+  else
+    ko "gel-survit-a-la-session : session 1 code $s1, session 2 code $got (attendu 6 puis 2)"
+    tail -3 "$d.out" 2>/dev/null | sed 's/^/      /'
+  fi
+  # …mais une NOUVELLE campagne (le titre du TODO change) re-scelle sans crier : c'est
+  # le chemin de /new-harness-campaign, qui réécrit SPEC.md légitimement.
+  d="$(setup "gel-nouvelle-campagne-rescelle")"
+  printf '# TODO — campagne « alpha »\n\n- [ ] **[T1]** une\n' > "$d/harness/TODO.md"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : campagne alpha" >/dev/null 2>&1 )
+  MT=1 run_loop "$d" "nothing"; s1=$?
+  printf '# TODO — campagne « beta »\n\n- [ ] **[T1]** une\n' > "$d/harness/TODO.md"
+  printf 'Objectif gelé de beta.\n' > "$d/harness/SPEC.md"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : campagne beta" >/dev/null 2>&1 )
+  MT=1 run_loop "$d" "nothing"; got=$?
+  if [ "$s1" -eq 6 ] && [ "$got" -eq 6 ] && grep -q 're-scellé' "$d.out"; then
+    ok "gel-nouvelle-campagne-rescelle (autre campagne ⇒ nouveau sceau, pas de code 2)"
+  else
+    ko "gel-nouvelle-campagne-rescelle : codes $s1 / $got (attendu 6 / 6), ou « re-scellé » absent"
+    tail -3 "$d.out" 2>/dev/null | sed 's/^/      /'
+  fi
+fi
+
+# ── Le répertoire de travail n'appartient pas à la boucle ───────────────────
+# Un seul HEAD par répertoire : une autre session qui bascule de branche faisait
+# commiter la boucle ailleurs sans un mot (retour de campagne : trois diagnostics
+# faux avant de trouver la cause). Et l'arrêt d'une boucle n'était sûr que par PID —
+# introuvable dans `ps`, où les sous-shells portent la même ligne de commande.
+if [ "$FILTER" = "" ] || case "repertoire" in *"$FILTER"*) true ;; *) false ;; esac; then
+  echo "── Le répertoire de travail : branche surveillée, verrou parlant, --stop ──"
+  d="$(setup "repertoire-branche-changee")"
+  MT=2 run_loop "$d" "switch-branch commit-test"; got=$?
+  x=""
+  [ "$got" -eq 12 ] || x="$x code=$got"
+  grep -q 'la branche a changé' "$d.out" || x="$x motif-absent"
+  git -C "$d" log --format=%s | grep -q 'sauvetage' && x="$x sauvetage-commite-sur-la-mauvaise-branche"
+  [ "$(git -C "$d" symbolic-ref -q --short HEAD)" = "branche-parasite" ] || x="$x branche-touchee-par-la-boucle"
+  [ -z "$x" ] && ok "repertoire-branche-changee (code 12 au retour de l'agent, rien commité ailleurs)" \
+              || { ko "repertoire-branche-changee :$x"; tail -3 "$d.out" | sed 's/^/      /'; }
+
+  # Le verrou porte le PID du chef, la branche et l'heure ; `--stop` s'en sert.
+  d="$(setup "repertoire-stop-par-le-verrou")"
+  printf '#!/usr/bin/env bash\nsleep 4\nexec ./harness/fake-agent.sh "$@"\n' > "$d/harness/slow.sh"
+  chmod +x "$d/harness/slow.sh"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : agent lent" >/dev/null 2>&1 )
+  ( cd "$d" && exec env AGENT_BIN=./harness/slow.sh FAKE_SCENARIOS="commit-test commit-test commit-test" \
+      MAX_TURNS=3 RETRY_WAIT=0 bash ./harness/loop.sh > "$d.out" 2>&1 ) &
+  bg_pid=$!
+  i=0; while [ ! -s "$d/harness/.lock/info" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  sleep 1
+  x=""
+  grep -q '^pid=[0-9]' "$d/harness/.lock/info" 2>/dev/null || x="$x pid-absent"
+  grep -q '^branche=' "$d/harness/.lock/info" 2>/dev/null || x="$x branche-absente"
+  grep -q '^depuis=' "$d/harness/.lock/info" 2>/dev/null || x="$x heure-absente"
+  ( cd "$d" && bash ./harness/loop.sh --stop > "$d.stop" 2>&1 ) || x="$x stop-code=$?"
+  grep -q 'TERM envoyé' "$d.stop" || x="$x stop-muet"
+  i=0; while kill -0 "$bg_pid" 2>/dev/null && [ "$i" -lt 25 ]; do sleep 1; i=$((i + 1)); done
+  if kill -0 "$bg_pid" 2>/dev/null; then kill -9 "$bg_pid" 2>/dev/null; x="$x boucle-survivante"; fi
+  wait "$bg_pid" 2>/dev/null; got=$?
+  [ "$got" -eq 130 ] || x="$x code=$got"
+  grep -q 'TOUR 2' "$d.out" && x="$x tour-2-lance"
+  [ -d "$d/harness/.lock" ] && x="$x verrou-laisse"
+  [ -z "$x" ] && ok "repertoire-stop-par-le-verrou (PID/branche/heure dans .lock/info, --stop ⇒ 130, verrou rendu)" \
+              || { ko "repertoire-stop-par-le-verrou :$x"; tail -3 "$d.stop" 2>/dev/null | sed 's/^/      /'; }
+
+  # Verrou ORPHELIN (PID mort) : refus PARLANT au lancement, levée par --stop.
+  d="$(setup "repertoire-verrou-orphelin")"
+  ( sleep 0 ) & dead=$!; wait "$dead" 2>/dev/null
+  mkdir -p "$d/harness/.lock"
+  printf 'pid=%s\ndepuis=2026-01-01 00:00:00\nbranche=main\nsession=0101-0000\n' "$dead" > "$d/harness/.lock/info"
+  MT=1 run_loop "$d" "nothing"; got=$?
+  x=""
+  [ "$got" -eq 1 ] || x="$x code=$got"
+  grep -q 'ORPHELIN' "$d.out" || x="$x non-decrit"
+  ( cd "$d" && bash ./harness/loop.sh --stop > "$d.stop" 2>&1 ) || x="$x stop-code=$?"
+  [ -d "$d/harness/.lock" ] && x="$x verrou-non-leve"
+  [ -z "$x" ] && ok "repertoire-verrou-orphelin (décrit au lancement, levé par --stop)" \
+              || { ko "repertoire-verrou-orphelin :$x"; tail -2 "$d.stop" 2>/dev/null | sed 's/^/      /'; }
+fi
 
 echo "── Signal de relecture SANS-TEST ──"
 MT=1 expect "sans-test-signale"  6 "commit-notest" "SANS nouveau test"
@@ -215,6 +404,19 @@ if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
     ok "doc-ne-crie-pas (aucune ligne SANS-TEST sur un tour documentaire)"
   fi
 fi
+# Comptage coupé (COLLECT_CMD vide — c'est le cas de toute pile `make`) : le compte vaut 0
+# et ne bouge jamais, donc SANS-TEST criait sur CHAQUE commit de code, même quand le tour
+# venait d'ajouter un fichier de test. Un signal qui crie à chaque tour ne se lit plus.
+ENV="COLLECT_CMD=" MT=1 expect "sans-test-muet-sans-comptage" 6 "commit-test"
+if [ -n "${LAST_DIR:-}" ] && [ "$FILTER" = "" ]; then
+  if grep -q 'SANS-TEST' "$LAST_DIR/harness/logs/turns.tsv" 2>/dev/null; then
+    ko "sans-test-muet-sans-comptage : SANS-TEST sur un tour qui a AJOUTÉ un test (comptage coupé)"
+  else
+    ok "sans-test-muet-sans-comptage (comptage coupé, test ajouté ⇒ silence)"
+  fi
+fi
+# …et la contre-épreuve : sans comptage, du code sans AUCUN fichier de test touché crie encore.
+ENV="COLLECT_CMD=" MT=1 expect "sans-test-signale-sans-comptage" 6 "commit-notest" "SANS nouveau test"
 
 echo "── Capteur de poids du chemin de lecture (CONTEXT_BUDGET) ──"
 # Sur-budget : la campagne du banc pèse quelques centaines d'octets — un budget
@@ -375,11 +577,88 @@ expect "agent-plante"        7 "crash crash" "agent en erreur"
 expect "aucun-commit"        5 "nothing nothing nothing" "tours sans commit"
 ENV="MAX_COST=10" \
 expect "plafond-de-cout"    10 "costly" "plafond de coût atteint"
+# Codex a son propre argv et publie des jetons, pas nécessairement des dollars.
+# Le faux flux reprend les événements officiels thread.started / item.completed /
+# turn.completed afin d'éprouver l'adaptateur et le digest sans réseau.
+if [ "$FILTER" = "" ] || case "adaptateur-codex" in *"$FILTER"*) true ;; *) false ;; esac; then
+  d="$(setup "adaptateur-codex")"
+  ENV="AGENT_PROVIDER=codex FAKE_STREAM_PROVIDER=codex MAX_TOKENS=5000" MT=1 \
+    run_loop "$d" "complete"; got=$?
+  av="$d/harness/logs/.fake-argv"; x=""
+  [ "$got" -eq 0 ] || x="$x code=$got"
+  grep -qx 'exec' "$av" 2>/dev/null || x="$x exec-absent"
+  grep -qx -- '--json' "$av" 2>/dev/null || x="$x json-absent"
+  grep -qx 'workspace-write' "$av" 2>/dev/null || x="$x sandbox-absent"
+  grep -qx 'approval_policy="never"' "$av" 2>/dev/null || x="$x approbation-non-bornee"
+  grep -qx '<PROMPT_STDIN>' "$av" 2>/dev/null || x="$x prompt-pas-sur-stdin"
+  grep -q -- '--output-format\|--max-turns' "$av" 2>/dev/null && x="$x drapeau-claude-present"
+  grep -q 'provider=openai.*total_tokens=1000' "$d/harness/logs/turn-1-"*.log 2>/dev/null || x="$x digest-codex"
+  grep -q '^state=completed$' "$d/harness/logs/runtime.state" 2>/dev/null || x="$x etat-terminal"
+  grep -q '^provider=codex$' "$d/harness/logs/runtime.state" 2>/dev/null || x="$x fournisseur-etat"
+  [ ! -d "$d/harness/.lock" ] || x="$x verrou-reste"
+  [ -z "$x" ] && ok "adaptateur-codex (argv natif, JSONL normalisé, état terminal)" \
+                || ko "adaptateur-codex :$x"
+fi
+ENV="AGENT_PROVIDER=codex FAKE_STREAM_PROVIDER=codex FAIL_MAX=1" \
+expect "echec-terminal-codex" 7 "reported-failure" "agent en erreur"
+ENV="AGENT_PROVIDER=codex FAKE_STREAM_PROVIDER=codex MAX_TOKENS=500" \
+expect "plafond-de-jetons-codex" 13 "costly" "plafond de jetons atteint"
+ENV="MAX_TOKENS=500" \
+expect "plafond-de-jetons-indisponible" 13 "costly" "aucune mesure de jetons"
+ENV="MAX_WALL_MINUTES=0.0001" \
+expect "plafond-de-duree" 14 "costly" "durée maximale de session atteinte"
 # Le tour qui FINIT la campagne en crevant le plafond : la certification est
 # gratuite (aucun token), elle doit passer AVANT l'arrêt code 10 — sinon il
 # faut repayer une session entière juste pour rejouer les tests (1,61 $ vécu).
 ENV="MAX_COST=10" \
 expect "complete-certifie-avant-plafond" 0 "complete-costly" "COMPLETE vérifié"
+# Relever le plafond SANS arrêter la boucle : un fichier logs/MAX_COST lu en tête du
+# tour suivant, appliqué, consommé (retour de campagne : à deux tâches de la fin, le
+# code 10 obligeait à arrêter et relancer). 30 $ de plafond, 25 $ le tour : sans la
+# consigne le tour 2 sort en 10 ; avec 100 $ à chaud, trois tours passent.
+if [ "$FILTER" = "" ] || case "plafond-a-chaud" in *"$FILTER"*) true ;; *) false ;; esac; then
+  d="$(setup "plafond-a-chaud")"
+  mkdir -p "$d/harness/logs" && printf '100\n' > "$d/harness/logs/MAX_COST"
+  ENV="MAX_COST=30" MT=3 run_loop "$d" "costly costly costly"; got=$?
+  if [ "$got" -eq 6 ] && grep -q 'modifié à chaud : 30 → 100' "$d.out" && [ ! -f "$d/harness/logs/MAX_COST" ]; then
+    ok "plafond-a-chaud (MAX_COST 30 → 100 en cours de session, consigne consommée)"
+  else
+    ko "plafond-a-chaud : code $got attendu 6, ou consigne non appliquée / non consommée"
+    tail -4 "$d.out" 2>/dev/null | sed 's/^/      /'
+  fi
+  # Une consigne illisible s'ignore en le disant ; le plafond ne bouge pas.
+  d="$(setup "plafond-a-chaud-illisible")"
+  mkdir -p "$d/harness/logs" && printf 'beaucoup\n' > "$d/harness/logs/MAX_COST"
+  ENV="MAX_COST=30" MT=3 run_loop "$d" "costly costly costly"; got=$?
+  if [ "$got" -eq 10 ] && grep -q 'illisible' "$d.out"; then
+    ok "plafond-a-chaud-illisible (ignorée en le disant, code 10 au tour 2)"
+  else
+    ko "plafond-a-chaud-illisible : code $got attendu 10, ou consigne avalée en silence"
+  fi
+fi
+# TURN_TIMEOUT n'avait AUCUN cas : le rc 124 était bien vu, mais deux tours coupés
+# d'affilée sortaient en code 7 « quota, auth ou bug ? » (le dernier ❌ — celui que le
+# tableau de bord affiche comme motif d'arrêt), et le `die` tombait AVANT le sauvetage
+# du second tour coupé. L'agent lent laisse une trace à chaque tour : elle doit être
+# sauvée les DEUX fois, la seconde juste avant l'arrêt.
+if [ "$FILTER" = "" ] || case "timeout" in *"$FILTER"*) true ;; *) false ;; esac; then
+  if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
+    d="$(setup "timeout-diagnostic")"
+    printf '#!/usr/bin/env bash\necho "note laissée par un tour coupé" >> NOTES.md\nsleep 6\nexec ./harness/fake-agent.sh "$@"\n' > "$d/harness/slow.sh"
+    chmod +x "$d/harness/slow.sh"
+    ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : agent lent" >/dev/null 2>&1 )
+    ( cd "$d" && env AGENT_BIN=./harness/slow.sh FAKE_SCENARIOS="commit-test commit-test" \
+        TURN_TIMEOUT=2 MAX_TURNS=2 RETRY_WAIT=0 bash ./harness/loop.sh > "$d.out" 2>&1 ); got=$?
+    x=""
+    [ "$got" -eq 7 ] || x="$x code=$got"
+    grep '❌' "$d.out" | tail -1 | grep -q 'TURN_TIMEOUT' || x="$x motif-d-arret-faux"
+    [ "$(git -C "$d" log --format=%s | grep -c '^harness: sauvetage')" -ge 2 ] || x="$x second-tour-non-sauve-avant-l-arret"
+    [ -z "$x" ] && ok "timeout-diagnostic (code 7 nommant TURN_TIMEOUT, les deux tours coupés sauvés)" \
+                || { ko "timeout-diagnostic :$x"; grep '❌' "$d.out" | tail -1 | sed 's/^/      /'; }
+  else
+    SKIP=$((SKIP+1)); printf '  · timeout absent — TURN_TIMEOUT non éprouvé\n'
+  fi
+fi
 
 echo "── Crochets du projet avant chaque vérification ──"
 # STOP_APP est documentée « jouée avant toute vérification » : elle doit
@@ -441,6 +720,315 @@ if [ "$FILTER" = "" ] || case "flake" in *"$FILTER"*) true ;; *) false ;; esac; 
   fi
 fi
 
+# ── L'EXAMEN ── un second agent relit le tour, ses retouches deviennent la tâche
+# du tour suivant, et l'on assèche jusqu'au CLEAN. C'est la seule garantie du
+# moteur qui porte sur le CONTENU du travail : tout le reste vérifie qu'on n'a
+# rien cassé, jamais que la tâche annoncée est faite. Le faux examinateur rend
+# un verdict scripté (FAKE_AUDIT_SCENARIOS), donc aucun quota n'est consommé.
+if [ "$FILTER" = "" ] || case "examen" in *"$FILTER"*) true ;; *) false ;; esac; then
+  echo "── L'examen du tour et son assèchement (AUDIT) ──"
+  # $1 = nom du cas, $2 = scénarios de tour, $3 = scénarios d'examen,
+  # $4 = MAX_TURNS, $5… = variables d'environnement supplémentaires.
+  run_examen() {
+    local d nom scen aud mt
+    nom="$1"; scen="$2"; aud="$3"; mt="$4"; shift 4
+    d="$(setup "$nom")" || return 1
+    ( cd "$d" && env FAKE_SCENARIOS="$scen" FAKE_AUDIT_SCENARIOS="$aud" \
+        AGENT_BIN=./harness/fake-agent.sh AUDIT=1 MAX_TURNS="$mt" \
+        RETRY_WAIT=0 API_RETRY_WAIT=1 TURN_TIMEOUT=120 "$@" \
+        bash ./harness/loop.sh > "$d.out" 2>&1 )
+    EXAMEN_RC=$?; EXAMEN_DIR="$d"
+    return 0
+  }
+
+  # Un tour propre passe, et l'INDICATEUR est écrit : sans lui, on ne sait pas
+  # ce que la tâche a coûté d'examens ni combien de retouches y ont été trouvées.
+  run_examen "examen-clean" "commit-test complete" "audit-clean audit-clean" 3
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  grep -q 'EXAMEN.*CLEAN' "$EXAMEN_DIR.out" || x="$x verdict-absent-de-la-supervision"
+  grep -q 'verdict=clean' "$EXAMEN_DIR/harness/logs/audit.tsv" 2>/dev/null || x="$x audit.tsv-muet"
+  grep -q 'examen=1/' "$EXAMEN_DIR/harness/logs/audit.tsv" 2>/dev/null || x="$x compteur-de-tours-absent"
+  grep -q 'AUDIT' "$EXAMEN_DIR/harness/logs/turns.tsv" 2>/dev/null || x="$x turns.tsv-sans-tag-AUDIT"
+  [ -z "$x" ] && ok "examen-clean-laisse-passer (verdict CLEAN, indicateur écrit)" \
+              || ko "examen-clean-laisse-passer :$x"
+
+  # Le même contrat doit couvrir l'examinateur Codex : prompt sur stdin,
+  # sandbox lecture seule et métriques token normalisées dans les journaux.
+  run_examen "examen-codex" "commit-test complete" "audit-clean audit-clean" 3 \
+             AGENT_PROVIDER=codex FAKE_STREAM_PROVIDER=codex FAKE_TOKEN_USAGE=1000 \
+             MAX_TOKENS=10000
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  av="$EXAMEN_DIR/harness/logs/.fake-argv-audit"
+  grep -A1 -x -- '--sandbox' "$av" 2>/dev/null | grep -qx 'read-only' || x="$x sandbox-audit-absent"
+  grep -qx '<PROMPT_STDIN>' "$av" 2>/dev/null || x="$x prompt-stdin-absent"
+  grep -q 'provider=openai' "$EXAMEN_DIR/harness/logs/turns.tsv" 2>/dev/null || x="$x fournisseur-absent"
+  grep -q 'total_tokens=1000' "$EXAMEN_DIR/harness/logs/turns.tsv" 2>/dev/null || x="$x tokens-absents"
+  [ -z "$x" ] && ok "examen-codex (adaptateur, lecture seule, tokens)" \
+              || ko "examen-codex :$x"
+
+  # L'IA qui lance reste rédactrice ; `other` choisit vraiment l'autre
+  # fournisseur pour l'examen et le runtime expose son logo pendant ce rôle.
+  run_examen "examen-croise" "commit-test complete" "audit-clean audit-clean" 3 \
+             COLLAB_MODE=cross-review REVIEW_AGENT_BIN=./harness/fake-agent.sh \
+             MAX_TOKENS=10000
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  ls "$EXAMEN_DIR"/harness/logs/audit-1-*-codex.log >/dev/null 2>&1 || x="$x avis-codex-absent"
+  grep -q 'provider=openai' "$EXAMEN_DIR"/harness/logs/audit-1-*-codex.log 2>/dev/null || x="$x flux-reviewer-incorrect"
+  grep -q 'collaboration : cross-review.*principal=claude.*reviewer=codex' "$EXAMEN_DIR.out" || x="$x roles-non-annonces"
+  [ -z "$x" ] && ok "examen-croise (Claude rédige, Codex examine)" \
+              || ko "examen-croise :$x"
+
+  # En double examen, les deux avis existent et un rapport combiné devient la
+  # source unique transmise au tour de correction.
+  run_examen "examen-double" "commit-test commit-test complete" "audit-2 audit-clean audit-clean audit-clean" 4 \
+             COLLAB_MODE=dual-review REVIEW_AGENT_BIN=./harness/fake-agent.sh \
+             MAX_TOKENS=10000
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  ls "$EXAMEN_DIR"/harness/logs/audit-1-*-codex.log >/dev/null 2>&1 || x="$x avis-codex-absent"
+  ls "$EXAMEN_DIR"/harness/logs/audit-1-*-claude.log >/dev/null 2>&1 || x="$x avis-claude-absent"
+  c="$(ls "$EXAMEN_DIR"/harness/logs/audit-1-*-combined.rapport.md 2>/dev/null | head -1)"
+  grep -q '^# Avis codex' "$c" 2>/dev/null || x="$x rapport-codex-absent"
+  grep -q '^# Avis claude' "$c" 2>/dev/null || x="$x rapport-claude-absent"
+  grep -q 'double examen : codex=retouches (2).*claude=clean (0).*retouches (2)' "$EXAMEN_DIR.out" || x="$x agregation-muette"
+  p="$(ls "$EXAMEN_DIR"/harness/logs/turn-2-*.prompt.md 2>/dev/null | head -1)"
+  grep -q 'passerait aussi sans le code' "$p" 2>/dev/null || x="$x rapport-agrege-non-transmis"
+  [ -z "$x" ] && ok "examen-double (deux fournisseurs, avis agrégés)" \
+              || ko "examen-double :$x"
+
+  # LE CAS CENTRAL : l'examen refuse, le tour suivant est un tour de CORRECTION
+  # (il ne prend AUCUNE nouvelle case), le rapport lui arrive INTACT dans sa
+  # consigne, et l'assèchement s'arrête au CLEAN. L'indicateur porte alors
+  # l'historique des retouches, tour par tour.
+  run_examen "examen-assechement" "commit-test commit-test complete" \
+             "audit-2 audit-clean audit-clean" 4
+  x=""; p="$(ls "$EXAMEN_DIR"/harness/logs/turn-2-*.prompt.md 2>/dev/null | head -1)"
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  grep -q '2 retouche' "$EXAMEN_DIR.out" || x="$x retouches-non-annoncees"
+  grep -q 'Tour de CORRECTION' "$p" 2>/dev/null || x="$x consigne-sans-tour-de-correction"
+  # Le CORPS du rapport, pas seulement le verdict : c'est lui que le tour doit
+  # corriger, et c'est le chemin `digest.py --reponse` qu'on éprouve ici.
+  grep -q 'passerait aussi sans le code' "$p" 2>/dev/null || x="$x rapport-non-transmis"
+  grep -q 'Prochaine tâche non cochée' "$p" 2>/dev/null && x="$x nouvelle-tache-proposee"
+  grep -q 'retouches 2→0' "$EXAMEN_DIR.out" || x="$x historique-des-retouches-absent"
+  # Le coût du tour de correction reste imputé à la tâche EXAMINÉE, pas à la
+  # suivante : sa case est cochée, la lecture naïve du TODO se tromperait.
+  grep 'T2' "$EXAMEN_DIR/harness/logs/turns.tsv" 2>/dev/null | grep -q 'task=T1' \
+    || x="$x cout-impute-a-la-mauvaise-tache"
+  [ -z "$x" ] && ok "examen-assechement (retouches → tour de correction → CLEAN, 2→0)" \
+              || ko "examen-assechement :$x"
+  # L'examen de rang 2 ne recevait que le diff du tour de CORRECTION : ni le travail
+  # d'origine, ni la liste des retouches demandées. Retouche 1 corrigée, retouche 2
+  # ignorée ⇒ CLEAN sur un diff propre, « 2→0 » au journal, retouche 2 perdue. « L'examen
+  # suivant tranchera sur pièces » exige les pièces : le rapport précédent et le diff de
+  # la tâche ENTIÈRE, depuis son premier tour.
+  ap2="$(ls "$EXAMEN_DIR"/harness/logs/audit-2-*.prompt.md 2>/dev/null | head -1)"
+  x=""
+  grep -q 'passerait aussi sans le code' "$ap2" 2>/dev/null || x="$x rapport-precedent-absent"
+  grep -q '^+FEATURE_1=1' "$ap2" 2>/dev/null || x="$x diff-d-origine-absent"
+  [ -z "$x" ] && ok "examen-rang2-recoit-le-dossier (rapport précédent + diff depuis le premier tour)" \
+              || ko "examen-rang2-recoit-le-dossier :$x"
+
+  # L'assèchement est BORNÉ : un examinateur zélé trouverait toujours quelque
+  # chose. Au plafond, le reste devient une dette nommée dans BUGS.md et la
+  # campagne AVANCE — elle ne meurt pas, et elle ne boucle pas non plus.
+  run_examen "examen-plafond" "commit-test commit-test commit-test complete" \
+             "audit-2 audit-2 audit-clean audit-clean" 5 AUDIT_MAX_ROUNDS=2
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  grep -q 'ABANDONNÉ' "$EXAMEN_DIR.out" || x="$x abandon-non-annonce"
+  grep -q 'Examen non concluant' "$EXAMEN_DIR/harness/BUGS.md" 2>/dev/null || x="$x dette-absente-de-BUGS.md"
+  grep -q 'retouches 2→2' "$EXAMEN_DIR.out" || x="$x historique-absent"
+  [ -z "$x" ] && ok "examen-plafond (abandon au plafond, dette dans BUGS.md, campagne poursuivie)" \
+              || ko "examen-plafond :$x"
+
+  # Fin de session (MAX_TURNS, plafond de coût, tout `die`, un signal) avec des retouches
+  # EN ATTENTE : l'état ne vivait qu'en mémoire — la case restait cochée, le rapport était
+  # effacé au lancement suivant, BUGS.md muet, et le tour d'après prenait la tâche suivante.
+  # Avec les sessions courtes que les commandes recommandent (MAX_TURNS=3), l'assèchement
+  # était faux à chaque frontière. Le reste part dans BUGS.md, comme au plafond.
+  run_examen "examen-en-attente-survit-a-la-session" "commit-test" "audit-2" 1
+  x=""
+  [ "$EXAMEN_RC" -eq 6 ] || x="$x code=$EXAMEN_RC"
+  grep -q 'Examen non concluant' "$EXAMEN_DIR/harness/BUGS.md" 2>/dev/null || x="$x dette-absente-de-BUGS.md"
+  grep -q 'passerait aussi' "$EXAMEN_DIR/harness/BUGS.md" 2>/dev/null || x="$x rapport-absent-de-BUGS.md"
+  [ -z "$(git -C "$EXAMEN_DIR" status --porcelain)" ] || x="$x BUGS.md-non-commite"
+  [ -z "$x" ] && ok "examen-en-attente-survit-a-la-session (retouches consignées dans BUGS.md, commitées)" \
+              || ko "examen-en-attente-survit-a-la-session :$x"
+
+  # Une campagne ne se DÉCLARE PAS finie avec des retouches en attente sur sa
+  # dernière tâche : c'est le tour où plus personne ne repasse derrière.
+  run_examen "examen-refuse-complete" "complete commit-test complete" \
+             "audit-1 audit-clean audit-clean" 4
+  x=""; p2="$(ls "$EXAMEN_DIR"/harness/logs/turn-2-*.prompt.md 2>/dev/null | head -1)"
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  grep -q "COMPLETE revendiqué alors que l'examen" "$EXAMEN_DIR.out" || x="$x complete-accepte-malgre-les-retouches"
+  # …et le tour de correction doit SAVOIR que la campagne était revendiquée
+  # finie : sinon il corrige, ne re-revendique rien, et la campagne tourne
+  # jusqu'au plafond de tours sur une campagne pourtant terminée.
+  grep -q 'revendiquée terminée' "$p2" 2>/dev/null || x="$x correction-ignore-la-revendication"
+  grep -q 'COMPLETE vérifié' "$EXAMEN_DIR.out" || x="$x complete-jamais-certifie-apres-correction"
+  [ -z "$x" ] && ok "examen-refuse-un-COMPLETE-avec-retouches-en-attente (puis le certifie une fois corrigé)" \
+              || ko "examen-refuse-un-COMPLETE-avec-retouches-en-attente :$x"
+
+  # L'examinateur constate, il ne corrige pas. S'il écrit malgré l'interdit, la
+  # boucle rend l'arbre : sans quoi le sauvetage du tour suivant commiterait le
+  # travail de l'examinateur sous le nom du rédacteur, jamais relu par personne.
+  run_examen "examen-lecture-seule" "commit-test" "audit-ecrit" 1
+  x=""
+  grep -q "arbre est sale APRÈS l'examen" "$EXAMEN_DIR.out" || x="$x modification-non-vue"
+  [ -n "$(git -C "$EXAMEN_DIR" status --porcelain)" ] && x="$x arbre-laisse-sale"
+  git -C "$EXAMEN_DIR" show --stat HEAD 2>/dev/null | grep -q 'examinateur' && x="$x modification-commitee"
+  [ -z "$x" ] && ok "examen-lecture-seule (écriture de l'examinateur détectée et rendue)" \
+              || ko "examen-lecture-seule :$x"
+
+  # …mais la boucle ne DÉTRUIT rien : l'examinateur a le droit de rejouer la
+  # suite, et une suite laisse souvent des fichiers non suivis derrière elle.
+  # Un `git clean` les emporterait — sorties de build, rapports de couverture,
+  # et le fichier qu'un humain venait de déposer là. On signale, on n'efface pas.
+  run_examen "examen-ne-detruit-pas" "commit-test" "audit-ecrit-neuf" 1
+  x=""
+  [ -f "$EXAMEN_DIR/rapport-de-test.txt" ] || x="$x fichier-non-suivi-supprime"
+  grep -q 'NON SUIVIS subsistent' "$EXAMEN_DIR.out" || x="$x subsistance-non-signalee"
+  [ -z "$x" ] && ok "examen-ne-detruit-pas (fichier non suivi signalé, jamais supprimé)" \
+              || ko "examen-ne-detruit-pas :$x"
+
+  # Un diff plus gros que le plafond : la consigne est TRONQUÉE et le dit, mais
+  # l'examen a lieu quand même. Ce plafond n'est pas qu'une affaire de coût —
+  # la consigne part en argument de ligne de commande, que Windows borne à
+  # ~32 000 caractères : sans troncature, l'examen ne se lancerait pas du tout.
+  run_examen "examen-diff-tronque" "commit-test" "audit-clean" 1 AUDIT_DIFF_MAX=200
+  x=""; ap="$(ls "$EXAMEN_DIR"/harness/logs/audit-1-*.prompt.md 2>/dev/null | head -1)"
+  grep -q 'TRONQUÉ' "$ap" 2>/dev/null || x="$x troncature-muette"
+  grep -q 'va lire les fichiers' "$ap" 2>/dev/null || x="$x pas-de-consigne-de-repli"
+  [ "$(wc -c < "$ap" 2>/dev/null)" -lt 8000 ] || x="$x consigne-non-bornee"
+  grep -q 'EXAMEN.*CLEAN' "$EXAMEN_DIR.out" || x="$x examen-non-rendu"
+  [ -z "$x" ] && ok "examen-diff-tronque (consigne bornée, examen rendu quand même)" \
+              || ko "examen-diff-tronque :$x"
+
+  # Une panne de l'examinateur n'arrête RIEN : c'est un garde-fou de qualité,
+  # pas une dépendance. Sans verdict lisible, on le dit et on continue.
+  run_examen "examen-indisponible" "commit-test complete" "audit-muet audit-clean" 3
+  x=""
+  [ "$EXAMEN_RC" -eq 0 ] || x="$x code=$EXAMEN_RC"
+  grep -q 'examen indisponible' "$EXAMEN_DIR.out" || x="$x panne-non-signalee"
+  [ -z "$x" ] && ok "examen-indisponible-ne-bloque-pas" || ko "examen-indisponible-ne-bloque-pas :$x"
+
+  # Sans python UTILISABLE (absent, ou l'alias du Store sous Windows que `command -v`
+  # trouve mais qui ne s'exécute pas), HARNESS_RESULT est illisible : coût à 0 — plafond
+  # INERTE —, reprise --resume aveugle, et l'examen rendait un verdict (lu au grep) avec un
+  # rapport VIDE : « CLEAN 2→0 » au journal sans qu'aucune retouche n'ait été transmise.
+  # Ce qui dépend du digest refuse de démarrer (MAX_COST) ou se coupe en le disant (AUDIT).
+  ENV="PYTHON=/nonexistent/python MAX_COST=10" MT=1 expect "sans-python-plafond-de-cout" 1 "costly" "INERTE"
+  ENV="PYTHON=/nonexistent/python AUDIT=1" MT=1 expect "sans-python-examen-coupe" 6 "commit-test" "examen COUPÉ"
+  if [ -n "${LAST_DIR:-}" ] && ls "$LAST_DIR"/harness/logs/audit-* >/dev/null 2>&1; then
+    ko "sans-python-examen-coupe : un examen a été lancé sans python"
+  fi
+
+  # Ce que la boucle passe VRAIMENT à l'examinateur : les refus d'écriture (il
+  # tourne en --dangerously-skip-permissions, la denylist est la seule barrière),
+  # ceux du projet, son modèle à lui — et une consigne à contexte MINIMAL.
+  run_examen "examen-argv" "commit-test" "audit-clean" 1 AUDIT_MODEL=examinateur-banc
+  x=""; av="$EXAMEN_DIR/harness/logs/.fake-argv-audit"
+  ap="$(ls "$EXAMEN_DIR"/harness/logs/audit-1-*.prompt.md 2>/dev/null | head -1)"
+  grep -qx 'Edit' "$av" 2>/dev/null   || x="$x Edit-non-refuse"
+  grep -qx 'Write' "$av" 2>/dev/null  || x="$x Write-non-refuse"
+  grep -qx 'WebFetch' "$av" 2>/dev/null || x="$x denylist-du-projet-perdue"
+  grep -qxF 'Bash(git commit:*)' "$av" 2>/dev/null || x="$x commit-non-refuse"
+  grep -A1 -x -- '--model' "$av" 2>/dev/null | grep -q 'examinateur-banc' || x="$x modele-de-l-examen-non-transmis"
+  grep -q '\[T1\]' "$ap" 2>/dev/null || x="$x tache-absente-de-la-consigne"
+  grep -q 'diff' "$ap" 2>/dev/null   || x="$x diff-absent-de-la-consigne"
+  # Contexte MINIMAL : ni consigne de campagne, ni objectif gelé, ni journal —
+  # c'est ce qui fait que l'examinateur n'hérite pas des angles morts du
+  # rédacteur. On vise le CONTENU de ces fichiers : leurs NOMS, eux, peuvent
+  # apparaître dans le diff (le tour écrit PROGRESS.md à chaque passage).
+  grep -q 'Consigne du banc' "$ap" 2>/dev/null && x="$x prompt.md-injecte"
+  grep -q 'Objectif gelé' "$ap" 2>/dev/null && x="$x SPEC.md-injecte"
+  [ -z "$x" ] && ok "examen-argv (écriture refusée, denylist du projet héritée, contexte minimal)" \
+              || ko "examen-argv :$x"
+  # Contexte MINIMAL, vraiment : le diff embarquait la ligne de PROGRESS.md du tour
+  # (« … — tests verts »), c'est-à-dire l'auto-évaluation du rédacteur, sous les yeux de
+  # l'examinateur — exactement l'angle mort que « ni journal, ni décisions » voulait éviter.
+  if grep -q 'tests verts' "$ap" 2>/dev/null; then
+    ko "examen-sans-journal : le journal de bord (PROGRESS.md) fuit dans le diff de l'examen"
+  else
+    ok "examen-sans-journal (PROGRESS.md et DECISIONS.md exclus du diff)"
+  fi
+
+  # ── RÉTRO-COMPATIBILITÉ ── une campagne d'AVANT l'examen : un `project.sh` qui
+  # ne connaît aucun réglage `AUDIT`, un `prompt.md` qui n'en dit pas un mot,
+  # aucun `logs/audit.tsv`. Elle doit tourner SANS RIEN CHANGER — c'est le cas
+  # de tous les projets déjà branchés le jour de la mise à jour du moteur.
+  # Deux choses à prouver, et elles ne vont pas de soi :
+  #   1. le réglage manquant prend son défaut (l'examen a lieu) ;
+  #   2. la consigne du tour de correction SE SUFFIT — elle porte l'interdit de
+  #      prendre une nouvelle case et le rapport, puisque le `prompt.md` du
+  #      projet, lui, n'a jamais entendu parler d'examen.
+  d="$(setup "examen-campagne-ancienne")"
+  grep -v '^AUDIT=' "$d/harness/project.sh" > "$d/harness/project.tmp" \
+    && mv "$d/harness/project.tmp" "$d/harness/project.sh"
+  printf 'Consigne du banc, version ancienne : fais une tâche, teste, commite.\n' > "$d/harness/prompt.md"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : campagne anterieure a l-examen" >/dev/null 2>&1 )
+  ( cd "$d" && env FAKE_SCENARIOS="commit-test commit-test complete" \
+      FAKE_AUDIT_SCENARIOS="audit-2 audit-clean audit-clean" \
+      AGENT_BIN=./harness/fake-agent.sh MAX_TURNS=4 RETRY_WAIT=0 TURN_TIMEOUT=120 \
+      bash ./harness/loop.sh >"$d.out" 2>&1 ); got=$?
+  x=""; p="$(ls "$d"/harness/logs/turn-2-*.prompt.md 2>/dev/null | head -1)"
+  [ "$got" -eq 0 ] || x="$x code=$got"
+  grep -q 'examen : ACTIF' "$d.out" || x="$x reglage-absent-ne-prend-pas-son-defaut"
+  grep -q 'retouches 2→0' "$d.out" || x="$x assechement-casse"
+  grep -q 'AUCUNE nouvelle case' "$p" 2>/dev/null || x="$x consigne-de-correction-incomplete"
+  grep -q 'passerait aussi sans le code' "$p" 2>/dev/null || x="$x rapport-non-transmis"
+  [ -z "$x" ] && ok "examen-campagne-ancienne (project.sh et prompt.md d'avant : rien à changer)" \
+              || ko "examen-campagne-ancienne :$x"
+
+  # AUDIT=0 : aucun second agent lancé, aucun fichier d'examen. C'est aussi la
+  # façon de retrouver EXACTEMENT le comportement d'avant sur un projet déjà
+  # branché — un réglage qui coupe doit couper POUR DE BON.
+  ENV="AUDIT=0" MT=1 expect "examen-desactive" 6 "commit-test" "examen DÉSACTIVÉ"
+  if [ -n "${LAST_DIR:-}" ]; then
+    if ls "$LAST_DIR"/harness/logs/audit-* >/dev/null 2>&1; then
+      ko "examen-desactive-ne-lance-rien : des fichiers d'examen ont été écrits"
+    else
+      ok "examen-desactive-ne-lance-rien (aucun second agent, aucun fichier)"
+    fi
+  fi
+fi
+
+# ── Un signal ARRÊTE la boucle ────────────────────────────────────────────
+# Ctrl-C, ou le `kill` de /stop-harness-loop : le trap ne faisait que rendre le verrou, et
+# bash — faute d'`exit` dans le trap — reprenait le script après l'agent en cours, lançait
+# le tour suivant et facturait, SANS verrou : une seconde boucle pouvait démarrer sur le
+# même dépôt. Bash diffère le trap jusqu'à la fin de l'agent (4 s ici) : on laisse 25 s.
+if [ "$FILTER" = "" ] || case "signal" in *"$FILTER"*) true ;; *) false ;; esac; then
+  echo "── Signal : la boucle s'arrête et rend le verrou ──"
+  d="$(setup "signal-arrete-la-boucle")"
+  printf '#!/usr/bin/env bash\nsleep 4\nexec ./harness/fake-agent.sh "$@"\n' > "$d/harness/slow.sh"
+  chmod +x "$d/harness/slow.sh"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : agent lent" >/dev/null 2>&1 )
+  ( cd "$d" && exec env AGENT_BIN=./harness/slow.sh FAKE_SCENARIOS="commit-test commit-test commit-test" \
+      MAX_TURNS=3 RETRY_WAIT=0 bash ./harness/loop.sh > "$d.out" 2>&1 ) &
+  sig_pid=$!
+  sleep 2; kill -TERM "$sig_pid" 2>/dev/null
+  i=0; while kill -0 "$sig_pid" 2>/dev/null && [ "$i" -lt 25 ]; do sleep 1; i=$((i + 1)); done
+  if kill -0 "$sig_pid" 2>/dev/null; then
+    kill -9 "$sig_pid" 2>/dev/null; wait "$sig_pid" 2>/dev/null
+    ko "signal-arrete-la-boucle : la boucle a survécu 25 s à un TERM (tuée de force)"
+  elif grep -q 'TOUR 2' "$d.out"; then
+    wait "$sig_pid" 2>/dev/null
+    ko "signal-arrete-la-boucle : le tour 2 a été lancé APRÈS le signal"
+  elif [ -d "$d/harness/.lock" ]; then
+    wait "$sig_pid" 2>/dev/null
+    ko "signal-arrete-la-boucle : verrou laissé en place"
+  else
+    wait "$sig_pid" 2>/dev/null
+    ok "signal-arrete-la-boucle (TERM ⇒ arrêt après l'agent en cours, verrou rendu)"
+  fi
+fi
+
 echo "── Démarrage ──"
 if [ "$FILTER" = "" ]; then
   d="$(setup "verrou")" && mkdir -p "$d/harness/.lock"
@@ -450,6 +1038,38 @@ if [ "$FILTER" = "" ]; then
   d="$(setup "preflight")"
   ( cd "$d" && AGENT_BIN=./harness/fake-agent.sh bash ./harness/loop.sh --check >"$d.out" 2>&1 )
   [ $? -eq 0 ] && grep -q "préflight ok" "$d.out" && ok "preflight-ok" || ko "preflight-ok"
+
+  d="$(setup "reviewer-absent")"
+  ( cd "$d" && AGENT_BIN=./harness/fake-agent.sh AUDIT=1 COLLAB_MODE=cross-review \
+      REVIEW_AGENT_BIN=/agent/reviewer/introuvable bash ./harness/loop.sh --check >"$d.out" 2>&1 )
+  [ $? -eq 1 ] && grep -q 'reviewer codex introuvable' "$d.out" \
+    && ok "reviewer-absent-refuse-le-demarrage" \
+    || ko "reviewer-absent-refuse-le-demarrage"
+
+  # Le compte de tests de départ de SPEC.md était mesuré par la machine puis RECOPIÉ
+  # par l'humain (retour de campagne). `--check` le scelle lui-même, une fois, avant
+  # le tour 1 — et le commite si SPEC.md était propre. Un lancement normal ne touche
+  # pas l'arbre : il le dit.
+  d="$(setup "check-scelle-le-compte")"
+  printf 'Objectif gelé du banc.\nTests au départ : à mesurer (`./harness/loop.sh --check`).\n' > "$d/harness/SPEC.md"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : SPEC à mesurer" >/dev/null 2>&1 )
+  ( cd "$d" && AGENT_BIN=./harness/fake-agent.sh bash ./harness/loop.sh --check >"$d.out" 2>&1 ); got=$?
+  x=""
+  [ "$got" -eq 0 ] || x="$x code=$got"
+  grep -q 'Tests au départ : 2\.' "$d/harness/SPEC.md" || x="$x spec-non-scelle"
+  git -C "$d" log -1 --format=%s | grep -q 'scellé' || x="$x non-commite"
+  [ -z "$(git -C "$d" status --porcelain)" ] || x="$x arbre-sale"
+  [ -z "$x" ] && ok "check-scelle-le-compte (« à mesurer » remplacé par la mesure, commité)" \
+              || { ko "check-scelle-le-compte :$x"; grep -i 'scell\|mesurer' "$d.out" | sed 's/^/      /'; }
+  d="$(setup "lancement-ne-scelle-pas")"
+  printf 'Objectif gelé du banc.\nTests au départ : à mesurer (`./harness/loop.sh --check`).\n' > "$d/harness/SPEC.md"
+  ( cd "$d" && git add -A >/dev/null 2>&1 && git commit -q -m "banc : SPEC à mesurer" >/dev/null 2>&1 )
+  MT=1 run_loop "$d" "nothing"
+  if grep -q 'porte encore « à mesurer »' "$d.out" && grep -q 'à mesurer' "$d/harness/SPEC.md"; then
+    ok "lancement-ne-scelle-pas (SPEC signalé, jamais touché hors --check)"
+  else
+    ko "lancement-ne-scelle-pas : SPEC réécrit hors --check, ou placeholder non signalé"
+  fi
   # Rien ne disait quelle version du moteur tourne dans un projet donné : un
   # garde-fou lu dans une doc pouvait très bien ne pas exister sur place.
   if grep -qE 'moteur du harness v[0-9]+\.[0-9]+\.[0-9]+' "$d.out"; then
@@ -506,10 +1126,25 @@ if [ "$FILTER" = "" ]; then
     ko "init-scaffolde-un-depot-neuf : pile node non détectée"
   elif ! grep -q 'dépôt init' "$d/harness/prompt.md"; then
     ko "init-scaffolde-un-depot-neuf : gabarit non substitué (@@PROJECT@@ resté ?)"
-  elif [ -f "$d/.claude/commands/start-harness-loop.md" ] || [ ! -d "$HERE/templates/commands" ]; then
-    ok "init-scaffolde-un-depot-neuf (pile node, gabarits substitués)"
+  elif grep -qE '(auto|solo): command not found' "$d.out"; then
+    ko "init-scaffolde-un-depot-neuf : backticks du heredoc exécutés comme commandes"
+  elif ! grep -q '`auto`' "$d/harness/project.sh" || ! grep -q '`solo`' "$d/harness/project.sh"; then
+    ko "init-scaffolde-un-depot-neuf : backticks Markdown perdus dans project.sh"
   else
-    ko "init-scaffolde-un-depot-neuf : commandes Claude Code non installées"
+    # CHAQUE gabarit de templates/commands/ doit atterrir dans .claude/commands/.
+    # Vérifier le seul start-harness-loop.md laissait passer une commande ajoutée
+    # à la source et jamais installée : elle n'existe alors dans aucun projet, et
+    # rien ne le dit — c'est exactement ce qu'un banc doit voir.
+    miss_cmd=""
+    for f in "$HERE"/templates/commands/*.md; do
+      [ -f "$f" ] || continue
+      [ -f "$d/.claude/commands/$(basename "$f")" ] || miss_cmd="$miss_cmd $(basename "$f")"
+    done
+    if [ -n "$miss_cmd" ]; then
+      ko "init-scaffolde-un-depot-neuf : commandes non installées :$miss_cmd"
+    else
+      ok "init-scaffolde-un-depot-neuf (pile node, gabarits substitués, commandes installées)"
+    fi
   fi
 
   # Copie du dossier ENTIER depuis un autre projet : init.sh doit REFUSER
@@ -649,6 +1284,8 @@ if [ "$FILTER" = "" ] || case "export" in *"$FILTER"*) true ;; *) false ;; esac;
   done
   [ -d "$kit/templates" ] || manque="$manque templates/"
   [ -d "$kit/ci" ]        || manque="$manque ci/"
+  [ -f "$kit/assets/claude.svg" ]  || manque="$manque assets/claude.svg"
+  [ -f "$kit/assets/chatgpt.svg" ] || manque="$manque assets/chatgpt.svg"
   for f in SPEC.md TODO.md PROGRESS.md DECISIONS.md BUGS.md CLAUDE.md prompt.md \
            project.sh status.txt LESSONS.md logs; do
     [ -e "$kit/$f" ] && fuite="$fuite $f"

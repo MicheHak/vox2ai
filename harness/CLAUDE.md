@@ -26,7 +26,7 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
    (Git Bash), macOS (bash 3.2, outils BSD) et Linux (GNU).
 3. **LE MOTEUR NE SE CORRIGE QU'À SA SOURCE** — `ENGINE.manifest` est présent
    ici : cette installation est une **copie** du kit
-   `MicheHak/skill_agent_harness-` (moteur v1.6.0). Un défaut du moteur se note
+   `MicheHak/skill_agent_harness-` (version installée dans `VERSION`). Un défaut du moteur se note
    dans `BUGS.md`, il ne se corrige pas sur place — la correction se perdrait au
    prochain portage et divergerait en silence des autres projets. Se corrige à
    la source, puis se redéploie ici par
@@ -76,7 +76,7 @@ MAX_TURNS=6 ./harness/loop.sh  # une session courte
 AGENT_MAX_TURNS=100 ./harness/loop.sh  # tâche très bavarde (défaut : 80)
 ```
 
-Six commandes Claude Code pilotent ce dossier (`.claude/commands/`), dans
+Huit commandes Claude Code pilotent ce dossier (`.claude/commands/`), dans
 l'ordre du cycle de vie :
 
 | Commande | Rôle |
@@ -87,6 +87,15 @@ l'ordre du cycle de vie :
 | `/stop-harness-loop` | arrêt propre (processus + verrou) — au pire le tour en cours est perdu |
 | `/finish-harness-campaign` | clôture : vérification du fini, relecture des commits par lot, reste-à-faire humain |
 | `/new-harness-campaign` | réamorce le harness pour un nouvel objectif (archive git, SPEC/TODO neufs, `PROTECTED` et `prompt.md` ajustés) |
+| `/harness-reset` | efface et réamorce la campagne après sauvegarde et accord explicite |
+| `/harness-update` | met à jour le moteur depuis sa source en préservant la campagne |
+
+Avec Codex, lire les procédures de ces fichiers via le `AGENTS.md` de la racine.
+Les choix de fournisseur, d'examen et de budget sont documentés dans `README.md`
+et configurés dans `project.sh`. Pour un lancement Codex explicite :
+`AGENT_BIN=codex AGENT_PROVIDER=codex ./harness/loop.sh`.
+Les modes `cross-review` et `dual-review` sont disponibles sur demande ; une mise
+à jour du moteur ne lance pas de campagne.
 
 ⚠ Chaque tour **tue VoxLocal.exe** pour compiler (instance unique + verrous).
 Lancer quand on ne dicte pas ; relancer l'app à la fin
@@ -100,7 +109,9 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
 - BOM UTF-8 intact sur `scripts/*.ps1` et `installer/VoxLocal.iss`.
 - 3 tours sans commit ⇒ arrêt. `COMPLETE` ⇒ re-vérifié par la boucle.
 - L'agent tourne avec un refus nominal des outils réseau/MCP (`DISALLOWED`
-  dans `project.sh`) — la denylist est la seule barrière (§7.14.4 du dépôt).
+  dans `project.sh`) avec Claude — la denylist est la seule barrière (§7.14.4 du
+  dépôt). L'adaptateur Codex utilise son sandbox : les refus Claude ne s'y
+  transposent pas (voir `README.md`).
 - **Aucun travail n'est jamais laissé non commité** : un arbre sale, en fin de
   tour comme au démarrage, déclenche le *sauvetage* (tests joués ; verts → la
   boucle commite elle-même, message « sauvetage … »). Rouges : le tour suivant

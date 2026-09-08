@@ -13,18 +13,21 @@ Procédure :
 
 0. `git status --porcelain` puis `git log -1 --oneline`. L'arbre est normalement
    propre : quand un tour est coupé avant son commit, la boucle joue les tests
-   et commite elle-même le travail orphelin (message « sauvetage … »). Deux cas
+   et commite elle-même le travail orphelin (message « sauvetage … »). Les cas
    à trancher avant toute autre chose :
-   - le dernier commit est un **sauvetage** → la tâche qu'il porte est peut-être
-     cochée sans être finie (personne ne l'a relue). Vérifie-la sur pièces —
-     code ET test présents, test réellement discriminant — avant de passer à la
-     suivante ; si elle est incomplète, décoche-la et reprends-la.
+   - le dernier commit est un **sauvetage** → la boucle a décoché la tâche
+     concernée pour imposer sa relecture. Vérifie-la sur pièces — code ET test
+     présents, test réellement discriminant —, termine ce qui manque et coche-la.
+     Ne réimplémente pas ce qui est déjà là.
    - des fichiers sont malgré tout modifiés → les tests passent : termine la
      tâche, coche, commite ; les tests échouent ou l'état est incompréhensible :
-     `git checkout -- .` pour repartir propre.
+     conserve le chantier et consigne le blocage ; ne supprime pas le travail
+     préexistant de l'utilisateur.
    - l'état injecté en fin de consigne annonce une **suite ROUGE** → un tour
      précédent a commité une régression. La réparer EST ta tâche de ce tour :
      tu ne prends pas de nouvelle case tant que la suite n'est pas verte.
+   - l'état injecté annonce un **tour de CORRECTION** → traite les retouches
+     du rapport d'examen avant toute nouvelle tâche.
    Ne démarre jamais une nouvelle tâche par-dessus un chantier ouvert.
 1. Lis dans cet ordre : `harness/SPEC.md`, `harness/PROGRESS.md`,
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
@@ -33,8 +36,9 @@ Procédure :
    `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` : le **§2** (décisions
    GELÉES — elles priment sur tout le reste), le **§4** (ce qui a été ÉCARTÉ, ne pas y revenir) et le § que ta tâche cite —
    et RIEN d'autre du plan. Le plan est ta source de vérité d'exécution.
-   Les `CLAUDE.md` (celui de la racine et celui de `harness/`) sont chargés
-   AUTOMATIQUEMENT dans ton contexte : ne dépense pas d'appels à les relire.
+   Applique les `CLAUDE.md` de la racine et de `harness/`. S'ils ne sont pas
+   déjà présents intégralement dans ton contexte, lis-les ; sous Codex,
+   `AGENTS.md` sert de passerelle vers ces mêmes sources.
 2. Prends la prochaine tâche non cochée de `TODO.md` — l'ordre est contractuel
    (il encode les dépendances entre lots). Avant d'écrire quoi que ce soit,
    vérifie dans le code si elle n'est pas déjà faite : un tour coupé peut avoir

@@ -35,10 +35,26 @@ const body  = html.slice(start, html.indexOf(CLOSE, start));
 // déplacé la coupe en amont, et la moitié des fonctions pures disparaissait
 // (« parseTurns is not defined », loin de la vraie cause).
 const pure  = body.slice(0, body.lastIndexOf('/* ====', body.indexOf('\n   RENDU\n')));
-eval(pure + '\nglobalThis.T={parseTurns,parseTodo,parseBugs,parseLoopLog,loopSignals,sniffVerdict,readLive,totalSpent,ctxWindow,costTrack,costChartSvg,todoRibbon,escHtml};');
+eval(pure + '\nglobalThis.T={parseTurns,parseTodo,parseBugs,parseLoopLog,loopSignals,sniffVerdict,readLive,totalSpent,ctxWindow,costTrack,costChartSvg,taskGrid,taskStats,gridLegend,auditsByTask,escHtml,currentActivityBase,providerInfo,parseRuntime,runtimeHealth};');
 const T = globalThis.T;
 let ko = 0;
 const chk = (nom, cond, got) => { if (cond) console.log('  ok  ' + nom); else { console.log('  KO  ' + nom + '  →  ' + JSON.stringify(got)); ko++; } };
+
+const acts = '<a href="turn-2-0908-1200.jsonl"></a><a href="audit-2-0908-1200.jsonl"></a><a href="turn-3-0908-1200.jsonl"></a>';
+chk('activité : le tour suivant prend la priorité sur la review précédente',
+    T.currentActivityBase(acts) === 'turn-3-0908-1200', T.currentActivityBase(acts));
+chk('activité : la review prend la priorité sur son tour',
+    T.currentActivityBase('<a>turn-2-0908-1200.jsonl audit-2-0908-1200.jsonl</a>') === 'audit-2-0908-1200', null);
+chk('fournisseur : champ explicite Codex', T.providerInfo('openai','').id === 'openai', T.providerInfo('openai',''));
+chk('fournisseur : ancien flux Claude déduit du modèle', T.providerInfo('', 'claude-opus-4-8').id === 'claude', T.providerInfo('', 'claude-opus-4-8'));
+const RT = T.parseRuntime('state=running\nrole=execution\nprovider=codex\nreason=tour 2\n');
+chk('runtime : format clé=valeur', RT.state === 'running' && RT.provider === 'codex' && RT.reason === 'tour 2', RT);
+chk('runtime : heartbeat frais = actif', T.runtimeHealth(RT, '995', true, 1000, 20).active === true, T.runtimeHealth(RT, '995', true, 1000, 20));
+chk('runtime : verrou orphelin = interrompu', T.runtimeHealth(RT, '900', true, 1000, 20).interrupted === true, T.runtimeHealth(RT, '900', true, 1000, 20));
+chk('runtime : état terminal gagne sur le verrou', T.runtimeHealth({state:'failed'}, '999', true, 1000, 20).active === false, null);
+chk('runtime : ancien moteur garde le repli verrou', T.runtimeHealth({}, '', true, 1000, 20).active === true, null);
+chk('header : badge et logos présents', /id="provider-pill"/.test(html)
+    && /assets\/claude\.svg/.test(html) && /assets\/chatgpt\.svg/.test(html), null);
 
 const todo = T.parseTodo(`# TODO — essai
 ## Lot A — premier
@@ -57,34 +73,149 @@ chk('TODO : id « **[T1]** »', all[2].id === 'T1' && all[2].text === 'tâche du
 chk('TODO : id « [T2] »', all[3].id === 'T2', all[3]);
 chk('TODO : sans id', all[4].id === '' && all[4].text === 'sans identifiant du tout', all[4]);
 
-/* --- frise des tickets ----------------------------------------------------
-   Une case par ticket, l'ambre sur la PREMIÈRE non cochée, le gris sur tout ce
-   qui suit : c'est la lecture « ce qu'il reste à faire » d'un coup d'œil. */
-const frise = T.todoRibbon(todo.lots);
-chk('frise : une case par ticket', (frise.match(/<i class="tick/g) || []).length === 5, frise);
-chk('frise : la 1re cochée est « done »', /^<i class="tick done"/.test(frise), frise.slice(0, 60));
-chk('frise : la 1re NON cochée est « now »', (frise.match(/tick now/g) || []).length === 1, frise);
-chk('frise : les suivantes sont « todo » (gris)', (frise.match(/tick todo/g) || []).length === 3, frise);
-// L'écart entre lots ne se pose jamais sur la toute première case : sinon la
-// frise démarre décalée du bord, et l'œil croit à un lot vide devant.
-chk('frise : écart de lot posé une seule fois (pas sur la 1re case)',
-    (frise.match(/ lot"/g) || []).length === 1 && !/^<i class="tick done lot"/.test(frise), frise);
-chk('frise : libellé et lot dans l\'infobulle', /title="Lot A — premier · \[A1\] tâche finie — fait"/.test(frise), frise);
-chk('frise : aucun ticket → chaîne vide (le rendu pose son repli)', T.todoRibbon([]) === '', T.todoRibbon([]));
+/* --- grille des tâches ----------------------------------------------------
+   Une case par ticket, groupée par lot. L'ambre sur la PREMIÈRE non cochée, le
+   gris sur tout ce qui suit : la lecture « ce qu'il reste à faire » d'un coup
+   d'œil. Ici la grille est appelée SANS examen ni attribution des tours —
+   c'est exactement ce que rend un moteur ancien : elle doit rester entière,
+   juste moins bavarde. */
+const grille = T.taskGrid(todo.lots);
+chk('grille : une case par ticket', (grille.match(/<i class="cell/g) || []).length === 5, grille);
+chk('grille : un bloc par lot', (grille.match(/<div class="gl">/g) || []).length === 2, grille);
+chk('grille : la 1re cochée est verte', /<i class="cell g1"/.test(grille), grille.slice(0, 200));
+chk('grille : la 1re NON cochée est « now »', (grille.match(/class="cell now"/g) || []).length === 1, grille);
+chk('grille : les suivantes sont « todo » (gris)', (grille.match(/class="cell todo"/g) || []).length === 3, grille);
+chk('grille : compte du lot dans son en-tête', /<span class="n">1\/2<\/span>/.test(grille), grille);
+// Un lot entièrement coché se signale : c'est ce qui permet de voir quels lots
+// sont derrière soi sans recompter les cases une à une.
+const grilleFull = T.taskGrid([{name:'Fini', tasks:[{done:true, id:'A1', text:'x'}]}]);
+chk('grille : lot entièrement coché marqué', /class="n full">1\/1</.test(grilleFull), grilleFull);
+chk('grille : libellé, lot et état portés par la case',
+    /data-lot="Lot A — premier"/.test(grille) && /data-id="A1"/.test(grille)
+    && /data-st="faite"/.test(grille) && /data-t="tâche finie"/.test(grille), grille);
+// LE point de la rétro-compatibilité : sans source, la carte de survol ne
+// s'emplit pas de tirets — elle n'a simplement rien à dire de plus.
+chk('grille : sans examen ni tours, aucune ligne de détail', !/data-meta="[^"]/.test(grille), grille);
+chk('grille : aucun ticket → chaîne vide (le rendu pose son repli)', T.taskGrid([]) === '', T.taskGrid([]));
+
+/* --- l'EXAMEN, par tâche --------------------------------------------------
+   `loop.sh` écrit une annotation AUDIT par examen, chronologique et en TOURS ;
+   ce qu'on veut lire est par TÂCHE : combien d'examens elle a coûtés, et
+   combien de retouches à chacun. C'est un contrat de format de plus entre le
+   moteur et le front — donc un contrat à éprouver. */
+const audNotes = T.parseTurns([
+  '2026-08-02 10:00:00\tT1\tAUDIT\ttask=B08 examen=1/3 retouches=4 verdict=retouches',
+  '2026-08-02 10:20:00\tT2\tAUDIT\ttask=B08 examen=2/3 retouches=2 verdict=retouches',
+  '2026-08-02 10:40:00\tT3\tAUDIT\ttask=B08 examen=3/3 retouches=0 verdict=clean',
+  '2026-08-02 11:00:00\tT4\tAUDIT\ttask=B09 examen=1/3 retouches=0 verdict=clean',
+].join('\n'));
+chk('examen : les annotations AUDIT sont des notes', audNotes.length === 4 && audNotes.every(n => n.tag === 'AUDIT'), audNotes[0]);
+const AUD = T.auditsByTask(audNotes);
+chk('examen : B08 a coûté 3 tours', AUD.B08 && AUD.B08.rounds === 3, AUD.B08);
+chk('examen : historique des retouches 4→2→0', AUD.B08 && AUD.B08.hist.join('→') === '4→2→0', AUD.B08);
+chk('examen : verdict final retenu', AUD.B08 && AUD.B08.verdict === 'clean', AUD.B08);
+chk('examen : B09 passée du premier coup', AUD.B09 && AUD.B09.rounds === 1 && AUD.B09.hist[0] === 0, AUD.B09);
+// Une tâche RÉEXAMINÉE dans une session ultérieure repart à 1 côté moteur :
+// additionner les deux séries donnerait un historique qui n'a jamais existé.
+const AUD2 = T.auditsByTask(T.parseTurns([
+  '2026-08-02 10:00:00\tT1\tAUDIT\ttask=B08 examen=1/3 retouches=4 verdict=retouches',
+  '2026-08-03 09:00:00\tT1\tAUDIT\ttask=B08 examen=1/3 retouches=1 verdict=retouches',
+].join('\n')));
+chk('examen : une reprise de session écrase, elle ne cumule pas',
+    AUD2.B08.rounds === 1 && AUD2.B08.hist.join('→') === '1', AUD2.B08);
+// …et la grille le porte dans l'INTENSITÉ du vert : un ticket repris n'est pas
+// un ticket passé du premier coup, alors que la case cochée est la même.
+const grilleEx = T.taskGrid([{name:'Lot', tasks:[{done:true, id:'B08', text:'reprise'}]}], AUD);
+chk('grille : l\'examen dans le détail', /examen : 3 tour\(s\), retouches 4→2→0/.test(grilleEx), grilleEx);
+chk('grille : trois examens → vert soutenu', /class="cell g3"/.test(grilleEx), grilleEx);
+const grillePremier = T.taskGrid([{name:'Lot', tasks:[{done:true, id:'B09', text:'nette'}]}], AUD);
+chk('grille : passé du premier coup → vert pâle', /class="cell g1"/.test(grillePremier), grillePremier);
+// L'intensité PLAFONNE à quatre : une cinquième nuance ne se distinguerait plus
+// de la quatrième, et deux verts que l'œil confond valent moins qu'un plafond.
+const AUD5 = T.auditsByTask(T.parseTurns(
+  '2026-08-02 10:00:00\tT1\tAUDIT\ttask=Z1 examen=5/6 retouches=1 verdict=retouches'));
+chk('grille : l\'intensité plafonne au 4e examen',
+    /class="cell g4"/.test(T.taskGrid([{name:'L', tasks:[{done:true, id:'Z1', text:'x'}]}], AUD5)), AUD5);
 // Les libellés viennent de TODO.md, écrit à la main : un guillemet ou un chevron
-// y est banal et casserait l'attribut title — ou pire, injecterait du balisage.
-const frisePiege = T.todoRibbon([{name:'Lot "X" <b>', tasks:[{done:false, id:'Z1', text:'a < b & "c"'}]}]);
-chk('frise : titre échappé', !/<b>/.test(frisePiege) && /&quot;/.test(frisePiege) && /&lt;/.test(frisePiege), frisePiege);
-// Un TODO autoportant porte des lignes de 400 caractères : l'infobulle tronque.
-const friseLong = T.todoRibbon([{name:'L', tasks:[{done:false, id:'A1', text:'x'.repeat(400)}]}]);
-chk('frise : infobulle tronquée', /…/.test(friseLong) && friseLong.length < 300, friseLong.length);
+// y est banal et casserait les attributs — ou pire, injecterait du balisage.
+const grillePiege = T.taskGrid([{name:'Lot "X" <b>', tasks:[{done:false, id:'Z1', text:'a < b & "c"'}]}]);
+chk('grille : attributs échappés', !/<b>/.test(grillePiege) && /&quot;/.test(grillePiege) && /&lt;/.test(grillePiege), grillePiege);
+
+/* --- ce que turns.tsv sait d'une tâche ------------------------------------
+   `task=` est écrit dans la ligne de TOUR depuis la v1.4.0 ; les notes, elles,
+   ne portent qu'un numéro de tour. Rattacher une note SANS-TEST à sa tâche
+   passe donc par une table tour → tâche : c'est ce contrat-là qu'on éprouve. */
+const rows = T.parseTurns([
+  '2026-08-02 10:00:00\tT1\tessai1\t610s\trc=0\ttask=A1 cost_usd=1.50 subtype=success',
+  '2026-08-02 10:20:00\tT2\tessai1\t720s\trc=9\ttask=A2 cost_usd=2.00 is_error=True subtype=error',
+  '2026-08-02 10:40:00\tT3\tessai1\t500s\trc=0\ttask=A2 cost_usd=1.00 subtype=success',
+  '2026-08-02 10:41:00\tT1\tSANS-TEST\tdeadbee code livré sans test neuf',
+].join('\n'));
+const ST = T.taskStats(rows);
+chk('tâche : les tours sont attribués', ST.A1 && ST.A1.turns.join(',') === '1', ST.A1);
+chk('tâche : le coût s\'additionne sur les tours', ST.A2 && Math.abs(ST.A2.cost - 3) < 1e-9, ST.A2);
+chk('tâche : un tour en échec est compté', ST.A2 && ST.A2.fails === 1, ST.A2);
+// Le DERNIER tour fait foi : A2 a échoué PUIS abouti, elle n'est pas bloquée.
+// Sans cette règle, le tableau crierait au rouge pour de l'histoire ancienne.
+chk('tâche : échec puis succès → plus bloquée', ST.A2 && ST.A2.lastRc === 0, ST.A2);
+chk('tâche : SANS-TEST rattaché par son numéro de tour', ST.A1 && ST.A1.sansTest === 1, ST.A1);
+chk('tâche : sans `task=`, aucune attribution (moteur < 1.4.0)',
+    Object.keys(T.taskStats(T.parseTurns(
+      '2026-08-02 10:00:00\tT1\tessai1\t610s\trc=0\tcost_usd=1.50 subtype=success'))).length === 0, 'vide');
+
+// Le fond ROUGE ne peut désigner que la tâche EN COURS : une tâche en échec est
+// forcément celle que la boucle reprend. Le rouge remplace l'ambre, il ne s'y
+// ajoute pas — deux signaux sur un même objet ne se lisent plus.
+const STko = T.taskStats(T.parseTurns(
+  '2026-08-02 10:00:00\tT5\tessai1\t100s\trc=9\ttask=C5 cost_usd=1 is_error=True subtype=error'));
+const grilleKo = T.taskGrid([{name:'L', tasks:[{done:false, id:'C5', text:'bloquée'}]}], null, STko);
+chk('grille : en cours + dernier tour en échec → rouge', /class="cell ko"/.test(grilleKo), grilleKo);
+chk('grille : le code de sortie est dit dans le détail', /rc=9/.test(grilleKo), grilleKo);
+// Un seul liseré à la fois : la relecture humaine passe devant l'histoire des
+// échecs, parce que c'est elle qui demande une action.
+chk('grille : commit sans test neuf → liseré ambre',
+    /class="cell g1 st"/.test(T.taskGrid([{name:'L', tasks:[{done:true, id:'A1', text:'x'}]}], null, ST)), ST.A1);
+chk('grille : faite malgré un échec → fond vert, liseré rouge',
+    /class="cell g1 fx"/.test(T.taskGrid([{name:'L', tasks:[{done:true, id:'A2', text:'x'}]}], null, ST)), ST.A2);
+
+/* --- la légende ne promet que ce que la campagne peut produire ------------
+   Annoncer quatre nuances d'examen à quelqu'un dont le moteur n'écrit pas
+   l'examen, c'est lui décrire une grille qu'il ne verra jamais. */
+chk('légende : sans examen, une seule nuance de vert', !/opacity:\.34/.test(T.gridLegend({})), T.gridLegend({}));
+chk('légende : avec examen, les quatre nuances', /opacity:\.34/.test(T.gridLegend({audit:true})), T.gridLegend({audit:true}));
+chk('légende : un état jamais produit n\'est pas annoncé', !/tour en échec/.test(T.gridLegend({})), T.gridLegend({}));
+chk('légende : un état produit est annoncé', /tour en échec/.test(T.gridLegend({ko:true})), T.gridLegend({ko:true}));
+// Un TODO autoportant porte des lignes de 400 caractères : la carte tronque.
+const grilleLong = T.taskGrid([{name:'L', tasks:[{done:false, id:'A1', text:'x'.repeat(400)}]}]);
+chk('grille : libellé tronqué', /…/.test(grilleLong) && grilleLong.length < 700, grilleLong.length);
 
 /* Contrat réparti CSS ↔ JS ↔ légende : les trois doivent exister ensemble,
-   sinon la frise sort invisible ou muette sans qu'aucun test ne rougisse. */
-chk('frise : règle CSS du gris « à faire »', /\.tick\.todo\{background:var\(--faint\)/.test(html), null);
-chk('frise : règle CSS de la case en cours', /\.tick\.now\{background:var\(--warn\)/.test(html), null);
-chk('frise : conteneur déclaré dans le HTML', /id="rib-todo"/.test(html) && /id="rib-todo-note"/.test(html), null);
-chk('frise : légende annonce le gris', /gris = à faire/.test(html), null);
+   sinon la grille sort invisible ou muette sans qu'aucun test ne rougisse. */
+chk('grille : règle CSS du gris « à faire »', /\.cell\{[^}]*background:var\(--faint\)/.test(html), null);
+chk('grille : règle CSS de la case en cours', /\.cell\.now\{background:var\(--warn\)/.test(html), null);
+chk('grille : règle CSS de la case en échec', /\.cell\.ko\{background:var\(--err\)/.test(html), null);
+chk('grille : les quatre nuances d\'examen existent en CSS',
+    /\.cell\.g1\{/.test(html) && /\.cell\.g2\{/.test(html)
+    && /\.cell\.g3\{/.test(html) && /\.cell\.g4\{/.test(html), null);
+// LE contrat de la pulsation : elle est portée par `body.running`, que le
+// rendu ne pose QUE si le verrou est tenu. Sans ce sélecteur, une case
+// respirerait sur une campagne arrêtée depuis une heure — un tableau de bord
+// de supervision qui anime le vide ment sur l'essentiel.
+chk('grille : la pulsation est conditionnée au verrou',
+    /body\.running \.cell\.now,body\.running \.cell\.ko\{animation:breathe/.test(html), null);
+chk('grille : conteneurs déclarés dans le HTML',
+    /id="task-grid"/.test(html) && /id="glegend"/.test(html) && /id="gtip"/.test(html), null);
+// Le ruban de coût a quitté l'en-tête pour l'onglet « budget » : s'il revenait
+// sans son rendu, il laisserait une bande vide en permanence sous les KPI.
+chk('en-tête : plus de ruban de coût permanent', !/id="rib-cost"/.test(html), null);
+// Un KPI sans source DISPARAÎT au lieu d'afficher « — » : chacun a donc besoin
+// d'un conteneur nommé, sinon le masquage ne peut pas l'atteindre.
+chk('KPI : les dix ont un conteneur nommé',
+    ['turn','spent','live','ctx','todo','med','fail','verdict','guards','retry']
+      .every(k => html.includes('id="w-' + k + '"')), null);
+// La légende n'est plus une phrase figée dans le HTML : elle se construit
+// selon ce que la campagne produit. Le gris, lui, existe sur TOUS les moteurs.
+chk('légende : le gris est annoncé quelle que soit la version', /à faire/.test(T.gridLegend({})), T.gridLegend({}));
 // Archiver ne doit pas faire reculer l'avancement : le monitor lit l'archive.
 chk('archive : fichier configuré', /todoArchiveFile:\s*'TODO-archive\.md'/.test(body), null);
 chk('archive : relue à chaque tick', /conditionalGet\(CONFIG\.todoArchiveFile\)/.test(body), null);
@@ -114,6 +245,24 @@ chk('SIG : suite ROUGE en dernier', SIG.suite === false, SIG.suite);
 chk('SIG : 277 tests lus',        SIG.tests === 277, SIG.tests);
 chk('SIG : 7.21 $ lus',           SIG.spent === 7.21, SIG.spent);
 chk('SIG : 1 sauvetage',          SIG.rescues === 1, SIG.rescues);
+// L'examen : ce que la BOUCLE a décidé, pas ce que l'examinateur a dit. Un
+// abandon au plafond laisse du travail douteux commité — c'est un bandeau.
+const SIGA = T.loopSignals(T.parseLoopLog([
+  '═══ session x ═══',
+  '2026-08-03 10:00:01\t⚠ EXAMEN de B08 : 4 retouche(s) — examen 1/3, retouches 4 ; le tour suivant les corrige (aucune nouvelle tâche)',
+  '2026-08-03 10:20:01\t✔ EXAMEN de B08 : CLEAN — 2 examen(s), retouches 4→0',
+  '2026-08-03 10:40:01\t⚠ EXAMEN de B09 ABANDONNÉ après 3 examens — retouches 2→2→2 ; le reste part dans BUGS.md, la campagne avance',
+  '2026-08-03 11:00:01\t⚠ examen indisponible pour ce tour — non bloquant, la campagne continue',
+].join('\n')).rows);
+chk('SIG : 2 examens comptés', SIGA.audits === 2, SIGA.audits);
+chk('SIG : 1 examen a demandé une correction', SIGA.auditFixes === 1, SIGA.auditFixes);
+chk('SIG : 1 abandon au plafond', SIGA.auditGiveUp === 1, SIGA.auditGiveUp);
+chk('SIG : 1 examen indisponible', SIGA.auditDown === 1, SIGA.auditDown);
+const SIGO = T.loopSignals(T.parseLoopLog([
+  '═══ session x ═══',
+  '2026-08-03 10:00:00\t⚠ examen DÉSACTIVÉ (AUDIT=0) — un tour vert mais CREUX ne sera repéré par personne',
+].join('\n')).rows);
+chk('SIG : examen coupé signalé', SIGO.auditOff === true, SIGO.auditOff);
 const SIGF = T.loopSignals(T.parseLoopLog([
   '═══ session x ═══',
   '2026-08-03 10:00:01\t⚠ FLAKE : suite rouge au run 1, verte au run 2 (tour 3)',
@@ -147,6 +296,14 @@ const rlOk = T.readLive([{type:'rate_limit_event', rate_limit_info:{status:'allo
 chk('flux : quota « allowed » ignoré', rlOk.rateLimit === 0 && rlOk.rows.length === 0, [rlOk.rateLimit, rlOk.rows.length]);
 const rlKo = T.readLive([{type:'rate_limit_event', rate_limit_info:{status:'rejected'}}]);
 chk('flux : quota refusé compté',      rlKo.rateLimit === 1 && rlKo.rows.length === 1, [rlKo.rateLimit, rlKo.rows.length]);
+const codexLive = T.readLive([
+  {type:'thread.started', thread_id:'11111111-2222-3333-4444-555555555555'},
+  {type:'item.completed', item:{type:'command_execution', command:'npm test', status:'completed', aggregated_output:'12 passed in 1s'}},
+  {type:'item.completed', item:{type:'agent_message', text:'Tâche terminée'}},
+  {type:'turn.completed', usage:{input_tokens:900, cached_input_tokens:500, output_tokens:100}},
+]);
+chk('flux Codex : fournisseur et fin reconnus', codexLive.provider === 'openai' && codexLive.result && codexLive.result.total_tokens === 1000, codexLive);
+chk('flux Codex : commande et verdict reconnus', codexLive.tools.some(t => t.n === 'command') && codexLive.verdict && codexLive.verdict.ok, codexLive);
 
 // Occupation du contexte : c'est la DERNIÈRE valeur vue qui compte, jamais la
 // somme des messages (le `usage` du `result` est un cumul sur tout le tour —
@@ -175,6 +332,8 @@ chk('turns : note SANS-TEST + sha', tr[1].tag==='SANS-TEST' && tr[1].sha==='f570
 const trt = T.parseTurns('2026-08-03 10:00:00	T3	essai1	200s	rc=0	subtype=success is_error=False num_turns=9 cost_usd=1.10 session=y task=B08');
 chk('turns : task= exposé', trt[0].task === 'B08', trt[0].task);
 chk('turns : task= absent ⇒ vide', tr[0].task === '', tr[0].task);
+const trCodex = T.parseTurns('2026-09-08 10:00:00\tT1\tessai1\t20s\trc=0\tsubtype=success cost_usd=? session=z provider=openai input_tokens=900 cached_tokens=500 output_tokens=100 total_tokens=1000');
+chk('turns : jetons Codex exposés sans faux coût', trCodex[0].totalTokens === 1000 && trCodex[0].cost === 0 && trCodex[0].provider === 'openai', trCodex[0]);
 
 // Coût cumulé : le tour EN COURS ne compte que tant que la boucle n'a pas
 // écrit sa ligne. Sans dédup par session, le dernier tour comptait deux fois

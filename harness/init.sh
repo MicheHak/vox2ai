@@ -125,7 +125,7 @@ write_manifest() {   # $1 = destination, $2 = version exportée
 # d'ajouter et laisse fuir une campagne ; une inclusion ne livre au pire qu'un
 # kit incomplet, et `loop.sh` le dit à la première seconde.
 ENGINE_FILES="loop.sh digest.py init.sh lint.sh fake-agent.sh selftest.sh monitor-test.js harness-monitor.html README.md PORTAGE.md VERSION .gitattributes"
-ENGINE_DIRS="templates ci"
+ENGINE_DIRS="templates ci assets"
 # Jamais exportés : ils appartiennent à la CAMPAGNE du projet d'origine. Un kit
 # qui les embarque fait échouer le préflight du projet d'accueil sur un fichier
 # protégé qui n'existe pas chez lui — et la campagne d'un autre projet devient
@@ -572,6 +572,22 @@ $POLY_TXT
 # Nom affiché dans la bannière de démarrage.
 PROJECT_NAME="\${PROJECT_NAME:-$PROJECT}"
 
+# Fournisseur d'agent : \`auto\` le déduit du nom du binaire. Exemples :
+#   AGENT_BIN=claude AGENT_PROVIDER=claude ./$H/loop.sh
+#   AGENT_BIN=codex  AGENT_PROVIDER=codex  ./$H/loop.sh
+# Les options et les flux JSONL étant différents, loop.sh passe toujours par
+# l'adaptateur correspondant ; ne pas ajouter ici des drapeaux propres au CLI.
+AGENT_BIN="\${AGENT_BIN:-claude}"
+AGENT_PROVIDER="\${AGENT_PROVIDER:-auto}"
+# Topologie de collaboration. \`solo\` reste compatible avec une machine qui n'a
+# qu'un CLI ; les commandes interactives lancent explicitement cross-review.
+COLLAB_MODE="\${COLLAB_MODE:-solo}"
+REVIEW_PROVIDER="\${REVIEW_PROVIDER:-other}"
+CLAUDE_BIN="\${CLAUDE_BIN:-claude}"
+CODEX_BIN="\${CODEX_BIN:-codex}"
+CLAUDE_REVIEW_MODEL="\${CLAUDE_REVIEW_MODEL:-}"
+CODEX_REVIEW_MODEL="\${CODEX_REVIEW_MODEL:-}"
+
 # Modèle de l'agent de tour. VIDE = le défaut du CLI, c'est-à-dire un choix que
 # personne n'a fait : c'est pourtant le premier levier de coût de la campagne —
 # mesuré sur une campagne réelle, 5,9 \$ le tour sur le modèle le plus capable,
@@ -581,6 +597,26 @@ PROJECT_NAME="\${PROJECT_NAME:-$PROJECT}"
 # modèle du tour en cours, mais après coup).
 # Surchargeable à la volée :  MODEL=… ./$H/loop.sh
 MODEL="\${MODEL:-}"
+
+# ── L'EXAMEN ── après chaque tour vérifié, un SECOND agent relit le diff (la
+# tâche annoncée et le diff, rien d'autre : ni journal, ni décisions) et rend un
+# verdict. Ses retouches deviennent la tâche du tour suivant, et l'on assèche
+# jusqu'à ce que ce soit propre. C'est la seule garantie du harness qui porte
+# sur le CONTENU du travail — tout le reste vérifie qu'on n'a rien cassé.
+# Il double le nombre d'agents lancés : 0 le coupe.
+AUDIT="\${AUDIT:-1}"
+
+# ⚠ Le réglage qui décide de la valeur de l'examen : le prendre DIFFÉRENT de
+# MODEL. Un examinateur qui raisonne comme le rédacteur hérite de ses angles
+# morts et signe tout — et un modèle plus léger suffit largement à relire un
+# diff. Vide = défaut du CLI.
+AUDIT_MODEL="\${AUDIT_MODEL:-}"
+
+# Tours d'assèchement par tâche. Au-delà, les retouches restantes sont
+# consignées dans BUGS.md et la campagne avance : un examinateur zélé trouvera
+# toujours une virgule, et trois tours payés sur une tâche coûtent plus que la
+# retouche ne rapporte.
+AUDIT_MAX_ROUNDS="\${AUDIT_MAX_ROUNDS:-3}"
 
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages) :
 # le message composé est « <préfixe>: <texte> ». ⚠ Il doit rester compatible
@@ -696,7 +732,7 @@ mkdir -p "$H/logs" && printf '*\n' > "$H/logs/.gitignore"
 
 # ── Commandes Claude Code — le cycle de vie complet, sans quoi il faut se
 # souvenir de l'ordre des scripts. Elles ne nomment aucun projet.
-# Sans ce dossier, les six commandes n'existent PAS dans le projet d'accueil :
+# Sans ce dossier, les huit commandes n'existent PAS dans le projet d'accueil :
 # c'est init.sh qui les y dépose, et lui seul.
 if [ -d "$HERE/templates/commands" ]; then
   mkdir -p .claude/commands
