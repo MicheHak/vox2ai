@@ -62,7 +62,7 @@ public partial class ModelDownloadWindow : Window
 
         try
         {
-            await _downloader.DownloadAndInstallAsync(
+            var result = await _downloader.DownloadAndInstallAsync(
                 new Progress<string>(s => StatusText.Text = s),
                 new Progress<double>(p =>
                 {
@@ -78,21 +78,24 @@ public partial class ModelDownloadWindow : Window
                 }),
                 _cts.Token);
 
-            Succeeded = true;
-            Close();
-            return;
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText.Text = "Téléchargement annulé.";
+            if (result.Succeeded)
+            {
+                Succeeded = true;
+                Close();
+                return;
+            }
+
+            // §3.4 (audit Astra, AST-09a) : le téléchargeur rend une CAUSE — annulation,
+            // délai dépassé, disque plein, archive invalide — et son libellé. L'écran ne
+            // devine plus « pas de réseau » devant un disque plein. §13 (audit 29/07, S3) :
+            // libellé français fixe (un `HttpRequestException` exposait l'URL), détail au
+            // journal du téléchargeur, filtré par S2 (§10.3).
+            StatusText.Text = result.Message;
         }
         catch (Exception ex)
         {
-            _log.Error("Échec du téléchargement du modèle au premier lancement", ex);
-            // §13 (audit 29/07, S3) : libellé français fixe (un `HttpRequestException`
-            // exposait l'URL) — détail au journal ci-dessus, filtré par S2 (§10.3).
-            StatusText.Text = "Échec du téléchargement."
-                + "\nVérifiez votre connexion Internet, puis réessayez.";
+            _log.Error("Échec inattendu du téléchargement du modèle au premier lancement", ex);
+            StatusText.Text = ModelDownloader.Describe(ModelInstallIssue.Unknown);
         }
         finally
         {

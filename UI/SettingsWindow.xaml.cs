@@ -971,7 +971,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            await _downloader.DownloadAndInstallAsync(
+            var result = await _downloader.DownloadAndInstallAsync(
                 new Progress<string>(s => DownloadStatus.Text = s),
                 new Progress<double>(p =>
                 {
@@ -986,16 +986,16 @@ public partial class SettingsWindow : Window
                     }
                 }),
                 _downloadCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            DownloadStatus.Text = "Téléchargement annulé.";
+
+            // §3.4 (audit Astra, AST-09a) : la cause vient du téléchargeur, avec son
+            // libellé — annulation, délai dépassé, disque plein, archive invalide.
+            // §13 (audit 29/07, S3) : libellé fixe à l'écran, détail au journal (filtré S2).
+            DownloadStatus.Text = result.Message;
         }
         catch (Exception ex)
         {
-            _log.Error("Échec du retéléchargement du modèle", ex);
-            // §13 (audit 29/07, S3) : libellé fixe à l'écran, détail au journal (filtré S2).
-            DownloadStatus.Text = "Échec du téléchargement.";
+            _log.Error("Échec inattendu du retéléchargement du modèle", ex);
+            DownloadStatus.Text = ModelDownloader.Describe(ModelInstallIssue.Unknown);
         }
 
         try
