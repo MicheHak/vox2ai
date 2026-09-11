@@ -20,6 +20,36 @@ public sealed record DictationOutcome(DictationOutcomeKind Kind, string? Text = 
 }
 
 /// <summary>
+/// Ce que le courtier (§7.14) a besoin de savoir d'une session de dictée — et rien de
+/// plus. <see cref="TranscriptionSession"/> l'implémente ; la coupure existe parce que
+/// cette classe est scellée et charge sherpa-onnx, alors que l'entrelacement de
+/// l'AST-01 (§5.6.1) ne se démontre qu'avec une session pilotée et un dispatcher
+/// contrôlé. Aucune capacité neuve : les quatre membres sont ceux qu'appelait déjà
+/// <see cref="DictationBroker.DictateAsync"/>.
+/// </summary>
+public interface IDictationSession
+{
+    /// <summary>Une dictée est en cours — MCP ou humaine, le courtier ne distingue pas.</summary>
+    bool IsActive { get; }
+
+    /// <summary>Publié AVANT que <see cref="IsActive"/> retombe à faux (§5.6.1) : s'y
+    /// abonner hors de l'opération dispatcher, c'est s'abonner à la dictée d'autrui.</summary>
+    event Action<SessionResult>? SessionEnded;
+
+    // CA1716 : `error` heurte un mot réservé de VB. Le membre reflète à l'identique
+    // TranscriptionSession.TryStart — le renommer désaccorderait l'implémentation et
+    // les appels nommés des deux côtés, pour un langage que ce dépôt n'expose à personne.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords",
+        Justification = "Miroir exact de TranscriptionSession.TryStart ; aucun consommateur VB.")]
+    bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
+                  int? initialSilenceTimeoutMs = null, bool forceAutoStop = false,
+                  VoxLocal.Models.TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null,
+                  bool addToHistory = true, bool continuous = false);
+
+    void Cancel(string? notice = "Dictée annulée");
+}
+
+/// <summary>
 /// Passerelle async au-dessus de <see cref="TranscriptionSession"/> pour les
 /// dictées déclenchées par un agent (lot 14). Une session MCP :
 /// silence initial porté à 45 s (le temps de lire la question, piège n°2) et
@@ -43,12 +73,12 @@ public sealed class DictationBroker
     /// silence donnerait l'impression que l'application a planté.</summary>
     public const int InstructionInitialSilenceMs = 12_000;
 
-    private readonly TranscriptionSession _session;
+    private readonly IDictationSession _session;
     private readonly Dispatcher _dispatcher;   // thread UI (capture WASAPI + machine à états)
     private readonly Logger _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public DictationBroker(TranscriptionSession session, Dispatcher dispatcher, Logger log)
+    public DictationBroker(IDictationSession session, Dispatcher dispatcher, Logger log)
     {
         _session = session;
         _dispatcher = dispatcher;
@@ -87,32 +117,59 @@ public sealed class DictationBroker
                 TaskCreationOptions.RunContinuationsAsynchronously);
 
             void OnEnded(SessionResult r) => tcs.TrySetResult(r);
-            _session.SessionEnded += OnEnded;
             try
             {
                 bool started = false;
                 bool humanBusy = false;
+                bool cancelledBeforeStart = false;
                 string? error = null;
 
                 // TryStart touche la capture WASAPI et la machine à états : toujours
                 // sur le thread UI, comme HotkeyManager. Le test IsActive et TryStart
                 // sont dans la même opération dispatcher → pas de course avec l'humain
                 // qui prendrait la main entre les deux.
+                //
+                // AST-01 (§5.6.1) : l'ABONNEMENT est dans cette même opération, après le
+                // refus « busy » et avant le démarrage. S'abonner plus tôt — avant
+                // d'attendre son tour sur le dispatcher — c'est s'abonner à TOUS les
+                // SessionEnded, donc à celui de la dictée HUMAINE qui finit entre-temps :
+                // SessionEnded part avant que IsActive retombe, le TCS se remplissait du
+                // texte de l'humain, et ce texte partait chez l'appelant externe.
                 await _dispatcher.InvokeAsync(() =>
                 {
                     if (_session.IsActive) { humanBusy = true; return; }
-                    // lot 16 (§3) : les sessions MCP parlent à un agent → mode Prompt
-                    // (vocabulaire exact + fuzzy technique + retrait des hésitations).
-                    started = _session.TryStart(IntPtr.Zero, clipboardFallbackIfNoTarget: false,
-                        out error, initialSilenceTimeoutMs: initialSilenceMs ?? McpInitialSilenceMs,
-                        forceAutoStop: true, mode: VoxLocal.Models.TranscriptionMode.Prompt,
-                        addToHistory: addToHistory);
+                    // Le jeton a pu tomber pendant l'attente du tour : ne pas ouvrir le
+                    // micro pour une demande que l'agent a déjà abandonnée.
+                    if (ct.IsCancellationRequested) { cancelledBeforeStart = true; return; }
+
+                    _session.SessionEnded += OnEnded;
+                    try
+                    {
+                        // lot 16 (§3) : les sessions MCP parlent à un agent → mode Prompt
+                        // (vocabulaire exact + fuzzy technique + retrait des hésitations).
+                        started = _session.TryStart(IntPtr.Zero, clipboardFallbackIfNoTarget: false,
+                            out error, initialSilenceTimeoutMs: initialSilenceMs ?? McpInitialSilenceMs,
+                            forceAutoStop: true, mode: VoxLocal.Models.TranscriptionMode.Prompt,
+                            addToHistory: addToHistory);
+                    }
+                    finally
+                    {
+                        // Démarrage refusé ou qui jette : se détacher TOUT DE SUITE, sur
+                        // le thread du dispatcher. Attendre le `finally` extérieur
+                        // laisserait une fenêtre où une session d'autrui peut finir.
+                        if (!started) _session.SessionEnded -= OnEnded;
+                    }
                 });
 
                 if (humanBusy)
                 {
                     _log.Info("Demande MCP refusée : l'utilisateur dicte déjà (busy).");
                     return DictationOutcome.Busy;
+                }
+                if (cancelledBeforeStart)
+                {
+                    _log.Info("Demande MCP : abandonnée par l'agent avant l'ouverture du micro.");
+                    return DictationOutcome.Cancelled;
                 }
                 if (!started)
                 {
@@ -166,6 +223,8 @@ public sealed class DictationBroker
             finally
             {
                 // Toujours se désabonner : sinon chaque appel MCP laisse un handler mort.
+                // Sans objet quand on n'a jamais été abonné (busy, jeton annulé, démarrage
+                // refusé) — un `-=` sur un abonnement absent ne fait rien.
                 _session.SessionEnded -= OnEnded;
             }
         }

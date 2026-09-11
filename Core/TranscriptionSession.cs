@@ -28,7 +28,7 @@ public sealed record SessionResult(
     string Text, double AudioSeconds, bool Cancelled, string? Notice,
     TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false);
 
-public sealed class TranscriptionSession : IDisposable
+public sealed class TranscriptionSession : IDisposable, IDictationSession
 {
     // §4.4 — délai de silence initial avant l'abandon « Aucune parole détectée ».
     // Défaut dictée manuelle : 15 s. Rendu paramétrable au lot 14 : les sessions
