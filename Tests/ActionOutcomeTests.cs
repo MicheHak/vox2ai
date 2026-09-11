@@ -142,6 +142,120 @@ public class ActionOutcomeTests
         Assert.Equal(AgentStatus.Ok, res.Status);
     }
 
+    // ─── §7.14.9, contrat 5 : le verdict d'outil PRIME sur le verdict terminal ───
+    //
+    // Retouche d'examen (AST-06) : `TerminalStatus` fait désormais sortir en `Failed` un
+    // CLI mal terminé (`error_max_turns`, code ≠ 0). Tant que le verdict d'outil n'était
+    // appliqué qu'aux runs `IsOk`, une exécution dont l'outil avait RÉUSSI ressortait
+    // `Failed` — et la bulle, sur `!IsOk`, garde la proposition et le bouton « Exécuter »
+    // (`RestoreAfterAi`). On invitait donc à rejouer une opération déjà passée chez le
+    // tiers : le doublon même qu'interdisent les contrats 5 et 7.
+
+    /// <summary>Le run en échec CLI qui porte un effet acquis DOIT passer par le verdict.
+    /// Celui qui n'a rien à risque ne le doit pas : rien n'a eu lieu, la reprise reste
+    /// légitime.</summary>
+    [Fact]
+    public void Seul_un_run_portant_un_effet_a_risque_passe_par_le_verdict()
+    {
+        var acquis = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Reussi("t1", Outil, "{}") });
+        var indetermine = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { new AgentToolCall("t1", Outil, "{}") });
+        var rienAcquis = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Echoue("t1", "{}") });
+        var refus = AgentRunResult.Fail(AgentStatus.Blocked, "Outil inattendu.");
+
+        Assert.True(ActionService.NeedsOutcomeVerdict(acquis));
+        Assert.True(ActionService.NeedsOutcomeVerdict(indetermine));
+        Assert.False(ActionService.NeedsOutcomeVerdict(rienAcquis));
+        Assert.False(ActionService.NeedsOutcomeVerdict(refus));
+    }
+
+    /// <summary>Rouge avant la retouche : `FinalVerdict` rendait le run tel quel, donc
+    /// `Failed` — statut qui laisse la bulle réoffrir « Exécuter » sur un effet ACQUIS.
+    /// Le message du CLI, lui, doit survivre : il dit une chose vraie.</summary>
+    [Fact]
+    public void Un_outil_reussi_malgre_une_fin_anormale_ferme_la_proposition()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "J'ai créé le ticket.",
+            "L'agent s'est terminé en erreur.",
+            new[] { Reussi("t1", Outil, """{"title":"a"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.Ok, res.Status);
+        Assert.True(res.ClosesProposal);
+        Assert.Contains("L'agent s'est terminé en erreur.", res.Message ?? "");
+        Assert.Equal("J'ai créé le ticket.", res.Text);     // le compte rendu reste
+    }
+
+    /// <summary>Même chemin, issue INDÉTERMINÉE : le CLI a mal fini et l'appel n'a jamais
+    /// reçu son résultat. Ni « exécutée » ni « à refaire » — mais la proposition se ferme,
+    /// car l'effet a pu avoir lieu (contrat 7).</summary>
+    [Fact]
+    public void Un_appel_pending_dans_un_run_en_echec_ne_laisse_aucune_reprise()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "J'ai tenté la création.",
+            "L'agent s'est terminé en erreur.",
+            new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.ToolUnknown, res.Status);
+        Assert.True(res.ClosesProposal);
+    }
+
+    /// <summary>Le pendant : rien à risque, la reprise RESTE offerte — la retouche ne doit
+    /// pas fermer la proposition sur un échec où il ne s'est rien passé.</summary>
+    [Fact]
+    public void Un_echec_sans_effet_a_risque_laisse_la_reprise_offerte()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Echoue("t1", """{"title":"a"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.Failed, res.Status);
+        Assert.False(res.ClosesProposal);
+    }
+
+    /// <summary>§13 + contrat 5 : les deux avertissements coexistent — celui du CLI et
+    /// celui de la divergence d'arguments. Aucun n'écrase l'autre.</summary>
+    [Fact]
+    public void Une_divergence_ne_chasse_pas_le_message_du_CLI()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "C'est fait.",
+            "L'agent s'est terminé en erreur.",
+            new[] { Reussi("t1", Outil, """{"title":"b"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.Ok, res.Status);
+        Assert.Contains("L'agent s'est terminé en erreur.", res.Message ?? "");
+        Assert.Contains("title", res.Message ?? "");
+    }
+
+    /// <summary>La fonction pure d'assemblage : le premier message dit l'essentiel (ne pas
+    /// relancer), les deux autres sont conservés s'ils existent.</summary>
+    [Fact]
+    public void L_avis_d_effet_acquis_conserve_ce_qu_on_lui_donne()
+    {
+        var seul = ActionService.EffectAcquiredNotice(null, null);
+        var deux = ActionService.EffectAcquiredNotice("erreur CLI", "  ");
+        var trois = ActionService.EffectAcquiredNotice("erreur CLI", "divergence");
+
+        Assert.Contains("ne la relancez pas", seul);
+        Assert.DoesNotContain("erreur CLI", seul);
+        Assert.Contains("erreur CLI", deux);
+        Assert.DoesNotContain("divergence", deux);         // une chaîne blanche n'est pas un message
+        Assert.Contains("erreur CLI", trois);
+        Assert.Contains("divergence", trois);
+    }
+
     // ─── DivergingFields / JsonEquivalent : la structure, jamais la valeur ───
 
     [Fact]

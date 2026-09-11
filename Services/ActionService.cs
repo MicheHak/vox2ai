@@ -506,8 +506,32 @@ public sealed class ActionService
                               .ConfigureAwait(false);
         }
 
-        return run.IsOk ? VerifyOutcome(run, proposal) : run;
+        return FinalVerdict(run, proposal);
     }
+
+    /// <summary>§7.14.9, contrat 5 — le verdict rendu à la bulle après l'appel 2.
+    ///
+    /// Extrait d'<see cref="ExecuteAsync"/> (retouche d'examen, AST-06) pour être
+    /// testable sans lancer le CLI : c'est CE choix qui décide si la proposition se
+    /// ferme ou si l'on réoffre « Exécuter ».</summary>
+    internal AgentRunResult FinalVerdict(AgentRunResult run, ActionProposal proposal)
+        => NeedsOutcomeVerdict(run) ? VerifyOutcome(run, proposal) : run;
+
+    /// <summary>§7.14.9, contrat 5 — QUI passe par le verdict d'outil. Fonction PURE, donc
+    /// testée (doctrine <c>BuildInvocation</c>).
+    ///
+    /// Le verdict ne s'applique PAS qu'aux exécutions terminées normalement : depuis que
+    /// <c>TerminalStatus</c> fait sortir en <see cref="AgentStatus.Failed"/> un CLI mal
+    /// terminé (<c>error_max_turns</c>, code de sortie ≠ 0), un run peut porter un appel
+    /// <see cref="ToolOutcome.Succeeded"/> — un effet ACQUIS — sans être <c>IsOk</c>. Le
+    /// renvoyer tel quel ramenait la bulle sur « Exécuter » (<c>RestoreAfterAi</c> garde
+    /// délibérément la proposition) : on invitait l'utilisateur à rejouer une opération
+    /// déjà passée chez le tiers, le doublon même qu'interdit le contrat 5.
+    ///
+    /// À l'inverse, un run sans aucun appel à risque — refus de sécurité, renoncement,
+    /// délai dépassé avant tout appel, ou tous les appels en erreur — n'a rien à
+    /// trancher : rien n'a eu lieu, la reprise reste légitimement offerte.</summary>
+    internal static bool NeedsOutcomeVerdict(AgentRunResult run) => run.IsOk || run.HasEffectAtRisk;
 
     /// <summary>
     /// §7.14.9 — « le CLI a rendu du texte » n'est PAS « l'opération a eu lieu ».
@@ -567,7 +591,41 @@ public sealed class ActionService
             };
         }
 
-        return WithDivergenceNotice(run, proposal);
+        // §7.14.9, contrat 5 — l'outil confirmé a RÉUSSI. Le verdict d'outil PRIME sur le
+        // verdict terminal du CLI : l'effet est acquis, donc le statut rendu doit FERMER
+        // la proposition. Le laisser à `Failed` (CLI mal terminé APRÈS le succès de
+        // l'outil) réoffrait « Exécuter » sur un effet déjà produit — le rejeu qu'AST-03
+        // nomme. Le message du CLI n'est pas perdu : il dit une chose vraie et utile, il
+        // ne décide simplement plus de l'issue.
+        var verdict = WithDivergenceNotice(run, proposal);
+        if (verdict.IsOk) return verdict;
+
+        _log.Warn($"Actions : outil confirmé RÉUSSI malgré une terminaison anormale " +
+                  $"(statut {run.Status}, terminal {run.Terminal}, code {run.ExitCode}) — " +
+                  "effet ACQUIS, proposition close, aucun rejeu (§7.14.9).");
+        var divergence = string.Equals(verdict.Message, run.Message, StringComparison.Ordinal)
+            ? null
+            : verdict.Message;
+        return verdict with
+        {
+            Status = AgentStatus.Ok,
+            Message = EffectAcquiredNotice(run.Message, divergence),
+        };
+    }
+
+    /// <summary>§7.14.9, contrat 5 — l'avertissement rendu quand l'outil a réussi mais que
+    /// le CLI s'est terminé anormalement. On DIT les deux : l'effet est acquis (donc on ne
+    /// relance pas) et l'agent s'est mal terminé. Le message du CLI et l'éventuel avis de
+    /// divergence sont CONSERVÉS, jamais écrasés l'un par l'autre. Fonction pure.</summary>
+    internal static string EffectAcquiredNotice(string? terminal, string? divergence)
+    {
+        var parties = new List<string>(3)
+        {
+            "L'action a bien été exécutée ; l'agent s'est terminé anormalement ensuite — ne la relancez pas.",
+        };
+        if (!string.IsNullOrWhiteSpace(terminal)) parties.Add(terminal);
+        if (!string.IsNullOrWhiteSpace(divergence)) parties.Add(divergence);
+        return string.Join(" ", parties);
     }
 
     /// <summary>

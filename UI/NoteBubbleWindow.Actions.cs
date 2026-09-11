@@ -202,10 +202,14 @@ public partial class NoteBubbleWindow : Window
                 return;
             }
 
-            if (!result.IsOk)
+            // §7.14.9, contrat 5 — `ClosesProposal`, jamais `IsOk` : c'est le CONTRAT qui
+            // dit si l'issue est tranchée. Sur `IsOk` seul, un run que le CLI a terminé en
+            // erreur APRÈS un appel d'outil réussi retombait ici et réoffrait « Exécuter »
+            // sur un effet déjà produit chez le tiers (retouche d'examen, AST-06).
+            if (!result.ClosesProposal)
             {
                 // L'échec ramène à la proposition, pas au texte d'origine : l'utilisateur
-                // peut réessayer sans redicter.
+                // peut réessayer sans redicter — rien n'a eu lieu.
                 RestoreAfterAi(result.Message ?? "Exécution impossible.");
                 return;
             }

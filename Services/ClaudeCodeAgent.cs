@@ -117,6 +117,14 @@ public sealed record AgentRunResult(
     /// pu se produire chez le tiers (§7.14.9, contrat 5).</summary>
     public bool HasEffectAtRisk => ToolCalls.Any(c => c.Outcome != ToolOutcome.Failed);
 
+    /// <summary>§7.14.9, contrat 5 — les trois statuts qui FERMENT la proposition : l'issue
+    /// est tranchée (exécutée, non exécutée, indéterminée) et aucune reprise n'est offerte.
+    /// Tout autre statut ramène la bulle sur le bouton « Exécuter », c'est-à-dire propose
+    /// de rejouer l'opération — ce qui doit rester impossible dès qu'un effet est acquis
+    /// ou indéterminé.</summary>
+    public bool ClosesProposal => Status is AgentStatus.Ok or AgentStatus.ToolFailed
+                                            or AgentStatus.ToolUnknown;
+
     public IReadOnlyList<AgentToolCall> ToolCalls => Calls ?? Array.Empty<AgentToolCall>();
 
     public static AgentRunResult Fail(AgentStatus status, string message)

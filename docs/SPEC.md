@@ -3604,7 +3604,15 @@ phrase : **ne jamais afficher une affirmation dont on n'a pas le signal.**
 >    d'outils. Un texte final non vide ne vaut plus `Ok` à lui seul.
 > 5. **Un succès d'outil suivi d'une erreur CLI reste un effet ACQUIS.** On ne le
 >    transforme jamais en « rien n'a eu lieu » : c'est précisément ce raisonnement qui
->    autoriserait un rejeu (AST-03) sur une opération déjà passée.
+>    autoriserait un rejeu (AST-03) sur une opération déjà passée. **Le verdict d'outil
+>    PRIME donc sur le verdict terminal**, et il s'applique à *toute* exécution portant un
+>    appel à risque — pas seulement à celles que le CLI a terminées normalement. L'issue
+>    rendue à la bulle est alors l'un des trois statuts qui **closent la proposition**
+>    (`Ok`, `ToolFailed`, `ToolUnknown`) ; tout autre statut ramène le bouton
+>    « Exécuter », c'est-à-dire propose de rejouer l'opération. Le message d'erreur du
+>    CLI n'est pas perdu pour autant : il est **conservé** en avertissement à côté du
+>    compte rendu, il ne décide simplement plus de l'issue. Quand rien n'est à risque —
+>    aucun appel, ou tous en erreur —, la reprise reste légitimement offerte.
 > 6. Les formes JSON sont **validées avant** lecture de propriété, et les bornes
 >    numériques du terminal vérifiées. Un champ absent ou d'un autre type n'est pas une
 >    valeur par défaut : c'est une forme inattendue, et elle laisse l'appel `Pending`.
