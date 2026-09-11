@@ -57,14 +57,18 @@ public readonly record struct PersistResult(bool Succeeded, PersistIssue Issue)
         new(false, issue == PersistIssue.None ? PersistIssue.Unknown : issue);
 
     /// <summary>Libellé FIXE de la cause, pour l'écran et pour le journal. Fonction pure :
-    /// aucun chemin, aucun message d'exception, aucune donnée utilisateur (§13).</summary>
+    /// aucun chemin, aucun message d'exception, aucune donnée utilisateur (§13). Elle est
+    /// PARTAGÉE par tous les services de persistance (réglages, historique, favoris) : elle
+    /// ne nomme donc JAMAIS l'un d'eux, sans quoi un échec d'écriture de l'historique
+    /// s'annoncerait en parlant des réglages. L'appelant ajoute le sujet, la cause reste
+    /// générique (retouche d'examen du lot [G1]).</summary>
     public static string Describe(PersistIssue issue) => issue switch
     {
         PersistIssue.None => "enregistré",
         PersistIssue.DestinationUnavailable => "dossier de destination inaccessible",
         PersistIssue.DiskFull => "disque plein",
         PersistIssue.AccessDenied => "accès au fichier refusé",
-        PersistIssue.Serialization => "réglages non sérialisables",
+        PersistIssue.Serialization => "données non sérialisables",
         _ => "cause inconnue",
     };
 

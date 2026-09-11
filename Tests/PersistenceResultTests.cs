@@ -98,6 +98,22 @@ public class PersistIssueClassificationTests
             Assert.DoesNotContain("Exception", libelle, StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void Aucun_libelle_de_cause_ne_nomme_le_service_qui_ecrit()
+    {
+        // `Describe` sert les réglages, l'historique et les favoris. Un libellé qui nomme
+        // l'un d'eux ment pour les deux autres : « réglages non sérialisables » affiché
+        // lors d'un échec d'écriture de l'historique (retouche d'examen du lot [G1]).
+        // Le sujet de l'écriture appartient à l'APPELANT, la cause reste générique.
+        string[] motsDeService = ["réglage", "historique", "favori"];
+        foreach (PersistIssue cause in Enum.GetValues<PersistIssue>())
+        {
+            var libelle = PersistResult.Describe(cause);
+            foreach (var mot in motsDeService)
+                Assert.DoesNotContain(mot, libelle, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }
 
 /// <summary>Réglages et historique : ce que rend une écriture, et ce que devient la
