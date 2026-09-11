@@ -39,6 +39,11 @@ public sealed class McpPipeServer : IDisposable
     internal static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(10);
     private const int ReadBlockBytes = 4096;
 
+    // §2.5 (révision audit Astra, AST-08 — contrat point 1) : le sens RETOUR est borné à son
+    // tour. Même ordre de grandeur que l'inactivité de lecture : une réponse nominale pèse
+    // quelques centaines d'octets, 10 s laissent tout le temps à un client qui lit vraiment.
+    internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
+
     private readonly DictationBroker _broker;
     private readonly Logger _log;
     private readonly CancellationTokenSource _cts = new();
@@ -115,19 +120,53 @@ public sealed class McpPipeServer : IDisposable
             security);
     }
 
-    private async Task HandleConnectionAsync(NamedPipeServerStream server, CancellationToken ct)
+    /// <summary>
+    /// Issue de la phase de RÉPONSE d'une connexion (§2.5, révision AST-08). Elle est rendue
+    /// pour que la borne d'émission soit vérifiable par un test : un journal ou un
+    /// <c>Failed=false</c> ne prouvent pas qu'une écriture a eu lieu.
+    /// </summary>
+    internal enum SendOutcome
+    {
+        /// <summary>Rien à écrire : ligne vide, client déjà parti, ou dictée annulée.</summary>
+        Nothing,
+        /// <summary>Réponse écrite et vidée dans le tube dans le délai d'émission.</summary>
+        Delivered,
+        /// <summary>Client qui ne lit pas : borne d'émission atteinte, la boucle est libérée.</summary>
+        TimedOut,
+        /// <summary>Arrêt du serveur pendant l'émission.</summary>
+        Aborted,
+        /// <summary>Tube cassé (client parti en cours d'écriture).</summary>
+        Broken,
+    }
+
+    private Task<SendOutcome> HandleConnectionAsync(Stream server, CancellationToken ct) =>
+        HandleConnectionCoreAsync(server, ProcessRequestAsync, SendTimeout, _log, ct);
+
+    /// <summary>
+    /// Le cycle complet d'une connexion — lecture de la ligne, traitement, réponse bornée —,
+    /// écrit sous une forme exerçable sans tube réel : le flux et le TRAITEMENT sont injectés
+    /// (doctrine du dépôt : ce qui décide d'un effet est une fonction testée, jamais l'appel
+    /// natif lui-même). La production passe toujours <see cref="ProcessRequestAsync"/> et
+    /// <see cref="SendTimeout"/>.
+    /// </summary>
+    internal static async Task<SendOutcome> HandleConnectionCoreAsync(
+        Stream server,
+        Func<string, CancellationToken, Task<string>> process,
+        TimeSpan sendTimeout,
+        Logger log,
+        CancellationToken ct)
     {
         // Une requête / une réponse par connexion (le pont MCP ouvre une nouvelle
         // connexion par tools/call). Lecture en octets bruts (pas de StreamReader)
         // pour pouvoir ensuite surveiller la déconnexion sur le même flux sans
         // conflit de buffer.
         string? line = await ReadLineRawAsync(server, ReadIdleTimeout, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(line)) return;
+        if (string.IsNullOrWhiteSpace(line)) return SendOutcome.Nothing;
 
         // Annulation liée : soit l'arrêt du serveur (ct), soit la déconnexion du
         // client (l'agent a abandonné l'appel d'outil → couper le micro).
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var workTask = ProcessRequestAsync(line!, linked.Token);
+        var workTask = process(line!, linked.Token);
         var watchTask = WatchDisconnectAsync(server, linked.Token);
 
         var first = await Task.WhenAny(workTask, watchTask).ConfigureAwait(false);
@@ -135,7 +174,7 @@ public sealed class McpPipeServer : IDisposable
         if (clientGone)
         {
             // Client parti avant la fin de la dictée → annuler (couper le micro).
-            _log.Info("Serveur MCP : client déconnecté pendant la dictée — annulation.");
+            log.Info("Serveur MCP : client déconnecté pendant la dictée — annulation.");
             linked.Cancel();
         }
 
@@ -152,27 +191,60 @@ public sealed class McpPipeServer : IDisposable
         }
         catch (Exception ex)
         {
-            _log.Error("Serveur MCP : traitement de la requête échoué", ex);
+            log.Error("Serveur MCP : traitement de la requête échoué", ex);
             response = Serialize(new PipeResponse { Ok = false, Reason = "failed", Error = "erreur interne" });
         }
         finally
         {
             linked.Cancel();                       // stoppe le watch s'il tourne encore
-            try { await watchTask.ConfigureAwait(false); } catch { /* annulé/cassé */ }
+            // §2.5 contrat 4 : le guetteur LIT le tube, il doit avoir rendu la main avant la
+            // suite. Cette attente est bornée elle aussi (contrat 1 : « l'écriture ET la fin de
+            // connexion ») — un flux qui ignorerait l'annulation ne doit pas retenir la boucle,
+            // la connexion est de toute façon refermée juste après.
+            try { await watchTask.WaitAsync(sendTimeout, CancellationToken.None).ConfigureAwait(false); }
+            catch { /* annulé, cassé, ou lecture qui ne rend pas la main : on referme */ }
         }
 
-        if (clientGone || response is null) return;   // client parti : ne pas écrire
+        if (clientGone || response is null) return SendOutcome.Nothing;   // client parti : ne pas écrire
 
+        return await WriteResponseAsync(server, response, sendTimeout, log, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Écrit la réponse sous une borne d'émission (§2.5, révision AST-08 — contrats 1, 2 et 5).
+    /// Le jeton est LIÉ à l'arrêt global et armé sur <paramref name="sendTimeout"/> : un client
+    /// qui cesse de lire sans fermer ne peut plus immobiliser une boucle d'acceptation.
+    /// <para>Aucun <c>WaitForPipeDrain()</c> : cette attente native et synchrone n'est pas
+    /// annulable, et l'envelopper dans un <c>Task.Run(…).WaitAsync(délai)</c> ne libérerait que
+    /// l'appelant — l'attente survivrait sur un worker, la fuite serait seulement déplacée.
+    /// Ce qui est garanti devient « écrit et vidé dans le délai », non « lu par le client » :
+    /// aucun effet de VoxLocal n'en dépend, la dictée a eu lieu et l'historique est déjà écrit
+    /// quand la réponse part.</para>
+    /// </summary>
+    internal static async Task<SendOutcome> WriteResponseAsync(
+        Stream stream, string response, TimeSpan sendTimeout, Logger log, CancellationToken ct)
+    {
+        byte[] bytes = Utf8NoBom.GetBytes(response + "\n");
+
+        using var send = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        send.CancelAfter(sendTimeout);
         try
         {
-            byte[] bytes = Utf8NoBom.GetBytes(response + "\n");
-            await server.WriteAsync(bytes, ct).ConfigureAwait(false);
-            await server.FlushAsync(ct).ConfigureAwait(false);
-            server.WaitForPipeDrain();
+            await stream.WriteAsync(bytes.AsMemory(), send.Token).ConfigureAwait(false);
+            await stream.FlushAsync(send.Token).ConfigureAwait(false);
+            return SendOutcome.Delivered;
+        }
+        catch (OperationCanceledException)
+        {
+            // §13 : des octets, jamais le texte transcrit.
+            bool arret = ct.IsCancellationRequested;
+            log.Warn($"Serveur MCP : réponse non délivrée ({(arret ? "arrêt du serveur" : "client qui ne lit pas")}) — {bytes.Length} octets abandonnés.");
+            return arret ? SendOutcome.Aborted : SendOutcome.TimedOut;
         }
         catch (Exception ex)
         {
-            _log.Warn("Serveur MCP : réponse non délivrée (client parti) —", ex);
+            log.Warn("Serveur MCP : réponse non délivrée (client parti) —", ex);
+            return SendOutcome.Broken;
         }
     }
 
@@ -233,7 +305,7 @@ public sealed class McpPipeServer : IDisposable
     /// lecture ne sert qu'à détecter la déconnexion. Annulable (ct) pour être
     /// stoppée quand la dictée se termine normalement.
     /// </summary>
-    private static async Task WatchDisconnectAsync(NamedPipeServerStream server, CancellationToken ct)
+    private static async Task WatchDisconnectAsync(Stream server, CancellationToken ct)
     {
         var one = new byte[1];
         try
