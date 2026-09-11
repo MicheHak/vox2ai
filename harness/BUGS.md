@@ -122,3 +122,7 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       d'invocation qui, elle, peut survenir après un départ : les séparer demanderait de
       toucher au contrat AST-03 figé en [B2]. À trancher par un humain.
 
+
+- [ ] **Relire le commit de sauvetage `24897f9`** (tour 15) : commité par la
+      boucle, tests verts mais tâche non relue — vérifier sur pièces que le
+      travail est réellement fini.
