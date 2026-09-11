@@ -515,7 +515,41 @@ public sealed class ActionService
     /// testable sans lancer le CLI : c'est CE choix qui décide si la proposition se
     /// ferme ou si l'on réoffre « Exécuter ».</summary>
     internal AgentRunResult FinalVerdict(AgentRunResult run, ActionProposal proposal)
-        => NeedsOutcomeVerdict(run) ? VerifyOutcome(run, proposal) : run;
+        => WithClosingReport(NeedsOutcomeVerdict(run) ? VerifyOutcome(run, proposal) : run);
+
+    /// <summary>§7.14.9, contrat 8 (retouche d'examen, AST-06) — un verdict qui FERME la
+    /// proposition porte TOUJOURS un compte rendu. Fonction PURE, donc testée.
+    ///
+    /// La garantie tenait par accident (Annexe D 182) : <c>Ok</c> n'existait que si le
+    /// texte final était non vide, donc les trois statuts de clôture impliquaient un corps
+    /// à afficher. Le contrat 5 l'a rompue — un run mal terminé, texte vide, sort
+    /// désormais en clôture. Or <c>ApplyActionResult</c> ne remplace le corps de la bulle
+    /// que si le texte reçu est non vide : le corps restait celui de la PROPOSITION, et
+    /// l'utilisateur lisait « ⏸ RIEN N'EST ENCORE FAIT — à confirmer : … » sous le bandeau
+    /// « ACTION EXÉCUTÉE ». La contradiction de l'Annexe D 100, par l'autre bout, avec le
+    /// doublon qu'AST-03 nomme au bout.
+    ///
+    /// On reprend le message que le verdict vient de composer : il dit déjà l'issue exacte
+    /// (effet acquis / issue indéterminée / action non exécutée). À défaut, la phrase du
+    /// statut. Un verdict qui ne ferme PAS la proposition n'est pas touché : la bulle y
+    /// restaure la proposition, et c'est son texte qui doit rester.</summary>
+    internal static AgentRunResult WithClosingReport(AgentRunResult verdict)
+    {
+        if (!verdict.ClosesProposal || verdict.Text.Length > 0) return verdict;
+
+        var compte = string.IsNullOrWhiteSpace(verdict.Message)
+            ? verdict.Status switch
+            {
+                AgentStatus.ToolUnknown =>
+                    "Issue indéterminée : l'outil a été appelé, mais son résultat n'a pas été reçu. "
+                    + "Vérifiez avant de recommencer.",
+                AgentStatus.ToolFailed => "L'action n'a PAS été exécutée.",
+                _ => "L'action a été exécutée ; l'agent n'en a rendu aucun compte rendu.",
+            }
+            : verdict.Message;
+
+        return verdict with { Text = compte };
+    }
 
     /// <summary>§7.14.9, contrat 5 — QUI passe par le verdict d'outil. Fonction PURE, donc
     /// testée (doctrine <c>BuildInvocation</c>).

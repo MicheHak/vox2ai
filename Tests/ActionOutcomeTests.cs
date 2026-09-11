@@ -239,6 +239,99 @@ public class ActionOutcomeTests
         Assert.Contains("title", res.Message ?? "");
     }
 
+    // ─── Contrat 8 : un verdict qui ferme la proposition DIT toujours quelque chose ───
+    //
+    // Annexe D 182. La bulle ne remplace le corps que si le texte reçu est non vide
+    // (`ApplyActionResult`) : un verdict de clôture au texte vide laissait donc à l'écran
+    // le texte de la PROPOSITION — « ⏸ RIEN N'EST ENCORE FAIT — à confirmer : … » — sous
+    // le bandeau « ACTION EXÉCUTÉE ». Ces quatre tests sont rouges sans
+    // `WithClosingReport` : `FinalVerdict` y rendait `Text = ""`.
+
+    /// <summary>Le cas nommé par l'examen : run `Failed`, texte vide, un appel RÉUSSI puis
+    /// un appel resté sans résultat. Clôture en `ToolUnknown` — et compte rendu non vide,
+    /// sans quoi l'utilisateur lit « ISSUE INDÉTERMINÉE » au-dessus de « rien n'est encore
+    /// fait ».</summary>
+    [Fact]
+    public void Un_verdict_indetermine_sans_texte_final_rend_quand_meme_un_compte_rendu()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[]
+            {
+                Reussi("t1", Outil, """{"title":"a"}"""),
+                new AgentToolCall("t2", Outil, """{"title":"a"}"""),
+            },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.ToolUnknown, res.Status);
+        Assert.True(res.ClosesProposal);
+        Assert.Contains("indéterminée", res.Text);
+    }
+
+    /// <summary>Effet ACQUIS sans texte final : le corps affiché doit dire l'essentiel —
+    /// c'est fait, ne relancez pas — et non rester sur la proposition.</summary>
+    [Fact]
+    public void Un_effet_acquis_sans_texte_final_rend_quand_meme_un_compte_rendu()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Reussi("t1", Outil, """{"title":"a"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.Ok, res.Status);
+        Assert.Contains("ne la relancez pas", res.Text);
+        Assert.Contains("L'agent s'est terminé en erreur.", res.Text);
+    }
+
+    /// <summary>Troisième statut de clôture : un AUTRE outil a réussi (donc un effet est à
+    /// risque) mais l'outil confirmé n'a jamais été appelé, et le flux n'a rendu aucun
+    /// texte.</summary>
+    [Fact]
+    public void Une_action_non_executee_sans_texte_final_rend_quand_meme_un_compte_rendu()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "", null,
+            new[] { Reussi("t1", "mcp__claude_ai_Linear__list_issues", "{}") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.ToolFailed, res.Status);
+        Assert.Contains("PAS été exécutée", res.Text);
+    }
+
+    /// <summary>La borne dans l'autre sens : un verdict qui ne ferme PAS la proposition
+    /// n'est pas touché — la bulle y restaure la proposition, c'est son texte qui doit
+    /// rester à l'écran.</summary>
+    [Fact]
+    public void Un_verdict_qui_ne_ferme_pas_la_proposition_garde_son_texte_vide()
+    {
+        var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Echoue("t1", """{"title":"a"}""") },
+            CliTerminal.Failed, 1);
+
+        var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
+
+        Assert.False(res.ClosesProposal);
+        Assert.Equal("", res.Text);
+    }
+
+    /// <summary>Le repli, quand le verdict n'a même pas de message à reprendre : chacun des
+    /// trois statuts de clôture a sa phrase. Fonction pure, appelée directement.</summary>
+    [Fact]
+    public void Un_verdict_de_cloture_sans_message_a_une_phrase_de_repli()
+    {
+        foreach (var statut in new[] { AgentStatus.Ok, AgentStatus.ToolFailed, AgentStatus.ToolUnknown })
+        {
+            var res = ActionService.WithClosingReport(new AgentRunResult(statut, "", "   "));
+            Assert.NotEqual("", res.Text.Trim());
+        }
+
+        var ouvert = ActionService.WithClosingReport(new AgentRunResult(AgentStatus.Failed, "", null));
+        Assert.Equal("", ouvert.Text);
+    }
+
     /// <summary>La fonction pure d'assemblage : le premier message dit l'essentiel (ne pas
     /// relancer), les deux autres sont conservés s'ils existent.</summary>
     [Fact]
