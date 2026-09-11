@@ -26,9 +26,10 @@ public sealed class Settings
         var s = new Settings
         {
             Hotkey = HotkeySettings.CreateDefault(),
+            // §9.3 : défaut = ProcessorCount / 2, borné 1..8 — une fabrique, pas un `new()`,
+            // pour que la réparation d'un nœud nul retrouve la MÊME valeur (§10.1 contrat 2).
+            Transcription = TranscriptionSettings.CreateDefault(),
         };
-        // §9.3 : défaut = ProcessorCount / 2, borné 1..8
-        s.Transcription.FinalThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
         // Lot 16 (§A2) : seed des termes techniques (domaine dev), injecté UNIQUEMENT
         // pour une nouvelle installation (jamais rétro-appliqué à un settings.json
@@ -158,6 +159,12 @@ public sealed class TranscriptionSettings
     // Défaut FALSE : aujourd'hui les « euh » ne sont PAS retirés → défaut = comportement
     // actuel préservé (garde-fou de non-régression, décision n° 2 réservée à l'utilisateur).
     public bool RemoveHesitations { get; set; }
+
+    /// <summary>§9.3, §10.1 contrat 2 : le nombre de fils de décodage dépend de la MACHINE.
+    /// Un nœud <c>transcription</c> nul réparé par un <c>new()</c> indistinct hériterait du 4
+    /// de l'initialiseur — un défaut plus discret que l'exception qu'il remplace.</summary>
+    public static TranscriptionSettings CreateDefault()
+        => new() { FinalThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) };
 }
 
 public sealed class BadgeSettings
@@ -589,6 +596,12 @@ public sealed class BehaviorSettings
     // Défaut TRUE (l'utilisateur n'a rien à faire) ; désactivable pour préserver la
     // promesse « aucune donnée envoyée » (un contrôle de MAJ = une requête réseau).
     public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>§10.1 contrat 4 : <b>réparer, ce n'est pas armer</b>. Le défaut TRUE ci-dessus
+    /// vaut pour une installation NEUVE, qui a vu l'écran d'accueil ; un nœud <c>behavior</c>
+    /// nul appartient à un utilisateur existant, qui a peut-être décoché la vérification des
+    /// mises à jour (§12.5, une requête réseau). La réparation ne la rallume pas.</summary>
+    public static BehaviorSettings CreateRepaired() => new() { CheckForUpdates = false };
 }
 
 public sealed class HistorySettings

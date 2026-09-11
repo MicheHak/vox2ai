@@ -116,6 +116,7 @@ public sealed class SettingsService
     /// l'utilisateur. L'assainissement, lui, est une fonction pure sur un objet.</summary>
     public static void Sanitize(Settings s)
     {
+        RepairNodes(s);
         s.Audio.SilenceDurationMs = Math.Clamp(s.Audio.SilenceDurationMs, 200, 1500);
         s.Transcription.PartialIntervalMs = Math.Clamp(s.Transcription.PartialIntervalMs, 200, 1000);
         s.Transcription.FinalThreads = Math.Clamp(s.Transcription.FinalThreads, 1, 8);
@@ -198,7 +199,9 @@ public sealed class SettingsService
             s.SelectionRewrite.Hotkey = HotkeySettings.CreateSelectionDefault();
 
         SanitizeActions(s);
-        s.Vocabulary.Rules.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
+        // §10.1 contrat 3 : `r` peut être NUL (`"rules": [null]` est un JSON valide) — le
+        // test doit venir en premier, sinon la règle nulle jette et emporte tout le fichier.
+        s.Vocabulary.Rules.RemoveAll(r => r is null || string.IsNullOrWhiteSpace(r.From));
 
         // Lot 16 (§A4) : termes techniques — retirer les entrées vides, dédupliquer
         // (insensible à la casse, on garde la première graphie saisie).
@@ -207,6 +210,87 @@ public sealed class SettingsService
             .Select(t => t?.Trim() ?? "")
             .Where(t => t.Length > 0 && seen.Add(t))
             .ToList();
+    }
+
+    /// <summary>
+    /// §10.1 « réparation nœud par nœud » (audit Astra, AST-14, Annexe D 181). Les propriétés
+    /// de <see cref="Settings"/> sont non-nullables À LA COMPILATION, ce qui n'empêche pas
+    /// <c>System.Text.Json</c> d'y écrire <c>null</c> quand le fichier le porte : un
+    /// <c>"audio": null</c> — édition à la main, outil tiers, fichier « réparé » par un
+    /// script — faisait jeter <see cref="Sanitize"/>, exception que le <c>catch</c> global de
+    /// <see cref="Load"/> confondait avec un fichier CORROMPU. Résultat : <c>.bak</c>, retour
+    /// aux défauts, et TOUS les autres réglages perdus pour un seul nœud manquant, en silence
+    /// et au démarrage.
+    /// <para>Quatre règles, dans cet ordre d'importance :</para>
+    /// <list type="number">
+    /// <item>chaque défaut vient de SA fabrique (contrat 2) — un raccourci a des valeurs
+    /// précises (§4.2, §7.13.8, §7.19.2), un nombre de fils dépend de la machine (§9.3) ;</item>
+    /// <item>une collection perd ses éléments nuls, JAMAIS ses entrées valides (contrat 3) ;</item>
+    /// <item>réparer n'ARME pas (contrat 4) : aucun consentement inventé, aucune fonction qui
+    /// parle au réseau rallumée ;</item>
+    /// <item><see cref="Settings.CreateDefault"/> n'est JAMAIS appelée ici (contrat 5).</item>
+    /// </list>
+    /// </summary>
+    private static void RepairNodes(Settings s)
+    {
+        s.Audio ??= new AudioSettings();
+        s.Badge ??= new BadgeSettings();
+        s.Bubble ??= new BubbleSettings();
+        s.Appearance ??= new AppearanceSettings();
+        s.History ??= new HistorySettings();
+        s.Favorites ??= new FavoritesSettings();
+
+        // Contrat 2 — les raccourcis : une fabrique PAR usage. Un `new()` indistinct
+        // donnerait Ctrl + ² à la retouche ET à la dictée continue, trois enregistrements
+        // en conflit (§6.7) invisibles jusqu'au premier appui. Le nombre de fils, lui,
+        // dépend du nombre de cœurs : `new()` figerait 4 sur une machine à 16 cœurs.
+        s.Hotkey ??= HotkeySettings.CreateDefault();
+        s.Transcription ??= TranscriptionSettings.CreateDefault();
+        s.Transcription.ContinuousHotkey ??= HotkeySettings.CreateContinuousDefault();
+        s.SelectionRewrite ??= new SelectionRewriteSettings();
+        s.SelectionRewrite.Hotkey ??= HotkeySettings.CreateSelectionDefault();
+
+        // Contrat 4 — `CheckForUpdates` est le SEUL interrupteur réseau dont le défaut
+        // vaut vrai (§12.5) : ce défaut s'adresse à une installation neuve, pas à un
+        // utilisateur existant qui l'a peut-être décoché. Réparer ne le rallume pas.
+        s.Behavior ??= BehaviorSettings.CreateRepaired();
+
+        // Contrat 4 (suite) — tous les interrupteurs et consentements d'`AiSettings`, de
+        // `CompatProviderSettings` (voix §7.20 comprise), de `SelectionRewriteSettings` et
+        // d'`ActionsSettings` sont FAUX par défaut : un nœud réparé est un prestataire non
+        // configuré, jamais un envoi silencieux. Rien à forcer ici, mais rien à « améliorer »
+        // non plus le jour où l'un de ces défauts changerait.
+        s.Ai ??= new AiSettings();
+        s.Ai.Compat ??= new CompatProviderSettings();
+        s.Actions ??= new ActionsSettings();
+        s.Actions.Servers ??= new List<McpServerPermissions>();
+
+        // Contrat 5 — surtout PAS `Settings.CreateDefault()`, qui sèmerait les termes
+        // techniques de démonstration (§9.6, réservés aux installations neuves) dans le
+        // fichier d'un utilisateur existant : le fuzzy se mettrait à corriger un texte
+        // qu'il laissait tranquille hier.
+        s.Vocabulary ??= new VocabularySettings();
+        s.Vocabulary.Rules ??= new List<VocabularyRule>();
+        s.Vocabulary.TechnicalTerms ??= new List<string>();
+        // `"from": null` est un JSON valide ; les règles nulles, elles, sont retirées par le
+        // `RemoveAll` de `Sanitize` — ici on ne fait que rendre les survivantes exploitables.
+        foreach (var r in s.Vocabulary.Rules)
+        {
+            if (r is null) continue;
+            r.From ??= "";
+            r.To ??= "";
+        }
+
+        // Chaînes à vocabulaire fermé. Les bornes de `Sanitize` tolèrent déjà le nul là où
+        // elles COMPARENT (`Provider`, `Model`, `Effort`, `Preset`, droits Actions) ; ces
+        // trois-là sont lues telles quelles par l'interface, et un nul y deviendrait une
+        // exception loin d'ici, au premier rendu.
+        s.Badge.TextSize ??= "Normal";
+        s.Appearance.GlassEffects ??= "Auto";
+        s.Appearance.Theme ??= "Auto";
+        s.Hotkey.Display ??= "";
+        s.Transcription.ContinuousHotkey.Display ??= "";
+        s.SelectionRewrite.Hotkey.Display ??= "";
     }
 
     /// <summary>
