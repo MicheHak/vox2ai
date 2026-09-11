@@ -129,3 +129,13 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       conservé, verrou de sérialisation, revalidation et annulation dans le worker)
       et la chaîne de retouche d'`App.xaml.cs` étaient bons et testés ; il manquait
       les cinq appelants restants et les ponts synchrones, faits en [D1].
+
+- [ ] **Un ensemble de modèle HÉRITÉ n'est jamais purgé après une bascule**
+      (Services/ModelDownloader.cs, `ModelSetLayout.ConfirmLoaded`, SPEC §3.4 point 6) —
+      relevé en [F2], hors tâche, non corrigé. Les fichiers posés à plat sous
+      `models` par une installation d'avant ce contrat n'ont pas de pointeur : après un
+      retéléchargement réussi ils restent sur le disque à côté du nouvel ensemble, soit
+      ~650 Mo perdus une fois pour toutes. Les purger reviendrait à supprimer des
+      fichiers que la bascule n'a pas posés, sur un actif que l'utilisateur ne peut pas
+      reconstituer hors ligne : c'est une décision produit (migration explicite, ou
+      nettoyage proposé à l'utilisateur), pas un effet de bord de F2.

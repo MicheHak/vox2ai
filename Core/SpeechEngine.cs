@@ -122,10 +122,17 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
     /// (l'archive officielle se décompresse sous son propre nom). En cas d'échec,
     /// MissingFiles nomme précisément ce qui manque.
     /// </summary>
-    public static ModelValidation Validate()
+    public static ModelValidation Validate() => Validate(ModelSetLayout.ResolveActive(ModelsRoot, Validate));
+
+    /// <summary>
+    /// §3.5 (révision audit Astra, AST-09b) : validation d'un dossier DONNÉ. Le
+    /// téléchargeur s'en sert sur son staging — le `Validate()` global, qui regarde la
+    /// racine, pouvait rendre `IsValid` grâce à l'ANCIENNE installation et déclarer bon
+    /// un candidat incomplet.
+    /// </summary>
+    public static ModelValidation Validate(string root)
     {
         var missing = new List<string>();
-        var root = ModelsRoot;
 
         // VAD : nom exact, puis motif
         string? silero = null;
@@ -150,7 +157,12 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
         {
             foreach (var sub in Directory.EnumerateDirectories(root))
             {
-                if (Path.GetFileName(sub).Equals("test_wavs", StringComparison.OrdinalIgnoreCase))
+                // §3.5 (AST-09b) : les noms réservés — tentative en cours, ensemble
+                // versionné — ne sont JAMAIS élus par le balayage, sans quoi un
+                // téléchargement à moitié fini remplacerait un modèle qui marche.
+                var nom = Path.GetFileName(sub);
+                if (nom.Equals("test_wavs", StringComparison.OrdinalIgnoreCase)
+                    || ModelSetLayout.IsReservedName(nom))
                     continue;
                 paths = ResolveModelPaths(sub);
                 if (paths is not null)
@@ -168,7 +180,8 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
                 ? canonical
                 : Directory.Exists(root)
                     ? Directory.EnumerateDirectories(root)
-                        .FirstOrDefault(d => !Path.GetFileName(d).Equals("test_wavs", StringComparison.OrdinalIgnoreCase))
+                        .FirstOrDefault(d => !Path.GetFileName(d).Equals("test_wavs", StringComparison.OrdinalIgnoreCase)
+                            && !ModelSetLayout.IsReservedName(Path.GetFileName(d)))
                     : null;
 
             if (candidate is null)
@@ -213,6 +226,9 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
                     + string.Join(" ; ", validation.MissingFiles)
                     + ". Consultez BUILD.md section 2.";
                 _log.Error(LoadFailureMessage);
+                // §3.4 point 6 (AST-09b) : l'ensemble tout juste activé ne tient pas ses
+                // promesses — on revient au précédent s'il en existe un.
+                ModelSetLayout.AfterLoad(ModelsRoot, loaded: false, Validate, _log);
                 LoadCompleted?.Invoke(false);
                 return false;
             }
@@ -240,6 +256,10 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
             }
 
             IsLoaded = true;
+            // §3.4 point 6 (AST-09b) : c'est ICI, et pas à la validation par motif, que
+            // le nouvel ensemble est confirmé — l'ancien ne meurt qu'après un
+            // chargement réellement réussi.
+            ModelSetLayout.AfterLoad(ModelsRoot, loaded: true, Validate, _log);
             LoadCompleted?.Invoke(true);
             return true;
         }
@@ -261,6 +281,9 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
             // mis à vrai, et se dirait chargé sans instance.
             IsLoaded = false;
             LibererReconnaisseurs();
+            // §3.4 point 6 (AST-09b) : des fichiers valides par motif ne prouvent pas
+            // qu'`OfflineRecognizer` les acceptera — retour à l'ensemble précédent.
+            ModelSetLayout.AfterLoad(ModelsRoot, loaded: false, Validate, _log);
             LoadCompleted?.Invoke(false);
             return false;
         }

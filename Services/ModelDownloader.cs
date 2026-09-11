@@ -2,7 +2,7 @@
 // Trois cas d'usage (§3.4) : premier lancement, modèle absent ou corrompu, action
 // explicite « Retélécharger le modèle » (§9.5).
 // SharpZipLib décompresse le bzip2 (§2.2) ; System.Formats.Tar (natif .NET 8)
-// extrait le tar ; la validation finale passe par SpeechEngine.Validate (§3.5).
+// extrait le tar ; la validation finale passe par §3.5 — appliquée AU STAGING.
 //
 // Révision (audit Astra, 11/09/2026 — constat AST-09a, §3.4) : toute l'installation
 // vit sous une ÉCHÉANCE LIÉE (30 min) doublée d'une borne d'INACTIVITÉ de lecture
@@ -12,17 +12,30 @@
 // jeton — `Task.Run(action, ct)` n'interrompt pas un délégué déjà démarré. Et l'issue
 // est rendue comme une CAUSE (annulation, délai, disque plein, archive invalide…),
 // plus comme une exception dont l'UI devinait le libellé.
+//
+// Révision (audit Astra, 11/09/2026 — constat AST-09b, §3.4) : l'installation est
+// TRANSACTIONNELLE. Le VAD était écrit dans le dossier ACTIF dès la première seconde
+// et l'archive extraite par-dessus les fichiers en service : toute panne laissait une
+// installation mi-ancienne mi-neuve, que §3.5 — qui valide par motif, et regardait la
+// RACINE — déclarait complète. Désormais : un staging unique par tentative, le VAD et
+// Parakeet dans le même ensemble candidat, validation DANS ce staging, bornes de
+// taille et de nombre d'entrées, bascule par pointeur atomique, ancien ensemble
+// conservé jusqu'au CHARGEMENT réussi (§3.4 point 6) et refus d'une seconde
+// installation concurrente. Les empreintes : le code les vérifie, la table de
+// référence attend un humain (§3.4 point 4) — jamais un hash inventé.
 using System.Formats.Tar;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using ICSharpCode.SharpZipLib.BZip2;
 using VoxLocal.Core;
 
 namespace VoxLocal.Services;
 
-/// <summary>Cause d'arrêt d'une installation de modèle (§3.4, constat AST-09a). Les
-/// quatre causes que l'utilisateur doit pouvoir distinguer — annulation volontaire,
-/// délai dépassé, disque plein, archive invalide — ont chacune leur valeur.</summary>
+/// <summary>Cause d'arrêt d'une installation de modèle (§3.4, constats AST-09a et
+/// AST-09b). Les causes que l'utilisateur doit pouvoir distinguer — annulation
+/// volontaire, délai dépassé, disque plein, archive invalide, taille hors bornes,
+/// empreinte fausse, installation déjà en cours — ont chacune leur valeur.</summary>
 public enum ModelInstallIssue
 {
     /// <summary>Installé et validé (§3.5).</summary>
@@ -37,7 +50,7 @@ public enum ModelInstallIssue
     /// <summary>Le disque n'a plus la place d'écrire l'archive ou le modèle.</summary>
     DiskFull,
 
-    /// <summary>Archive illisible, tronquée, ou entrée hors du dossier de destination.</summary>
+    /// <summary>Archive illisible, tronquée, ou entrée hors du staging.</summary>
     InvalidArchive,
 
     /// <summary>Réseau injoignable, réponse HTTP en erreur, lecture interrompue.</summary>
@@ -45,6 +58,18 @@ public enum ModelInstallIssue
 
     /// <summary>Tout est arrivé, mais §3.5 ne trouve pas un ensemble complet.</summary>
     Incomplete,
+
+    /// <summary>Taille téléchargée, taille extraite ou nombre d'entrées hors bornes
+    /// (§3.4 point 3) : ce qui arrive n'est pas le modèle attendu.</summary>
+    TooLarge,
+
+    /// <summary>Une empreinte de référence est renseignée et ne concorde pas
+    /// (§3.4 point 4).</summary>
+    IntegrityFailed,
+
+    /// <summary>Une installation tient déjà le verrou des mêmes destinations
+    /// (§3.4 point 7).</summary>
+    AlreadyRunning,
 
     /// <summary>Aucune des causes ci-dessus (repli : jamais un message inventé).</summary>
     Unknown,
@@ -56,6 +81,319 @@ public enum ModelInstallIssue
 public sealed record ModelInstallResult(ModelInstallIssue Issue, string Message)
 {
     public bool Succeeded => Issue == ModelInstallIssue.None;
+}
+
+/// <summary>Bornes de l'installation (§3.4 point 3, AST-09b), calées sur le modèle
+/// réel de §3.1 : archive d'environ 460 Mo, 650 Mo décompressés, quelques dizaines
+/// d'entrées. Elles sont larges — leur rôle est d'arrêter ce qui n'est PAS le modèle,
+/// pas d'ajuster au kilo-octet près.</summary>
+public sealed record ModelInstallLimits(
+    long MaxDownloadBytes,
+    long MaxArchiveBytes,
+    long MaxExtractedBytes,
+    int MaxEntries)
+{
+    public static ModelInstallLimits Default { get; } = new(
+        MaxDownloadBytes: 64L * 1024 * 1024,        // le VAD : 2 Mo attendus
+        MaxArchiveBytes: 1_610_612_736L,            // 1,5 Gio pour une archive de ~460 Mo
+        MaxExtractedBytes: 3_221_225_472L,          // 3 Gio pour ~650 Mo décompressés
+        MaxEntries: 512);
+}
+
+/// <summary>Empreintes du modèle (§3.4 point 4, AST-09b). Le code calcule et compare ;
+/// la table de référence est <b>vide</b> tant qu'un humain n'a pas relevé les
+/// empreintes officielles sur la source de §3.3. Inventer un hash serait une panne
+/// silencieuse (même interdit qu'au §7.18.6 pour les identifiants de modèle), et
+/// présenter l'EXISTENCE des fichiers comme une preuve d'intégrité serait le mensonge
+/// d'à côté — c'est exactement ce que la validation par motif laissait croire.</summary>
+public static class ModelIntegrity
+{
+    /// <summary>Chemin relatif au staging → empreinte SHA-256 (hexadécimal). Vide :
+    /// à remplir par un humain, jamais par un agent sans accès à la source.</summary>
+    public static IReadOnlyDictionary<string, string> ReferenceHashes { get; }
+        = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>SHA-256 d'un fichier, en hexadécimal majuscule.</summary>
+    public static string Sha256(string path)
+    {
+        using var flux = File.OpenRead(path);
+        using var sha = SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(flux));
+    }
+
+    /// <summary>Premier chemin relatif dont l'empreinte manque ou diffère ; null si
+    /// tout concorde. Une table vide ne prouve RIEN et rend donc null : l'appelant
+    /// doit le journaliser comme « intégrité non vérifiée ».</summary>
+    public static string? FirstMismatch(string setDir, IReadOnlyDictionary<string, string> expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        foreach (var (relatif, empreinte) in expected)
+        {
+            string complet = Path.Combine(setDir, relatif);
+            if (!File.Exists(complet))
+                return relatif;
+            if (!string.Equals(Sha256(complet), empreinte.Trim(), StringComparison.OrdinalIgnoreCase))
+                return relatif;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Disposition des ensembles de modèle sur le disque (§3.4 points 1, 5, 6 et
+/// 7 ; §3.5). Un ensemble versionné vit dans <c>set-&lt;guid&gt;\</c>, une tentative
+/// dans <c>staging-&lt;guid&gt;\</c>, et <c>current.txt</c> — un simple nom de dossier,
+/// écrit par remplacement atomique — désigne l'actif. Renommer les fichiers d'un
+/// répertoire l'un après l'autre n'est pas atomique ; un pointeur l'est.</summary>
+public static class ModelSetLayout
+{
+    public const string PointerFile = "current.txt";
+    public const string PreviousPointerFile = "previous.txt";
+    public const string SetPrefix = "set-";
+    public const string StagingPrefix = "staging-";
+    public const string LockFile = "install.lock";
+
+    /// <summary>Pointeur désignant la racine elle-même : l'installation héritée
+    /// d'avant ce contrat, dont les fichiers sont posés à plat.</summary>
+    public const string LegacyPointer = ".";
+
+    private static readonly string[] PointerOrder = [PointerFile, PreviousPointerFile];
+
+    /// <summary>§3.5 : un dossier de tentative ou d'ensemble n'est jamais élu comme
+    /// modèle par le balayage par motif — sans quoi un téléchargement à moitié fini
+    /// remplacerait un modèle qui marche.</summary>
+    public static bool IsReservedName(string name)
+        => name.StartsWith(SetPrefix, StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith(StagingPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>§3.4 point 7 : verrou exclusif des destinations. null = une
+    /// installation tourne déjà (ou le dossier est inaccessible).</summary>
+    public static FileStream? TryLock(string root)
+    {
+        try
+        {
+            return new FileStream(Path.Combine(root, LockFile), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Dossier de tentative, neuf à chaque essai (§3.4 point 1).</summary>
+    public static string CreateStaging(string root)
+    {
+        string dir = Path.Combine(root, StagingPrefix + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    /// <summary>Reprise du disque, à appeler SOUS le verrou : un plantage n'a pas pu
+    /// nettoyer derrière lui, le point de reprise est donc le DÉBUT de la tentative
+    /// suivante — un seul mécanisme, pas deux (§3.4, dernier alinéa).</summary>
+    public static void RemoveStagings(string root, Logger? log)
+    {
+        if (!Directory.Exists(root)) return;
+
+        foreach (var dir in Directory.EnumerateDirectories(root, StagingPrefix + "*"))
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+                log?.Info("Tentative d'installation abandonnée nettoyée (§3.4).");
+            }
+            catch (IOException) { /* une autre main la tient : on la laisse */ }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Bascule (§3.4 point 5) : le staging devient un ensemble versionné, le
+    /// pointeur précédent est mémorisé AVANT que le nouveau soit écrit — quel que soit
+    /// l'instant du plantage, <see cref="ResolveActive"/> trouve un ensemble complet.
+    /// L'ancien ensemble n'est PAS supprimé : il vit jusqu'au chargement réussi.</summary>
+    public static string Activate(string root, string staging, Logger? log)
+    {
+        string nom = Path.GetFileName(staging);
+        string suffixe = nom.StartsWith(StagingPrefix, StringComparison.OrdinalIgnoreCase)
+            ? nom[StagingPrefix.Length..]
+            : Guid.NewGuid().ToString("N");
+        string cible = Path.Combine(root, SetPrefix + suffixe);
+
+        if (Directory.Exists(cible))
+            Directory.Delete(cible, recursive: true);
+        Directory.Move(staging, cible);
+
+        WritePointer(root, PreviousPointerFile, ReadPointer(root, PointerFile) ?? LegacyPointer);
+        WritePointer(root, PointerFile, Path.GetFileName(cible));
+        log?.Info("§3.4 : nouvel ensemble de modèle activé ; l'ancien est conservé jusqu'au chargement.");
+        return cible;
+    }
+
+    /// <summary>Ensemble actif (§3.5) : <c>current.txt</c>, puis <c>previous.txt</c> si
+    /// le premier ne valide pas — c'est la récupération d'un plantage autour de la
+    /// bascule —, puis la racine (installation héritée).</summary>
+    public static string ResolveActive(string root, Func<string, ModelValidation> validate)
+    {
+        ArgumentNullException.ThrowIfNull(validate);
+        if (!Directory.Exists(root)) return root;
+
+        foreach (var fichier in PointerOrder)
+        {
+            string? cible = PointerTarget(root, ReadPointer(root, fichier));
+            if (cible is not null && validate(cible).IsValid)
+                return cible;
+        }
+
+        return root;
+    }
+
+    /// <summary>§3.4 point 6 : appelée à la fin d'un chargement. Réussi, le nouvel
+    /// ensemble est confirmé ; refusé, on revient au précédent — des fichiers valides
+    /// par motif ne prouvent pas qu'<c>OfflineRecognizer</c> les acceptera.</summary>
+    public static bool AfterLoad(string root, bool loaded, Func<string, ModelValidation> validate, Logger? log)
+        => loaded ? ConfirmLoaded(root, log) : RollbackToPrevious(root, validate, log);
+
+    /// <summary>Confirmation : <c>previous.txt</c> retiré, ensembles versionnés
+    /// orphelins purgés. Une installation héritée (pointeur « . ») n'est jamais
+    /// purgée : supprimer des fichiers qu'on n'a pas posés n'est pas le rôle d'une
+    /// bascule.</summary>
+    public static bool ConfirmLoaded(string root, Logger? log)
+    {
+        if (!Directory.Exists(root)) return false;
+
+        bool change = false;
+        string precedent = Path.Combine(root, PreviousPointerFile);
+        if (File.Exists(precedent))
+        {
+            try
+            {
+                File.Delete(precedent);
+                change = true;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        string? courant = ReadPointer(root, PointerFile);
+        foreach (var dir in Directory.EnumerateDirectories(root, SetPrefix + "*"))
+        {
+            if (courant is not null
+                && string.Equals(Path.GetFileName(dir), courant, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+                change = true;
+                log?.Info("§3.4 : ensemble de modèle orphelin purgé après chargement.");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        return change;
+    }
+
+    /// <summary>Retour arrière : le pointeur précédent redevient l'actif, à la seule
+    /// condition qu'il désigne un ensemble qui valide. Sinon on ne touche à rien — le
+    /// message d'erreur doit parler de ce qu'on vient d'installer.</summary>
+    public static bool RollbackToPrevious(string root, Func<string, ModelValidation> validate, Logger? log)
+    {
+        ArgumentNullException.ThrowIfNull(validate);
+        if (!Directory.Exists(root)) return false;
+
+        string? precedent = ReadPointer(root, PreviousPointerFile);
+        string? cible = PointerTarget(root, precedent);
+        if (precedent is null || cible is null || !validate(cible).IsValid)
+            return false;
+
+        try
+        {
+            WritePointer(root, PointerFile, precedent);
+            File.Delete(Path.Combine(root, PreviousPointerFile));
+        }
+        catch (IOException ex)
+        {
+            log?.Warn("Retour à l'ensemble de modèle précédent impossible", ex);
+            return false;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            log?.Warn("Retour à l'ensemble de modèle précédent impossible", ex);
+            return false;
+        }
+
+        log?.Info("§3.4 : retour à l'ensemble de modèle précédent (le nouveau ne s'est pas chargé).");
+        return true;
+    }
+
+    /// <summary>Lecture d'un pointeur. Un pointeur nomme un dossier SIMPLE — ni
+    /// séparateur, ni « .. » — ou la racine (« . ») ; tout le reste est ignoré.</summary>
+    public static string? ReadPointer(string root, string file)
+    {
+        try
+        {
+            string chemin = Path.Combine(root, file);
+            if (!File.Exists(chemin)) return null;
+
+            string valeur = File.ReadAllText(chemin).Trim();
+            if (valeur.Length == 0) return null;
+            if (string.Equals(valeur, LegacyPointer, StringComparison.Ordinal)) return valeur;
+            if (valeur.Contains('/') || valeur.Contains('\\')) return null;
+            if (valeur.Contains("..", StringComparison.Ordinal)) return null;
+            return valeur.StartsWith(SetPrefix, StringComparison.OrdinalIgnoreCase) ? valeur : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Dossier désigné par un pointeur, ou null s'il ne désigne plus rien.</summary>
+    public static string? PointerTarget(string root, string? name)
+    {
+        if (name is null) return null;
+        if (string.Equals(name, LegacyPointer, StringComparison.Ordinal)) return root;
+
+        string chemin = Path.Combine(root, name);
+        return Directory.Exists(chemin) ? chemin : null;
+    }
+
+    /// <summary>Écriture atomique : fichier temporaire, puis remplacement.
+    /// <c>File.Replace</c> échoue si la destination n'existe pas (§10.1) — d'où le
+    /// <c>File.Move</c> de la première écriture.</summary>
+    private static void WritePointer(string root, string file, string value)
+    {
+        string cible = Path.Combine(root, file);
+        string temporaire = cible + ".new";
+        File.WriteAllText(temporaire, value);
+        if (File.Exists(cible))
+            File.Replace(temporaire, cible, destinationBackupFileName: null);
+        else
+            File.Move(temporaire, cible);
+    }
+}
+
+/// <summary>Une borne de §3.4 point 3 a été franchie. Distincte d'une archive
+/// invalide : ici les octets sont peut-être lisibles, ils sont simplement trop
+/// nombreux pour être le modèle attendu.</summary>
+internal sealed class ModelBoundExceededException : Exception
+{
+    public ModelBoundExceededException() { }
+
+    public ModelBoundExceededException(string message) : base(message) { }
+
+    public ModelBoundExceededException(string message, Exception innerException)
+        : base(message, innerException) { }
 }
 
 public sealed class ModelDownloader
@@ -78,32 +416,42 @@ public sealed class ModelDownloader
     private readonly Func<string, ModelValidation> _validate;
     private readonly TimeSpan _overallTimeout;
     private readonly TimeSpan _readIdleTimeout;
+    private readonly ModelInstallLimits _limits;
+    private readonly IReadOnlyDictionary<string, string> _hashes;
 
     public ModelDownloader(Logger log)
         : this(log, null, null, null, DefaultOverallTimeout, DefaultReadIdleTimeout)
     {
     }
 
-    /// <summary>Constructeur de test : transport, dossier de destination, validation et
-    /// délais injectés. Aucun octet ne quitte la machine dans la suite de tests.</summary>
+    /// <summary>Constructeur de test : transport, dossier de destination, validation,
+    /// délais, bornes et empreintes injectés. Aucun octet ne quitte la machine dans la
+    /// suite de tests.</summary>
     internal ModelDownloader(
         Logger log,
         HttpMessageHandler? transport,
         string? modelsDir,
         Func<string, ModelValidation>? validate,
         TimeSpan overallTimeout,
-        TimeSpan readIdleTimeout)
+        TimeSpan readIdleTimeout,
+        ModelInstallLimits? limits = null,
+        IReadOnlyDictionary<string, string>? hashes = null)
     {
         _log = log;
         _transport = transport;
         _modelsDir = modelsDir;
-        _validate = validate ?? (_ => SpeechEngine.Validate());
+        // AST-09b : la validation porte sur le dossier QU'ON LUI DONNE. Le
+        // `SpeechEngine.Validate()` global — celui qui regarde la racine — pouvait
+        // rendre `IsValid` grâce à l'ANCIENNE installation, candidat incomplet compris.
+        _validate = validate ?? SpeechEngine.Validate;
         _overallTimeout = overallTimeout;
         _readIdleTimeout = readIdleTimeout;
+        _limits = limits ?? ModelInstallLimits.Default;
+        _hashes = hashes ?? ModelIntegrity.ReferenceHashes;
     }
 
-    /// <summary>Libellé affiché pour une cause (fonction PURE, §3.4). Les huit libellés
-    /// sont distincts : c'est ce qui permet à l'utilisateur de savoir quoi faire.</summary>
+    /// <summary>Libellé affiché pour une cause (fonction PURE, §3.4). Les libellés sont
+    /// distincts : c'est ce qui permet à l'utilisateur de savoir quoi faire.</summary>
     public static string Describe(ModelInstallIssue issue) => issue switch
     {
         ModelInstallIssue.None => "Modèle installé et validé.",
@@ -113,6 +461,9 @@ public sealed class ModelDownloader
         ModelInstallIssue.InvalidArchive => "L'archive reçue est illisible ou incomplète. Réessayez : elle sera retéléchargée.",
         ModelInstallIssue.Network => "Échec du téléchargement. Vérifiez votre connexion Internet, puis réessayez.",
         ModelInstallIssue.Incomplete => "Le modèle installé est incomplet. Réessayez.",
+        ModelInstallIssue.TooLarge => "Le téléchargement ne correspond pas au modèle attendu (taille hors limites). Réessayez plus tard.",
+        ModelInstallIssue.IntegrityFailed => "Le modèle reçu ne correspond pas à son empreinte de référence. Réessayez.",
+        ModelInstallIssue.AlreadyRunning => "Une installation du modèle est déjà en cours.",
         _ => "Échec inattendu de l'installation du modèle. Réessayez.",
     };
 
@@ -129,6 +480,8 @@ public sealed class ModelDownloader
                     return userCanceled ? ModelInstallIssue.Canceled : ModelInstallIssue.TimedOut;
                 case TimeoutException:
                     return ModelInstallIssue.TimedOut;
+                case ModelBoundExceededException:
+                    return ModelInstallIssue.TooLarge;
                 case IOException io when IsDiskFull(io):
                     return ModelInstallIssue.DiskFull;
                 case BZip2Exception:
@@ -154,26 +507,45 @@ public sealed class ModelDownloader
         || error.HResult == unchecked((int)0x80070027);
 
     /// <summary>
-    /// Télécharge, décompresse et valide le modèle. progressText reçoit la phase
-    /// courante ; progressPercent la progression (0-100) ou -1 (indéterminée).
-    /// Ne lève pas : l'issue est rendue comme une CAUSE (§3.4, AST-09a), libellé compris.
-    /// L'appelant doit avoir libéré le moteur (fichiers verrouillés sinon).
+    /// Télécharge, décompresse, valide puis ACTIVE le modèle (§3.4, AST-09b) :
+    /// l'ensemble en service ne bouge pas tant que le candidat n'est pas complet.
+    /// progressText reçoit la phase courante ; progressPercent la progression (0-100)
+    /// ou -1 (indéterminée). Ne lève pas : l'issue est rendue comme une CAUSE, libellé
+    /// compris. L'appelant doit avoir libéré le moteur (fichiers verrouillés sinon).
     /// </summary>
     public async Task<ModelInstallResult> DownloadAndInstallAsync(
         IProgress<string> progressText,
         IProgress<double> progressPercent,
         CancellationToken ct)
     {
+        var modelsDir = _modelsDir ?? SpeechEngine.ModelsRoot;
+        Directory.CreateDirectory(modelsDir);
+
+        // §3.4 point 7 : une seule installation à la fois sur les mêmes destinations —
+        // la fenêtre de §3.4 rouverte après une annulation ne doit pas en lancer deux.
+        using var verrou = ModelSetLayout.TryLock(modelsDir);
+        if (verrou is null)
+        {
+            _log.Info("Installation du modèle : une autre tentative tient déjà le verrou (§3.4).");
+            return new ModelInstallResult(ModelInstallIssue.AlreadyRunning,
+                Describe(ModelInstallIssue.AlreadyRunning));
+        }
+
+        // Reprise du disque : un plantage n'a pas pu nettoyer derrière lui.
+        ModelSetLayout.RemoveStagings(modelsDir, _log);
+
         // L'échéance LIÉE couvre tout ce qui suit — en-têtes, corps, écritures et
         // extraction —, ce que `HttpClient.Timeout` ne faisait pas (AST-09a).
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(_overallTimeout);
 
+        string staging = ModelSetLayout.CreateStaging(modelsDir);
         try
         {
-            var issue = await InstallCoreAsync(progressText, progressPercent, deadline.Token);
+            var issue = await InstallCoreAsync(staging, progressText, progressPercent, deadline.Token);
             if (issue == ModelInstallIssue.None)
             {
+                ModelSetLayout.Activate(modelsDir, staging, _log);
                 progressText.Report(Describe(ModelInstallIssue.None));
                 progressPercent.Report(100);
             }
@@ -191,16 +563,15 @@ public sealed class ModelDownloader
         }
     }
 
-    /// <summary>Le travail lui-même, sous l'échéance liée. Rend None ou Incomplete ;
-    /// tout le reste sort en exception, classée par l'appelant.</summary>
+    /// <summary>Le travail lui-même, DANS le staging et sous l'échéance liée. Rend None,
+    /// Incomplete ou IntegrityFailed ; tout le reste sort en exception, classée par
+    /// l'appelant.</summary>
     private async Task<ModelInstallIssue> InstallCoreAsync(
+        string staging,
         IProgress<string> progressText,
         IProgress<double> progressPercent,
         CancellationToken deadline)
     {
-        var modelsDir = _modelsDir ?? SpeechEngine.ModelsRoot;
-        Directory.CreateDirectory(modelsDir);
-
         using var http = _transport is null
             ? new HttpClient()
             : new HttpClient(_transport, disposeHandler: false);
@@ -209,47 +580,26 @@ public sealed class ModelDownloader
         // remplacent — et elles, elles couvrent aussi le disque et l'extraction.
         http.Timeout = Timeout.InfiniteTimeSpan;
 
-        // 1. VAD (~640 Ko)
+        // 1. VAD (~640 Ko) — dans le MÊME ensemble candidat que Parakeet (AST-09b)
         progressText.Report("Téléchargement du détecteur de parole…");
         progressPercent.Report(-1);
-        var sileroBytes = await WithIdleBoundAsync(
-            token => http.GetByteArrayAsync($"{BaseUrl}/{SileroFile}", token), deadline);
-        await File.WriteAllBytesAsync(Path.Combine(modelsDir, SileroFile), sileroBytes, deadline);
-        _log.Info($"silero_vad.onnx téléchargé ({sileroBytes.Length / 1024} Ko).");
+        long vad = await DownloadToFileAsync(http, $"{BaseUrl}/{SileroFile}",
+            Path.Combine(staging, SileroFile), _limits.MaxDownloadBytes, null, deadline);
+        _log.Info($"silero_vad.onnx téléchargé ({vad / 1024} Ko).");
 
         // 2. Archive Parakeet (~460 Mo), en flux avec progression
         progressText.Report("Téléchargement du modèle Parakeet (~650 Mo)…");
-        var tmpArchive = Path.Combine(modelsDir, ParakeetArchive + ".download");
+        var tmpArchive = Path.Combine(staging, ParakeetArchive + ".download");
         try
         {
-            using (var response = await WithIdleBoundAsync(
-                       token => http.GetAsync($"{BaseUrl}/{ParakeetArchive}",
-                           HttpCompletionOption.ResponseHeadersRead, token), deadline))
-            {
-                response.EnsureSuccessStatusCode();
-                long total = response.Content.Headers.ContentLength ?? -1;
-                await using var source = await response.Content.ReadAsStreamAsync(deadline);
-                await using var target = File.Create(tmpArchive);
-                var buffer = new byte[1 << 16];
-                long done = 0;
-                int read;
-                // Chaque lecture est bornée : un corps qui se tait expire au lieu
-                // d'attendre l'échéance totale, et l'écran ne ment plus (AST-09a).
-                while ((read = await WithIdleBoundAsync(
-                           token => source.ReadAsync(buffer.AsMemory(), token).AsTask(), deadline)) > 0)
-                {
-                    await target.WriteAsync(buffer.AsMemory(0, read), deadline);
-                    done += read;
-                    if (total > 0)
-                        progressPercent.Report(done * 100.0 / total);
-                }
-            }
+            await DownloadToFileAsync(http, $"{BaseUrl}/{ParakeetArchive}", tmpArchive,
+                _limits.MaxArchiveBytes, progressPercent, deadline);
             _log.Info("Archive Parakeet téléchargée.");
 
             // 3. Décompression bz2 + tar (plusieurs minutes : 650 Mo décompressés)
             progressText.Report("Décompression du modèle (plusieurs minutes)…");
             progressPercent.Report(-1);
-            await Task.Run(() => ExtractArchive(tmpArchive, modelsDir, deadline), deadline);
+            await Task.Run(() => ExtractArchive(tmpArchive, staging, _limits, deadline), deadline);
             _log.Info("Modèle décompressé.");
         }
         finally
@@ -257,15 +607,73 @@ public sealed class ModelDownloader
             try { if (File.Exists(tmpArchive)) File.Delete(tmpArchive); } catch { }
         }
 
-        // 4. Validation par motif (§3.5)
-        var validation = _validate(modelsDir);
+        // 4. Empreintes (§3.4 point 4) : le code vérifie, l'humain fournit la table.
+        if (_hashes.Count == 0)
+        {
+            _log.Info("Intégrité NON vérifiée : aucune empreinte de référence n'est renseignée (§3.4).");
+        }
+        else
+        {
+            var fautif = ModelIntegrity.FirstMismatch(staging, _hashes);
+            if (fautif is not null)
+            {
+                _log.Error("Empreinte de référence non conforme après extraction : " + fautif);
+                return ModelInstallIssue.IntegrityFailed;
+            }
+
+            _log.Info($"Intégrité vérifiée : {_hashes.Count} empreinte(s) conformes.");
+        }
+
+        // 5. Validation par motif (§3.5), DANS le staging et nulle part ailleurs
+        var validation = _validate(staging);
         if (!validation.IsValid)
         {
-            _log.Info("Modèle incomplet après extraction : " + string.Join(" ; ", validation.MissingFiles));
+            _log.Info("Ensemble candidat incomplet : " + string.Join(" ; ", validation.MissingFiles));
             return ModelInstallIssue.Incomplete;
         }
 
         return ModelInstallIssue.None;
+    }
+
+    /// <summary>Téléchargement borné vers un fichier (§3.4 point 3) : la taille
+    /// annoncée comme la taille réellement reçue sont plafonnées, et chaque lecture
+    /// passe par la borne d'inactivité d'AST-09a.</summary>
+    private async Task<long> DownloadToFileAsync(
+        HttpClient http,
+        string url,
+        string destination,
+        long maxBytes,
+        IProgress<double>? percent,
+        CancellationToken deadline)
+    {
+        using var response = await WithIdleBoundAsync(
+            token => http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token), deadline);
+        response.EnsureSuccessStatusCode();
+
+        long total = response.Content.Headers.ContentLength ?? -1;
+        if (total > maxBytes)
+            throw new ModelBoundExceededException("Taille annoncée hors bornes.");
+
+        await using var source = await response.Content.ReadAsStreamAsync(deadline);
+        await using var target = File.Create(destination);
+        var buffer = new byte[1 << 16];
+        long done = 0;
+        int read;
+        // Chaque lecture est bornée : un corps qui se tait expire au lieu
+        // d'attendre l'échéance totale, et l'écran ne ment plus (AST-09a).
+        while ((read = await WithIdleBoundAsync(
+                   token => source.ReadAsync(buffer.AsMemory(), token).AsTask(), deadline)) > 0)
+        {
+            done += read;
+            if (done > maxBytes)
+                throw new ModelBoundExceededException("Corps reçu hors bornes.");
+
+            await target.WriteAsync(buffer.AsMemory(0, read), deadline);
+            if (total > 0)
+                percent?.Report(done * 100.0 / total);
+        }
+
+        return done;
     }
 
     /// <summary>Borne d'inactivité (§3.4, AST-09a) : l'opération dispose de
@@ -289,10 +697,12 @@ public sealed class ModelDownloader
     /// <summary>Extraction ENTRÉE PAR ENTRÉE (§3.4, AST-09a) : le jeton est consulté à
     /// chaque entrée et à chaque bloc, seule façon d'interrompre réellement une
     /// décompression déjà commencée — `Task.Run(action, ct)` ne le fait pas (§5.6 du plan
-    /// d'audit). La protection contre les chemins sortant du dossier de destination, que
-    /// `TarFile.ExtractToDirectory` assurait, est reconduite ici explicitement : une
-    /// entrée qui vise ailleurs arrête l'installation (archive invalide).</summary>
-    private static void ExtractArchive(string archivePath, string destination, CancellationToken ct)
+    /// d'audit). La protection contre les chemins sortant de la destination, que
+    /// `TarFile.ExtractToDirectory` assurait, est reconduite ici explicitement — elle
+    /// porte désormais sur le STAGING (AST-09b) : une entrée qui vise ailleurs arrête
+    /// l'installation (archive invalide). Le nombre d'entrées et le volume extrait sont
+    /// bornés (§3.4 point 3) : une archive « zip bomb » ne remplit pas le disque.</summary>
+    private static void ExtractArchive(string archivePath, string destination, ModelInstallLimits limits, CancellationToken ct)
     {
         string root = Path.GetFullPath(destination);
         string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
@@ -301,10 +711,14 @@ public sealed class ModelDownloader
         using var bzip2 = new BZip2InputStream(file);
         using var reader = new TarReader(bzip2);
         var buffer = new byte[1 << 16];
+        int entrees = 0;
+        long extrait = 0;
 
         while (reader.GetNextEntry() is { } entry)
         {
             ct.ThrowIfCancellationRequested();
+            if (++entrees > limits.MaxEntries)
+                throw new ModelBoundExceededException("Nombre d'entrées d'archive hors bornes.");
             if (string.IsNullOrWhiteSpace(entry.Name))
                 continue;
 
@@ -332,6 +746,9 @@ public sealed class ModelDownloader
             while ((read = data.Read(buffer, 0, buffer.Length)) > 0)
             {
                 ct.ThrowIfCancellationRequested();
+                extrait += read;
+                if (extrait > limits.MaxExtractedBytes)
+                    throw new ModelBoundExceededException("Volume extrait hors bornes.");
                 output.Write(buffer, 0, read);
             }
         }

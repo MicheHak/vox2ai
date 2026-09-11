@@ -78,7 +78,7 @@ public sealed class ModelInstallDeadlineTests : IDisposable
         Assert.True(DateTime.UtcNow - depart < TimeSpan.FromSeconds(10),
             "l'expiration doit venir de la borne d'inactivité, pas de l'échéance totale");
         Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
-        Assert.Empty(Directory.GetFiles(_dir, "*.download"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
     // ─── 2. Annulation volontaire pendant le corps ───
@@ -99,7 +99,7 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
         Assert.Equal(ModelInstallIssue.Canceled, issue.Issue);
         Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
-        Assert.Empty(Directory.GetFiles(_dir, "*.download"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
     // ─── 3. Annulation pendant l'EXTRACTION (le cœur du constat) ───
@@ -121,11 +121,11 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
         // On annule dès que la PREMIÈRE entrée est sortie : la décompression est donc
         // déjà commencée — c'est ce que `Task.Run(action, ct)` ne pouvait pas arrêter.
-        var premier = Path.Combine(_dir, Nom(0));
+        var premier = Nom(0);
         using var vu = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var guetteur = Task.Run(async () =>
         {
-            while (!File.Exists(premier) && !vu.IsCancellationRequested)
+            while (Directory.GetFiles(_dir, premier, SearchOption.AllDirectories).Length == 0 && !vu.IsCancellationRequested)
                 await Task.Delay(1, CancellationToken.None);
             cts.Cancel();
         }, CancellationToken.None);
@@ -134,7 +134,7 @@ public sealed class ModelInstallDeadlineTests : IDisposable
         await guetteur;
 
         Assert.Equal(ModelInstallIssue.Canceled, issue.Issue);
-        int sorties = Directory.GetFiles(_dir, "entree-*.bin").Length;
+        int sorties = Directory.GetFiles(_dir, "entree-*.bin", SearchOption.AllDirectories).Length;
         // Au moins une entrée : l'annulation est bien tombée APRÈS le démarrage de la
         // décompression — sinon le test prouverait seulement que `Task.Run` refuse de
         // lancer un délégué sur un jeton déjà annulé, ce qui n'est pas le constat.
@@ -142,7 +142,7 @@ public sealed class ModelInstallDeadlineTests : IDisposable
         Assert.True(sorties < Entrees,
             $"l'extraction a continué jusqu'au bout ({sorties} entrées sur {Entrees})");
         Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
-        Assert.Empty(Directory.GetFiles(_dir, "*.download"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
     // ─── 4. Quatre causes, quatre statuts ───
@@ -208,9 +208,11 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
         Assert.Equal(ModelInstallIssue.None, issue.Issue);
         Assert.True(issue.Succeeded);
-        Assert.Equal(512, new FileInfo(Path.Combine(_dir, "modele", "encoder.onnx")).Length);
-        Assert.Equal("jeton", File.ReadAllText(Path.Combine(_dir, "modele", "tokens.txt")));
-        Assert.Empty(Directory.GetFiles(_dir, "*.download"));
+        // AST-09b : l'ensemble est ACTIVÉ, donc versionné et désigné par le pointeur.
+        var actif = Assert.Single(Directory.GetDirectories(_dir, ModelSetLayout.SetPrefix + "*"));
+        Assert.Equal(512, new FileInfo(Path.Combine(actif, "modele", "encoder.onnx")).Length);
+        Assert.Equal("jeton", File.ReadAllText(Path.Combine(actif, "modele", "tokens.txt")));
+        Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
     /// <summary>Un ensemble incomplet après extraction n'est pas un échec réseau : il a
