@@ -28,32 +28,94 @@ public enum AgentStatus
     /// <see cref="Failed"/> : rien n'est cassé côté VoxLocal, et refaire le même appel
     /// à l'identique ne servirait à rien.</summary>
     ToolFailed,
+
+    /// <summary>§7.14.9, révision AST-06 — l'agent a répondu, mais l'issue de l'outil
+    /// confirmé est INDÉTERMINÉE : au moins un appel est resté <see cref="ToolOutcome.Pending"/>
+    /// (aucun <c>tool_result</c> lu). Ni « exécutée », ni « non exécutée » : l'effet a pu
+    /// avoir lieu, donc JAMAIS de rejeu automatique.</summary>
+    ToolUnknown,
+}
+
+/// <summary>§7.14.9 (révision audit Astra, constat AST-06) — l'issue d'UN appel d'outil.
+/// Trois états, sans défaut optimiste : <see cref="Pending"/> est l'état initial, et il
+/// veut dire « on ne sait pas », jamais « ça a marché ». C'est tout le défaut corrigé :
+/// un <c>tool_use</c> émis puis un texte final, sans aucun <c>tool_result</c> — flux
+/// tronqué, processus tué, plafond de sortie atteint — passait pour un succès parce que
+/// l'ancien booléen <c>Failed</c> naissait à <c>false</c>.</summary>
+public enum ToolOutcome
+{
+    /// <summary>Appel émis, aucun résultat rattaché. INDÉTERMINÉ.</summary>
+    Pending,
+
+    /// <summary>Un <c>tool_result</c> portant l'identifiant exact est arrivé sans
+    /// <c>is_error</c> : l'effet est ACQUIS.</summary>
+    Succeeded,
+
+    /// <summary>Un <c>tool_result</c> portant l'identifiant exact est arrivé avec
+    /// <c>is_error: true</c>.</summary>
+    Failed,
+}
+
+/// <summary>Le verdict terminal du CLI lui-même (§7.14.9, contrat 4) — distinct de
+/// l'issue des outils : un outil peut réussir puis le CLI se terminer en erreur, et
+/// l'effet reste ACQUIS. Lecture TOLÉRANTE d'un champ absent (même précédent que le reçu
+/// <c>init</c> sans tableau <c>tools</c> : un format futur ne doit pas rendre la
+/// fonctionnalité inutilisable) — seul un signal d'erreur EXPLICITE dégrade.</summary>
+public enum CliTerminal
+{
+    /// <summary>Aucun événement <c>result</c> lu : flux tronqué, processus tué.</summary>
+    Absent,
+
+    /// <summary>Événement <c>result</c> présent mais muet sur son issue (<c>subtype</c>
+    /// absent ou d'un autre type) : toléré, le verdict vient alors des outils.</summary>
+    Unknown,
+
+    /// <summary>Sous-type <c>success</c>, sans <c>is_error</c>.</summary>
+    Succeeded,
+
+    /// <summary><c>is_error: true</c>, ou un sous-type autre que <c>success</c>.</summary>
+    Failed,
 }
 
 /// <summary>Un appel d'outil RÉELLEMENT passé par le modèle, relevé dans le flux
-/// <c>stream-json</c>. Sert à deux choses (§7.14.4 règle 6, §7.14.5) : refuser un appel
-/// qui a invoqué autre chose que prévu, et comparer les arguments réellement envoyés à
-/// ceux que l'utilisateur a confirmés.</summary>
-/// <param name="Failed">Le serveur MCP a rendu une erreur (`is_error` dans le
-/// <c>tool_result</c>). C'est le SEUL signal structurel de succès ou d'échec d'une
-/// opération : le texte final du modèle, lui, raconte un échec avec le même statut de
-/// sortie qu'un succès (§7.14.9, Annexe D 103).</param>
-public sealed record AgentToolCall(string Name, string ArgumentsJson, bool Failed = false);
+/// <c>stream-json</c>. Sert à trois choses (§7.14.4 règle 6, §7.14.5, §7.14.9) : refuser
+/// un appel qui a invoqué autre chose que prévu, comparer les arguments réellement
+/// envoyés à ceux que l'utilisateur a confirmés, et porter l'issue de l'opération.</summary>
+/// <param name="Id">L'identifiant du <c>tool_use</c>, qui seul relie l'appel à son
+/// <c>tool_result</c>. Vide quand le flux n'en portait pas : un tel appel ne peut JAMAIS
+/// être résolu, il reste donc <see cref="ToolOutcome.Pending"/> — indéterminé, ce qui est
+/// exactement la vérité.</param>
+/// <param name="Outcome">L'issue. Aucun défaut optimiste (§7.14.9, contrat 1).</param>
+public sealed record AgentToolCall(
+    string Id, string Name, string ArgumentsJson,
+    ToolOutcome Outcome = ToolOutcome.Pending);
 
 public sealed record AgentRunResult(
     AgentStatus Status,
     string Text,
     string? Message = null,
-    IReadOnlyList<AgentToolCall>? Calls = null)
+    IReadOnlyList<AgentToolCall>? Calls = null,
+    CliTerminal Terminal = CliTerminal.Absent,
+    int? ExitCode = null)
 {
     public bool IsOk => Status == AgentStatus.Ok;
 
     /// <summary>Un échec sur lequel il est SENSÉ de retenter autrement. Ni un succès, ni
     /// un renoncement de l'utilisateur, ni un refus de sécurité — réessayer après un
-    /// <see cref="AgentStatus.Blocked"/> reviendrait à contourner la barrière.</summary>
+    /// <see cref="AgentStatus.Blocked"/> reviendrait à contourner la barrière.
+    ///
+    /// §7.14.9, contrat 5 (révision AST-06) : un effet ACQUIS ou INDÉTERMINÉ ferme aussi
+    /// le droit de retenter. Un outil qui a réussi puis un CLI qui se termine en erreur
+    /// n'est pas « rien n'a eu lieu » — le rejouer doublerait l'opération chez le tiers.
+    /// C'est le raisonnement même que nomme AST-03.</summary>
     public bool IsRetryableFailure => Status is not (AgentStatus.Ok or AgentStatus.Cancelled
                                                      or AgentStatus.Blocked or AgentStatus.NotInstalled
-                                                     or AgentStatus.ToolFailed);
+                                                     or AgentStatus.ToolFailed or AgentStatus.ToolUnknown)
+                                      && !HasEffectAtRisk;
+
+    /// <summary>Au moins un appel d'outil a réussi ou reste indéterminé : quelque chose a
+    /// pu se produire chez le tiers (§7.14.9, contrat 5).</summary>
+    public bool HasEffectAtRisk => ToolCalls.Any(c => c.Outcome != ToolOutcome.Failed);
 
     public IReadOnlyList<AgentToolCall> ToolCalls => Calls ?? Array.Empty<AgentToolCall>();
 
@@ -440,17 +502,33 @@ public sealed class ClaudeCodeAgent
                 return AgentRunResult.Fail(AgentStatus.Blocked, BlockedMessage(parsed.BlockedBy));
             }
 
-            if (parsed.Text.Length > 0)
+            if (parsed.IgnoredResults > 0)
+                _log.Warn($"Actions : {parsed.IgnoredResults} résultat(s) d'outil écarté(s) " +
+                          "— identifiant inconnu ou appel déjà résolu (§7.14.9).");
+
+            var statut = TerminalStatus(parsed.Terminal, exit, parsed.Text.Length > 0);
+
+            if (statut == AgentStatus.Ok)
             {
                 _log.Info($"Actions : appel terminé en {elapsed:F1} s " +
                           $"({parsed.Turns} tour(s), {parsed.Calls.Count} appel(s) d'outil, " +
                           $"{parsed.Text.Length} caractères rendus).");
-                return new AgentRunResult(AgentStatus.Ok, parsed.Text, null, parsed.Calls);
+                return new AgentRunResult(AgentStatus.Ok, parsed.Text, null, parsed.Calls,
+                                          parsed.Terminal, exit);
             }
 
-            _log.Warn($"Actions : sortie inexploitable (code {exit}, {elapsed:F1} s, " +
+            // §7.14.9, contrat 5 — le CLI a échoué, mais on GARDE le texte et les appels :
+            // un outil qui a réussi avant l'erreur du CLI est un effet ACQUIS, et le
+            // transformer en « rien n'a eu lieu » est exactement ce qui autoriserait un
+            // rejeu (AST-03). `IsRetryableFailure` le lit dans `Calls`.
+            _log.Warn($"Actions : terminaison anormale (terminal {parsed.Terminal}, code {exit}, " +
+                      $"{elapsed:F1} s, {parsed.Calls.Count} appel(s) d'outil, " +
                       $"{stderr.Length} caractère(s) sur la sortie d'erreur).");
-            return AgentRunResult.Fail(AgentStatus.Unreadable, "Réponse inattendue de l'agent.");
+            return new AgentRunResult(statut, parsed.Text,
+                                      statut == AgentStatus.Unreadable
+                                          ? "Réponse inattendue de l'agent."
+                                          : "L'agent s'est terminé en erreur.",
+                                      parsed.Calls, parsed.Terminal, exit);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -582,9 +660,17 @@ public sealed class ClaudeCodeAgent
     /// parseur porte desormais le verdict de succes ou d'echec d'une operation reelle
     /// (§7.14.9), et la garde d'invocation (§7.14.4, regle 6). <see cref="BlockedBy"/> dit
     /// LEQUEL des deux contrôles a abandonné, quand <see cref="Blocked"/> est renseigné.</summary>
+    /// <param name="Terminal">Le verdict terminal du CLI (§7.14.9, contrat 4) : un texte
+    /// final non vide ne vaut plus <see cref="AgentStatus.Ok"/> à lui seul.</param>
+    /// <param name="IgnoredResults">Nombre de <c>tool_result</c> écartés — identifiant
+    /// inconnu, ou appel déjà résolu (§7.14.9, contrat 3). On rend un NOMBRE, jamais les
+    /// identifiants : le journal de VoxLocal ne porte que des comptes (§13), et
+    /// <see cref="ReadStream"/> reste une fonction pure sans journal.</param>
     public sealed record StreamResult(
         string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls,
-        BlockOrigin BlockedBy = BlockOrigin.None);
+        BlockOrigin BlockedBy = BlockOrigin.None,
+        CliTerminal Terminal = CliTerminal.Absent,
+        int IgnoredResults = 0);
 
     /// <summary>§7.14.4 règles 5/6, §7.14.7 piège 16 — le message d'abandon rendu à
     /// l'utilisateur dépend du contrôle qui a déclenché. Le reçu `init` (règle 5, préventif)
@@ -600,6 +686,25 @@ public sealed class ClaudeCodeAgent
             "Un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu.",
         _ => "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.",
     };
+
+    /// <summary>
+    /// §7.14.9, contrat 4 (révision AST-06) — « du texte rendu » ne vaut plus
+    /// <see cref="AgentStatus.Ok"/> à lui seul : le statut terminal du CLI et son code de
+    /// sortie sont retenus. Fonction PURE, testée sans CLI — c'est elle qui décide, pas
+    /// l'appel de processus (doctrine <c>BuildInvocation</c>, Annexe D 92-93).
+    ///
+    /// Un code de sortie non nul ou un terminal en erreur donne
+    /// <see cref="AgentStatus.Failed"/> ; le texte et les appels sont CONSERVÉS par
+    /// l'appelant (contrat 5). Un terminal muet (<see cref="CliTerminal.Unknown"/>) est
+    /// toléré : le verdict vient alors des issues d'outils.
+    /// </summary>
+    internal static AgentStatus TerminalStatus(CliTerminal terminal, int exitCode, bool hasText)
+    {
+        if (terminal == CliTerminal.Failed || exitCode != 0) return AgentStatus.Failed;
+        // Sans texte final, il n'y a rien à rendre à l'utilisateur — y compris quand le
+        // flux s'est arrêté avant son événement `result` (terminal absent).
+        return hasText ? AgentStatus.Ok : AgentStatus.Unreadable;
+    }
 
     /// <summary>
     /// Deux contrôles en une passe (§7.14.4, règles 5 et 6) :
@@ -618,9 +723,20 @@ public sealed class ClaudeCodeAgent
         var text = new StringBuilder();
         var calls = new List<AgentToolCall>();
         // §7.14.9 — l'identifiant d'appel relie un `tool_use` à son `tool_result`, seul
-        // endroit où l'échec d'une opération est dit STRUCTURELLEMENT (`is_error`).
+        // endroit où l'issue d'une opération est dite STRUCTURELLEMENT (`is_error`).
+        //
+        // Contrat 3 (révision AST-06), IDENTIFIANTS DUPLIQUÉS : le PREMIER `tool_use` qui
+        // porte un identifiant le possède. Un second appel réutilisant le même identifiant
+        // n'est pas indexé — il reste donc `Pending`, c'est-à-dire indéterminé, jamais
+        // « réussi » par ricochet du résultat de son homonyme. RÉSULTATS HORS ORDRE : le
+        // rattachement se fait par identifiant, jamais par rang, donc un résultat qui
+        // arrive après d'autres appels retrouve le sien. Un second résultat pour un appel
+        // DÉJÀ résolu ne rétrograde rien : le premier fait foi, le suivant est compté
+        // dans `ignores`.
         var parId = new Dictionary<string, int>(StringComparer.Ordinal);
         int turns = 0;
+        int ignores = 0;
+        var terminal = CliTerminal.Absent;
 
         foreach (var line in stdout.Split('\n'))
         {
@@ -650,13 +766,13 @@ public sealed class ClaudeCodeAgent
                 // les outils MCP (Annexe D 94) ; ce que le modèle a réellement APPELÉ,
                 // lui, est nommé dans le flux. C'est le seul contrôle qui couvre l'appel
                 // de découverte, dont l'allowlist ne peut pas être close.
-                foreach (var (id, call) in ToolUses(root))
+                foreach (var call in ToolUses(root))
                 {
                     if (!expected.Contains(call.Name))
                         return new StreamResult("", 0,
                             $"l'agent a appelé « {call.Name} », hors de l'allowlist du tour",
                             Array.Empty<AgentToolCall>(), BlockOrigin.Invocation);
-                    if (id is not null) parId[id] = calls.Count;
+                    if (call.Id.Length > 0) parId.TryAdd(call.Id, calls.Count);
                     calls.Add(call);
                 }
             }
@@ -665,26 +781,53 @@ public sealed class ClaudeCodeAgent
                 // §7.14.9 — le verdict de chaque appel. Sans lui, « le CLI a rendu du
                 // texte » se confondait avec « l'opération a eu lieu » (Annexe D 103).
                 foreach (var (id, echec) in ToolResults(root))
-                    if (echec && parId.TryGetValue(id, out int i))
-                        calls[i] = calls[i] with { Failed = true };
+                {
+                    // Identifiant inconnu : ÉCARTÉ. Jamais appliqué au dernier appel vu —
+                    // c'est ce raccourci qui ferait passer l'échec d'un outil pour celui
+                    // d'un autre (§7.14.9, contrat 2).
+                    if (!parId.TryGetValue(id, out int i) || calls[i].Outcome != ToolOutcome.Pending)
+                    {
+                        ignores++;
+                        continue;
+                    }
+                    calls[i] = calls[i] with
+                    {
+                        Outcome = echec ? ToolOutcome.Failed : ToolOutcome.Succeeded,
+                    };
+                }
             }
             else if (type == "result")
             {
-                if (root.TryGetProperty("num_turns", out var t) && t.ValueKind == JsonValueKind.Number)
-                    turns = t.GetInt32();
+                // Bornes numériques (§7.14.9, contrat 6) : `GetInt32` JETTE sur un nombre
+                // qui ne tient pas dans un entier 32 bits, et `num_turns` vient d'un
+                // processus tiers. Un compte illisible ou négatif vaut 0 — c'est un
+                // chiffre de journal, il ne décide de rien.
+                turns = root.TryGetProperty("num_turns", out var t) &&
+                        t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out int n) && n > 0
+                    ? n : 0;
+                terminal = ReadTerminal(root);
                 var result = Str(root, "result");
                 if (result is { Length: > 0 }) text.Append(result);
             }
         }
 
-        return new StreamResult(text.ToString().Trim(), turns, null, calls);
+        return new StreamResult(text.ToString().Trim(), turns, null, calls,
+                                BlockOrigin.None, terminal, ignores);
 
         static string? Str(JsonElement e, string name)
             => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
+        // §7.14.9, contrat 6 — VALIDER LA FORME AVANT DE LIRE. `TryGetProperty` n'est pas
+        // un « try » : il JETTE une `InvalidOperationException` sur un élément qui n'est
+        // pas un objet. Un `{"type":"assistant","message":"..."}` — flux d'une version
+        // future, ou simple ligne mal formée d'un tiers — faisait donc remonter une
+        // exception de tout `ReadStream`, et l'appel entier se perdait en « échec
+        // inattendu ». Un champ d'un autre type n'est pas une valeur par défaut : c'est
+        // une forme inattendue, et on l'ignore sans rien conclure.
         static IEnumerable<JsonElement> Blocks(JsonElement root)
         {
             if (!root.TryGetProperty("message", out var message) ||
+                message.ValueKind != JsonValueKind.Object ||
                 !message.TryGetProperty("content", out var content) ||
                 content.ValueKind != JsonValueKind.Array)
                 yield break;
@@ -692,7 +835,7 @@ public sealed class ClaudeCodeAgent
                 if (block.ValueKind == JsonValueKind.Object) yield return block;
         }
 
-        static IEnumerable<(string? Id, AgentToolCall Call)> ToolUses(JsonElement root)
+        static IEnumerable<AgentToolCall> ToolUses(JsonElement root)
         {
             foreach (var block in Blocks(root))
             {
@@ -701,8 +844,25 @@ public sealed class ClaudeCodeAgent
                 if (name is null) continue;
                 var arguments = block.TryGetProperty("input", out var input)
                     ? input.GetRawText() : "{}";
-                yield return (Str(block, "id"), new AgentToolCall(name, arguments));
+                // Un `tool_use` sans identifiant lisible ne pourra jamais être rattaché :
+                // il naît et reste `Pending` (§7.14.9, contrat 1).
+                yield return new AgentToolCall(Str(block, "id") ?? "", name, arguments);
             }
+        }
+
+        // Le verdict terminal du CLI. Seul un signal d'erreur EXPLICITE dégrade : un
+        // `result` muet reste `Unknown`, parce qu'un format futur ne doit pas faire passer
+        // un succès pour un échec (même précédent que le reçu `init` sans `tools`).
+        static CliTerminal ReadTerminal(JsonElement root)
+        {
+            if (root.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True)
+                return CliTerminal.Failed;
+            return Str(root, "subtype") switch
+            {
+                "success" => CliTerminal.Succeeded,
+                null => CliTerminal.Unknown,
+                _ => CliTerminal.Failed,
+            };
         }
 
         static IEnumerable<(string Id, bool Failed)> ToolResults(JsonElement root)

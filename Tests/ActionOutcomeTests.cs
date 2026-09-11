@@ -33,6 +33,17 @@ public class ActionOutcomeTests
     private static ActionProposal Proposal(string arguments)
         => new("Crée un ticket Linear", Outil, "claude.ai Linear", arguments);
 
+    // §7.14.9 (révision AST-06) : un appel d'outil ne se FABRIQUE plus avec un booléen
+    // dont `false` voudrait dire « ça a marché ». Chaque montage nomme son issue, et
+    // l'issue « on ne sait pas » (`Pending`) a désormais un nom — c'est tout l'objet du
+    // constat. Ces deux fabriques existent pour que la migration ne recrée pas le défaut
+    // sous un autre nom : aucun `new AgentToolCall(...)` sans issue explicite ici.
+    private static AgentToolCall Reussi(string id, string outil, string args)
+        => new(id, outil, args, ToolOutcome.Succeeded);
+
+    private static AgentToolCall Echoue(string id, string args)
+        => new(id, Outil, args, ToolOutcome.Failed);
+
     // ─── VerifyOutcome : « le CLI a rendu du texte » ≠ « l'opération a eu lieu » ───
 
     [Fact]
@@ -40,7 +51,7 @@ public class ActionOutcomeTests
     {
         // Le modèle a « répondu » sans jamais appeler l'outil confirmé — Annexe D 103.
         var run = new AgentRunResult(AgentStatus.Ok, "ACTION EXÉCUTÉE.",
-            Calls: new[] { new AgentToolCall("mcp__claude_ai_Linear__list_issues", "{}") });
+            Calls: new[] { Reussi("t1", "mcp__claude_ai_Linear__list_issues", "{}") });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
 
@@ -53,13 +64,66 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
             Calls: new[]
             {
-                new AgentToolCall(Outil, """{"title":"a"}""", Failed: true),
-                new AgentToolCall(Outil, """{"title":"a"}""", Failed: true),
+                Echoue("t1", """{"title":"a"}"""),
+                Echoue("t2", """{"title":"a"}"""),
             });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
 
         Assert.Equal(AgentStatus.ToolFailed, res.Status);
+    }
+
+    // ─── §7.14.9, contrat 7 (AST-06) : l'incertitude ne se moyenne pas ───
+
+    /// <summary>LE défaut d'AST-06 : un `tool_use` émis, un texte final, et aucun
+    /// `tool_result` — flux tronqué, processus tué, plafond de sortie atteint. L'ancien
+    /// `Failed = false` en faisait un succès et la bulle disait « ACTION EXÉCUTÉE ».
+    /// Rouge sans le correctif : le statut y valait <c>Ok</c>.</summary>
+    [Fact]
+    public void Un_appel_sans_resultat_ne_vaut_jamais_action_executee()
+    {
+        var run = new AgentRunResult(AgentStatus.Ok, "J'ai créé le ticket.",
+            Calls: new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""") });
+
+        var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.ToolUnknown, res.Status);
+        Assert.NotEqual(AgentStatus.Ok, res.Status);
+        Assert.Equal("J'ai créé le ticket.", res.Text);   // le compte rendu reste utile
+    }
+
+    /// <summary>Contrat 7 — deux appels dont un indéterminé : le succès de l'autre ne
+    /// « moyenne » pas l'ensemble en « exécutée ».</summary>
+    [Fact]
+    public void Deux_appels_dont_un_pending_ne_concluent_pas_globalement()
+    {
+        var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
+            Calls: new[]
+            {
+                Reussi("t1", Outil, """{"title":"a"}"""),
+                new AgentToolCall("t2", Outil, """{"title":"a"}"""),
+            });
+
+        var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
+
+        Assert.Equal(AgentStatus.ToolUnknown, res.Status);
+    }
+
+    /// <summary>Un effet ACQUIS ou INDÉTERMINÉ ferme le droit de retenter (contrat 5) :
+    /// c'est ce raisonnement-là qui rejouerait une opération déjà passée (AST-03).</summary>
+    [Fact]
+    public void Un_effet_acquis_ou_indetermine_interdit_le_rejeu()
+    {
+        var acquis = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { Reussi("t1", Outil, "{}") });
+        var indetermine = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { new AgentToolCall("t1", Outil, "{}") });
+        var rienAcquis = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { Echoue("t1", "{}") });
+
+        Assert.False(acquis.IsRetryableFailure);
+        Assert.False(indetermine.IsRetryableFailure);
+        Assert.True(rienAcquis.IsRetryableFailure);       // rien n'a eu lieu : on peut retenter
     }
 
     [Fact]
@@ -69,8 +133,8 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
             Calls: new[]
             {
-                new AgentToolCall(Outil, """{"title":"a"}""", Failed: true),
-                new AgentToolCall(Outil, """{"title":"a"}""", Failed: false),
+                Echoue("t1", """{"title":"a"}"""),
+                Reussi("t2", Outil, """{"title":"a"}"""),
             });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));

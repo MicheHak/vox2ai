@@ -538,13 +538,32 @@ public sealed class ActionService
             };
         }
 
-        if (appels.All(c => c.Failed))
+        if (appels.All(c => c.Outcome == ToolOutcome.Failed))
         {
             _log.Warn($"Actions : les {appels.Count} appel(s) à l'outil confirmé ont échoué — action non exécutée (§7.14.9).");
             return run with
             {
                 Status = AgentStatus.ToolFailed,
                 Message = $"L'action n'a PAS été exécutée : « {ShortName(proposal.Tool!)} » a rendu une erreur.",
+            };
+        }
+
+        // §7.14.9, contrat 7 (révision AST-06) — L'INCERTITUDE NE SE MOYENNE PAS. Un appel
+        // resté `Pending` n'a jamais reçu son `tool_result` : flux tronqué, processus tué,
+        // plafond de sortie atteint. Avant, `Failed = false` en faisait un succès et la
+        // bulle affichait « ACTION EXÉCUTÉE » — le §7.14.9 rejoué un cran plus bas, sur un
+        // défaut de champ au lieu de la prose du modèle. On le DIT indéterminé, et on ne
+        // repropose surtout pas l'appel : l'effet a pu avoir lieu.
+        int indetermines = appels.Count(c => c.Outcome == ToolOutcome.Pending);
+        if (indetermines > 0)
+        {
+            _log.Warn($"Actions : {indetermines} appel(s) sur {appels.Count} sans résultat lu " +
+                      "— issue INDÉTERMINÉE, aucun rejeu (§7.14.9).");
+            return run with
+            {
+                Status = AgentStatus.ToolUnknown,
+                Message = $"Issue indéterminée : « {ShortName(proposal.Tool!)} » a été appelé, " +
+                          "mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.",
             };
         }
 
@@ -565,7 +584,8 @@ public sealed class ActionService
         // L'appel qui a RÉUSSI : comparer les arguments d'une tentative en échec dirait
         // n'importe quoi (le modèle corrige souvent ses arguments après un refus).
         var actual = run.ToolCalls.FirstOrDefault(
-            c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal) && !c.Failed);
+            c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal)
+                 && c.Outcome == ToolOutcome.Succeeded);
         if (actual is null || proposal.Arguments is not { Length: > 0 } confirmed) return run;
 
         var champs = DivergingFields(confirmed, actual.ArgumentsJson);

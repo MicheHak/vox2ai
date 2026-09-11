@@ -185,11 +185,20 @@ public partial class NoteBubbleWindow : Window
             // du modèle explique l'échec : il est utile, on le garde — mais sous un
             // bandeau qui dit la vérité, et sans proposer de refaire le même appel à
             // l'identique, qui échouerait pareil.
-            if (result.Status == AgentStatus.ToolFailed)
+            //
+            // §7.14.9, révision AST-06 : troisième cas, l'issue INDÉTERMINÉE — l'outil a
+            // bien été appelé, mais son résultat n'a jamais été lu. Ni « exécutée » ni
+            // « non exécutée » : les deux seraient une affirmation sans signal. Même
+            // traitement que l'échec (compte rendu gardé, proposition close), libellé
+            // distinct — et surtout pas de reprise, l'effet a pu avoir lieu.
+            if (result.Status is AgentStatus.ToolFailed or AgentStatus.ToolUnknown)
             {
                 EndProposal();
-                ApplyActionResult(result.Text, "ACTION NON EXÉCUTÉE", result.Message,
-                                  GlassTheme.AuraError);
+                ApplyActionResult(result.Text,
+                                  result.Status == AgentStatus.ToolFailed
+                                      ? "ACTION NON EXÉCUTÉE"
+                                      : "ISSUE INDÉTERMINÉE",
+                                  result.Message, GlassTheme.AuraError);
                 return;
             }
 

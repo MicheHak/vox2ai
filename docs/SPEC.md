@@ -3610,7 +3610,11 @@ phrase : **ne jamais afficher une affirmation dont on n'a pas le signal.**
 >    valeur par défaut : c'est une forme inattendue, et elle laisse l'appel `Pending`.
 > 7. **Deux appels dont un `Pending` ne produisent aucune conclusion globale.**
 >    L'incertitude d'un seul appel suffit à rendre l'ensemble incertain ; l'interface le
->    dit, elle ne moyenne pas.
+>    dit, elle ne moyenne pas. Ce cas a son statut — `ToolUnknown` — et son bandeau,
+>    **ISSUE INDÉTERMINÉE** en teinte d'erreur : il s'ajoute aux deux cas `ToolFailed`
+>    ci-dessus sans les remplacer. Le compte rendu du modèle est conservé (il explique
+>    ce qui a été tenté), la proposition est close, et **aucune reprise n'est offerte** :
+>    contrairement à `ToolFailed`, l'effet a peut-être eu lieu.
 >
 > **Contrat — le droit de retenter** (AST-03). Le rejeu générique de l'appel d'écriture
 > est supprimé et remplacé par une **preuve d'exécution** à quatre valeurs :

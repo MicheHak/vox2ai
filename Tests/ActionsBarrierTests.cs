@@ -390,7 +390,7 @@ public class ActionsBarrierTests
         Assert.Null(lu.Blocked);
         Assert.Equal("C'est fait.", lu.Text);          // la prose ment, et on la garde telle quelle
         var appel = Assert.Single(lu.Calls);
-        Assert.True(appel.Failed);                      // le verdict, lui, ne ment pas
+        Assert.Equal(ToolOutcome.Failed, appel.Outcome); // le verdict, lui, ne ment pas
     }
 
     [Fact]
@@ -398,7 +398,10 @@ public class ActionsBarrierTests
     {
         var flux = Flux(Init, Usage("t1", LinearEcrire, """{"title":"x"}"""), Retour("t1", echec: false), Fin);
         var appel = Assert.Single(ClaudeCodeAgent.ReadStream(flux, Attendus(LinearEcrire)).Calls);
-        Assert.False(appel.Failed);
+        // §7.14.9 (AST-06) : la preuve est POSITIVE — un `tool_result` reçu sans
+        // `is_error`. « Pas marqué en échec » ne prouvait rien, c'était le défaut même.
+        Assert.Equal(ToolOutcome.Succeeded, appel.Outcome);
+        Assert.Equal("t1", appel.Id);
         Assert.Equal("""{"title":"x"}""", appel.ArgumentsJson);
     }
 
