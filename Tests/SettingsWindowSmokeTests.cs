@@ -164,7 +164,8 @@ public class SettingsWindowSmokeTests
         return null;
     }
 
-    private static SettingsWindow NewWindow(out SettingsService settings, string? dataDir = null)
+    private static SettingsWindow NewWindow(
+        out SettingsService settings, string? dataDir = null, UpdateService? updates = null)
     {
         var log = TestLog.Create();
         settings = new SettingsService(log, dataDir);
@@ -198,7 +199,61 @@ public class SettingsWindowSmokeTests
         return new SettingsWindow(log, settings, devices, capture, state, session, engine,
             hotkeys, history, badge, new ModelDownloader(log), credentials, ai,
             actions, power,
-            hotkeyChanged: () => { });
+            hotkeyChanged: () => { },
+            favorites: null,
+            updates: updates);   // §12.5 (AST-13) : null = la ligne d'état reste masquée
+    }
+
+    /// <summary>
+    /// §12.5 point 3 (AST-13) : l'état de vérification est réellement AFFICHÉ dans les
+    /// Paramètres — le seul endroit où l'utilisateur peut apprendre que son application
+    /// ne se met plus à jour (la panne muette de l'Annexe D 141). Un présentateur juste
+    /// mais jamais branché laisserait le constat entier.
+    /// </summary>
+    [Fact]
+    public async Task LEtatDesMisesAJourSAfficheDansLesParametres()
+    {
+        // La vérification est jouée HORS du thread STA : son continuation reviendrait
+        // sinon sur le dispatcher que ce thread bloque. Faux flux — aucun réseau.
+        var flux = new FauxFluxDeMiseAJour();
+        var service = new UpdateService(
+            TestLog.Create(),
+            UpdateFeedResolver.Resolve("https://exemple.test/flux", "stable"),
+            _ => flux);
+        await service.CheckAndDownloadAsync();
+        Assert.Equal(UpdateCheckOutcome.UpdateReady, service.Status.Outcome);
+
+        RunOnStaThread(() =>
+        {
+            var avec = NewWindow(out _, updates: service);
+            avec.Show();
+            avec.UpdateLayout();
+            var ligne = (TextBlock)avec.FindName("UpdateStatusText");
+            Assert.Equal(Visibility.Visible, ligne.Visibility);
+            Assert.Contains("9.9.9", ligne.Text, StringComparison.Ordinal);
+            avec.Close();
+
+            // Sans service (build de développement) : la ligne se tait, elle n'affirme rien.
+            var sans = NewWindow(out _);
+            sans.Show();
+            sans.UpdateLayout();
+            Assert.Equal(Visibility.Collapsed,
+                ((TextBlock)sans.FindName("UpdateStatusText")).Visibility);
+            sans.Close();
+        });
+    }
+
+    /// <summary>Flux de mise à jour factice : ni Velopack, ni réseau.</summary>
+    private sealed class FauxFluxDeMiseAJour : IUpdateFeed
+    {
+        public bool IsInstalled => true;
+
+        public Task<UpdateCandidate?> CheckAsync() =>
+            Task.FromResult<UpdateCandidate?>(new UpdateCandidate("9.9.9", Payload: null));
+
+        public Task DownloadAsync(UpdateCandidate candidate) => Task.CompletedTask;
+
+        public void ApplyOnExit(UpdateCandidate candidate) { }
     }
 
     [Fact]

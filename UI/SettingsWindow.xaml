@@ -85,6 +85,12 @@
                             <CheckBox x:Name="CheckUpdatesBox" Style="{StaticResource Glass.Switch}"
                                       Content="Vérifier les mises à jour au démarrage"
                                       Checked="OnCheckUpdatesChanged" Unchecked="OnCheckUpdatesChanged" />
+                            <!-- §12.5 point 3 (AST-13) : l'état de vérification se CONSULTE
+                                 ici — date, issue, version prête — au lieu d'alerter à chaque
+                                 démarrage hors ligne. Un empêchement s'affiche, il n'alarme
+                                 pas (§7.13.5). -->
+                            <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Glass.Caption}"
+                                       Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}" Margin="0,14,0,0">

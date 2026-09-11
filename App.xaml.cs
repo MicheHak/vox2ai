@@ -78,9 +78,12 @@ public partial class App : Application
 
     private MenuItem? _dictateMenuItem;
 
-    // §12.5 : flux de mise à jour. Finalisé au packaging (GitHub Releases du dépôt) ;
-    // un dossier local peut le remplacer pour les tests (docs/PLAN-AUTOUPDATE.md, Phase 2).
-    private const string UpdateFeedUrl = "https://github.com/MicheHak/SpeachToText/releases/latest/download";
+    // §12.5 (audit Astra, AST-13) : l'adresse du flux de mise à jour est désormais une
+    // CONFIGURATION DE BUILD — métadonnées d'assembly posées par VoxLocal.csproj et
+    // surchargeables par `-p:UpdateFeedUrl=… -p:UpdateChannel=…` (UpdateFeedResolver).
+    // Ce qui suit n'est plus qu'un REPLI, pour un build qui n'aurait pas posé ses
+    // métadonnées ; aucun secret n'y figure, jamais (§12.5 point 2).
+    private const string FallbackUpdateFeedUrl = "https://github.com/MicheHak/SpeachToText/releases/latest/download";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -333,7 +336,8 @@ public partial class App : Application
 
         // §12.5 : service de mise à jour. La vérification effective n'a lieu qu'après le
         // chargement du modèle (voir StartModelLoad) et seulement si activée dans les réglages.
-        _updateService = new UpdateService(_log!, UpdateFeedUrl);
+        _updateService = new UpdateService(
+            _log!, UpdateFeedResolver.FromAssembly(typeof(App).Assembly, FallbackUpdateFeedUrl));
         _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
             ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
 
@@ -1547,7 +1551,11 @@ public partial class App : Application
                 if (_dictateMenuItem is not null)
                     _dictateMenuItem.InputGestureText = _settings!.Current.Hotkey.Display;
             },
-            favorites: _favorites);
+            favorites: _favorites,
+            // §12.5 point 3 (AST-13) : l'état de vérification des mises à jour se consulte
+            // dans les Paramètres — c'est le seul endroit où l'utilisateur peut apprendre
+            // que son application ne se met plus à jour (panne muette, Annexe D 141).
+            updates: _updateService);
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;

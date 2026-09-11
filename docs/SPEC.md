@@ -6437,11 +6437,25 @@ end;
 >    quelle que soit la commodité. Un flux de mise à jour doit être lisible par une machine
 >    sans identité ; si ce n'est pas le cas, ce n'est pas le code qu'il faut corriger, c'est
 >    l'hébergement.
+>    *Précision d'implémentation (lot [C1], 11/09/2026)* : la règle est **opposable**, pas
+>    seulement écrite — le résolveur d'adresse REFUSE le flux plutôt que d'embarquer un
+>    secret, qu'il se présente en identifiant d'URL (`https://jeton@…`) ou en paramètre
+>    (`?access_token=…`), et son refus ne répète **jamais** l'adresse refusée : elle porte
+>    justement ce qu'on vient d'écarter (§13).
 > 3. **Un état de vérification observable** est exposé dans les Paramètres : date du dernier
 >    essai, issue (à jour / mise à jour prête / vérification impossible) et version prête le
 >    cas échéant. Une information **persistante et consultable** plutôt qu'une alerte à
 >    chaque démarrage hors ligne : un utilisateur sans réseau n'a rien à réparer, et le
 >    §7.13.5 vaut ici aussi — un refus s'affiche, il ne notifie pas.
+>    *Précision d'implémentation (lot [C1], 11/09/2026)* : l'issue compte **sept** valeurs
+>    et non trois. Aux trois ci-dessus s'ajoutent « pas encore vérifiée », « aucun flux
+>    configuré pour ce build » (adresse refusée : rien n'est contacté), « installation non
+>    gérée par Velopack » — le no-op du garde-fou, qui n'est pas une panne — et surtout
+>    **« paquet inutilisable »**, tenu DISTINCT de « vérification impossible » : ne plus
+>    voir les mises à jour et en voir une qui ne s'installe pas n'appellent pas la même
+>    action, et l'installation courante reste entière dans les deux cas. L'état vit le
+>    temps de l'exécution : il se consulte dans les Paramètres, il ne se persiste pas —
+>    une date de la veille n'apprendrait rien que le journal ne dise déjà.
 > 4. **Fail-open strict, inchangé (§13)** : aucune dictée n'est bloquée, retardée ni dégradée
 >    par la mise à jour ; une erreur reste un état et une ligne de journal, jamais une
 >    modale. `IsInstalled` faux (build de développement, install Inno) reste un no-op.

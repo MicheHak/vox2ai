@@ -51,6 +51,10 @@ public partial class SettingsWindow : Window
     /// favoris, et la section n'a alors qu'un interrupteur à afficher.</summary>
     private readonly FavoritesService? _favorites;
 
+    /// <summary>§12.5 (AST-13) — nullable : sans service de mise à jour (build de
+    /// développement, test de fumée), la ligne d'état reste masquée.</summary>
+    private readonly UpdateService? _updates;
+
     /// <summary>Reste de molette du pas-à-pas de puissance, et horodatage du dernier
     /// événement — un pavé tactile envoie des deltas partiels (§7.16.4).</summary>
     private int _powerWheelResidu;
@@ -85,7 +89,8 @@ public partial class SettingsWindow : Window
         ActionService actions,
         AiPowerController power,
         Action hotkeyChanged,
-        FavoritesService? favorites = null)
+        FavoritesService? favorites = null,
+        UpdateService? updates = null)
     {
         InitializeComponent();
         _log = log;
@@ -104,7 +109,12 @@ public partial class SettingsWindow : Window
         _actions = actions;
         _power = power;
         _favorites = favorites;
+        _updates = updates;
         _hotkeyChanged = hotkeyChanged;
+
+        // §12.5 point 3 : la vérification tourne en fond ; son issue arrive donc sur un
+        // thread de travail. Comme partout ailleurs, l'UI est rejointe par le dispatcher.
+        if (_updates is not null) _updates.StatusChanged += OnUpdateStatusChanged;
 
         // §7.16.7 : la molette d'une bulle ou du badge peut déplacer le cran pendant que
         // cette fenêtre est ouverte. Sans cet abonnement, le pas-à-pas afficherait une
@@ -153,6 +163,7 @@ public partial class SettingsWindow : Window
             StartWithWindowsBox.IsChecked = ReadStartWithWindows();
             SoundFeedbackBox.IsChecked = s.Behavior.SoundFeedback;
             CheckUpdatesBox.IsChecked = s.Behavior.CheckForUpdates;
+            RefreshUpdateStatus();                                   // §12.5 (AST-13)
 
             RefreshDevices();
 
@@ -358,6 +369,23 @@ public partial class SettingsWindow : Window
         _settings.Current.Behavior.CheckForUpdates = CheckUpdatesBox.IsChecked == true;
         Save();
     }
+
+    /// <summary>§12.5 point 3 (AST-13) : l'état de vérification, consultable ici. Sans
+    /// service de mise à jour, la ligne disparaît plutôt que d'affirmer quoi que ce soit.</summary>
+    private void RefreshUpdateStatus()
+    {
+        if (_updates is null)
+        {
+            UpdateStatusText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateStatusText.Text = UpdateStatusPresenter.Describe(_updates.Status, CultureInfo.CurrentCulture);
+    }
+
+    private void OnUpdateStatusChanged(UpdateCheckState state) =>
+        Dispatcher.BeginInvoke(new Action(RefreshUpdateStatus));
 
     // ─── Démarrage avec Windows (§9.2) ───────────────────────────────────────
 
@@ -1061,6 +1089,7 @@ public partial class SettingsWindow : Window
         _state.StateChanged -= OnStateChanged;
         _power.LevelChanged -= OnPowerLevelChanged;   // §7.16 : le contrôleur survit à la fenêtre
         _power.Saved -= OnPowerSaved;
+        if (_updates is not null) _updates.StatusChanged -= OnUpdateStatusChanged;  // §12.5
         GlassEnvironment.Changed -= OnAppearanceChanged;
         base.OnClosed(e);
     }

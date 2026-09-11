@@ -29,6 +29,21 @@
     <ApplicationIcon>Assets\VoxLocal.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!-- §12.5 (audit Astra, AST-13) : adresse et canal du flux de mises à jour, fixés AU
+       BUILD et non plus dans le code. Se surchargent sans toucher une ligne de C# :
+         dotnet build -p:UpdateChannel=beta -p:UpdateFeedUrl=https://exemple/{channel}
+       Le jeton {channel} est remplacé par le canal (UpdateFeedResolver). Configuration
+       NON SECRÈTE par construction : jamais un PAT, jamais un jeton en paramètre — le
+       résolveur refuse l'adresse plutôt que d'embarquer un secret. -->
+  <PropertyGroup>
+    <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == ''">https://github.com/MicheHak/SpeachToText/releases/latest/download</UpdateFeedUrl>
+    <UpdateChannel Condition="'$(UpdateChannel)' == ''">stable</UpdateChannel>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="VoxLocal.UpdateFeedUrl" Value="$(UpdateFeedUrl)" />
+    <AssemblyMetadata Include="VoxLocal.UpdateChannel" Value="$(UpdateChannel)" />
+  </ItemGroup>
+
   <!-- Dépendances §2.2 — versions vérifiées sur NuGet le 22/07/2026 -->
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="12.39.0" />
