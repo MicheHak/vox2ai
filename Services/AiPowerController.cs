@@ -86,8 +86,17 @@ public sealed class AiPowerController
 
     /// <summary>Le fichier a été écrit. Différé : c'est le signal de l'accusé
     /// « Modifications enregistrées » de la fenêtre de paramètres, qui ne doit surtout pas
-    /// rappeler <c>Save()</c> derrière.</summary>
+    /// rappeler <c>Save()</c> derrière.
+    ///
+    /// <para>§10.1 contrat 4 (constat AST-10) : levé UNIQUEMENT sur une écriture réussie.
+    /// Il était levé inconditionnellement, si bien qu'un disque plein affichait
+    /// « Modifications enregistrées » pour un cran qui serait perdu au redémarrage.</para></summary>
     public event Action? Saved;
+
+    /// <summary>L'écriture différée a échoué, avec sa cause (§10.1 contrat 4). Un
+    /// événement DISTINCT plutôt qu'un argument de <see cref="Saved"/> : un abonné qui ne
+    /// s'occupe que du succès ne peut pas, par omission, annoncer une réussite.</summary>
+    public event Action<PersistResult>? SaveFailed;
 
     /// <summary>
     /// Déplace de <paramref name="notches"/> crans. Applique tout d'un coup : une rafale de
@@ -128,7 +137,7 @@ public sealed class AiPowerController
         _saveTimer.Stop();
 
         var ai = _settings.Current.Ai;
-        _settings.Save();
+        var ecriture = _settings.Save();
         // §13 : le cran, le modèle, l'effort et l'ORIGINE du geste — des catégories, pas
         // du contenu. Jamais le texte de la bulle, ni sa longueur, ni l'instruction : un
         // changement de réglage n'est pas une opération sur un texte. Une ligne par valeur
@@ -138,7 +147,14 @@ public sealed class AiPowerController
         var (modele, effort) = AiPower.PairFor(ai);
         _log.Info($"§7.16 : puissance IA → cran {AiPower.CurrentLevel(ai)} " +
                   $"({modele}, effort {effort ?? "omis"}), " +
-                  $"origine {_origine}.");
-        Saved?.Invoke();
+                  $"origine {_origine} — {PersistResult.Describe(ecriture.Issue)}.");
+
+        // §10.1 contrat 4 : le cran est appliqué en mémoire de toute façon (c'est le
+        // point 1 de l'ordre décrit en tête), mais on n'annonce « enregistré » que si le
+        // fichier l'est vraiment. Le minuteur reste arrêté : pas de réessai automatique,
+        // il écraserait un changement plus récent (§10.1 contrat 5). Le geste SUIVANT
+        // relancera l'anti-rebond et, si le disque est revenu, réussira normalement.
+        if (ecriture.Succeeded) Saved?.Invoke();
+        else SaveFailed?.Invoke(ecriture);
     }
 }

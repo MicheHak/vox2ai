@@ -17,9 +17,32 @@ namespace VoxLocal.Services;
 public enum PinOutcome
 {
     Pinned,
+
+    /// <summary>§10.1 contrat 4 (constat AST-10) : la carte est bien là, dans la palette
+    /// de CETTE session, mais le fichier n'a pas pu être écrit — elle ne sera pas là au
+    /// prochain démarrage. Même politique que l'`Add` d'historique, et pour la même
+    /// raison : le texte épinglé est un geste de l'utilisateur, on ne le jette pas parce
+    /// qu'un disque est plein ; on cesse simplement de promettre qu'il survivra.</summary>
+    PinnedNotSaved,
+
     AlreadyPinned,
     Full,
     Empty,
+}
+
+/// <summary>Ce qu'a donné un retrait (§10.1 contrat 2). Une suppression suit la politique
+/// INVERSE de l'épinglage : elle n'est publiée en mémoire qu'une fois écrite, sans quoi la
+/// carte retirée réapparaîtrait au prochain démarrage après un accusé de suppression.</summary>
+public enum RemoveOutcome
+{
+    Removed,
+
+    /// <summary>Aucune carte ne porte cet identifiant — rien à faire, rien à annoncer.</summary>
+    NotFound,
+
+    /// <summary>L'écriture a échoué : la carte est TOUJOURS là, en mémoire comme sur le
+    /// disque. Pas de faux accusé de suppression.</summary>
+    NotRemoved,
 }
 
 public sealed class FavoritesService
@@ -44,20 +67,30 @@ public sealed class FavoritesService
     private readonly Logger _log;
     private readonly object _gate = new();
     private readonly string _path;
+    private readonly IPersistentStore _store;
     private List<FavoriteEntry> _entries = new();
 
     /// <param name="directory">Dossier de stockage. Null = %APPDATA%\VoxLocal (production).
     /// Paramétrable UNIQUEMENT pour les tests, comme <see cref="CredentialStore"/> : sans
     /// ça, la suite écraserait les favoris RÉELS de qui lance la compilation.</param>
-    public FavoritesService(Logger log, string? directory = null)
+    /// <param name="store">Stockage injectable (§10.1 contrat 6). Null = le vrai système de
+    /// fichiers. Un double est le SEUL moyen d'éprouver un disque plein sans en provoquer un.</param>
+    public FavoritesService(Logger log, string? directory = null, IPersistentStore? store = null)
     {
         _log = log;
+        _store = store ?? FileSystemStore.Instance;
         var dir = directory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoxLocal");
-        Directory.CreateDirectory(dir);
+        _store.CreateDirectory(dir);
         _path = Path.Combine(dir, "favorites.json");
         Load();
     }
+
+    /// <summary>Le résultat de la DERNIÈRE écriture (§10.1 contrat 1) : c'est là que les
+    /// deux surfaces d'épinglage — palette et bulle — vont chercher la cause à afficher.
+    /// Lu juste après l'appel qui l'a produit, sur le fil d'interface qui l'a fait : tous
+    /// les chemins d'écriture des favoris partent de là (cf. <see cref="Changed"/>).</summary>
+    public PersistResult LastSave { get; private set; } = PersistResult.Ok;
 
     /// <summary>Levé après toute modification du stock — la palette ouverte se rafraîchit
     /// sans se faire réouvrir (§7.17.3). Levé sur le thread appelant : tous les chemins
@@ -86,6 +119,7 @@ public sealed class FavoritesService
         var trimmed = text?.Trim() ?? "";
         if (trimmed.Length == 0) return PinOutcome.Empty;
 
+        PersistResult ecriture;
         lock (_gate)
         {
             if (_entries.Any(e => string.Equals(e.Text.Trim(), trimmed, StringComparison.Ordinal)))
@@ -100,23 +134,41 @@ public sealed class FavoritesService
                 CreatedAt = DateTime.Now,
                 Slot = FirstFreeSlotLocked(),
             });
-            SaveLocked();
+            ecriture = SaveLocked(_entries);
         }
 
-        _log.Info($"§7.17 : favori épinglé ({trimmed.Length} caractères).");
+        _log.Info($"§7.17 : favori épinglé ({trimmed.Length} caractères) — " +
+                  PersistResult.Describe(ecriture.Issue) + ".");
         Changed?.Invoke();
-        return PinOutcome.Pinned;
+        // §10.1 contrat 4 : la carte reste dans la palette de cette session (elle EST
+        // dans `_entries`), mais l'appelant apprend qu'elle n'a pas été écrite et cesse
+        // d'annoncer un épinglage durable.
+        return ecriture.Succeeded ? PinOutcome.Pinned : PinOutcome.PinnedNotSaved;
     }
 
-    public void Remove(string id)
+    /// <summary>Retire une carte. §10.1 contrat 2 : le candidat SANS elle est persisté
+    /// AVANT d'être publié en mémoire ; si l'écriture échoue, rien ne bouge et rien n'est
+    /// annoncé retiré — sans quoi la carte réapparaîtrait au prochain démarrage.</summary>
+    public RemoveOutcome Remove(string id)
     {
         lock (_gate)
         {
-            if (_entries.RemoveAll(e => string.Equals(e.Id, id, StringComparison.Ordinal)) == 0) return;
-            SaveLocked();
+            var candidat = _entries
+                .Where(e => !string.Equals(e.Id, id, StringComparison.Ordinal)).ToList();
+            if (candidat.Count == _entries.Count) return RemoveOutcome.NotFound;
+
+            var ecriture = SaveLocked(candidat);
+            if (!ecriture.Succeeded)
+            {
+                _log.Info("§7.17 : retrait de favori abandonné — " +
+                          PersistResult.Describe(ecriture.Issue) + ".");
+                return RemoveOutcome.NotRemoved;   // pas de faux accusé de suppression
+            }
+            _entries = candidat;
         }
         _log.Info("§7.17 : favori retiré.");
         Changed?.Invoke();
+        return RemoveOutcome.Removed;
     }
 
     /// <summary>Compte un emploi — c'est ce compteur qui remonte les cartes les plus
@@ -130,7 +182,10 @@ public sealed class FavoritesService
             if (entry is null) return;
             entry.UseCount++;
             entry.LastUsedAt = DateTime.Now;
-            SaveLocked();
+            // Un compteur d'usage non écrit ne se dit pas à l'utilisateur : il ne coûte
+            // qu'un classement légèrement démodé. Le résultat est tout de même retenu
+            // (§10.1 contrat 1) — c'est `LastSave` que lisent les surfaces.
+            SaveLocked(_entries);
         }
         Changed?.Invoke();
     }
@@ -151,7 +206,7 @@ public sealed class FavoritesService
             var occupant = _entries.FirstOrDefault(e => e.Slot == toSlot);
             if (occupant is not null) occupant.Slot = moved.Slot;
             moved.Slot = toSlot;
-            SaveLocked();
+            SaveLocked(_entries);
         }
         Changed?.Invoke();
     }
@@ -265,10 +320,10 @@ public sealed class FavoritesService
     {
         lock (_gate)
         {
-            if (!File.Exists(_path)) return;
+            if (!_store.Exists(_path)) return;
             try
             {
-                _entries = JsonSerializer.Deserialize<List<FavoriteEntry>>(File.ReadAllText(_path), JsonOpts) ?? new();
+                _entries = JsonSerializer.Deserialize<List<FavoriteEntry>>(_store.ReadAllText(_path), JsonOpts) ?? new();
                 // Plan 25 §3.7 : le plafond vaut AUSSI au chargement. Un favorites.json écrit
                 // à la main restait sinon intégralement en mémoire, et réécrit tel quel : la
                 // borne ne mordait qu'au prochain Pin. Tronquer AVANT d'identifier et de ranger
@@ -289,8 +344,8 @@ public sealed class FavoritesService
                 try
                 {
                     var bak = _path + ".bak";
-                    if (File.Exists(bak)) File.Delete(bak);
-                    File.Move(_path, bak);
+                    if (_store.Exists(bak)) _store.Delete(bak);
+                    _store.Move(_path, bak);
                 }
                 catch
                 {
@@ -301,19 +356,11 @@ public sealed class FavoritesService
         }
     }
 
-    private void SaveLocked()
-    {
-        try
-        {
-            var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_entries, JsonOpts));
-            // `File.Replace` échoue si la destination n'existe pas — première écriture.
-            if (File.Exists(_path)) File.Replace(tmp, _path, destinationBackupFileName: null);
-            else File.Move(tmp, _path);
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Échec d'écriture de favorites.json", ex);
-        }
-    }
+    /// <summary>Écrit la liste DONNÉE — pas forcément <c>_entries</c> : <see cref="Remove"/>
+    /// persiste un candidat avant de le publier (§10.1 contrat 2). L'écriture atomique
+    /// elle-même ne change pas (contrat 5) : elle vit maintenant dans
+    /// <see cref="AtomicWrite"/>, partagée par les trois services.</summary>
+    private PersistResult SaveLocked(List<FavoriteEntry> aEcrire) =>
+        LastSave = AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(aEcrire, JsonOpts),
+            _log, "favorites.json");
 }

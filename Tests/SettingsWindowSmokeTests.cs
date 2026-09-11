@@ -226,10 +226,13 @@ public class SettingsWindowSmokeTests
     }
 
     private static SettingsWindow NewWindow(
-        out SettingsService settings, string? dataDir = null, UpdateService? updates = null)
+        out SettingsService settings, string? dataDir = null, UpdateService? updates = null,
+        IPersistentStore? store = null)
     {
         var log = TestLog.Create();
-        settings = new SettingsService(log, dataDir);
+        // §10.1 contrat 6 (AST-10) : stockage injectable — le seul moyen d'éprouver une
+        // écriture qui échoue sans toucher aux réglages réels de qui lance la suite.
+        settings = new SettingsService(log, dataDir, store);
         settings.Load();
 
         var devices = new AudioDeviceManager(log);
@@ -556,5 +559,60 @@ public class SettingsWindowSmokeTests
 
             window.Close();
         });
+    }
+
+    /// <summary>
+    /// §9.7 + §10.1 contrat 4 (constat AST-10) : la fenêtre n'a AUCUN bouton
+    /// « Enregistrer » — l'accusé « Modifications enregistrées » est la seule chose qui
+    /// dise à l'utilisateur que son réglage est écrit. Il était affiché
+    /// inconditionnellement : disque plein, profil en lecture seule ou fichier tenu par un
+    /// antivirus donnaient exactement le même message qu'une écriture réussie, et le
+    /// réglage disparaissait au redémarrage suivant.
+    ///
+    /// <para>Le vrai chemin est éprouvé, pas un double isolé (critère 6 de la campagne) :
+    /// on coche une case de l'onglet, ce qui traverse le gestionnaire, <c>Save()</c>, le
+    /// service et le stockage — le seul élément remplacé est le système de fichiers.</para>
+    /// </summary>
+    [Fact]
+    public void UneSauvegardeQuiEchoueNeSAnnoncePasEnregistree()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var stockage = new StockageCapricieux();
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out _, dir, store: stockage);
+                window.Show();
+                window.UpdateLayout();
+
+                var accuse = (TextBlock)window.FindName("SavedText");
+                var interrupteur = (CheckBox)window.FindName("SoundFeedbackBox");
+
+                // ERROR_DISK_FULL, tel que le CLR l'enveloppe — armé APRÈS le chargement.
+                stockage.EchecEcriture = new IOException("plein")
+                {
+                    HResult = unchecked((int)0x80070070),
+                };
+                interrupteur.IsChecked = interrupteur.IsChecked != true;
+
+                Assert.DoesNotContain(PersistAnnouncement.Saved, accuse.Text, StringComparison.Ordinal);
+                Assert.Contains(PersistResult.Describe(PersistIssue.DiskFull), accuse.Text,
+                    StringComparison.Ordinal);
+
+                // Reprise : le disque redevient disponible, l'accusé revient — l'état
+                // « non enregistré » n'est pas définitif.
+                stockage.EchecEcriture = null;
+                interrupteur.IsChecked = interrupteur.IsChecked != true;
+                Assert.Equal(PersistAnnouncement.Saved, accuse.Text);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
     }
 }

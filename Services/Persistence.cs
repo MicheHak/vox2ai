@@ -76,6 +76,27 @@ public readonly record struct PersistResult(bool Succeeded, PersistIssue Issue)
     public string Label => Describe(Issue);
 }
 
+/// <summary>Ce que l'écran DIT d'une écriture (§9.7, §10.1 contrat 4). Fonction pure, et
+/// il le faut : c'est elle qui décide si l'utilisateur lit « enregistré » — la promesse
+/// même qu'AST-10 a prise en défaut. Une écriture ratée ne doit ni se taire (le réglage
+/// disparaîtrait au redémarrage sans un mot) ni mentir ; elle nomme sa cause et dit ce
+/// qui reste vrai : le réglage est appliqué, il n'est pas conservé.</summary>
+public static class PersistAnnouncement
+{
+    /// <summary>L'accusé de réception historique du §9.7 — il s'efface au bout de 2,4 s.</summary>
+    public const string Saved = "Modifications enregistrées";
+
+    /// <summary>La phrase à afficher. Aucun chemin, aucun message d'exception (§13).</summary>
+    public static string For(PersistResult result) => result.Succeeded
+        ? Saved
+        : "Non enregistré (" + result.Label + ") — réglage actif jusqu'à la fermeture";
+
+    /// <summary>Un accusé de SUCCÈS s'efface tout seul ; un état « non enregistré » RESTE
+    /// affiché jusqu'à la prochaine écriture réussie. Le faire disparaître au bout de
+    /// 2,4 secondes rendrait la panne aussi muette qu'avant la correction.</summary>
+    public static bool FadesAway(PersistResult result) => result.Succeeded;
+}
+
 /// <summary>Les seules opérations de fichier dont un service de persistance a besoin.
 /// Public parce qu'INJECTABLE : la suite de tests en fournit une implémentation qui échoue
 /// à la demande, ce qui est le seul moyen d'éprouver un disque plein sans en provoquer

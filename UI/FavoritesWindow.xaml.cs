@@ -625,8 +625,15 @@ public partial class FavoritesWindow : Window
     private void OnUnpinClick(object sender, RoutedEventArgs e)
     {
         if (Find(sender) is not { } entry) return;
-        _favorites.Remove(entry.Id);   // Changed → Refresh
-        ShowToast("Favori retiré.");
+        // §10.1 contrat 2 : la suppression n'est publiée qu'une fois ÉCRITE. Le retour du
+        // service est donc la seule chose qui autorise à dire « retiré » — l'annoncer
+        // d'avance, c'est promettre un retrait que le prochain démarrage démentirait.
+        ShowToast(_favorites.Remove(entry.Id) switch   // Removed ⇒ Changed → Refresh
+        {
+            RemoveOutcome.Removed => "Favori retiré.",
+            RemoveOutcome.NotRemoved => $"Favori conservé — non enregistré ({_favorites.LastSave.Label}).",
+            _ => "Ce favori n'existe plus.",
+        });
     }
 
     /// <summary>
@@ -664,6 +671,10 @@ public partial class FavoritesWindow : Window
         ShowToast(_favorites.Pin(texte) switch
         {
             PinOutcome.Pinned => "Épinglé.",
+            // §10.1 contrat 4 : la carte est bien là, mais pas sur le disque — on le dit
+            // plutôt que d'annoncer un épinglage qui aura disparu au prochain démarrage.
+            PinOutcome.PinnedNotSaved =>
+                $"Épinglé pour cette session — non enregistré ({_favorites.LastSave.Label}).",
             PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
             PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
             _ => "Le presse-papiers ne contient aucun texte.",

@@ -848,6 +848,10 @@ public partial class NoteBubbleWindow : Window
         ShowStatus(_favorites.Pin(_text) switch
         {
             PinOutcome.Pinned => "Épinglé — double-appui sur Ctrl pour le retrouver.",
+            // §10.1 contrat 4 : épinglé pour cette session seulement — le fichier n'a pas
+            // pu s'écrire. On ne promet pas un retour qui n'aura pas lieu.
+            PinOutcome.PinnedNotSaved =>
+                $"Épinglé pour cette session — non enregistré ({_favorites.LastSave.Label}).",
             PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
             PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
             _ => "Rien à épingler.",

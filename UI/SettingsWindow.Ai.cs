@@ -499,6 +499,11 @@ public partial class SettingsWindow
     /// <summary>L'écriture différée a eu lieu : accuser réception SANS rappeler Save().</summary>
     private void OnPowerSaved() => Dispatcher.BeginInvoke(new Action(AnnounceSaved));
 
+    /// <summary>L'écriture différée a échoué (§10.1 contrat 4) : la barre d'état porte la
+    /// cause au lieu de l'accusé. Le cran, lui, reste appliqué — il l'est depuis le geste.</summary>
+    private void OnPowerSaveFailed(PersistResult resultat)
+        => Dispatcher.BeginInvoke(new Action(() => Announce(resultat)));
+
     private void OnAiPowerStep(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;

@@ -124,6 +124,7 @@ public partial class SettingsWindow : Window
         // L'écriture est différée : l'accusé se joue sur CE signal, jamais en rappelant
         // Save() derrière — ce serait une seconde écriture pour rien.
         _power.Saved += OnPowerSaved;
+        _power.SaveFailed += OnPowerSaveFailed;   // §10.1 contrat 4 : l'échec se voit aussi
 
         // §5.1.7 : vumètre du test micro — mêmes contraintes que §7.5
         _micMeterTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -315,21 +316,27 @@ public partial class SettingsWindow : Window
     /// <summary>Écrit les réglages ET le fait savoir (§9.7). Point de passage unique :
     /// une sauvegarde silencieuse laisserait l'utilisateur chercher un bouton qui
     /// n'existe pas.</summary>
-    private void Save()
-    {
-        _settings.Save();
-        AnnounceSaved();
-    }
+    private void Save() => Announce(_settings.Save());
 
     /// <summary>L'accusé seul, sans écriture. §7.16.7 : le cran de puissance s'écrit par
     /// le contrôleur (il doit pouvoir sauver depuis une bulle ou le badge, où cette
-    /// fenêtre n'existe pas) — ici on ne fait que le dire.</summary>
-    private void AnnounceSaved()
+    /// fenêtre n'existe pas) — ici on ne fait que le dire.
+    ///
+    /// <para>§10.1 contrat 4 (constat AST-10) : ce que dit la barre d'état est DÉDUIT du
+    /// résultat de l'écriture, jamais supposé. Un échec nomme sa cause et RESTE affiché —
+    /// le minuteur de 2,4 s ne le concerne pas —, et il ne promet rien : le réglage est
+    /// bien appliqué en mémoire, il ne survivra simplement pas à la fermeture.</para></summary>
+    private void Announce(PersistResult resultat)
     {
+        SavedText.Text = PersistAnnouncement.For(resultat);
         SavedText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
         _savedTimer.Stop();
-        _savedTimer.Start();
+        if (PersistAnnouncement.FadesAway(resultat)) _savedTimer.Start();
     }
+
+    /// <summary>L'accusé de succès, pour les chemins qui écrivent AILLEURS et n'ont qu'à
+    /// le dire (§7.16.7).</summary>
+    private void AnnounceSaved() => Announce(PersistResult.Ok);
 
     // ─── Raccourci (§6.5) ────────────────────────────────────────────────────
 
@@ -1089,6 +1096,7 @@ public partial class SettingsWindow : Window
         _state.StateChanged -= OnStateChanged;
         _power.LevelChanged -= OnPowerLevelChanged;   // §7.16 : le contrôleur survit à la fenêtre
         _power.Saved -= OnPowerSaved;
+        _power.SaveFailed -= OnPowerSaveFailed;
         if (_updates is not null) _updates.StatusChanged -= OnUpdateStatusChanged;  // §12.5
         GlassEnvironment.Changed -= OnAppearanceChanged;
         base.OnClosed(e);

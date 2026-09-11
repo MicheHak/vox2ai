@@ -6141,6 +6141,24 @@ délibérément : l'historique tourne et s'efface d'un bouton, un message éping
 survivre aux deux. Mêmes règles d'écriture atomique et de repli sur fichier corrompu,
 même engagement — du texte, jamais d'audio.
 
+> **Révision (audit Astra, 11/09/2026) — constat AST-10, la propagation aux favoris.** Les
+> deux gestes des favoris n'ont **pas** la même politique devant un disque qui refuse
+> d'écrire, et la répartition est celle du §10.1 contrats 2 et 3 :
+>
+> - **Épingler** suit l'`Add` d'historique. La carte reste dans la palette de la session —
+>   on ne jette pas un geste de l'utilisateur parce qu'un fichier n'a pas pu s'écrire —
+>   mais l'issue le dit (`PinnedNotSaved`), et la pastille de retour annonce « épinglé pour
+>   cette session », jamais un épinglage durable.
+> - **Retirer** suit le `Clear` : la liste sans la carte est **écrite d'abord**, publiée en
+>   mémoire ensuite. Écriture ratée ⇒ rien ne bouge, rien n'est annoncé retiré (`NotRemoved`)
+>   — sans quoi la carte réapparaîtrait au démarrage suivant après un accusé de suppression.
+>
+> Le compteur d'usage (`MarkUsed`) et le rangement (`Move`) ne se disent pas à
+> l'utilisateur : ils ne coûtent, non écrits, qu'un classement démodé. Leur résultat est
+> tout de même retenu (`LastSave`), qui porte la cause affichée par les deux surfaces
+> d'épinglage. Le service reçoit un **stockage injectable** comme `SettingsService` et
+> `HistoryService` : les favoris RÉELS ne sont jamais touchés pour éprouver une panne.
+
 ### 10.3 Journalisation
 
 `%LOCALAPPDATA%\VoxLocal\logs\voxlocal-{yyyy-MM-dd}.log`
