@@ -31,9 +31,16 @@ public enum TextDelivery
 /// texte d'une dictée humaine partait chez un appelant MCP. Le défaut <c>0</c> ne désigne
 /// aucune session : un résultat fabriqué sans identifiant n'appartient à personne, et une
 /// attente en cours ne peut donc jamais le prendre pour le sien.</param>
+/// <param name="Partial">§5.6.1 (AST-05) — ce texte est INCOMPLET : la file de décodage
+/// n'était pas drainée quand l'attente de finalisation a expiré, et le worker natif
+/// continuait (un délai d'attente n'est pas une annulation, invariant §C1). Un texte
+/// récupéré dans ces conditions se déclare partiel ; il n'est jamais présenté comme « la
+/// dictée complète », au même titre qu'au §7.14.9 on n'affirme rien dont on n'a pas le
+/// signal.</param>
 public sealed record SessionResult(
     string Text, double AudioSeconds, bool Cancelled, string? Notice,
-    TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false, long SessionId = 0);
+    TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false, long SessionId = 0,
+    bool Partial = false);
 
 public sealed class TranscriptionSession : IDisposable, IDictationSession
 {
@@ -131,7 +138,6 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     private bool _speechSeen;
     private float _maxRms;   // diagnostic : niveau micro maximal observé (§10.3, métrique)
 
-    private bool _cancelled;
     private string? _endNotice;
 
     // §C1 (Annexe D 144) : signalé à la toute fin de FinalizeSession (dans son finally).
@@ -241,11 +247,10 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                          bool addToHistory = true, bool continuous = false)
     {
         error = null;
-        if (IsActive)
-        {
-            error = "Une session est déjà en cours.";
-            return false;
-        }
+        // §5.6.1, dégradation (AST-05) : un worker natif attardé garde le moteur — on le
+        // dit, au lieu de servir la dictée suivante avec un recognizer encore occupé.
+        error = RefuseNewSession(IsActive, _ctx?.HasLiveWorkers ?? false);
+        if (error is not null) return false;
         if (!_engine.IsLoaded)
         {
             error = _engine.LoadFailureMessage ?? "Le moteur de reconnaissance n'est pas encore chargé.";
@@ -306,7 +311,6 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         _firstSpeechSample = -1;
         _speechSeen = false;
         _maxRms = 0f;
-        _cancelled = false;
         _aiCorrected = false;   // §7.18.11 : par session, comme tout ce qui précède
         _endNotice = resolution.UserNotice;
         // Jeton neuf à chaque session (§7.15.6, piège 1). L'ancien est libéré ici, où
@@ -361,6 +365,9 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 Name = "VoxLocal.Partials",
             };
             ctx.PartialThread = partialThread;
+            // §5.6.1, contrat 6 : compté AVANT le départ — entre `Start()` et la première
+            // instruction du fil, un worker non compté serait un worker invisible.
+            ctx.EnterWorker();
             partialThread.Start();
         }
 
@@ -375,6 +382,20 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// 1 000 ms jusqu'à 25 s, désactivée au-delà (dégradation silencieuse).
     /// </summary>
     private void PartialLoop(SessionContext ctx)
+    {
+        try
+        {
+            PartialLoopCore(ctx);
+        }
+        finally
+        {
+            // §5.6.1, contrat 6 : le fil des aperçus est revenu — s'il était le dernier
+            // worker de cette session, c'est ce retour-là qui libère la finalisation.
+            ctx.LeaveWorker();
+        }
+    }
+
+    private void PartialLoopCore(SessionContext ctx)
     {
         while (!ctx.PartialLoopStop && !ctx.StopRequested)
         {
@@ -461,6 +482,46 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     internal static bool CanRecycleAudio(bool partialThreadJoined, bool decodeChainCompleted)
         => partialThreadJoined && decodeChainCompleted;
 
+    /// <summary>
+    /// §5.6.1, dégradation (AST-05, décision 2) — une nouvelle dictée est-elle recevable ?
+    /// Rend le motif de refus, ou null pour « oui ». Fonction PURE : c'est elle qui porte
+    /// la décision, et c'est le seul endroit où elle est écrite. Deux refus distincts, car
+    /// ils ne disent pas la même chose à l'utilisateur : une session en cours (il dicte
+    /// déjà), et un worker natif de la session PRÉCÉDENTE qui n'est pas revenu — la session
+    /// reste alors en finalisation et le moteur refuse temporairement un nouveau travail,
+    /// jusqu'au retour du worker. Ni `Thread.Abort`, ni `Dispose` d'un recognizer en cours :
+    /// un délai d'attente n'annule pas une opération native (invariant §C1).
+    /// </summary>
+    internal static string? RefuseNewSession(bool sessionActive, bool previousWorkersInFlight)
+        => sessionActive ? "Une session est déjà en cours."
+         : previousWorkersInFlight ? "Le moteur termine la dictée précédente."
+         : null;
+
+    /// <summary>
+    /// §5.6.1 — le texte rendu est-il PARTIEL ? Vrai quand la file de décodage n'était pas
+    /// drainée à l'expiration de l'attente de finalisation : il manque au moins un segment,
+    /// dont le worker natif tourne encore. Une session annulée ne rend aucun texte : elle
+    /// n'est donc jamais « partielle », elle est annulée (fonction PURE).
+    /// </summary>
+    internal static bool IsPartialRecovery(bool decodeChainDrained, bool cancelled)
+        => !decodeChainDrained && !cancelled;
+
+    /// <summary>§5.6.1 — l'avis rendu à l'utilisateur DIT que la transcription est partielle.
+    /// Le silence serait un mensonge par omission : le texte a l'air complet (fonction PURE).</summary>
+    internal static string? PartialRecoveryNotice(string? current, bool partial)
+        => partial
+            ? WithNotice(current, "Transcription partielle : un décodage n'est pas revenu à temps.")
+            : current;
+
+    /// <summary>§5.6 — le texte part-il à l'historique et à l'injection ? Une session annulée
+    /// ne livre RIEN, quoi qu'aient produit ses décodages (fonction PURE).</summary>
+    internal static bool ShouldDeliver(bool cancelled, string text)
+        => !cancelled && text.Length > 0;
+
+    /// <summary>Concatène deux avis de fin de session dans l'ordre d'apparition.</summary>
+    internal static string WithNotice(string? current, string added)
+        => string.IsNullOrEmpty(current) ? added : $"{current} — {added}";
+
     internal static float[]? CopyPartialChunk(float[] sessionAudio, long start, long end)
     {
         int length = (int)(end - start);
@@ -529,7 +590,10 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     public void Cancel(string? notice = "Dictée annulée")
     {
         if (!IsActive) return;
-        _cancelled = true;
+        // §5.6.1 : l'annulation est portée par le CONTEXTE de la session visée — un champ
+        // de l'objet session serait remis à faux par le `TryStart` de la suivante, sous les
+        // pieds d'une finalisation encore en cours.
+        _ctx?.MarkCancelled();
         // §7.15.6, piège 1 : abandonner l'appel de correction s'il est en cours — Échap
         // pendant Processing doit rendre la main tout de suite, pas au bout du délai.
         // Le catch couvre la course avec la libération du jeton en fin de session.
@@ -691,13 +755,29 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// FIFO par chaînage de tâches (§5.6) — jamais deux décodages concurrents.
     /// </summary>
     private void QueueSegmentDecode(SessionContext ctx, float[] samples)
+        => QueueSegmentInto(ctx, _engine, samples, AccumulatedTextChanged, _log);
+
+    /// <summary>
+    /// §5.6.1, contrats 5 et 6 — met un segment clos dans la file de SA session. La chaîne
+    /// appartient au CONTEXTE : un segment attardé ne s'insère jamais dans la file de la
+    /// session suivante, et la référence à la tâche vit jusqu'à sa fin (c'est elle que la
+    /// finalisation attend). Le worker est compté à la MISE EN FILE, décompté à son retour :
+    /// un décodage encore en file est un worker vivant, même s'il n'a pas commencé — sans
+    /// quoi une rafale de démarrages/annulations en empilerait autant qu'elle veut.
+    /// </summary>
+    internal static Task QueueSegmentInto(SessionContext ctx, ISpeechDecoder decoder, float[] samples,
+                                          Action<string>? publish, Logger log)
     {
-        // §5.6.1, contrats 5 et 6 : la chaîne appartient au CONTEXTE — un segment attardé
-        // ne s'insère jamais dans la file de la session suivante, et la référence à la
-        // tâche vit jusqu'à sa fin (c'est elle que la finalisation attend).
-        ctx.DecodeChain = ctx.DecodeChain.ContinueWith(
-            _ => DecodeSegmentInto(ctx, _engine, samples, AccumulatedTextChanged, _log),
+        ctx.EnterWorker();
+        var chain = ctx.DecodeChain.ContinueWith(
+            _ =>
+            {
+                try { DecodeSegmentInto(ctx, decoder, samples, publish, log); }
+                finally { ctx.LeaveWorker(); }
+            },
             TaskScheduler.Default);
+        ctx.DecodeChain = chain;
+        return chain;
     }
 
     /// <summary>
@@ -822,7 +902,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             if (partialJoined) ctx.PartialThread = null;
             _capture.Stop();
 
-            if (decode && !_cancelled)
+            if (decode && !ctx.Cancelled)
             {
                 lock (_vadGate)
                 {
@@ -842,8 +922,22 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 }
             }
 
-            if (!ctx.DecodeChain.Wait(TimeSpan.FromSeconds(30)))
-                _log.Warn("File de décodage non drainée après 30 s.");
+            // §5.6.1, dégradation (AST-05) : 30 s est un délai d'ATTENTE, pas une annulation
+            // — passé ce délai le worker natif continue (invariant §C1). On cesse d'attendre,
+            // mais on ne fait pas semblant : le texte rendu est déclaré PARTIEL, la session
+            // restera en finalisation et le moteur refusera un nouveau travail jusqu'au
+            // retour du worker (cf. le `finally` et RefuseNewSession).
+            bool drained = ctx.DecodeChain.Wait(TimeSpan.FromSeconds(30));
+            if (IsPartialRecovery(drained, ctx.Cancelled))
+            {
+                _log.Warn("File de décodage non drainée après 30 s — transcription partielle (§5.6.1).");
+                ctx.MarkPartialRecovery();
+                _endNotice = PartialRecoveryNotice(_endNotice, partial: true);
+            }
+            else if (!drained)
+            {
+                _log.Warn("File de décodage non drainée après 30 s (session annulée).");
+            }
 
             string text = ctx.Accumulated.Trim();   // concaténation, espace (§5.6)
             // §7.19 : en continu, la durée portée à l'historique est celle de la PHRASE
@@ -862,7 +956,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // et perdent les mots courts aux frontières. Pour les dictées courtes,
             // une passe unique sur tout l'audio donne au modèle le contexte complet.
             // Au-delà de FullRedecodeMaxSeconds, la concaténation rapide est conservée.
-            if (decode && !_cancelled && _speechSeen && _firstSpeechSample >= 0)
+            if (decode && !ctx.Cancelled && _speechSeen && _firstSpeechSample >= 0)
             {
                 // §7.19.5 : indices globaux, tampon depuis _audioBase (0 en mode normal).
                 long availableEnd = Math.Min(ctx.SessionSamples, ctx.AudioBase + ctx.Audio.Length);
@@ -889,7 +983,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 }
             }
 
-            if (_cancelled)
+            if (ctx.Cancelled)
                 text = "";
 
             // Lot 16 (§2) : post-traitement du texte final, avant l'historique et
@@ -910,12 +1004,12 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // déterministe (lot 16) est passé AVANT : la correction reçoit un texte à qui
             // le vocabulaire de l'utilisateur a déjà été appliqué, et ne peut donc pas
             // ressusciter une hésitation retirée.
-            if (text.Length > 0 && !_cancelled)
+            if (text.Length > 0 && !ctx.Cancelled)
                 text = ApplyAiCorrection(text);
 
             var delivery = TextDelivery.None;
 
-            if (!_cancelled && text.Length > 0)
+            if (ShouldDeliver(ctx.Cancelled, text))
             {
                 if (_addToHistory)
                     _history.Add(text, audioSeconds);   // §4.2 : [TextInjector] → [HistoryService]
@@ -954,7 +1048,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // avant que `IsActive` retombe (dans le `finally`), c'est lui, et pas le
             // drapeau global, qui dit à qui ce texte appartient.
             SessionEnded?.Invoke(new SessionResult(
-                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected, ctx.Id));
+                text, audioSeconds, ctx.Cancelled, _endNotice, delivery, _aiCorrected, ctx.Id,
+                ctx.PartialRecovery));
         }
         catch (Exception ex)
         {
@@ -988,10 +1083,33 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // §5.5.1 (P3) : compaction LOH bornée, une seule fois, HORS de _vadGate — l'audio
             // vient d'être libéré et le fil des partiels est déjà joint (l.600).
             CompactLohOnce();
-            IsActive = false;
-            // §C1 : la fin de session est effective — Dispose peut rendre la main.
+            // §5.6.1 — « résultat disponible » (publié plus haut) et « ressources de session
+            // libérées » sont deux signaux DISTINCTS. Tant qu'un worker de cette session
+            // tourne encore, la session RESTE en finalisation : c'est son retour, et lui
+            // seul, qui rend le moteur à la dictée suivante (décision 2, AST-05). Dans le cas
+            // nominal — plus aucun worker — le rappel s'exécute ici même, sans rien différer.
+            if (ctx.HasLiveWorkers)
+                _log.Warn($"§5.6.1 : {ctx.LiveWorkers} worker(s) attardé(s) — session maintenue " +
+                          "en finalisation, moteur indisponible jusqu'à leur retour.");
+            ctx.OnWorkersDrained(ReleaseSession);
+            // §C1 : la fin de session est effective — Dispose peut rendre la main. Signalé
+            // même si un worker s'attarde : FinalizeSession, elle, a bien rendu la main, et
+            // l'attente de Dispose reste bornée (le recognizer natif, lui, est protégé par
+            // son propre verrou de libération, §C1 / Annexe D 159).
             _finalized.Set();
         }
+    }
+
+    /// <summary>
+    /// §5.6.1 — la session est RÉELLEMENT terminée : tous ses workers sont revenus. Appelée
+    /// par le contexte, soit tout de suite (cas nominal), soit sur le fil du dernier worker
+    /// attardé. C'est ici, et nulle part ailleurs, que le moteur redevient disponible.
+    /// </summary>
+    private void ReleaseSession(SessionContext ctx)
+    {
+        IsActive = false;
+        if (ctx.PartialRecovery)
+            _log.Info($"§5.6.1 : worker attardé revenu — session {ctx.Id} libérée, moteur à nouveau disponible.");
     }
 
     /// <summary>

@@ -106,3 +106,8 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       CONTEXTE (`ctx.Audio`, `ctx.AudioBase`, `ctx.SessionSamples`) et la publication est
       fermée par `ctx.CanPublishPartial`. Reste une lecture croisée à trancher en [A4], avec
       le reste du cycle de vie.
+      **Tranché en [A4] : laissé tel quel, la lecture croisée n'est plus atteignable.** Le
+      refus de `RefuseNewSession` interdit à `TryStart` de s'exécuter tant qu'un worker de la
+      session précédente est en vol (`ctx.HasLiveWorkers`) : plus personne ne peut réarmer ces
+      champs sous les pieds d'un aperçu ou d'une finalisation attardés. Les déplacer serait un
+      refactor sans défaut à corriger — à revoir seulement si la règle du refus change.

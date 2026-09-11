@@ -41,6 +41,11 @@ internal sealed class SessionContext
     private int _stopRequested;
     private volatile bool _partialLoopStop;
     private volatile bool _retired;
+    private volatile bool _cancelled;
+    private volatile bool _partialRecovery;
+    private volatile bool _released;
+    private int _liveWorkers;
+    private Action<SessionContext>? _onDrained;
 
     public SessionContext(long id, float[] audio)
     {
@@ -119,5 +124,67 @@ internal sealed class SessionContext
     public int SegmentCount
     {
         get { lock (_segmentsGate) return _segments.Count; }
+    }
+
+    // ─── Cycle de vie des workers — §5.6.1, contrat 6 et dégradation (AST-05) ───
+
+    /// <summary>§5.6 — cette session a-t-elle été ANNULÉE ? Porté par le contexte, pas par
+    /// un champ de l'objet session : une finalisation de H qui s'exécute pendant que N
+    /// démarre relirait sinon le drapeau que `TryStart` vient de remettre à faux, et
+    /// livrerait le texte d'une dictée que l'utilisateur avait abandonnée.</summary>
+    public bool Cancelled => _cancelled;
+
+    /// <summary>Marque la session annulée (Échap, désarmement du mode continu, §7.19.2).</summary>
+    public void MarkCancelled() => _cancelled = true;
+
+    /// <summary>§5.6.1 — le texte livré par cette session est INCOMPLET : la file de
+    /// décodage n'était pas drainée à l'expiration de l'attente de finalisation. Un texte
+    /// récupéré dans ce cas se déclare partiel, jamais « la dictée complète ».</summary>
+    public bool PartialRecovery => _partialRecovery;
+
+    /// <summary>Appelé par la finalisation quand son attente expire sans que la file soit
+    /// drainée (le worker natif, lui, continue : invariant §C1).</summary>
+    public void MarkPartialRecovery() => _partialRecovery = true;
+
+    /// <summary>§5.6.1 — « ressources de session libérées », signal DISTINCT de « résultat
+    /// disponible » : vrai seulement quand plus aucun worker de cette session ne tourne.</summary>
+    public bool Released => _released;
+
+    /// <summary>Nombre de workers de cette session encore en vol (fil des aperçus, décodages
+    /// de segments en file ou en cours). Contrat 6 : la référence vit jusqu'à leur FIN.</summary>
+    public int LiveWorkers => Volatile.Read(ref _liveWorkers);
+
+    /// <summary>Un worker de cette session peut-il encore s'exécuter ? C'est cette réponse,
+    /// et elle seule, qui autorise une nouvelle dictée (décision 2 de l'audit Astra : le
+    /// moteur refuse temporairement un nouveau travail jusqu'au retour du worker).</summary>
+    public bool HasLiveWorkers => LiveWorkers > 0;
+
+    /// <summary>Un worker démarre (ou est mis en file) : compté AVANT son départ, pour qu'il
+    /// ne soit jamais « invisible » entre la mise en file et le premier instant d'exécution.</summary>
+    public void EnterWorker() => Interlocked.Increment(ref _liveWorkers);
+
+    /// <summary>Un worker est revenu. Le dernier à sortir réveille la finalisation en attente.</summary>
+    public void LeaveWorker()
+    {
+        if (Interlocked.Decrement(ref _liveWorkers) == 0) Drain();
+    }
+
+    /// <summary>§5.6.1 — enregistre ce qu'il faut faire quand TOUS les workers sont revenus :
+    /// c'est ce rappel, jamais un délai d'attente, qui libère la session. Exécuté tout de
+    /// suite si plus rien ne tourne (cas nominal), sinon sur le fil du dernier worker.
+    /// Au plus une fois : la course entre l'inscription et un départ est tranchée par
+    /// l'échange atomique.</summary>
+    public void OnWorkersDrained(Action<SessionContext> callback)
+    {
+        Interlocked.Exchange(ref _onDrained, callback);
+        if (!HasLiveWorkers) Drain();
+    }
+
+    private void Drain()
+    {
+        var callback = Interlocked.Exchange(ref _onDrained, null);
+        if (callback is null) return;
+        _released = true;
+        callback(this);
     }
 }
