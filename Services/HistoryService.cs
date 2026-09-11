@@ -19,15 +19,23 @@ public sealed class HistoryService
     private readonly SettingsService _settings;
     private readonly object _gate = new();
     private readonly string _path;
+    private readonly IPersistentStore _store;
     private List<HistoryEntry> _entries = new();
 
-    public HistoryService(Logger log, SettingsService settings)
+    /// <param name="directory">Dossier de stockage. Null = %APPDATA%\VoxLocal (production).
+    /// Paramétrable UNIQUEMENT pour les tests, comme <see cref="SettingsService"/> et
+    /// <see cref="FavoritesService"/> : sans ça, éprouver un échec d'écriture écraserait
+    /// l'historique RÉEL de qui lance la suite (§10.1 contrat 6).</param>
+    /// <param name="store">Stockage injectable. Null = le vrai système de fichiers.</param>
+    public HistoryService(Logger log, SettingsService settings,
+        string? directory = null, IPersistentStore? store = null)
     {
         _log = log;
         _settings = settings;
-        var dir = Path.Combine(
+        _store = store ?? FileSystemStore.Instance;
+        var dir = directory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoxLocal");
-        Directory.CreateDirectory(dir);
+        _store.CreateDirectory(dir);
         _path = Path.Combine(dir, "history.json");
         Load();
     }
@@ -38,9 +46,14 @@ public sealed class HistoryService
             return _entries.Take(count).ToList();
     }
 
-    public void Add(string text, double durationSeconds)
+    /// <summary>Ajoute une dictée et rend le résultat de l'écriture. §10.1 contrat 3 : la
+    /// politique est l'INVERSE de <see cref="Clear"/>. Si le disque échoue, l'entrée
+    /// RESTE en mémoire — `HistoryService` est le filet de la dictée, il écrit avant
+    /// l'injection (§7.9.1) — et l'appelant poursuit la remise à l'utilisateur. On ne jette
+    /// jamais une dictée parce qu'un fichier n'a pas pu s'écrire ; on le signale.</summary>
+    public PersistResult Add(string text, double durationSeconds)
     {
-        if (string.IsNullOrWhiteSpace(text)) return;
+        if (string.IsNullOrWhiteSpace(text)) return PersistResult.Ok;   // rien à persister
         lock (_gate)
         {
             _entries.Insert(0, new HistoryEntry
@@ -52,16 +65,23 @@ public sealed class HistoryService
             int max = Math.Max(1, _settings.Current.History.MaxEntries);
             if (_entries.Count > max)
                 _entries.RemoveRange(max, _entries.Count - max);
-            SaveLocked();
+            return SaveLocked(_entries);
         }
     }
 
-    public void Clear()
+    /// <summary>Vide l'historique et rend le résultat de l'écriture. §10.1 contrat 2 : le
+    /// candidat VIDE est persisté AVANT d'être publié en mémoire. Si l'écriture échoue,
+    /// l'état mémoire précédent est conservé tel quel — mémoire et disque restent
+    /// cohérents, et l'appelant n'annonce aucune suppression qui n'a pas eu lieu.</summary>
+    public PersistResult Clear()
     {
         lock (_gate)
         {
-            _entries.Clear();
-            SaveLocked();
+            var candidat = new List<HistoryEntry>();
+            var resultat = SaveLocked(candidat);
+            if (!resultat.Succeeded) return resultat;   // pas de faux accusé de suppression
+            _entries = candidat;
+            return resultat;
         }
     }
 
@@ -83,10 +103,10 @@ public sealed class HistoryService
     {
         lock (_gate)
         {
-            if (!File.Exists(_path)) return;
+            if (!_store.Exists(_path)) return;
             try
             {
-                _entries = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(_path), JsonOpts) ?? new();
+                _entries = JsonSerializer.Deserialize<List<HistoryEntry>>(_store.ReadAllText(_path), JsonOpts) ?? new();
                 // Plan 25 §3.7 : le plafond vaut AUSSI au chargement. Un fichier écrit sous un
                 // réglage plus élevé — ou à la main — restait sinon intégralement en mémoire, et
                 // était réécrit tel quel : la borne ne mordait qu'au prochain Add.
@@ -100,8 +120,8 @@ public sealed class HistoryService
                 try
                 {
                     var bak = _path + ".bak";
-                    if (File.Exists(bak)) File.Delete(bak);
-                    File.Move(_path, bak);
+                    if (_store.Exists(bak)) _store.Delete(bak);
+                    _store.Move(_path, bak);
                 }
                 catch
                 {
@@ -112,18 +132,9 @@ public sealed class HistoryService
         }
     }
 
-    private void SaveLocked()
-    {
-        try
-        {
-            var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_entries, JsonOpts));
-            if (File.Exists(_path)) File.Replace(tmp, _path, destinationBackupFileName: null);
-            else File.Move(tmp, _path);
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Échec d'écriture de history.json", ex);
-        }
-    }
+    /// <summary>Écrit la liste DONNÉE — pas forcément <c>_entries</c> : `Clear` persiste un
+    /// candidat avant de le publier (§10.1 contrat 2).</summary>
+    private PersistResult SaveLocked(List<HistoryEntry> aEcrire) =>
+        AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(aEcrire, JsonOpts),
+            _log, "history.json");
 }

@@ -23,18 +23,22 @@ public sealed class SettingsService
     private readonly Logger _log;
     private readonly object _gate = new();
     private readonly string _path;
+    private readonly IPersistentStore _store;
 
     /// <param name="directory">Dossier de stockage. Null = %APPDATA%\VoxLocal (production).
     /// Paramétrable UNIQUEMENT pour les tests, sur le modèle exact de
     /// <see cref="CredentialStore"/> : le test de fumée du sélecteur de prestataire (§9.8,
     /// §7.18.4) doit passer par <c>Save()</c> — sans ce paramètre, il écraserait le vrai
     /// settings.json de qui lance la suite.</param>
-    public SettingsService(Logger log, string? directory = null)
+    /// <param name="store">Stockage injectable (§10.1 contrat 6). Null = le vrai système de
+    /// fichiers. La suite s'en sert pour faire ÉCHOUER une écriture sans disque plein réel.</param>
+    public SettingsService(Logger log, string? directory = null, IPersistentStore? store = null)
     {
         _log = log;
+        _store = store ?? FileSystemStore.Instance;
         var dir = directory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoxLocal");
-        Directory.CreateDirectory(dir);
+        _store.CreateDirectory(dir);
         _path = Path.Combine(dir, "settings.json");
         Current = Settings.CreateDefault();
     }
@@ -45,17 +49,17 @@ public sealed class SettingsService
     {
         lock (_gate)
         {
-            if (!File.Exists(_path))
+            if (!_store.Exists(_path))
             {
                 Current = Settings.CreateDefault();
-                SaveLocked();
+                LastSave = SaveLocked();
                 _log.Info("settings.json absent — valeurs par défaut créées.");
                 return Current;
             }
 
             try
             {
-                var json = File.ReadAllText(_path);
+                var json = _store.ReadAllText(_path);
                 var loaded = JsonSerializer.Deserialize<Settings>(json, JsonOpts)
                              ?? throw new JsonException("Désérialisation nulle");
                 Sanitize(loaded);
@@ -67,44 +71,38 @@ public sealed class SettingsService
                 _log.Error("settings.json illisible — retour aux valeurs par défaut", ex);
                 TryBackupCorrupt();
                 Current = Settings.CreateDefault();
-                SaveLocked();
+                LastSave = SaveLocked();
             }
             return Current;
         }
     }
 
-    public void Save()
+    /// <summary>Résultat de la DERNIÈRE écriture tentée (§10.1 contrat 1). Observable par
+    /// qui n'appelle pas <see cref="Save"/> lui-même — la barre d'état des Paramètres, par
+    /// exemple, quand le réglage a été écrit par un autre chemin.</summary>
+    public PersistResult LastSave { get; private set; } = PersistResult.Ok;
+
+    /// <summary>Écrit les réglages et rend le RÉSULTAT. Ne lève jamais : un disque plein est
+    /// une cause du domaine, pas une exception qui traverse l'UI (§10.1 contrat 1).</summary>
+    public PersistResult Save()
     {
         lock (_gate)
         {
-            SaveLocked();
+            return LastSave = SaveLocked();
         }
     }
 
-    private void SaveLocked()
-    {
-        try
-        {
-            var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
-            if (File.Exists(_path))
-                File.Replace(tmp, _path, destinationBackupFileName: null);
-            else
-                File.Move(tmp, _path);
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Échec d'écriture de settings.json", ex);
-        }
-    }
+    private PersistResult SaveLocked() =>
+        AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(Current, JsonOpts),
+            _log, "settings.json");
 
     private void TryBackupCorrupt()
     {
         try
         {
             var bak = _path + ".bak";
-            if (File.Exists(bak)) File.Delete(bak);
-            File.Move(_path, bak);
+            if (_store.Exists(bak)) _store.Delete(bak);
+            _store.Move(_path, bak);
         }
         catch
         {
