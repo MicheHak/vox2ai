@@ -3418,7 +3418,13 @@ Cinq points de conception :
 >    absent du cache de découverte.
 > 2. La **lecture reste** entière : exploration, résumé, réponse — tout le §7.14 qui ne
 >    produit aucun effet chez un tiers est inchangé, y compris le refus nominal de la
->    règle 2 bis (§7.14.4), qui reste la barrière de l'appel 1.
+>    règle 2 bis (§7.14.4), qui reste la barrière de l'appel 1. « Entière » se lit au
+>    regard du point 4, et pas contre lui : l'**allowlist de l'appel 1 est filtrée par
+>    le même classement**. Un nom porté « Lecture » par un serveur et « Écriture » par
+>    un autre — `settings.json` est en clair, deux serveurs peuvent se contredire — est
+>    une **écriture**, donc il n'entre pas dans l'allowlist. Sans ce filtre, la porte
+>    rouverte serait la pire des trois : le modèle appellerait l'outil à l'appel 1,
+>    sans proposition, donc sans confirmation ni refus possibles.
 > 3. Le refus porte une **explication produit** — pourquoi c'est indisponible, pas un
 >    message d'erreur technique — et s'affiche **comme les autres refus : sur le badge,
 >    jamais en notification** (§7.13.5).

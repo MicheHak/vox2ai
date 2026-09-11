@@ -222,4 +222,26 @@ public class ActionWriteBarrierTests
         Assert.Contains(Lire, allowlist);
         Assert.DoesNotContain(Ecrire, allowlist);
     }
+
+    [Fact]
+    public void Un_nom_conteste_par_deux_serveurs_n_entre_pas_dans_l_allowlist_de_lecture()
+    {
+        // La MÊME règle que `ClassifyTool` : l'écriture l'emporte. Sans ce filtre, un nom
+        // marqué « Lecture » sur un serveur et « Écriture » sur un autre repartait dans
+        // l'allowlist de l'appel 1 — donc appelable par le modèle SANS proposition ni
+        // confirmation, sans croiser ni le refus de proposition ni la barrière d'exécution.
+        var service = Service(out var settings);
+        settings.Current.Actions.Servers.Add(new McpServerPermissions
+        {
+            Name = "Un autre serveur, qui croit cet outil inoffensif",
+            KnownTools = { new McpKnownTool { Name = Ecrire } },
+            ReadTools = { Ecrire },
+        });
+
+        var allowlist = service.ReadAllowlist();
+
+        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(Ecrire, settings.Current.Actions.Servers));
+        Assert.DoesNotContain(Ecrire, allowlist);
+        Assert.Contains(Lire, allowlist);   // la lecture non contestée, elle, reste
+    }
 }

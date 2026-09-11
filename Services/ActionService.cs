@@ -115,13 +115,22 @@ public sealed class ActionService
         => servers is not null && servers.Any(s => s is not null && s.ReadTools is { Count: > 0 });
 
     /// <summary>Outils de LECTURE, tous serveurs confondus : l'allowlist de l'appel 1.
-    /// Inchangée par la révision AST-02 — la lecture reste entière (§7.14.5).</summary>
+    /// La lecture reste entière (§7.14.5) — mais elle passe par le MÊME classement que
+    /// tout le reste : un nom porté en lecture par un serveur et en écriture par un autre
+    /// vaut ÉCRITURE (<see cref="ClassifyTool"/>), donc il ne rentre pas ici. Sans ce
+    /// filtre, l'allowlist de l'appel 1 rouvrait par la bande ce que la révision AST-02
+    /// ferme : un outil d'écriture appelable par le modèle SANS proposition ni
+    /// confirmation, c'est-à-dire sans jamais croiser aucune des deux barrières.</summary>
     internal List<string> ReadAllowlist()
-        => _settings.Current.Actions.Servers
+    {
+        var servers = _settings.Current.Actions.Servers;
+        return servers
             .SelectMany(s => s.ReadTools)
             .Where(ClaudeCodeAgent.IsAllowableMcpTool)
+            .Where(t => ClassifyTool(t, servers) != McpToolAccess.Write)
             .Distinct(StringComparer.Ordinal)
             .ToList();
+    }
 
     /// <summary>§7.14.5, RÉVISION AST-02 — le classement d'un outil d'après les réglages,
     /// fonction PURE. L'écriture l'emporte sur la lecture : un même nom marqué « Lecture »
