@@ -5951,6 +5951,15 @@ irréversibles.
 | **Connecteurs** | Le rendu **fidèle** de `claude mcp list` (§7.14.3) : nom, état, et pour un serveur inutilisable la manœuvre exacte à faire **dans Claude Code**. Bouton « Actualiser ». Aucun ajout, aucune suppression : ce registre n'est pas le nôtre. |
 | **Outils** | Par serveur connecté, un sélecteur segmenté par outil : **Aucun** (défaut) / **Lecture** / **Écriture**. « Aucun » n'entre dans aucune allowlist ; « Lecture » entre dans l'appel 1 ; « Écriture » rend l'outil *proposable*, et il n'est réellement passé qu'à l'appel 2, seul, après le clic (§7.14.5). |
 
+> **Révision (audit Astra, 11/09/2026) — constat AST-02, l'onglet.** Le cran **Écriture**
+> ne rend plus rien proposable : l'écriture MCP est INDISPONIBLE (§7.14.5). Il reste
+> **visible et grisé**, jamais masqué — un droit déjà accordé doit pouvoir être RETIRÉ, et
+> le faire disparaître laisserait croire qu'il n'a jamais existé. Son infobulle porte
+> l'explication produit. Un droit d'écriture **seul** ne rend plus la fonctionnalité
+> disponible (`ActionService.HasUsableTools`, §7.14.1) : sans lecture, le bouton « Agir »
+> ne pourrait rien produire. Le droit conserve **un** effet, interne : le nom de l'outil
+> reste refusé NOMMÉMENT pendant la découverte (§7.14.4, règle 2 bis).
+
 La barre d'état de la fenêtre (§9.7) reste vraie : « tout est traité localement »
 concerne la **transcription**. L'onglet, lui, s'ouvre sur les quatre points du §7.14.2 —
 ce qui sort, ce qui est exécuté au nom de l'utilisateur, la rétention, et le fait qu'un

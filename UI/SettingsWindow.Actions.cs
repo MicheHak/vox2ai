@@ -56,7 +56,9 @@ public partial class SettingsWindow
         var actions = _settings.Current.Actions;
         bool bubbles = _settings.Current.Bubble.Enabled;
         bool installed = _actions.Agent.IsInstalled;
-        bool anyTool = actions.Servers.Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0);
+        // §7.14.1, révision AST-02 : seule la LECTURE rend la fonctionnalité utile — un droit
+        // d'écriture n'ouvre plus aucun parcours (§7.14.5).
+        bool anyTool = ActionService.HasUsableTools(actions.Servers);
 
         AgentStatusText.Text = installed
             ? "Claude Code est détecté sur ce poste. VoxLocal l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA."
@@ -234,6 +236,13 @@ public partial class SettingsWindow
                 Content = label,
                 GroupName = group,
                 IsChecked = selected,
+                // §7.14.5, RÉVISION AST-02 : l'écriture est INDISPONIBLE. Le cran reste
+                // visible — un droit déjà accordé doit pouvoir être RETIRÉ, et le masquer
+                // ferait croire qu'il n'a jamais existé —, mais on ne peut plus l'accorder.
+                IsEnabled = mode != 2 || selected,
+                ToolTip = mode == 2
+                    ? "Indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière."
+                    : null,
             };
             // §9.7, correction n° 72 : un contrôle sans nom UIA est invisible pour
             // l'accessibilité — ici le libellé seul (« Lecture ») ne dirait pas de
@@ -404,7 +413,7 @@ public partial class SettingsWindow
         _settings.Current.Actions.Servers.Remove(permissions);
         // Retirer le dernier outil autorisé peut rendre la fonctionnalité inopérante :
         // Sanitize ne le fait pas à notre place tant que la fenêtre est ouverte.
-        if (!_settings.Current.Actions.Servers.Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0))
+        if (!ActionService.HasUsableTools(_settings.Current.Actions.Servers))
             _settings.Current.Actions.Enabled = false;
         ActionsStatus.Text = $"Outils et droits retirés pour « {permissions.Name} ».";
         Save();

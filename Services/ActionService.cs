@@ -49,6 +49,25 @@ public sealed record ActionProposalResult(AgentStatus Status, ActionProposal? Pr
     public bool IsOk => Status == AgentStatus.Ok && Proposal is not null;
 }
 
+/// <summary>§7.14.5 (RÉVISION audit Astra, constat AST-02) — le droit reconnu à un outil
+/// MCP. C'est ce classement, et lui seul, qui décide qu'un appel peut produire un effet
+/// chez un tiers : il est donc calculé par une fonction PURE et testé, au même titre que
+/// <c>BuildInvocation</c> (doctrine §7.15, Annexe D 92-93). Ce qui interdit un effet ne se
+/// lit pas dans un journal.</summary>
+public enum McpToolAccess
+{
+    /// <summary>Aucun droit — ou outil absent des réglages.</summary>
+    None,
+
+    /// <summary>Lecture : l'allowlist de l'appel 1, inchangée par la révision AST-02.</summary>
+    Read,
+
+    /// <summary>Écriture : INDISPONIBLE depuis la révision AST-02 du §7.14.5. Le droit
+    /// reste lisible dans les réglages — il sert encore à refuser l'outil NOMMÉMENT
+    /// pendant la découverte (§7.14.4, règle 2 bis) — mais il n'autorise plus rien.</summary>
+    Write,
+}
+
 /// <summary>
 /// §7.14.5 — deux appels, une confirmation. L'appel 1 ne peut RIEN écrire : l'outil
 /// d'écriture n'est pas dans son allowlist. L'appel 2 ne reçoit que l'unique outil que
@@ -84,23 +103,105 @@ public sealed class ActionService
             var actions = _settings.Current.Actions;
             if (!actions.Enabled || !_settings.Current.Bubble.Enabled) return false;
             if (!_agent.IsInstalled) return false;
-            return actions.Servers.Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0);
+            return HasUsableTools(actions.Servers);
         }
     }
 
-    /// <summary>Outils de LECTURE, tous serveurs confondus : l'allowlist de l'appel 1.</summary>
-    private List<string> ReadAllowlist()
+    /// <summary>§7.14.1, révision AST-02 — reste-t-il quelque chose à FAIRE ? Depuis que
+    /// l'écriture est indisponible, un droit d'écriture n'ouvre plus aucun parcours : un
+    /// utilisateur n'ayant coché que des écritures verrait un bouton « Agir » qui ne peut
+    /// rien produire. Seule la lecture rend la fonctionnalité utile. Fonction pure.</summary>
+    internal static bool HasUsableTools(IReadOnlyList<McpServerPermissions>? servers)
+        => servers is not null && servers.Any(s => s is not null && s.ReadTools is { Count: > 0 });
+
+    /// <summary>Outils de LECTURE, tous serveurs confondus : l'allowlist de l'appel 1.
+    /// Inchangée par la révision AST-02 — la lecture reste entière (§7.14.5).</summary>
+    internal List<string> ReadAllowlist()
         => _settings.Current.Actions.Servers
             .SelectMany(s => s.ReadTools)
             .Where(ClaudeCodeAgent.IsAllowableMcpTool)
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
-    /// <summary>Un outil est PROPOSABLE s'il est marqué « Écriture ». Cela ne le rend pas
-    /// appelable : il n'entre dans une allowlist qu'à l'appel 2, après le clic — et il est
-    /// refusé NOMMÉMENT jusque-là (§7.14.4, règle 2 bis).</summary>
-    public bool IsWritable(string tool)
-        => _settings.Current.Actions.Servers.Any(s => s.WriteTools.Contains(tool, StringComparer.Ordinal));
+    /// <summary>§7.14.5, RÉVISION AST-02 — le classement d'un outil d'après les réglages,
+    /// fonction PURE. L'écriture l'emporte sur la lecture : un même nom marqué « Lecture »
+    /// sur un serveur et « Écriture » sur un autre est traité comme une ÉCRITURE, donc
+    /// indisponible. Le plus restrictif gagne — on ne déduit jamais un droit d'un
+    /// désaccord entre deux réglages.</summary>
+    internal static McpToolAccess ClassifyTool(string? tool, IReadOnlyList<McpServerPermissions>? servers)
+    {
+        if (string.IsNullOrEmpty(tool) || servers is null) return McpToolAccess.None;
+
+        var access = McpToolAccess.None;
+        foreach (var server in servers)
+        {
+            if (server is null) continue;
+            if (server.WriteTools is not null && server.WriteTools.Contains(tool, StringComparer.Ordinal))
+                return McpToolAccess.Write;
+            if (server.ReadTools is not null && server.ReadTools.Contains(tool, StringComparer.Ordinal))
+                access = McpToolAccess.Read;
+        }
+        return access;
+    }
+
+    /// <summary>Le classement de l'outil au vu des réglages COURANTS.</summary>
+    private McpToolAccess AccessOf(string? tool)
+        => ClassifyTool(tool, _settings.Current.Actions.Servers);
+
+    /// <summary>§7.14.5, RÉVISION AST-02 — l'explication PRODUIT du refus, pas un message
+    /// d'erreur technique : l'utilisateur doit comprendre pourquoi la fonction n'est pas
+    /// offerte, et qu'il n'a rien fait de mal. Elle s'affiche comme les autres refus, sur
+    /// le badge et dans la bulle, jamais en notification (§7.13.5). Fonction pure.
+    ///
+    /// Le nom d'outil est une donnée technique publique, déjà montrée dans les Paramètres :
+    /// il ne révèle ni texte dicté ni argument (§13).</summary>
+    internal static string WriteUnavailableMessage(string tool)
+        => $"« {ShortName(tool)} » modifierait des données chez un service tiers, et c'est "
+         + "désormais indisponible : VoxLocal ne peut pas garantir que l'opération exécutée "
+         + "serait exactement celle que vous auriez confirmée. La lecture reste entière.";
+
+    /// <summary>§7.14.5, RÉVISION AST-02 — la décision de refus d'une PROPOSITION, fonction
+    /// pure. Rend <c>null</c> quand la proposition ne nomme aucun outil : c'est une simple
+    /// réponse, le parcours normal de la lecture. Sinon la proposition est ramenée à une
+    /// réponse — l'appel 2 n'existe plus — avec le message qui convient au classement.</summary>
+    internal static ActionProposalResult? RefuseToolProposal(string summary, string? tool, McpToolAccess access)
+    {
+        if (tool is null) return null;
+
+        var message = access == McpToolAccess.Write
+            ? WriteUnavailableMessage(tool)
+            : $"Cette action utiliserait « {ShortName(tool)} », que vous n'avez pas autorisé.";
+
+        return new ActionProposalResult(AgentStatus.Ok, new ActionProposal(summary, null, null), message);
+    }
+
+    /// <summary>§7.14.5, RÉVISION AST-02 — l'écriture MCP est-elle disponible ? NON, et ce
+    /// n'est pas un réglage : c'est une décision PRODUIT, prise parce qu'aucun contrôle
+    /// préventif n'est vérifiable aujourd'hui (§7.14.5, « ce qui rouvrirait l'écriture » :
+    /// adaptateur déterministe ou passerelle à autorisation éphémère, l'un et l'autre
+    /// supposant un transport ou un mécanisme de permission à confirmer sur la
+    /// documentation du CLI réellement installé — jamais deviné, même règle qu'au §7.18.6).
+    ///
+    /// C'est ici, et nulle part ailleurs, que l'écriture se rouvrirait. Le code de l'appel 2
+    /// est conservé sous cette porte plutôt que supprimé : la spec garde ses contrats en
+    /// entier (§7.14.9, note de la révision AST-03).</summary>
+    internal static bool McpWriteAvailable => false;
+
+    /// <summary>§7.14.5, RÉVISION AST-02 — la décision de refus de l'EXÉCUTION, fonction
+    /// pure. C'est la barrière qui compte : elle est consultée sur le chemin réel de
+    /// l'appel 2, AVANT que le moindre argument parte chez un tiers. Elle refuse tout,
+    /// puisque seule une écriture pouvait justifier un appel 2 — le classement décide
+    /// seulement du message rendu.
+    ///
+    /// <see cref="AgentStatus.Blocked"/> et non <see cref="AgentStatus.Failed"/> : rien
+    /// n'est cassé, l'opération a été REFUSÉE avant tout départ.</summary>
+    internal static AgentRunResult DenyExecution(string? tool, McpToolAccess access)
+        => tool is null
+            ? AgentRunResult.Fail(AgentStatus.Failed, "Rien à exécuter.")
+            : AgentRunResult.Fail(AgentStatus.Blocked,
+                access == McpToolAccess.Write
+                    ? WriteUnavailableMessage(tool)
+                    : $"Cette action utiliserait « {ShortName(tool)} », que vous n'avez pas autorisé.");
 
     /// <summary>Tout le cache de découverte, tous serveurs confondus. Ce qui n'est pas
     /// autorisé au tour en cours est refusé nommément — c'est ce qui ferme la barrière
@@ -119,20 +220,12 @@ public sealed class ActionService
         => _settings.Current.Actions.Servers
             .Any(s => s.KnownTools.Any(t => string.Equals(t.Name, tool, StringComparison.Ordinal)));
 
-    /// <summary>
-    /// §7.14.5 — les outils d'écriture ne sont JAMAIS rendus visibles au modèle : ils sont
-    /// refusés nommément dès l'appel 1. Pour qu'il puisse néanmoins en nommer un, on les
-    /// lui donne dans le TEXTE du prompt, avec leur description issue du cache. Sans cela
-    /// il invente un nom plausible et faux.
-    /// </summary>
-    private string WritableCatalogue()
-    {
-        var tools = _settings.Current.Actions.Servers
-            .SelectMany(s => s.KnownTools.Where(t => s.WriteTools.Contains(t.Name, StringComparer.Ordinal)))
-            .ToList();
-
-        return FormatWritableCatalogue(tools);
-    }
+    // §7.14.5, RÉVISION AST-02 — le catalogue d'écriture n'entre PLUS dans le prompt de
+    // l'appel 1 : les outils d'écriture ne sont plus proposés du tout. Les deux fonctions
+    // pures qui le composaient restent ici, avec leurs tests (`WritableCatalogueTests`) —
+    // ce sont elles qu'il faudra le jour où l'écriture rouvrira, par un adaptateur
+    // déterministe ou une passerelle à autorisation éphémère (§7.14.5, « ce qui rouvrirait
+    // l'écriture »). Les supprimer ferait reperdre la leçon d'Annexe D 147.
 
     /// <summary>§7.12.2, §7.14.5, Annexe D 147 — la description d'un outil vient d'un
     /// serveur MCP TIERS : c'est une DONNÉE insérée dans le bloc <c>&lt;outils-ecriture&gt;</c>
@@ -330,9 +423,9 @@ public sealed class ActionService
         string instruction, string noteText, string sessionId, CancellationToken ct)
     {
         var prompt = $$"""
-            Tu PRÉPARES une action ; tu ne l'exécutes pas. Aucun outil d'écriture ne t'est
-            accessible à ce tour — ils te sont matériellement refusés, ce n'est pas une
-            consigne de bonne conduite.
+            Tu RÉPONDS à partir de ce que tu peux lire ; tu n'exécutes rien. Aucun outil
+            d'écriture ne t'est accessible — ils te sont matériellement refusés, ce n'est
+            pas une consigne de bonne conduite.
 
             Voici l'instruction de l'utilisateur, dictée au micro :
             <instruction>
@@ -346,31 +439,19 @@ public sealed class ActionService
             {{noteText}}
             </note>
 
-            Voici les SEULS outils d'écriture que l'utilisateur a autorisés. Tu ne peux
-            pas les voir avec ToolSearch — c'est normal, ils te sont refusés à ce tour.
-            Cette liste est la seule source valable pour le champ "outil" : n'en invente
-            aucun autre, et recopie le nom EXACTEMENT.
-            <outils-ecriture>
-            {{WritableCatalogue()}}
-            </outils-ecriture>
+            Aucune écriture n'est possible : VoxLocal n'exécute plus aucun outil qui
+            modifierait des données chez un service tiers. Laisse donc TOUJOURS "outil",
+            "cible" et "arguments" à null, et n'annonce jamais une opération comme si
+            elle allait avoir lieu.
 
             Consulte ce qui est nécessaire avec les outils de lecture dont tu disposes,
             puis rends :
-            - "resume" : l'opération à effectuer, en une phrase française, à l'INFINITIF
-              (« Créer un ticket… », « Ajouter un commentaire… »). Jamais à la première
-              personne, jamais au futur, jamais au passé : ce texte est soumis à
-              l'utilisateur POUR DÉCISION, et « je vais créer un ticket » se lit comme un
-              compte rendu de ce qui a déjà eu lieu. Vécu au test terrain : l'utilisateur
-              est parti chercher dans Linear un ticket qui n'existait pas (Annexe D 100) ;
-            - "outil"  : le nom exact pris dans la liste ci-dessus ;
-            - "cible"  : l'objet concerné, court ;
-            - "arguments" : les arguments EXACTS que tu passeras à cet outil, complets et
-              prêts à l'emploi. L'utilisateur va les LIRE avant d'autoriser l'exécution :
-              ils doivent être définitifs, pas indicatifs.
-
-            Si l'instruction ne demande aucune écriture — une question, une recherche —
-            mets "outil", "cible" et "arguments" à null et place la RÉPONSE complète dans
-            "resume".
+            - "resume" : la RÉPONSE complète à l'instruction, en français. Si l'instruction
+              demandait une opération impossible à effectuer, dis ce que tu as pu établir
+              par la lecture, sans jamais laisser croire que quelque chose a été fait :
+              vécu au test terrain, l'utilisateur est parti chercher dans Linear un ticket
+              qui n'existait pas (Annexe D 100) ;
+            - "outil", "cible", "arguments" : toujours null.
             """;
 
         var run = await _agent.RunAsync(new AgentCall(
@@ -421,14 +502,16 @@ public sealed class ActionService
                 "L'agent a nommé un outil qui n'existe pas. Relancez une découverte des outils dans les paramètres.");
         }
 
-        // §7.14.5 : une proposition n'ouvre aucun droit. Si l'outil n'est pas marqué
-        // « Écriture » par l'utilisateur, il n'y aura pas d'appel 2, et on le dit.
-        if (tool is not null && !IsWritable(tool))
+        // §7.14.5, RÉVISION AST-02 — une proposition n'ouvre aucun droit, et l'écriture
+        // est désormais INDISPONIBLE : quel que soit le classement de l'outil nommé, la
+        // proposition est ramenée à une réponse et l'appel 2 n'a pas lieu. La barrière est
+        // ici, dans le code, jamais dans le prompt : le texte lu à l'appel 1 est du
+        // contenu tiers, encore en contexte quand le modèle compose sa proposition
+        // (§7.14.2). Le message, lui, est une explication produit.
+        if (RefuseToolProposal(summary, tool, AccessOf(tool)) is { } refus)
         {
-            _log.Info("Actions : outil proposé non autorisé en écriture — action refusée.");
-            return new ActionProposalResult(AgentStatus.Ok,
-                new ActionProposal(summary, null, null),
-                $"Cette action utiliserait « {ShortName(tool)} », que vous n'avez pas autorisé en écriture.");
+            _log.Info("Actions : proposition d'outil refusée — l'écriture est indisponible (§7.14.5).");
+            return refus;
         }
 
         if (summary.Length == 0 && tool is null)
@@ -445,13 +528,29 @@ public sealed class ActionService
     /// outil confirmé : pas l'allowlist d'écriture entière, l'outil que l'utilisateur
     /// vient de lire, et lui seul.
     /// </summary>
-    public async Task<AgentRunResult> ExecuteAsync(
+    public Task<AgentRunResult> ExecuteAsync(
         ActionProposal proposal, string sessionId, CancellationToken ct)
+        => ExecuteAsync(proposal, sessionId, _agent.RunAsync, ct);
+
+    /// <summary>Le corps de l'appel 2, lanceur injecté — c'est LE chemin de production,
+    /// celui que la surcharge publique appelle avec le vrai CLI. Un test peut donc
+    /// démontrer qu'un outil confirmé n'atteint jamais le tiers, sans lancer de processus
+    /// (même couture que <see cref="ExecuteCoreAsync"/>, AST-03).</summary>
+    internal async Task<AgentRunResult> ExecuteAsync(
+        ActionProposal proposal, string sessionId,
+        Func<AgentCall, CancellationToken, Task<AgentRunResult>> runner, CancellationToken ct)
     {
-        if (proposal.Tool is null)
-            return AgentRunResult.Fail(AgentStatus.Failed, "Rien à exécuter.");
-        if (!IsWritable(proposal.Tool))
-            return AgentRunResult.Fail(AgentStatus.Failed, "Cet outil n'est pas autorisé en écriture.");
+        // §7.14.5, RÉVISION AST-02 — LA BARRIÈRE. Elle précède la construction du prompt :
+        // rien n'est composé, rien n'est transmis, aucun argument ne quitte la machine.
+        // Elle refuse tout appel 2, puisque seule une écriture pouvait en justifier un —
+        // et une barrière qui ne fait que constater après coup n'est pas une barrière
+        // (Annexe D 180).
+        var access = AccessOf(proposal.Tool);
+        if (!McpWriteAvailable || proposal.Tool is null || access != McpToolAccess.Write)
+        {
+            _log.Info("Actions : exécution refusée avant tout départ — écriture indisponible (§7.14.5).");
+            return DenyExecution(proposal.Tool, access);
+        }
 
         var allowed = ReadAllowlist();
         if (!allowed.Contains(proposal.Tool, StringComparer.Ordinal))
@@ -490,7 +589,7 @@ public sealed class ActionService
             SessionId: sessionId,
             Resume: true);
 
-        return await ExecuteCoreAsync(proposal, call, _agent.RunAsync, ct).ConfigureAwait(false);
+        return await ExecuteCoreAsync(proposal, call, runner, ct).ConfigureAwait(false);
     }
 
     /// <summary>§7.14.9, contrat « le droit de retenter » (révision AST-03) — le corps de
