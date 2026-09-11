@@ -204,21 +204,32 @@ public class ActionRetryTests
 
     /// <summary>Un résultat inconnu ne laisse RIEN derrière lui : le service ne persiste
     /// aucune exécution en attente, donc un redémarrage (un service neuf, sur les mêmes
-    /// réglages) ne peut pas rejouer l'opération. Le lanceur du service neuf jette au
-    /// premier départ : c'est l'assertion.</summary>
+    /// réglages) ne peut pas rejouer l'opération restée en suspens.
+    ///
+    /// Le service neuf est réellement EXERCÉ : on lui redemande la même proposition, avec
+    /// un lanceur qui n'a qu'UNE réponse en réserve — tout départ supplémentaire jette.
+    /// Un résidu d'état qui rejouerait l'opération inconnue ferait donc rougir ce test
+    /// (retouche d'examen : les deux assertions précédentes ne pouvaient pas échouer).</summary>
     [Fact]
     public async Task Un_redemarrage_apres_un_resultat_inconnu_ne_rejoue_rien()
     {
         var premier = new Lanceur(
             AgentRunResult.Fail(AgentStatus.TimedOut, "L'agent n'a pas répondu.") with { Resumed = true });
         var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), premier.RunAsync, CancellationToken.None);
-        Assert.Equal(AgentStatus.ToolUnknown, res.Status);
+        Assert.Equal(AgentStatus.ToolUnknown, res.Status);   // l'opération reste d'issue inconnue
 
-        // « Redémarrage » : tout est reconstruit, et rien ne repart de soi-même.
-        var apres = new Lanceur();                    // aucune réponse en réserve : tout départ jette
-        var neuf = NewService();
-        Assert.NotNull(neuf);
-        Assert.Empty(apres.Appels);
+        // « Redémarrage » : un service NEUF, sur les mêmes réglages, à qui l'utilisateur
+        // redemande la même proposition. Il doit partir UNE fois — la sienne —, sans
+        // ajouter le rattrapage de l'opération d'avant.
+        var apres = new Lanceur(
+            Termine(AgentStatus.Ok, "Ticket créé.", null,
+                    new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""", ToolOutcome.Succeeded) },
+                    CliTerminal.Succeeded, 0));
+        var apresRes = await NewService().ExecuteCoreAsync(
+            Proposal(), Call() with { SessionId = "s-2" }, apres.RunAsync, CancellationToken.None);
+
+        Assert.Single(apres.Appels);
+        Assert.Equal(AgentStatus.Ok, apresRes.Status);
     }
 
     // ─── La preuve d'exécution elle-même (fonction pure) ─────────────────────
