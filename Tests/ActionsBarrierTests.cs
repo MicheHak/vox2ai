@@ -283,17 +283,24 @@ public class ActionsBarrierTests
     [Fact]
     public void Un_refus_de_securite_ou_un_renoncement_ne_sont_pas_retentes()
     {
-        // Le repli de l'appel 2 s'arme sur les échecs récupérables (Annexe D 96) — et
-        // surtout PAS sur Blocked, sans quoi retenter contournerait la barrière.
-        Assert.False(AgentRunResult.Fail(AgentStatus.Blocked, "x").IsRetryableFailure);
-        Assert.False(AgentRunResult.Fail(AgentStatus.Cancelled, "x").IsRetryableFailure);
-        Assert.False(AgentRunResult.Fail(AgentStatus.NotInstalled, "x").IsRetryableFailure);
-        Assert.False(new AgentRunResult(AgentStatus.Ok, "fait").IsRetryableFailure);
+        // §7.14.9 (révision AST-03) : le repli de l'appel 2 ne s'arme plus sur un STATUT
+        // d'échec, mais sur la preuve qu'aucun lancement n'a eu lieu. Un refus de sécurité
+        // et un renoncement n'en sont pas — retenter contournerait la barrière.
+        Assert.False(ActionService.ShouldRetryStandalone(AgentRunResult.Fail(AgentStatus.Blocked, "x")));
+        Assert.False(ActionService.ShouldRetryStandalone(AgentRunResult.Fail(AgentStatus.Cancelled, "x")));
+        Assert.False(ActionService.ShouldRetryStandalone(AgentRunResult.Fail(AgentStatus.NotInstalled, "x")));
+        Assert.False(ActionService.ShouldRetryStandalone(new AgentRunResult(AgentStatus.Ok, "fait")));
 
-        // Le cas d'Annexe D 96 lui-même : `--resume` sur session inconnue → Unreadable.
-        Assert.True(AgentRunResult.Fail(AgentStatus.Unreadable, "x").IsRetryableFailure);
-        Assert.True(AgentRunResult.Fail(AgentStatus.TimedOut, "x").IsRetryableFailure);
-        Assert.True(AgentRunResult.Fail(AgentStatus.NoServerList, "x").IsRetryableFailure);
+        // Le cas d'Annexe D 96 lui-même, CONSERVÉ : `--resume` sur session inconnue — le
+        // CLI s'arrête de lui-même, sans jamais annoncer de session ni rien rendre.
+        Assert.True(ActionService.ShouldRetryStandalone(
+            new AgentRunResult(AgentStatus.Unreadable, "", "x", ExitCode: 1, Resumed: true)));
+
+        // Et les échecs de CONVERSATION qui l'armaient à tort : le défaut d'AST-03.
+        Assert.False(ActionService.ShouldRetryStandalone(
+            AgentRunResult.Fail(AgentStatus.TimedOut, "x") with { Resumed = true }));
+        Assert.False(ActionService.ShouldRetryStandalone(
+            AgentRunResult.Fail(AgentStatus.NoServerList, "x") with { Resumed = true }));
     }
 
     // ─── §9.9 : assainissement des réglages ─────────────────────────────────

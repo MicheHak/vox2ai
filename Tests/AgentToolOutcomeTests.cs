@@ -223,6 +223,7 @@ public class AgentToolOutcomeTests
         var run = new AgentRunResult(AgentStatus.Failed, lu.Text, "erreur CLI", lu.Calls,
                                      lu.Terminal, 1);
         Assert.True(run.HasEffectAtRisk);
-        Assert.False(run.IsRetryableFailure);
+        Assert.Equal(ExecutionEvidence.CompletedSucceeded, run.Evidence);
+        Assert.False(ActionService.ShouldRetryStandalone(run));
     }
 }

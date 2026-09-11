@@ -90,28 +90,99 @@ public sealed record AgentToolCall(
     string Id, string Name, string ArgumentsJson,
     ToolOutcome Outcome = ToolOutcome.Pending);
 
+/// <summary>§7.14.9, contrat « le droit de retenter » (révision audit Astra, constat
+/// AST-03) — LA PREUVE D'EXÉCUTION, distincte du statut de la conversation.
+///
+/// Le défaut corrigé : le repli autonome de l'appel 2 s'armait sur un ÉCHEC DE
+/// CONVERSATION (délai dépassé, flux illisible, volume dépassé). Or un CLI tué après que
+/// l'outil a créé un objet chez le tiers rend exactement le même statut qu'un CLI qui n'a
+/// jamais rien lancé : le second appel créait un DEUXIÈME objet. « Zéro appel observé
+/// dans un flux tronqué » n'est pas une preuve de non-exécution — on n'a pas vu, ce n'est
+/// pas qu'il ne s'est rien passé.</summary>
+public enum ExecutionEvidence
+{
+    /// <summary>PREUVE que rien n'a été lancé chez le tiers : le processus n'a pas été
+    /// lancé du tout, ou il est allé jusqu'à sa propre fin (code de sortie lu) sans
+    /// jamais annoncer de session ni émettre le moindre appel d'outil.</summary>
+    NotStarted,
+
+    /// <summary>Quelque chose a pu partir : appel d'outil émis sans résultat lu, ou flux
+    /// interrompu (délai, mort du processus, volume dépassé) après le démarrage. Ni
+    /// « exécuté », ni « non exécuté » : JAMAIS de rejeu automatique.</summary>
+    StartedOutcomeUnknown,
+
+    /// <summary>Au moins un appel d'outil a rendu un résultat sans erreur : effet
+    /// ACQUIS chez le tiers.</summary>
+    CompletedSucceeded,
+
+    /// <summary>Des appels ont été émis et TOUS ont rendu une erreur : l'opération a été
+    /// tentée et n'a pas eu lieu.</summary>
+    CompletedFailed,
+}
+
+/// <param name="SessionStarted">Le reçu <c>init</c> a été lu : le CLI a annoncé une
+/// session. Son ABSENCE, jointe à un code de sortie lu, est la seule preuve précise que
+/// rien n'a démarré (§7.14.9, AST-03).</param>
+/// <param name="Resumed">Cet appel demandait la reprise d'une session existante. Un fait
+/// de L'APPEL, jamais une déduction du flux.</param>
 public sealed record AgentRunResult(
     AgentStatus Status,
     string Text,
     string? Message = null,
     IReadOnlyList<AgentToolCall>? Calls = null,
     CliTerminal Terminal = CliTerminal.Absent,
-    int? ExitCode = null)
+    int? ExitCode = null,
+    bool SessionStarted = false,
+    bool Resumed = false)
 {
     public bool IsOk => Status == AgentStatus.Ok;
 
-    /// <summary>Un échec sur lequel il est SENSÉ de retenter autrement. Ni un succès, ni
-    /// un renoncement de l'utilisateur, ni un refus de sécurité — réessayer après un
-    /// <see cref="AgentStatus.Blocked"/> reviendrait à contourner la barrière.
+    /// <summary>§7.14.9, AST-03 — la preuve d'exécution. Fonction PURE, donc testée : c'est
+    /// elle, et non un statut d'échec, qui décide d'un second envoi chez le tiers.
     ///
-    /// §7.14.9, contrat 5 (révision AST-06) : un effet ACQUIS ou INDÉTERMINÉ ferme aussi
-    /// le droit de retenter. Un outil qui a réussi puis un CLI qui se termine en erreur
-    /// n'est pas « rien n'a eu lieu » — le rejouer doublerait l'opération chez le tiers.
-    /// C'est le raisonnement même que nomme AST-03.</summary>
-    public bool IsRetryableFailure => Status is not (AgentStatus.Ok or AgentStatus.Cancelled
-                                                     or AgentStatus.Blocked or AgentStatus.NotInstalled
-                                                     or AgentStatus.ToolFailed or AgentStatus.ToolUnknown)
-                                      && !HasEffectAtRisk;
+    /// L'ordre des questions est celui de la prudence : un effet acquis prime sur tout ;
+    /// un appel sans résultat lu reste indéterminé ; des appels tous en erreur sont une
+    /// tentative qui a échoué. Sans aucun appel observé, on ne conclut « rien n'a eu
+    /// lieu » QUE si le CLI est allé jusqu'à sa propre fin — un code de sortie lu — sans
+    /// annoncer de session, ou s'il n'a jamais été lancé. Tout le reste (délai dépassé,
+    /// processus tué, volume dépassé, échec inattendu) reste INDÉTERMINÉ.</summary>
+    public ExecutionEvidence Evidence
+    {
+        get
+        {
+            if (ToolCalls.Any(c => c.Outcome == ToolOutcome.Succeeded))
+                return ExecutionEvidence.CompletedSucceeded;
+            if (ToolCalls.Any(c => c.Outcome == ToolOutcome.Pending))
+                return ExecutionEvidence.StartedOutcomeUnknown;
+            if (ToolCalls.Count > 0) return ExecutionEvidence.CompletedFailed;
+
+            // Aucun processus lancé : les deux refus qui précèdent l'exécution.
+            if (Status is AgentStatus.NotInstalled or AgentStatus.NoServerList)
+                return ExecutionEvidence.NotStarted;
+
+            // Le CLI a rendu son code de sortie : le flux est COMPLET, pas tronqué. Sans
+            // reçu `init` rien n'a commencé ; avec un événement terminal lu, la session a
+            // vécu et n'a appelé aucun outil — dans les deux cas, aucun effet.
+            if (ExitCode is not null && (!SessionStarted || Terminal != CliTerminal.Absent))
+                return ExecutionEvidence.NotStarted;
+
+            return ExecutionEvidence.StartedOutcomeUnknown;
+        }
+    }
+
+    /// <summary>§7.14.9, AST-03 — la SEULE preuve qui rouvre une reprise autonome : la
+    /// session à reprendre était absente AVANT le moindre lancement. Signature vécue
+    /// (Annexe D 96) : un <c>--resume</c> sur session inconnue rend un flux sans reçu
+    /// <c>init</c>, sans texte et sans appel, et le CLI s'arrête de lui-même.
+    ///
+    /// Le code de sortie non nul ne fait pas partie du test : il n'a pas été relevé lors
+    /// de l'observation d'origine, et inventer sa valeur rendrait la preuve fausse. Ce
+    /// qui est exigé, c'est que le processus soit allé à sa propre fin (<c>ExitCode</c>
+    /// renseigné) — un délai dépassé, une annulation ou un volume dépassé ne le sont
+    /// jamais.</summary>
+    public bool IsResumeMissing => Resumed && !SessionStarted && ExitCode is not null
+                                   && Terminal == CliTerminal.Absent
+                                   && ToolCalls.Count == 0 && Text.Length == 0;
 
     /// <summary>Au moins un appel d'outil a réussi ou reste indéterminé : quelque chose a
     /// pu se produire chez le tiers (§7.14.9, contrat 5).</summary>
@@ -455,6 +526,16 @@ public sealed class ClaudeCodeAgent
     /// </summary>
     public async Task<AgentRunResult> RunAsync(AgentCall call, CancellationToken ct)
     {
+        // §7.14.9 (AST-03) — « cet appel demandait une reprise » est un fait de L'APPEL,
+        // jamais une déduction du flux : posé ici, sur TOUS les chemins de sortie, pour
+        // qu'aucun d'eux ne puisse l'oublier et faire passer un échec ordinaire pour la
+        // preuve d'une session absente.
+        var run = await RunCoreAsync(call, ct).ConfigureAwait(false);
+        return run.Resumed == call.Resume ? run : run with { Resumed = call.Resume };
+    }
+
+    private async Task<AgentRunResult> RunCoreAsync(AgentCall call, CancellationToken ct)
+    {
         if (Executable is null)
             return AgentRunResult.Fail(AgentStatus.NotInstalled,
                 "Claude Code n'est pas installé sur cette machine.");
@@ -522,13 +603,14 @@ public sealed class ClaudeCodeAgent
                           $"({parsed.Turns} tour(s), {parsed.Calls.Count} appel(s) d'outil, " +
                           $"{parsed.Text.Length} caractères rendus).");
                 return new AgentRunResult(AgentStatus.Ok, parsed.Text, null, parsed.Calls,
-                                          parsed.Terminal, exit);
+                                          parsed.Terminal, exit, parsed.SawInit);
             }
 
-            // §7.14.9, contrat 5 — le CLI a échoué, mais on GARDE le texte et les appels :
-            // un outil qui a réussi avant l'erreur du CLI est un effet ACQUIS, et le
-            // transformer en « rien n'a eu lieu » est exactement ce qui autoriserait un
-            // rejeu (AST-03). `IsRetryableFailure` le lit dans `Calls`.
+            // §7.14.9, contrat 5 — le CLI a échoué, mais on GARDE le texte, les appels ET
+            // le reçu `init` : un outil qui a réussi avant l'erreur du CLI est un effet
+            // ACQUIS, et le transformer en « rien n'a eu lieu » est exactement ce qui
+            // autoriserait un rejeu (AST-03). `Evidence` le lit dans `Calls`, et la
+            // présence du reçu est ce qui sépare « rien n'a démarré » de « on n'a pas vu ».
             _log.Warn($"Actions : terminaison anormale (terminal {parsed.Terminal}, code {exit}, " +
                       $"{elapsed:F1} s, {parsed.Calls.Count} appel(s) d'outil, " +
                       $"{stderr.Length} caractère(s) sur la sortie d'erreur).");
@@ -536,7 +618,7 @@ public sealed class ClaudeCodeAgent
                                       statut == AgentStatus.Unreadable
                                           ? "Réponse inattendue de l'agent."
                                           : "L'agent s'est terminé en erreur.",
-                                      parsed.Calls, parsed.Terminal, exit);
+                                      parsed.Calls, parsed.Terminal, exit, parsed.SawInit);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -674,11 +756,15 @@ public sealed class ClaudeCodeAgent
     /// inconnu, ou appel déjà résolu (§7.14.9, contrat 3). On rend un NOMBRE, jamais les
     /// identifiants : le journal de VoxLocal ne porte que des comptes (§13), et
     /// <see cref="ReadStream"/> reste une fonction pure sans journal.</param>
+    /// <param name="SawInit">Le reçu <c>init</c> a été lu : le CLI a ANNONCÉ une session
+    /// (§7.14.9, AST-03). Son absence est la moitié de la seule preuve qu'une reprise n'a
+    /// rien lancé — l'autre moitié étant que le processus soit allé à sa propre fin.</param>
     public sealed record StreamResult(
         string Text, int Turns, string? Blocked, IReadOnlyList<AgentToolCall> Calls,
         BlockOrigin BlockedBy = BlockOrigin.None,
         CliTerminal Terminal = CliTerminal.Absent,
-        int IgnoredResults = 0);
+        int IgnoredResults = 0,
+        bool SawInit = false);
 
     /// <summary>§7.14.4 règles 5/6, §7.14.7 piège 16 — le message d'abandon rendu à
     /// l'utilisateur dépend du contrôle qui a déclenché. Le reçu `init` (règle 5, préventif)
@@ -745,6 +831,7 @@ public sealed class ClaudeCodeAgent
         int turns = 0;
         int ignores = 0;
         var terminal = CliTerminal.Absent;
+        bool sawInit = false;
 
         foreach (var line in stdout.Split('\n'))
         {
@@ -762,11 +849,14 @@ public sealed class ClaudeCodeAgent
             var type = Str(root, "type");
             if (type == "system" && Str(root, "subtype") == "init")
             {
+                // §7.14.9 (AST-03) : relevé AVANT le contrôle du reçu. Le CLI a annoncé sa
+                // session, c'est un fait — même si nous refusons ensuite de continuer.
+                sawInit = true;
                 var unexpected = VerifyReceipt(root, expected);
                 if (unexpected is not null)
                     return new StreamResult("", 0,
                         $"le reçu init exposait « {unexpected} »", Array.Empty<AgentToolCall>(),
-                        BlockOrigin.Receipt);
+                        BlockOrigin.Receipt, SawInit: true);
             }
             else if (type == "assistant")
             {
@@ -820,7 +910,7 @@ public sealed class ClaudeCodeAgent
         }
 
         return new StreamResult(text.ToString().Trim(), turns, null, calls,
-                                BlockOrigin.None, terminal, ignores);
+                                BlockOrigin.None, terminal, ignores, sawInit);
 
         static string? Str(JsonElement e, string name)
             => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

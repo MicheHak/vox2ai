@@ -490,24 +490,68 @@ public sealed class ActionService
             SessionId: sessionId,
             Resume: true);
 
-        // Reprise de la session de l'appel 1 : évite de refaire le travail de lecture.
-        var run = await _agent.RunAsync(call, ct).ConfigureAwait(false);
+        return await ExecuteCoreAsync(proposal, call, _agent.RunAsync, ct).ConfigureAwait(false);
+    }
 
-        // §7.14.5 — si la reprise échoue, l'appel 2 repart SEUL avec la proposition en
-        // texte. Ce repli était du code mort (Annexe D 96) : il n'était armé que sur
-        // `Failed`, alors qu'un `--resume` sur session inconnue rend un flux sans `init`
-        // et sans champ `result`, donc `Unreadable`. L'utilisateur perdait l'action qu'il
-        // venait de confirmer. On retente désormais sur TOUT échec récupérable — jamais
-        // sur un refus de sécurité ni sur un renoncement, qui ne sont pas des accidents.
-        if (run.IsRetryableFailure)
+    /// <summary>§7.14.9, contrat « le droit de retenter » (révision AST-03) — le corps de
+    /// l'appel 2, tout entier. Le lanceur est un paramètre : c'est le SEUL double possible
+    /// dans un test (on ne lance pas le CLI), et le chemin exercé est alors exactement
+    /// celui de la production, pas une copie.</summary>
+    internal async Task<AgentRunResult> ExecuteCoreAsync(
+        ActionProposal proposal, AgentCall call,
+        Func<AgentCall, CancellationToken, Task<AgentRunResult>> runner, CancellationToken ct)
+    {
+        // Reprise de la session de l'appel 1 : évite de refaire le travail de lecture.
+        var run = await runner(call, ct).ConfigureAwait(false);
+
+        // §7.14.9, AST-03 — LE REJEU GÉNÉRIQUE EST SUPPRIMÉ. Il s'armait sur tout échec
+        // « récupérable » (délai dépassé, flux illisible, volume dépassé) ; or un CLI tué
+        // après que l'outil a créé un objet chez le tiers rend le même statut qu'un CLI
+        // qui n'a jamais rien lancé. Le second appel créait un DEUXIÈME objet. Seule une
+        // preuve précise d'absence de session AVANT tout lancement rouvre la reprise —
+        // celle d'Annexe D 96, qu'on ne veut pas perdre : l'utilisateur perdrait l'action
+        // qu'il vient de confirmer.
+        if (ShouldRetryStandalone(run))
         {
-            _log.Info($"Actions : reprise de session impossible ({run.Status}) — nouvel appel autonome.");
-            run = await _agent.RunAsync(call with { SessionId = null, Resume = false }, ct)
-                              .ConfigureAwait(false);
+            _log.Info($"Actions : session de reprise absente ({run.Status}) — " +
+                      "aucun lancement observé, nouvel appel autonome (§7.14.9).");
+            run = await runner(call with { SessionId = null, Resume = false }, ct)
+                      .ConfigureAwait(false);
         }
 
         return FinalVerdict(run, proposal);
     }
+
+    /// <summary>§7.14.9, AST-03 — le droit de relancer l'appel d'écriture. Fonction PURE,
+    /// donc testée : c'est elle qui décide d'un SECOND envoi chez le tiers.
+    ///
+    /// Deux conditions, et rien d'autre : la preuve que rien n'a démarré, et la signature
+    /// précise d'une session de reprise absente. Un statut d'échec ne suffit plus.</summary>
+    internal static bool ShouldRetryStandalone(AgentRunResult run)
+        => run.Evidence == ExecutionEvidence.NotStarted && run.IsResumeMissing;
+
+    /// <summary>§7.14.9, AST-03 — le droit est CONSOMMÉ : le CLI est parti sans rendre de
+    /// verdict, donc l'opération a pu avoir lieu et on ne repropose pas « Exécuter ».
+    ///
+    /// Trois statuts en sont exclus, parce qu'ils disent autre chose qu'une incertitude :
+    /// un renoncement de l'utilisateur (il sait ce qu'il a fait, et il peut relancer
+    /// lui-même), un refus de sécurité (il porte déjà son propre message, §7.14.7 piège
+    /// 16), et les deux refus qui précèdent tout lancement. Fonction pure.</summary>
+    internal static bool ConsumesRight(AgentRunResult run)
+        => run.Evidence == ExecutionEvidence.StartedOutcomeUnknown
+           && run.Status is not (AgentStatus.Cancelled or AgentStatus.Blocked
+                                 or AgentStatus.NotInstalled or AgentStatus.NoServerList);
+
+    /// <summary>§7.14.9, AST-03 — « expiration après départ » : on annonce l'issue comme
+    /// INDÉTERMINÉE plutôt que de laisser la bulle proposer un second envoi. Le message du
+    /// CLI n'est pas perdu ; il ne décide simplement plus. Fonction pure.</summary>
+    internal static AgentRunResult OutcomeUnknown(AgentRunResult run) => run with
+    {
+        Status = AgentStatus.ToolUnknown,
+        Message = "Issue indéterminée : l'agent a été lancé et n'a pas rendu son verdict"
+                  + (string.IsNullOrWhiteSpace(run.Message) ? "" : $" ({run.Message})")
+                  + ". Vérifiez avant de recommencer.",
+    };
 
     /// <summary>§7.14.9, contrat 5 — le verdict rendu à la bulle après l'appel 2.
     ///
@@ -515,7 +559,13 @@ public sealed class ActionService
     /// testable sans lancer le CLI : c'est CE choix qui décide si la proposition se
     /// ferme ou si l'on réoffre « Exécuter ».</summary>
     internal AgentRunResult FinalVerdict(AgentRunResult run, ActionProposal proposal)
-        => WithClosingReport(NeedsOutcomeVerdict(run) ? VerifyOutcome(run, proposal) : run);
+        => WithClosingReport(
+            NeedsOutcomeVerdict(run) ? VerifyOutcome(run, proposal)
+            // §7.14.9, AST-03 : aucun appel d'outil VU, mais le CLI est parti. Ne rien
+            // trancher ramènerait la bulle sur « Exécuter » — c'est-à-dire proposerait un
+            // second envoi chez le tiers sur une exécution peut-être déjà acquise.
+            : ConsumesRight(run) ? OutcomeUnknown(run)
+            : run);
 
     /// <summary>§7.14.9, contrat 8 (retouche d'examen, AST-06) — un verdict qui FERME la
     /// proposition porte TOUJOURS un compte rendu. Fonction PURE, donc testée.

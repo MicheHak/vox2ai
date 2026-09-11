@@ -121,9 +121,17 @@ public class ActionOutcomeTests
         var rienAcquis = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
             new[] { Echoue("t1", "{}") });
 
-        Assert.False(acquis.IsRetryableFailure);
-        Assert.False(indetermine.IsRetryableFailure);
-        Assert.True(rienAcquis.IsRetryableFailure);       // rien n'a eu lieu : on peut retenter
+        // §7.14.9 (révision AST-03) : la preuve d'exécution, pas un statut d'échec.
+        Assert.Equal(ExecutionEvidence.CompletedSucceeded, acquis.Evidence);
+        Assert.Equal(ExecutionEvidence.StartedOutcomeUnknown, indetermine.Evidence);
+        Assert.Equal(ExecutionEvidence.CompletedFailed, rienAcquis.Evidence);
+
+        // AUCUN des trois ne rouvre un envoi automatique chez le tiers. Le troisième non
+        // plus : le rejeu générique est supprimé — l'utilisateur, lui, reste libre de
+        // relancer depuis la bulle, puisque la proposition n'est pas close.
+        Assert.False(ActionService.ShouldRetryStandalone(acquis));
+        Assert.False(ActionService.ShouldRetryStandalone(indetermine));
+        Assert.False(ActionService.ShouldRetryStandalone(rienAcquis));
     }
 
     [Fact]
