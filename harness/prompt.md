@@ -6,8 +6,8 @@ même façon. Tout est en français : code commenté, journaux, messages de comm
 Structure (tu démarres à la racine du dépôt) :
   - `harness/`  → le pilotage : règles, objectif gelé, todo, journal de bord.
   - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code s'écrit
-    ICI, selon les lots S, G, F, I, C, P, R, U et W du plan 28
-    (`docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md`).
+    ICI, selon les constats AST-01 a AST-14 du plan d'audit Astra
+    (`docs/PLAN-AUDIT-ASTRA-2026-09-08.md`).
 
 Procédure :
 
@@ -33,9 +33,11 @@ Procédure :
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
    cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
    messages de commit, ne les relis pas. Puis, dans
-   `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` : le **§2** (décisions
-   GELÉES — elles priment sur tout le reste), le **§4** (ce qui a été ÉCARTÉ, ne pas y revenir) et le § que ta tâche cite —
-   et RIEN d'autre du plan. Le plan est ta source de vérité d'exécution.
+   `docs/PLAN-AUDIT-ASTRA-2026-09-08.md` : le **§1.3** (invariants du produit —
+   ils priment), la **fiche §4 de l'AST que ta tâche cite** et le **§5** (les
+   demi-corrections à ne pas livrer) — et RIEN d'autre du plan. Le plan est ta
+   source de vérité d'exécution ; les quatre décisions d'architecture déjà
+   tranchées (AST-02, AST-05, AST-08, AST-04/13) sont dans `harness/SPEC.md`.
    Applique les `CLAUDE.md` de la racine et de `harness/`. S'ils ne sont pas
    déjà présents intégralement dans ton contexte, lis-les ; sous Codex,
    `AGENTS.md` sert de passerelle vers ces mêmes sources.
@@ -46,8 +48,8 @@ Procédure :
    vérifie par un test et coche. Si la tâche est trop grosse pour un seul tour,
    découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
-   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Ajout
-   (plan 28, 31/08/2026) » avec justification) + une entrée d'Annexe D au
+   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Révision
+   (audit Astra, 11/09/2026) » avec justification) + une entrée d'Annexe D au
    **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
    l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
    déjà révélés faux) et note le numéro pris dans `PROGRESS.md`.
@@ -107,7 +109,7 @@ Règles :
   laissée non cochée, passe à la suivante ; un humain tranchera.
 
 Interdits — le harness les détecte et arrête la boucle :
-- Modifier `harness/SPEC.md` ou `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md`.
+- Modifier `harness/SPEC.md` ou `docs/PLAN-AUDIT-ASTRA-2026-09-08.md`.
   L'objectif ne bouge pas en cours de route. (`docs/SPEC.md` du dépôt, lui,
   DOIT être amendé par les tâches [S1] et [S2] — ne confonds pas les deux.)
 - Supprimer une ligne de `harness/TODO.md`. Une tâche se coche.
@@ -138,14 +140,16 @@ Interdits supplémentaires (non détectés par le harness — ils comptent doubl
 - Aucune dictée synthétique, aucun envoi de frappes globales : la machine est
   celle de l'utilisateur.
 - Ne jamais lancer `VoxLocal.exe` (sauf jamais) : les tests suffisent.
-- Ne pas toucher aux Actions (§7.14 : `ClaudeCodeAgent`, `ActionService`, l'UI
-  Actions) ni au serveur MCP `ask_user` (`McpStdioBridge`, `McpPipeServer`) :
-  PLAN-28 §7 — ils sont HORS périmètre, aucune tâche n'y touche.
+- Les Actions (§7.14 : `ClaudeCodeAgent`, `ActionService`, l'UI Actions) et le
+  serveur MCP `McpPipeServer` sont au CŒUR de cette campagne — tâches [B1],
+  [B2], [B3] et [E1]. En revanche `Services/McpStdioBridge.cs` ne bouge PAS :
+  la décision 3 de `harness/SPEC.md` interdit tout changement de protocole du
+  pipe, pour qu'un serveur neuf reste compatible avec un pont déjà lancé.
 - Ne pas « simplifier » les mécanismes que le `CLAUDE.md` de la racine cite
   comme des corrections de test terrain. Ce qui décide d'un envoi réseau ou de
   la forme d'une requête reste une fonction PURE testée (doctrine
   `BuildInvocation`, Annexe D 92-93) : l'appel HTTP lui-même n'est jamais la
   preuve d'une tâche.
-- Aucun identifiant de modèle tiers en dur (PLAN-28 §2.4) : tu n'as pas le
+- Aucun identifiant de modèle tiers en dur (§7.18.6) : tu n'as pas le
   réseau, tu ne peux pas le vérifier, et un identifiant inventé est une panne
   silencieuse. Les identifiants Claude existants sont les seuls admis.

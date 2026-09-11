@@ -93,22 +93,20 @@ BUILD_CMD="${BUILD_CMD:-$STOP_APP; \"$DOTNET\" build VoxLocal.csproj -c Release 
 if [ -z "${PROJECT_NOTES:-}" ]; then
   PROJECT_NOTES="- ⚠ Arrêter VoxLocal AVANT toute compilation (instance unique + verrous de
   fichiers) ; ne PAS relancer VoxLocal ensuite — les tests suffisent.
-- Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors).
-- Tu n'as PAS le réseau : n'écris JAMAIS un identifiant de modèle tiers, ni une
-  capacité de fournisseur que tu ne peux pas vérifier. Les seules valeurs admises
-  sont celles que PORTE DÉJÀ le PLAN-28 §2.4 (vérifiées le 31/08/2026) et les
-  identifiants Claude existants.
-- Aucune dépendance NuGet nouvelle : TransformedBitmap et JpegBitmapEncoder sont
-  déjà dans WPF.
-- L'écouteur de presse-papiers ne lit JAMAIS le contenu : il ne mémorise que le
-  couple (séquence, tick). Toute lecture ajoutée invaliderait l'arbitrage de vie
-  privée qui rend la fonctionnalité zéro-clic (PLAN-28 §5.1).
+- Le build doit rester à 0 avertissement (analyseurs actifs, TreatWarningsAsErrors) :
+  ne jamais affaiblir un analyseur pour verdir.
+- Tu n'as PAS le réseau. N'écris jamais un identifiant de modèle tiers, une capacité
+  de fournisseur ni une EMPREINTE de modèle que tu ne peux pas vérifier : une valeur
+  inventée est une panne silencieuse. Les transports externes passent par des doubles
+  (faux HttpMessageHandler, faux stockage, petites archives synthétiques).
+- Aucune dépendance NuGet nouvelle.
 - Jamais une clé, une URL portant une clé, un texte utilisateur ni des pixels au
-  journal (§13) : dimensions, poids et âge seulement.
-- Ne touche ni à SelectionCaptureResult.ShouldAskInstead, ni au parcours de
-  retouche de sélection (PLAN-28 §2.1) : ils sont gelés.
-- Actions (§7.14 : ClaudeCodeAgent, ActionService, UI Actions) et serveur MCP
-  ask_user (McpStdioBridge, McpPipeServer) : INTOUCHÉS, hors périmètre."
+  journal (§13) : longueurs, dimensions, poids et durées seulement.
+- Services/McpStdioBridge.cs est GELÉ : la décision 3 de harness/SPEC.md interdit
+  tout changement de protocole du pipe. Le serveur (McpPipeServer), lui, est en jeu.
+- Ne jamais neutraliser un test (Skip, assertion vidée, fichier supprimé) : un test
+  légitime qui échoue, c'est le code qu'on corrige. Un état Failed=false ou un
+  message de journal ne sont JAMAIS la preuve qu'un effet a eu lieu."
 fi
 
 # LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
@@ -141,7 +139,7 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-AUDIT-ASTRA-2026-09-08.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui

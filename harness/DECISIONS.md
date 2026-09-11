@@ -1,4 +1,4 @@
-# Décisions d'architecture — campagne « pièce jointe image »
+# Décisions d'architecture — campagne « audit Astra »
 
 > Les décisions prises EN ROUTE par l'agent, qu'aucun document ne tranchait.
 > Une entrée = le choix, l'alternative écartée, la raison. C'est ce qui évite

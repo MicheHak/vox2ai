@@ -1,4 +1,4 @@
-# Défauts trouvés hors tâche & reste-à-faire humain — « pièce jointe image »
+# Défauts trouvés hors tâche & reste-à-faire humain — « audit Astra »
 
 > Deux choses, volontairement au même endroit : c'est la file d'action de
 > l'humain quand la campagne se termine.
@@ -24,34 +24,78 @@
 
 ## Reste-à-faire humain
 
-- [ ] **Recette au micro** — dérouler les onze étapes du §3 de
-      `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` avec presse-papiers réel, micro réel et
-      appels facturés : capture fraîche jointe d'office, croix pendant la dictée, image
-      ancienne (aperçu grisé + clic « Joindre »), et les trois refus (pas d'image, capacité
-      absente, image illisible).
-- [ ] **Non-régression du parcours retouche au micro** — sélectionner du texte avec une image
-      dans le presse-papiers, vérifier que la retouche se comporte exactement comme avant, y
-      compris le message §8.4 sur le contenu non textuel non préservé.
-- [ ] **Rendu de l'aperçu à l'œil** — vignette, croix, état grisé, ligne d'avertissement ; en
-      thème clair ET sombre, sur écran secondaire, et badge désactivé. Le test de rendu hors
-      écran prouve la structure, jamais la lisibilité.
-- [ ] **Confirmer le seuil de 60 s** à l'usage, et l'ajuster si les captures « fraîches »
-      arrivent souvent au-delà.
-- [ ] **Préréglages autres qu'OpenAI** (Mistral, Groq, OpenRouter, Ollama) — la case
-      d'attestation est renseignée par l'utilisateur : vérifier qu'une attestation juste donne
-      un envoi qui marche, et qu'une attestation fausse tombe proprement sur la reprise sans
-      image. L'agent n'a pas le réseau et n'a rien pu vérifier de ces fournisseurs.
-- [ ] **Veille / reprise** — vérifier que l'écouteur de presse-papiers survit à une mise en
-      veille (interaction possible avec `PowerMonitor`, §5.1.8), ou qu'un âge redevenu inconnu
-      se comporte bien comme « clic requis ».
-- [ ] **Coût réel d'une question avec image** — mesurer une fois le surcoût en jetons, et le
-      consigner dans la spec s'il change la façon de régler la puissance.
+Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA-2026-09-08.md`.
+
+### AST-04 — installeur et parc installé (hors boucle en entier)
+
+- [ ] Corriger `installer/VoxLocal.iss` (§4, AST-04) : `CurUninstallStepChanged` supprime
+      récursivement `{localappdata}\VoxLocal`, qui contient désormais la racine Velopack.
+      Ne supprimer que les dossiers réellement possédés, et faire correspondre l'intitulé
+      du dialogue aux chemins effectivement supprimés. **Hors boucle** : le fichier est
+      dans `BOM_REQUIRED_FILES` (BOM UTF-8 + CRLF vitaux).
+- [ ] Traiter le parc déjà installé : son ancien désinstallateur embarque encore le code
+      dangereux, et corriger le `.iss` source n'y change rien. Inventaire en **lecture
+      seule** d'abord (emplacements, versions, entrées de désinstallation, autostart,
+      raccourcis), puis migration ciblée validée sur copie/VM, avec sauvegarde et
+      manifeste des fichiers possédés. Ne pas supprimer une clé de registre par
+      ressemblance de nom ni une racine partagée.
+- [ ] Recette VM (§4, AST-04) : Inno seul, Velopack seul, les deux, installation
+      partielle ; accepter puis refuser le nettoyage ; démarrage Windows et raccourcis
+      visant le bon exécutable ; réexécution de la migration sans effet destructeur ;
+      rollback essayé et documenté.
+
+### AST-13 — hébergement et recette de mise à jour
+
+- [ ] Constater l'état réel du flux en **lecture seule**, depuis un poste sans session
+      GitHub : un 404 anonyme ne distingue pas dépôt privé, asset absent et mauvais
+      chemin — vérifier chacun. La boucle ne fait que préparer le code ([C1]).
+- [ ] Décider du canal de distribution des binaires (les sources peuvent rester privées).
+      **Jamais de PAT GitHub embarqué** dans le binaire ou les réglages.
+- [ ] Recette N ⇒ N+1 : installation N, découverte, téléchargement, fermeture, démarrage
+      N+1 ; paquet interrompu/invalide et N toujours utilisable ; rollback avec
+      compatibilité des réglages et des modèles. Tant qu'elle manque, AST-13 est
+      « préparé », pas « corrigé ».
+- [ ] Définir la migration des clients qui ne peuvent plus apprendre la nouvelle URL
+      (installateur manuel de transition, ou ancien canal encore joignable).
+- [ ] Vérifier les API de la version Velopack épinglée avant d'ajouter timeout,
+      signature, rollback ou appel d'update — ne pas extrapoler depuis une version plus
+      récente.
+
+### Empreintes et vérifications qui exigent le réseau
+
+- [ ] Relever sur une source fiable les empreintes officielles de Parakeet et de Silero
+      et les figer dans le dépôt. La tâche [F2] pose le point d'accroche ; **l'agent n'a
+      pas le droit d'inventer un hash**.
+- [ ] AST-02 : si la voie « écriture indisponible » doit un jour être levée, vérifier sur
+      la documentation du CLI **réellement installé** qu'un mécanisme de permission
+      préventif existe et est officiellement documenté. Aucun flag inventé. C'est la
+      condition d'une passerelle ou d'un adaptateur déterministe.
+
+### Recette Windows réelle (§6.2 du plan) — aucune de ces lignes n'est testable en boucle
+
+- [ ] Dictée courte et longue, annulation en `Processing`, micro débranché.
+- [ ] Dictée continue : plusieurs phrases, au-delà de 55 s, arrêt et veille système.
+- [ ] Retouches successives, hooks toujours actifs après chacune, changement de cible ;
+      double-Ctrl, Échap et molette encore vivants après la remise (contrôle d'AST-07).
+- [ ] Deux sollicitations MCP et une dictée humaine concurrentes ; annulation du client
+      (contrôle d'AST-01) ; recette pipe réelle avec des clients qui cessent de lire
+      (contrôle d'AST-08, le seul moyen de prouver le contrat de livraison retenu).
+- [ ] Réseau lent ou coupé : la correction restitue le texte d'origine, l'UI répond.
+- [ ] Modèle : annulation, interruption d'installation, reprise et rollback.
+- [ ] Paramètres et historique : écriture refusée, UI honnête, reprise après
+      rétablissement du disque (contrôle d'AST-10).
+
+### Clôture
+
+- [ ] Reporter dans le §7 du plan Astra le journal de passage par AST (état, commit,
+      test révélateur, preuve). Le plan est gelé pendant la campagne : les preuves
+      s'accumulent dans `PROGRESS.md`.
+- [ ] Notes de release : effets utilisateur, compatibilité et migration nécessaires —
+      en particulier le retrait de l'écriture MCP (AST-02), qui est un changement de
+      fonctionnalité visible.
+- [ ] Vérifier qu'aucun résultat de test d'une autre session n'a été commité :
+      `Tests/TestResults/` apparaissait non suivi après l'audit du 08/09.
 
 ## Défauts découverts hors tâche
 
-- [ ] **`CLAUDE.md` annonce « 590 tests »** alors que la base réelle est de 630 (préflight du
-      31/08/2026). Corrigé par la tâche `[S2]` — laissé ici comme trace de l'écart trouvé.
-- [ ] **Le `§4.1` de `docs/SPEC.md` n'énumère pas `Core/ClipboardFreshness.cs`** (posé par la
-      tâche `[F1]`), alors que l'arborescence semble exhaustive pour `Core/`. `Core/ClipboardImage.cs`
-      (tâche `[I1]`) tombera dans le même trou. Hors tâche `[F2]`, non corrigé : une ligne à
-      ajouter au §4.1 quand un humain relira le lot.
+<!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
