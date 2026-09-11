@@ -802,21 +802,25 @@ public partial class NoteBubbleWindow : Window
 
     // ─── Boutons (§7.9.5) ────────────────────────────────────────────────────
 
-    private void OnInsertClick(object sender, RoutedEventArgs e)
+    private async void OnInsertClick(object sender, RoutedEventArgs e)
     {
         // La bulle n'a jamais pris le focus : la fenêtre de premier plan est
         // toujours celle de l'utilisateur, curseur intact dans son champ (§7.9.3).
         var target = Win32.GetForegroundWindow();
         if (Win32.IsShellWindow(target))
         {
-            _injector.CopyToClipboard(_text);
+            await _injector.CopyToClipboardAsync(_text);
             ShowStatus("Aucune fenêtre cible — texte copié.");
             return;
         }
 
-        // Inject() bloque l'appelant ~200-400 ms (thread STA + séquence §8.2).
-        // Acceptable ici : c'est un clic explicite, pas un chemin automatique.
-        var report = _injector.Inject(_text, target, _settings.Current.Behavior.PreserveClipboard);
+        // §8.7 contrat 1 : la séquence (~200-400 ms, thread STA + §8.2) n'immobilise plus
+        // le fil UI — c'est lui qui héberge la molette (§7.16), le double-Ctrl (§7.17) et
+        // Échap (§7.8), et Windows retire SILENCIEUSEMENT un hook qui dépasse son délai.
+        // Contrat 5 : politique de la dictée (§8.6), la bulle n'a jamais pris le focus et
+        // la cible est bien celle de l'utilisateur.
+        var report = await _injector.InjectAsync(_text, target,
+            _settings.Current.Behavior.PreserveClipboard, ForegroundPolicy.Reactivate);
         if (report.Outcome == InjectionOutcome.Injected)
         {
             if (_settings.Current.Bubble.CloseAfterUse) Dismiss();
@@ -826,10 +830,10 @@ public partial class NoteBubbleWindow : Window
         ShowStatus(report.UserNotice ?? "Insertion impossible — texte copié.");
     }
 
-    private void OnCopyClick(object sender, RoutedEventArgs e)
+    private async void OnCopyClick(object sender, RoutedEventArgs e)
     {
         // Copier n'est pas consommer : la bulle reste ouverte (§7.9.5).
-        ShowStatus(_injector.CopyToClipboard(_text)
+        ShowStatus(await _injector.CopyToClipboardAsync(_text)
             ? "Texte copié dans le presse-papiers."
             : "Presse-papiers inaccessible.");
     }

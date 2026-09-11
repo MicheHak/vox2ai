@@ -5,6 +5,7 @@
 // d'événement mal nommé ne se voit donc ni à la compilation ni au démarrage de
 // l'application — seulement en usage réel, potentiellement des jours plus tard.
 // Ce test construit et affiche réellement une bulle sur un thread STA.
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -70,6 +71,100 @@ public class NoteBubbleSmokeTests
         var settings = new SettingsService(log);
         settings.Load();
         return new NoteBubbleWindow(log, settings, new TextInjector(log), broker, ai, null, text);
+    }
+
+    /// <summary>
+    /// §8.7 contrats 1 et 2 (audit Astra, AST-07) — sur un VRAI appelant de production. La
+    /// bulle vit sur le fil UI, celui qui héberge la molette (§7.16), le double-Ctrl (§7.17)
+    /// et Échap (§7.8) ; Windows retire SILENCIEUSEMENT un hook bas niveau qui dépasse son
+    /// délai. Avec l'ancien `Inject()` synchrone, le clic « Insérer » ne rendait la main
+    /// qu'à la fin de la séquence : un presse-papiers verrouillé par une autre application
+    /// gelait la boucle de messages. Ici la pose du presse-papiers est retenue par une
+    /// barrière — le gestionnaire doit malgré tout rendre la main, et un rappel de
+    /// dispatcher doit s'exécuter PENDANT que la séquence est en vol.
+    ///
+    /// Le scénario se joue DANS une opération du dispatcher, boucle de messages tournante :
+    /// c'est là, et seulement là, qu'existe le `DispatcherSynchronizationContext` qui ramène
+    /// la suite du `await` sur le fil UI. C'est aussi la seule condition réelle — en
+    /// production, un gestionnaire d'événement est toujours invoqué ainsi.
+    /// </summary>
+    [Fact]
+    public void Le_clic_inserer_ne_gele_pas_la_boucle_de_messages()
+    {
+        RunOnStaThread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            Exception? echec = null;
+
+            dispatcher.BeginInvoke(new Action(() =>
+            {
+                using var barriere = new ManualResetEventSlim(false);
+                // Filet : quoi qu'il arrive, la séquence repart. Un test ne doit jamais
+                // immobiliser le processus — même quand c'est lui qui échoue.
+                using var filet = new Timer(_ => barriere.Set(), null, 5000, Timeout.Infinite);
+                var plateforme = new FakeInjectionPlatform { BlockOnSet = barriere };
+                try
+                {
+                    var log = TestLog.Create();
+                    var settings = new SettingsService(log);
+                    settings.Load();
+                    var bulle = new NoteBubbleWindow(log, settings,
+                        new TextInjector(log, plateforme), null, null, null, "Bonjour.");
+                    bulle.Show();
+                    bulle.UpdateLayout();
+
+                    int toursDeBoucle = 0;
+                    dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        new Action(() => toursDeBoucle++));
+
+                    var bouton = (Button)bulle.FindName("InsertButton");
+                    bouton.RaiseEvent(new RoutedEventArgs(
+                        System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                    // Discriminant : avec l'appel synchrone, on n'arrivait ici qu'une fois la
+                    // barrière tombée — c'est-à-dire cinq secondes plus tard, par le filet.
+                    Assert.False(barriere.IsSet,
+                        "Le gestionnaire n'a rendu la main qu'après la séquence : fil UI gelé.");
+
+                    // La boucle de messages tourne toujours, alors que la séquence est en vol.
+                    dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                    Assert.Equal(1, toursDeBoucle);
+
+                    // La séquence repart et sa fin revient bien sur le fil UI : on pompe
+                    // jusqu'au collage plutôt que de couper la boucle sous ses pieds.
+                    barriere.Set();
+                    for (int i = 0; i < 100 && plateforme.Pastes == 0; i++)
+                    {
+                        dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                        Thread.Sleep(5);
+                    }
+                    Assert.Equal(1, plateforme.Pastes);
+                    // Laisser la suite du `await` revenir sur le fil UI AVANT de couper la
+                    // boucle : un `Post` sur un dispatcher déjà arrêté lèverait sur le fil
+                    // du pool, hors de toute portée de rattrapage (gestionnaire `async void`).
+                    for (int i = 0; i < 40; i++)
+                    {
+                        dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                        Thread.Sleep(5);
+                    }
+                    bulle.Close();
+                }
+#pragma warning disable CA1031 // rapatrié tel quel sur le fil du test, rien n'est avalé
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    echec = ex;
+                }
+                finally
+                {
+                    barriere.Set();
+                    dispatcher.InvokeShutdown();
+                }
+            }));
+
+            Dispatcher.Run();
+            if (echec is not null) throw echec;
+        });
     }
 
     [Fact]

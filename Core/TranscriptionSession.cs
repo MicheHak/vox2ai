@@ -890,7 +890,10 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         Task.Run(() => FinalizeSession(ctx, decode));
     }
 
-    private void FinalizeSession(SessionContext ctx, bool decode)
+    // §8.7 contrat 2 : `async` parce que la remise du texte n'attend plus son thread STA
+    // par `Join()`. Le fil est ici celui d'un `Task.Run`, pas le fil UI, mais la règle ne
+    // souffre aucune exception : plus AUCUN site n'immobilise un fil pendant la séquence.
+    private async Task FinalizeSession(SessionContext ctx, bool decode)
     {
         // §5.6.1, contrat 5 : un fil d'aperçus qu'on n'a PAS pu joindre peut encore copier
         // le tampon — déclaré ici pour que le `finally` sache s'il a le droit de l'effacer.
@@ -1018,8 +1021,13 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 {
                     // §4.3 : Processing → Injecting → Idle
                     _state.TryTransition(AppState.Injecting, "insertion du texte");
-                    var report = _injector.Inject(text, _targetWindow,
-                        _settings.Current.Behavior.PreserveClipboard);
+                    // §8.7 contrats 1 et 5 : la remise est confiée au thread STA de
+                    // l'injecteur et attendue SANS `Join()`. La dictée ordinaire réactive
+                    // sa cible si elle a perdu le premier plan (§8.6) — politique portée
+                    // par l'appel, jamais déduite d'un état global.
+                    var report = await _injector.InjectAsync(text, _targetWindow,
+                        _settings.Current.Behavior.PreserveClipboard,
+                        ForegroundPolicy.Reactivate).ConfigureAwait(false);
                     delivery = report.Outcome == InjectionOutcome.Injected
                         ? TextDelivery.Injected
                         : TextDelivery.TargetLost;   // le texte a déjà été copié par l'injecteur
@@ -1032,7 +1040,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 {
                     // Déclenchement sans cible (icône, barre des tâches au premier plan)
                     // ou fenêtre sans champ de saisie focalisé (§7.9.2).
-                    _injector.CopyToClipboard(text);
+                    await _injector.CopyToClipboardAsync(text).ConfigureAwait(false);
                     delivery = TextDelivery.NoTarget;
                     var notice = "Texte copié dans le presse-papiers (aucune fenêtre cible).";
                     _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";

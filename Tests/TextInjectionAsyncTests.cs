@@ -7,6 +7,7 @@
 // distinctes (contrat 5) et une attente abandonnée ne produit aucun collage tardif
 // (contrat 6).
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using VoxLocal.Core;
@@ -231,6 +232,24 @@ public class TextInjectionAsyncTests
         Assert.Equal(InjectionOutcome.Injected, rapport.Outcome);
         Assert.Null(plateforme.Restored);
         Assert.Contains("non textuel", rapport.UserNotice);
+    }
+
+    /// <summary>§8.7 contrat 2 — il ne reste AUCUN point d'entrée synchrone. Un pont
+    /// « transitoire » (<c>GetAwaiter().GetResult()</c>) laisserait le défaut entier : c'est
+    /// lui qui bloquerait le fil UI le jour où le presse-papiers est verrouillé. La classe ne
+    /// doit donc plus offrir la méthode qui permettrait d'en réintroduire un sans le voir.</summary>
+    [Fact]
+    public void L_injecteur_n_offre_plus_aucun_point_d_entree_bloquant()
+    {
+        var synchrones = typeof(TextInjector)
+            .GetMethods(System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.DeclaredOnly)
+            .Where(m => !typeof(Task).IsAssignableFrom(m.ReturnType))
+            .Select(m => m.Name)
+            .ToArray();
+
+        Assert.Empty(synchrones);
     }
 
     /// <summary>§8.7 contrat 6 — une copie déjà abandonnée n'écrit pas le presse-papiers.</summary>

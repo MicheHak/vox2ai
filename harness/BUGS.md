@@ -123,6 +123,9 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       toucher au contrat AST-03 figé en [B2]. À trancher par un humain.
 
 
-- [ ] **Relire le commit de sauvetage `24897f9`** (tour 15) : commité par la
+- [x] **Relire le commit de sauvetage `24897f9`** (tour 15) : commité par la
       boucle, tests verts mais tâche non relue — vérifier sur pièces que le
-      travail est réellement fini.
+      travail est réellement fini. — RELU au tour suivant : `TextInjector` (STA
+      conservé, verrou de sérialisation, revalidation et annulation dans le worker)
+      et la chaîne de retouche d'`App.xaml.cs` étaient bons et testés ; il manquait
+      les cinq appelants restants et les ponts synchrones, faits en [D1].

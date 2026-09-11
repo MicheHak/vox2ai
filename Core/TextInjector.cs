@@ -224,21 +224,11 @@ public sealed class TextInjector
             () => !ct.IsCancellationRequested && _platform.SetTranscribedText(text),
             false, false, null, ct);
 
-    // ─── Ponts synchrones transitoires ([D1b] les retire) ────────────────────
-    // Les appelants pas encore convertis (TranscriptionSession, FavoritesWindow,
-    // NoteBubbleWindow) passent encore par ici. `GetAwaiter().GetResult()` ne réintroduit
-    // pas d'interblocage — toute la chaîne est en `ConfigureAwait(false)` —, mais il
-    // bloque bien son appelant : c'est exactement ce que le §8.7 contrat 2 exige de
-    // supprimer, et ces trois sites restent donc à convertir.
-
-    /// <summary>Transitoire (§8.7 contrat 2) : à remplacer par <see cref="InjectAsync"/>.</summary>
-    public InjectionReport Inject(string text, IntPtr targetWindow, bool preserveClipboard)
-        => InjectAsync(text, targetWindow, preserveClipboard, ForegroundPolicy.Reactivate)
-            .GetAwaiter().GetResult();
-
-    /// <summary>Transitoire (§8.7 contrat 2) : à remplacer par <see cref="CopyToClipboardAsync"/>.</summary>
-    public bool CopyToClipboard(string text)
-        => CopyToClipboardAsync(text).GetAwaiter().GetResult();
+    // §8.7 contrat 2 : il n'existe PLUS de pont synchrone. Un seul appelant bloquant
+    // restant laisserait le défaut entier — et un `GetAwaiter().GetResult()` laissé « pour
+    // la transition » est exactement cet appelant-là. Les cinq sites recensés
+    // (TranscriptionSession, FavoritesWindow, NoteBubbleWindow) sont convertis ; la classe
+    // n'offre plus la méthode qui permettrait d'en réintroduire un sans le voir.
 
     /// <summary>
     /// Sérialise (§8.7 contrat 3) puis exécute <paramref name="work"/> sur un thread STA

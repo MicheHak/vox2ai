@@ -400,7 +400,9 @@ public partial class FavoritesWindow : Window
     {
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        InsertSelected();
+        // §8.7 contrat 1 : l'insertion n'immobilise plus le fil UI — celui qui héberge la
+        // molette (§7.16), le double-Ctrl (§7.17) et Échap (§7.8).
+        _ = InsertSelectedAsync();
     }
 
     /// <summary>Remonte le long de l'arbre visuel jusqu'à l'élément qui porte une case.
@@ -428,7 +430,7 @@ public partial class FavoritesWindow : Window
     private void OnCardsClick(object sender, MouseButtonEventArgs e)
     {
         if (_dragged is not null) { _dragged = null; return; }
-        if (SlotFrom(e.OriginalSource) is { Entry: { } entry }) Insert(entry);
+        if (SlotFrom(e.OriginalSource) is { Entry: { } entry }) _ = InsertAsync(entry);
     }
 
     // ─── Ranger : glisser-déposer (§7.17.3) ──────────────────────────────────
@@ -583,12 +585,14 @@ public partial class FavoritesWindow : Window
 
     // ─── Actions ─────────────────────────────────────────────────────────────
 
-    private void InsertSelected()
-    {
-        if (_best is { Entry: { } entry }) Insert(entry);
-    }
+    private Task InsertSelectedAsync()
+        => _best is { Entry: { } entry } ? InsertAsync(entry) : Task.CompletedTask;
 
-    private void Insert(FavoriteEntry entry)
+    /// <summary>§8.7 contrats 1 et 5 : la séquence part sur le thread STA de l'injecteur, le
+    /// fil UI retourne à sa boucle de messages. Le plateau vient de se fermer : c'est la
+    /// politique de la dictée (§8.6) qui s'applique, la cible est ramenée au premier plan si
+    /// Windows ne l'a pas déjà fait.</summary>
+    private async Task InsertAsync(FavoriteEntry entry)
     {
         _favorites.MarkUsed(entry.Id);
         _log.Info($"§7.17 : favori inséré ({entry.Text.Length} caractères).");
@@ -599,21 +603,21 @@ public partial class FavoritesWindow : Window
 
         if (_target == IntPtr.Zero)
         {
-            _injector.CopyToClipboard(entry.Text);
+            await _injector.CopyToClipboardAsync(entry.Text);
             _notify?.Invoke("Aucune fenêtre cible — texte copié dans le presse-papiers.");
             return;
         }
 
-        var report = _injector.Inject(entry.Text, _target,
-            _settings.Current.Behavior.PreserveClipboard);
+        var report = await _injector.InjectAsync(entry.Text, _target,
+            _settings.Current.Behavior.PreserveClipboard, ForegroundPolicy.Reactivate);
         if (report.UserNotice is not null) _notify?.Invoke(report.UserNotice);
     }
 
-    private void OnCopyClick(object sender, RoutedEventArgs e)
+    private async void OnCopyClick(object sender, RoutedEventArgs e)
     {
         // Copier n'est pas consommer : le plateau reste ouvert (même règle qu'au §7.9.5).
         if (Find(sender) is not { } entry) return;
-        ShowToast(_injector.CopyToClipboard(entry.Text)
+        ShowToast(await _injector.CopyToClipboardAsync(entry.Text)
             ? "Texte copié dans le presse-papiers."
             : "Presse-papiers inaccessible — réessayez.");
     }
