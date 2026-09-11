@@ -24,9 +24,16 @@ public enum TextDelivery
 /// le fail-open rend le texte d'origine, qui n'a alors rien à annoncer. C'est ce drapeau,
 /// et lui seul, qui pose la marque du prestataire sur le bandeau d'une dictée — sans quoi
 /// une transcription 100 % locale porterait le logo de quelqu'un.</param>
+/// <param name="SessionId">§5.6.1, contrat 2 (AST-01) — identifiant IMMUABLE de la session
+/// qui publie ce résultat, réservé dans <c>TryStart</c> avant qu'un callback du démarrage
+/// puisse survenir. Un consommateur ne retient un résultat que si l'identifiant est LE SIEN :
+/// jamais sur « une session est active », jamais sur « je suis abonné » — c'est ainsi que le
+/// texte d'une dictée humaine partait chez un appelant MCP. Le défaut <c>0</c> ne désigne
+/// aucune session : un résultat fabriqué sans identifiant n'appartient à personne, et une
+/// attente en cours ne peut donc jamais le prendre pour le sien.</param>
 public sealed record SessionResult(
     string Text, double AudioSeconds, bool Cancelled, string? Notice,
-    TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false);
+    TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false, long SessionId = 0);
 
 public sealed class TranscriptionSession : IDisposable, IDictationSession
 {
@@ -173,6 +180,22 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
     public bool IsActive { get; private set; }
 
+    // §5.6.1, contrat 1 (AST-01) — compteur de sessions du processus. Monotone, jamais
+    // remis à zéro, jamais réutilisé : deux sessions successives ne peuvent pas porter le
+    // même identifiant, même après une erreur de démarrage. Statique parce que rien
+    // n'interdit deux TranscriptionSession dans un même processus (--transcribe, tests) :
+    // un identifiant doit rester unique de bout en bout, y compris entre elles.
+    private static long _sessionIdSequence;
+    private long _currentSessionId;
+
+    /// <summary>§5.6.1, contrat 1 — identifiant IMMUABLE de la session en cours (0 tant
+    /// qu'aucune n'a démarré). Réservé en tête de <see cref="TryStart"/>, AVANT l'ouverture
+    /// du micro et avant le premier worker : tout ce qui peut publier un événement connaît
+    /// déjà le sien. Il ne dépend d'aucun champ que <c>TryStart</c> réinitialise, et il ne
+    /// change pas quand la session s'achève — c'est ce qui permet à une annulation différée
+    /// de constater qu'elle vise une session qui n'est plus là (§5.6.1, contrat 3).</summary>
+    public long CurrentSessionId => Interlocked.Read(ref _currentSessionId);
+
     /// <summary>
     /// §7.11.3 — cette dictée est-elle une CONSIGNE adressée à l'IA (« mets ça au
     /// passé ») plutôt qu'une transcription destinée à un document ?
@@ -251,6 +274,12 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             error = $"État courant incompatible ({_state.State}).";
             return false;
         }
+
+        // §5.6.1, contrat 1 : l'identifiant est réservé ICI — avant l'ouverture du micro,
+        // avant le fil des partiels, avant le moindre champ réarmé ci-dessous. Tout ce qui
+        // publiera un événement pour cette session connaît déjà son identifiant, et une
+        // publication attardée de la session précédente porte encore l'ancien.
+        Interlocked.Exchange(ref _currentSessionId, Interlocked.Increment(ref _sessionIdSequence));
 
         // Réinitialisation complète
         _targetWindow = targetWindow;
@@ -475,6 +504,25 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // Le catch couvre la course avec la libération du jeton en fin de session.
         try { _sessionCts?.Cancel(); } catch (ObjectDisposedException) { }
         EndSession(notice, decode: false, "annulation");
+    }
+
+    /// <summary>
+    /// §5.6.1, contrat 3 — annulation CIBLÉE : n'annule que si la session en cours est
+    /// bien <paramref name="sessionId"/>. Une annulation postée en différé
+    /// (<c>Dispatcher.BeginInvoke</c> : abandon d'un appel d'outil, dépassement de délai)
+    /// peut s'exécuter longtemps après son émission — assez tard pour que la session visée
+    /// soit finie et qu'une AUTRE ait démarré. Sans cette garde, l'annulation d'une demande
+    /// abandonnée coupait la dictée suivante, celle d'un humain qui n'a rien demandé.
+    /// </summary>
+    public void CancelSession(long sessionId, string? notice = "Dictée annulée")
+    {
+        if (CurrentSessionId != sessionId)
+        {
+            // §13 : un identifiant de session n'est pas une donnée utilisateur.
+            _log.Info($"Annulation tardive ignorée : la session {sessionId} n'est plus la session en cours.");
+            return;
+        }
+        Cancel(notice);
     }
 
     /// <summary>
@@ -852,14 +900,18 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                     ? $"session terminée — {text.Length} caractères, {audioSeconds:F1} s d'audio"
                     : "session terminée — texte vide");
 
+            // §5.6.1, contrat 2 : le résultat porte l'identifiant de SA session — publié
+            // avant que `IsActive` retombe (dans le `finally`), c'est lui, et pas le
+            // drapeau global, qui dit à qui ce texte appartient.
             SessionEnded?.Invoke(new SessionResult(
-                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected));
+                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected, CurrentSessionId));
         }
         catch (Exception ex)
         {
             _log.Error("Échec de la fin de session", ex);
             _state.TryTransition(AppState.Error, "fin de session");
-            SessionEnded?.Invoke(new SessionResult("", 0, true, "Erreur interne — voir le journal"));
+            SessionEnded?.Invoke(new SessionResult("", 0, true, "Erreur interne — voir le journal",
+                SessionId: CurrentSessionId));
         }
         finally
         {

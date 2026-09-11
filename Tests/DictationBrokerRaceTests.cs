@@ -40,14 +40,15 @@ public class DictationBrokerRaceTests
         // instant possible avant le démarrage de M — la fenêtre du code fautif.
         session.AvantLectureActivite = () =>
         {
-            session.Publier(new SessionResult("texte confidentiel de l humain", 3.0, false, null));
+            session.PublierPourSessionCourante("texte confidentiel de l humain");
             session.Activer(false);
         };
 
         var tache = courtier.DictateAsync("question", Delai, CancellationToken.None);
 
         AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
-        session.Publier(new SessionResult("reponse dictee pour l agent", 1.0, false, null));
+        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
+        session.PublierPourSessionCourante("reponse dictee pour l agent");
 
         var issue = await tache.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
@@ -95,6 +96,64 @@ public class DictationBrokerRaceTests
         Assert.Equal(0, session.Abonnes);
     }
 
+    // ─── Appartenance par identifiant (§5.6.1, contrats 2 et 3) ──────────────
+
+    /// <summary>Contrat 2 — le courtier filtre sur l'IDENTIFIANT de sa session, pas sur le
+    /// fait d'être abonné. Une fin de session qui n'est pas la sienne — réarmement de dictée
+    /// continue (§7.19), finalisation attardée d'une session précédente — ne remplit jamais
+    /// son attente, même s'il est abonné au bon moment.</summary>
+    [Fact]
+    public async Task Resultat_d_une_autre_session_ne_remplit_pas_l_attente_de_M()
+    {
+        using var pilote = new DispatcherPilote();
+        var session = new SessionFactice();
+        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+
+        var tache = courtier.DictateAsync("question", Delai, CancellationToken.None);
+        AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
+        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
+
+        // Une AUTRE session publie pendant que M dicte : son texte ne lui appartient pas.
+        session.Publier(new SessionResult("texte confidentiel de l humain", 3.0, false, null,
+            SessionId: session.CurrentSessionId + 100));
+
+        session.PublierPourSessionCourante("reponse dictee pour l agent");
+
+        var issue = await tache.ConfigureAwait(true);
+        Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
+        Assert.Equal("reponse dictee pour l agent", issue.Text);
+    }
+
+    /// <summary>Contrat 3 — M est abandonnée par l'agent alors que le fil du dispatcher est
+    /// occupé : son annulation s'exécute APRÈS que M a fini et qu'une session N a démarré.
+    /// Elle vise l'identifiant de M, donc elle ne coupe pas la dictée de N.</summary>
+    [Fact]
+    public async Task Annulation_tardive_de_M_ne_touche_pas_la_session_suivante()
+    {
+        using var pilote = new DispatcherPilote();
+        var session = new SessionFactice();
+        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var cts = new CancellationTokenSource();
+
+        var tache = courtier.DictateAsync("question", Delai, cts.Token);
+        AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
+        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
+        long idDeM = session.CurrentSessionId;
+
+        pilote.Bloquer();                   // l'annulation postée ne pourra pas s'exécuter tout de suite
+        cts.Cancel();                       // l'agent abandonne son appel d'outil
+        session.PublierPourSessionCourante("reponse dictee pour l agent");
+        session.DemarrerSessionSuivante();  // N : une dictée humaine prend la main
+        long idDeN = session.CurrentSessionId;
+        pilote.Liberer();                   // l'annulation de M s'exécute MAINTENANT
+
+        await tache.ConfigureAwait(true);
+        AttendreQue(() => session.AnnulationsIgnorees >= 1, "l'annulation tardive n'a jamais été présentée");
+        Assert.NotEqual(idDeM, idDeN);
+        Assert.Equal(0, session.Annulations);   // N n'a pas été annulée…
+        Assert.True(session.IsActive);          // …et elle dicte toujours
+    }
+
     // ─── Gardes du désabonnement et non-régression ───────────────────────────
 
     /// <summary>Démarrage refusé (pas de micro) : aucun handler résiduel.</summary>
@@ -113,6 +172,39 @@ public class DictationBrokerRaceTests
         Assert.Equal(0, session.Abonnes);
     }
 
+    /// <summary>TryStart qui JETTE : le handler part quand même, sur le fil du dispatcher.
+    /// Un abonnement résiduel capterait la dictée suivante, celle de quelqu'un d'autre.</summary>
+    [Fact]
+    public async Task Exception_au_demarrage_detache_tous_les_handlers()
+    {
+        using var pilote = new DispatcherPilote();
+        var session = new SessionFactice { JeterAuDemarrage = true };
+        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => courtier.DictateAsync("question", Delai, CancellationToken.None)).ConfigureAwait(true);
+
+        Assert.Equal(0, session.Abonnes);
+    }
+
+    /// <summary>Délai dépassé : la session est annulée — ciblée sur elle — et aucun handler
+    /// ne survit à l'attente.</summary>
+    [Fact]
+    public async Task Delai_depasse_annule_la_session_et_detache_tous_les_handlers()
+    {
+        using var pilote = new DispatcherPilote();
+        var session = new SessionFactice();
+        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+
+        var issue = await courtier.DictateAsync("question", TimeSpan.FromMilliseconds(50),
+            CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(DictationOutcomeKind.TimedOut, issue.Kind);
+        Assert.Equal(1, session.Annulations);
+        Assert.Equal(0, session.AnnulationsIgnorees);
+        Assert.Equal(0, session.Abonnes);
+    }
+
     /// <summary>§7.12 — l'instruction de retouche passe par le MÊME courtier : elle garde
     /// ses 12 s de silence initial et reste hors historique.</summary>
     [Fact]
@@ -126,7 +218,8 @@ public class DictationBrokerRaceTests
             initialSilenceMs: DictationBroker.InstructionInitialSilenceMs, addToHistory: false);
 
         AttendreQue(() => session.DemarragesDemandes == 1, "l'instruction n'a pas démarré");
-        session.Publier(new SessionResult("mets ca au passe", 1.0, false, null));
+        pilote.Jalon();
+        session.PublierPourSessionCourante("mets ca au passe");
 
         var issue = await tache.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
@@ -178,6 +271,14 @@ public class DictationBrokerRaceTests
 
         public void Liberer() => _barriere.Set();
 
+        /// <summary>Jalon d'ordonnancement — pas une attente calibrée : la file du
+        /// dispatcher est FIFO, donc quand CETTE opération vide s'exécute, celle du
+        /// courtier est terminée, prise de possession de la session comprise (§5.6.1,
+        /// contrat 1). Sans ce jalon, le test publierait un résultat à un instant que la
+        /// vraie session ne peut pas produire — elle ne finalise jamais avant d'avoir
+        /// démarré — et mesurerait une course qui n'existe qu'au banc d'essai.</summary>
+        public void Jalon() => Dispatcher.Invoke(() => { }, DispatcherPriority.Normal);
+
         public void Dispose()
         {
             _barriere.Set();
@@ -195,10 +296,19 @@ public class DictationBrokerRaceTests
         private readonly object _verrou = new();
         private Action<SessionResult>? _abonnes;
         private volatile bool _active;
+        // §5.6.1, contrat 1 : identifiants monotones, jamais réutilisés — comme la vraie
+        // session, chaque démarrage en réserve un neuf AVANT de pouvoir publier quoi que ce soit.
+        private long _sequence;
+        private long _idCourant;
 
         public string? ErreurDeDemarrage { get; init; }
+        /// <summary>TryStart jette au lieu de refuser : la panne la moins bien couverte.</summary>
+        public bool JeterAuDemarrage { get; init; }
         public int DemarragesDemandes { get; private set; }
         public int Annulations { get; private set; }
+        /// <summary>Annulations différées présentées pour une session qui n'est plus la
+        /// courante — elles doivent être ignorées, pas exécutées (§5.6.1, contrat 3).</summary>
+        public int AnnulationsIgnorees { get; private set; }
         public int AbonnesMax { get; private set; }
         public int? DernierSilenceMs { get; private set; }
         public bool DernierAddToHistory { get; private set; } = true;
@@ -208,7 +318,24 @@ public class DictationBrokerRaceTests
         /// <summary>Joué UNE fois, au premier accès à <see cref="IsActive"/>.</summary>
         public Action? AvantLectureActivite { get; set; }
 
-        public void Activer(bool actif) => _active = actif;
+        /// <summary>Ouvre (ou ferme) une session qui n'est pas passée par le courtier —
+        /// une dictée HUMAINE. Comme la vraie, l'ouverture réserve un identifiant neuf et
+        /// la fermeture le CONSERVE : une session finie n'est pas une session sans nom.</summary>
+        public void Activer(bool actif)
+        {
+            if (actif) Interlocked.Exchange(ref _idCourant, Interlocked.Increment(ref _sequence));
+            _active = actif;
+        }
+
+        /// <summary>La session en cours s'achève et une autre prend la main (dictée
+        /// humaine, réarmement de dictée continue §7.19).</summary>
+        public void DemarrerSessionSuivante()
+        {
+            Activer(false);
+            Activer(true);
+        }
+
+        public long CurrentSessionId => Interlocked.Read(ref _idCourant);
 
         public void Publier(SessionResult resultat)
         {
@@ -216,6 +343,11 @@ public class DictationBrokerRaceTests
             lock (_verrou) abonnes = _abonnes;
             abonnes?.Invoke(resultat);
         }
+
+        /// <summary>Publie un résultat AU NOM de la session en cours — le seul cas où un
+        /// abonné a le droit de le prendre pour le sien.</summary>
+        public void PublierPourSessionCourante(string texte) =>
+            Publier(new SessionResult(texte, 1.0, false, null, SessionId: CurrentSessionId));
 
         public int Abonnes
         {
@@ -258,16 +390,32 @@ public class DictationBrokerRaceTests
             DernierMode = mode;
             DernierAddToHistory = addToHistory;
 
+            if (JeterAuDemarrage) throw new InvalidOperationException("démarrage impossible (test)");
+
             error = ErreurDeDemarrage;
             if (ErreurDeDemarrage is not null) return false;
-            _active = true;
+            Activer(true);
             return true;
         }
 
+        /// <summary>Annulation directe (Échap) : comme la vraie session, elle publie un
+        /// résultat annulé — sans quoi l'attente du courtier irait au bout de son délai.</summary>
         public void Cancel(string? notice = "Dictée annulée")
         {
+            if (!_active) return;
             Annulations++;
             _active = false;
+            Publier(new SessionResult("", 0, true, notice, SessionId: CurrentSessionId));
+        }
+
+        public void CancelSession(long sessionId, string? notice = "Dictée annulée")
+        {
+            if (CurrentSessionId != sessionId)
+            {
+                AnnulationsIgnorees++;
+                return;
+            }
+            Cancel(notice);
         }
     }
 }
