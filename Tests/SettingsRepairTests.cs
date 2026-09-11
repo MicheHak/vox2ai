@@ -46,6 +46,8 @@ public sealed class SettingsRepairTests : IDisposable
       "actions": { "enabled": true, "servers": null },
       "behavior": null,
       "appearance": null,
+      "bubble": null,
+      "favorites": null,
       "badge": { "opacity": 0.55, "textSize": null },
       "history": { "maxEntries": 42 },
       "vocabulary": {
@@ -126,6 +128,35 @@ public sealed class SettingsRepairTests : IDisposable
 
         Assert.Equal(42, s.History.MaxEntries);
         Assert.Equal(0.55, s.Badge.Opacity, 3);
+        // Les deux nœuds purement locaux de l'interface sont réparés eux aussi : `bubble`
+        // est déréférencé par le bornage de `MaxVisible` (§7.9.6) juste après la réparation,
+        // `favorites` par le plateau (§7.17) bien plus tard, au premier Ctrl + Ctrl.
+        Assert.Equal(5, s.Bubble.MaxVisible);
+        Assert.True(s.Favorites.PaletteEnabled);
+    }
+
+    [Fact]
+    public void Les_bulles_et_le_plateau_nuls_se_reparent_chacun_de_leur_cote()
+    {
+        // Retouche d'examen (11/09/2026) : `bubble` et `favorites` n'étaient éprouvés que
+        // par le fichier « abîmé » collectif — un `??=` oublié sur l'un des deux y restait
+        // masqué par les autres réparations. Chacun est donc repris SEUL, avec un voisin
+        // non-défaut qui doit survivre.
+        var bulles = Deserialiser("""{ "bubble": null, "history": { "maxEntries": 42 } }""");
+
+        SettingsService.Sanitize(bulles);
+
+        Assert.True(bulles.Bubble.Enabled);
+        Assert.Equal(5, bulles.Bubble.MaxVisible);   // §7.9.6, borné 1..12
+        Assert.Equal(42, bulles.History.MaxEntries);
+
+        var favoris = Deserialiser("""{ "favorites": null, "badge": { "opacity": 0.55 } }""");
+
+        SettingsService.Sanitize(favoris);
+
+        // §7.17 : le plateau est local (aucun réseau) — son défaut vrai n'« arme » rien.
+        Assert.True(favoris.Favorites.PaletteEnabled);
+        Assert.Equal(0.55, favoris.Badge.Opacity, 3);
     }
 
     // ─── Contrat 2 : chaque défaut vient de SA fabrique, pas d'un `new()` indistinct ───
