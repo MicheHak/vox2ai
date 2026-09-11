@@ -139,3 +139,24 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       fichiers que la bascule n'a pas posés, sur un actif que l'utilisateur ne peut pas
       reconstituer hors ligne : c'est une décision produit (migration explicite, ou
       nettoyage proposé à l'utilisateur), pas un effet de bord de F2.
+
+- [ ] **Examen non concluant sur G3** (tour 11, examen indisponible après correction) : 1 examen(s), retouches 1.
+      Dernier rapport, à trancher à la main — corriger, ou décider que ce ne
+      sont pas des retouches :
+      ## Constat
+      
+      **Build** : réussi, 0 avertissement, 0 erreur.
+      **Tests** : 1086/1086 verts (`dotnet test`).
+      
+      **Tâche annoncée** : `RepairNodes` couvre bien tous les nœuds de `Settings` (Audio, Badge, Bubble, Appearance, History, Favorites, Hotkey, Transcription+ContinuousHotkey, SelectionRewrite+Hotkey, Behavior, Ai+Compat, Actions+Servers, Vocabulary+Rules+TechnicalTerms), avec des fabriques dédiées là où le défaut dépend du contexte (Hotkey ×3 selon l'usage, Transcription selon la machine, Behavior selon « réparer n'arme pas »), et `Settings.CreateDefault()` n'est jamais appelée dans le chemin de réparation. `Sanitize` filtre les éléments nuls d'une collection sans perdre les entrées valides. Rien ne réarme un consentement ou une fonction réseau.
+      
+      J'ai vérifié le code au-delà de la simple lecture : j'ai temporairement retiré des lignes de garde de `RepairNodes` une par une et rejoué la suite complète pour voir ce qui casse réellement (fichier restauré ensuite, `git status` propre, rebuild confirmé identique).
+      
+      - Retirer les gardes `Ai.Compat`, `SelectionRewrite.Hotkey`, `Behavior` seul → j'ai écrit des cas ad hoc (`ai.compat: null` avec `ai` par ailleurs rempli, `selectionRewrite.hotkey: null`, `behavior: null` seul) : le code réel s'en sort sans crash. Ces chemins sont corrects même si peu testés par la suite committée.
+      - Retirer les gardes `s.Bubble ??= new BubbleSettings();` et `s.Favorites ??= new FavoritesSettings();` → **les 1086 tests restent tous verts**. Aucun test, ni dans `SettingsRepairTests.cs` ni ailleurs dans `Tests/`, ne fait jamais passer `"bubble": null` ou `"favorites": null` par `Sanitize`/`Load` (même le fixture `JsonAbime`, pourtant conçu pour « abîmer un peu de tout », ne les inclut pas).
+      
+      Le code de réparation pour ces deux nœuds est vraisemblablement correct (garde `??=` triviale), mais la tâche exigeait explicitement une preuve « chaque section nulle séparément puis plusieurs à la fois » pour **chaque nœud** — et pour Bubble et Favorites, cette preuve n'existe pas : un régresseur qui supprimerait ces deux lignes ne serait détecté par rien dans la suite actuelle.
+      
+      AUDIT_VERDICT: RETOUCHES 1
+      1. Tests/SettingsRepairTests.cs — `bubble: null` et `favorites: null` ne sont exercés par aucun test (vérifié empiriquement : en retirant `s.Bubble ??= new BubbleSettings();` et `s.Favorites ??= new FavoritesSettings();` de `RepairNodes`, les 1086 tests restent verts) — ajouter ces deux nœuds au fixture `JsonAbime` (ou un fait dédié) avec une assertion sur `s.Bubble`/`s.Favorites` non nuls après `Sanitize`.
+
