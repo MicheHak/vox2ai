@@ -1,4 +1,4 @@
-// Services/SpeechService.cs — la réponse d'une question lue à voix haute (§7.20, lot 30).
+﻿// Services/SpeechService.cs — la réponse d'une question lue à voix haute (§7.20, lot 30).
 //
 // Un POST de plus sur le transport du §7.18.4 (`/audio/speech` au lieu de
 // `/chat/completions`), la même clé, le même compte : cette section n'ajoute AUCUN
@@ -226,7 +226,18 @@ public sealed class SpeechService : IDisposable
             return;
         }
 
-        var adresse = BuildSpeechEndpoint(_settings.Current.Ai.Compat.BaseUrl);
+        // §7.18.4.1 (audit Astra, AST-11) : le MÊME invariant que le transport de la
+        // retouche, sur le même champ d'adresse — cet appel-ci emporte la clé API et le
+        // TEXTE de la réponse. Le refus se prononce avant tout envoi ; le journal ne
+        // répète pas l'adresse (§13).
+        var baseUrl = _settings.Current.Ai.Compat.BaseUrl;
+        if (!SettingsBounds.IsSafeCompatBaseUrl(baseUrl))
+        {
+            if (!string.IsNullOrWhiteSpace(baseUrl))
+                _log.Warn("§7.20.4 : adresse du service refusée (§7.18.4.1) — lecture ignorée.");
+            return;
+        }
+        var adresse = BuildSpeechEndpoint(baseUrl);
         if (adresse.Length == 0) return;
 
         var cle = _credentials.Load(OpenAiCompatProvider.ProviderId);
@@ -473,7 +484,11 @@ public sealed class SpeechService : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_client is not null) return _client;
-            var client = _handler is null ? new HttpClient() : new HttpClient(_handler, disposeHandler: false);
+            // §7.18.4.1 : redirections refusées ici aussi — une réponse 3xx ne doit pas
+            // rejouer la clé et le texte vers une autre origine.
+            var client = _handler is null
+                ? new HttpClient(OpenAiCompatProvider.CreateTransportHandler(), disposeHandler: true)
+                : new HttpClient(_handler, disposeHandler: false);
             client.Timeout = Timeout.InfiniteTimeSpan;
             _client = client;
             return client;

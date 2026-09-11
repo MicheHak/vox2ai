@@ -4854,6 +4854,12 @@ garantie **non**, catalogue fixe **non**, clé **facultative**.
 - Le **transport** (`Services/OpenAiCompatProvider.cs`), **immédiatement avant l'envoi** :
   c'est le seul contrôle qui protège d'un objet de réglages **muté en mémoire** après le
   chargement, et le seul qu'un chemin d'appel oublié ne contourne pas.
+- **Précision d'exécution (11/09/2026)** : le transport de la **voix** (§7.20,
+  `Services/SpeechService.cs`) lit la **même** base URL et son appel emporte la clé *et* le
+  texte de la réponse. Il porte donc le même contrôle, au même endroit — juste avant
+  l'envoi — et le même handler sans redirection. Corriger le seul transport de la retouche
+  aurait laissé une porte ouverte à côté ; l'invariant vaut pour **tout** transport qui
+  réutilise ce champ d'adresse.
 
 Le prédicat qui décide est une **fonction pure testée**, au même titre que `BuildInvocation`
 (doctrine §7.15, Annexe D 92-93) : un refus d'envoi se prouve sans handler HTTP.

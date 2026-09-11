@@ -436,6 +436,47 @@ public class SpeechAnswerTests
         finally { voix.Dispose(); Nettoyer(dossier); }
     }
 
+    /// <summary>
+    /// §7.18.4.1 (audit Astra, constat AST-11) — la voix parle au MÊME service, par la
+    /// même base URL, et son appel emporte la clé API ET le texte de la réponse. Le même
+    /// invariant vaut donc ici : HTTPS, sauf boucle locale. Sans lui, corriger le seul
+    /// transport de la retouche laisserait une porte ouverte juste à côté.
+    ///
+    /// <para>Le parcours est complet — réglages armés, clé enregistrée — et c'est ce qui
+    /// rend le test discriminant : sans le contrôle, cet appel PART.</para>
+    /// </summary>
+    [Theory]
+    [InlineData("http://api.exemple.tld/v1")]
+    [InlineData("https://secret@api.exemple.tld/v1")]
+    [InlineData("http://192.168.1.10/v1")]
+    public async Task SpeakAsync_ne_part_pas_vers_une_adresse_dangereuse(string url)
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK);
+        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dossier);
+        var log = TestLog.Create();
+        var reglages = new SettingsService(log, dossier);
+        reglages.Current.Ai.Enabled = true;
+        reglages.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
+        reglages.Current.Ai.Compat.Preset = "openai";
+        reglages.Current.Ai.Compat.SpeakAnswer = true;
+        // L'adresse dangereuse est posée EN MÉMOIRE, sans passer par Sanitize : c'est le
+        // cas que seul un contrôle au transport rattrape.
+        reglages.Current.Ai.Compat.BaseUrl = url;
+        var cles = new CredentialStore(log, dossier);
+        var voix = new SpeechService(log, reglages, cles, transport);
+        try
+        {
+            Assert.True(cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test"));
+
+            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+
+            Assert.Equal(0, transport.Appels);
+            Assert.Null(transport.Autorisation);
+        }
+        finally { voix.Dispose(); Nettoyer(dossier); }
+    }
+
     /// <summary>§7.20.8 — après <c>Dispose</c>, plus rien ne part. Sans cette garde, un appel
     /// en vol pendant l'extinction rouvrirait un client HTTP que plus personne ne libérerait,
     /// et rendrait la parole à un périphérique qu'on vient de fermer.</summary>

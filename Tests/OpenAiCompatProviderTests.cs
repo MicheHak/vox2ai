@@ -514,9 +514,15 @@ public class OpenAiCompatProviderTests : IDisposable
 
         public int Appels => Corps.Count;
 
+        /// <summary>Les adresses réellement appelées, dans l'ordre (§7.18.4.1) : c'est ce
+        /// qui prouve qu'un instantané d'appel n'a pas changé de destinataire entre deux
+        /// envois d'un même appel.</summary>
+        public List<string> Adresses { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Appele = true;
+            Adresses.Add(request.RequestUri?.ToString() ?? "");
             Autorisation = request.Headers.Authorization?.ToString();
             Corps.Add(request.Content is null
                 ? ""
@@ -547,6 +553,160 @@ public class OpenAiCompatProviderTests : IDisposable
         ai.Compat.BaseUrl = "http://localhost:11434/v1";
         ai.Compat.Model = "modele-saisi";
         return new OpenAiCompatProvider(_log, _settings, _credentials, transport);
+    }
+
+    // ─── 4 bis. L'adresse du prestataire au TRANSPORT (§7.18.4.1, constat AST-11) ───
+
+    /// <summary>
+    /// TROISIÈME point de contrôle du §7.18.4.1, et le seul qui protège d'un objet de
+    /// réglages MUTÉ EN MÉMOIRE après le chargement — ce que fait exactement ce test,
+    /// puisqu'il écrit l'adresse dans les réglages sans passer par <c>Sanitize</c>.
+    ///
+    /// <para>Le point qui compte : le handler n'est JAMAIS appelé. Ni la clé, ni le texte
+    /// de l'utilisateur ne quittent le processus — un refus après envoi n'en serait pas un.</para>
+    /// </summary>
+    [Theory]
+    [InlineData("http://api.exemple.tld/v1")]
+    [InlineData("http://192.168.1.10:11434/v1")]
+    [InlineData("http://localhost.exemple.tld/v1")]
+    [InlineData("https://secret@api.exemple.tld/v1")]
+    public async Task Une_adresse_dangereuse_est_refusee_AVANT_tout_envoi(string url)
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK, Completion("""{"text":"x"}"""));
+        var prestataire = Prestataire(transport);
+        _settings.Current.Ai.Compat.BaseUrl = url;   // muté en mémoire, après chargement
+
+        var r = await prestataire.RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.False(transport.Appele);
+        // §13 : le message ne répète ni l'adresse, ni un identifiant qu'elle porterait.
+        Assert.DoesNotContain("exemple.tld", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("secret", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Le même refus AVEC une clé, par le chemin qui la porte en clair dans ses arguments
+    /// (le bouton « Tester la clé », §9.8) : la clé ne part pas et n'apparaît pas dans le
+    /// message rendu à l'utilisateur.
+    /// </summary>
+    [Fact]
+    public async Task Une_adresse_dangereuse_est_refusee_meme_avec_une_cle()
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK, Completion("OK"));
+        var prestataire = Prestataire(transport);
+        _settings.Current.Ai.Compat.BaseUrl = "http://api.exemple.tld/v1";
+
+        var r = await prestataire.TestKeyAsync("sk-une-cle-de-test", "modele-saisi", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.False(transport.Appele);
+        Assert.Null(transport.Autorisation);
+        Assert.DoesNotContain("sk-une-cle-de-test", r.Message ?? "", StringComparison.Ordinal);
+    }
+
+    /// <summary>Les adresses SÛRES passent, et partent bien où il faut : HTTPS distant,
+    /// et les trois écritures de la boucle locale (Ollama sans clé, §7.18.4).</summary>
+    [Theory]
+    [InlineData("https://api.exemple.tld/v1", "https://api.exemple.tld/v1/chat/completions")]
+    [InlineData("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1/chat/completions")]
+    [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1/chat/completions")]
+    [InlineData("http://[::1]:11434/v1", "http://[::1]:11434/v1/chat/completions")]
+    public async Task Une_adresse_sure_part_a_l_adresse_attendue(string url, string attendue)
+    {
+        var transport = new FauxTransport(HttpStatusCode.OK, Completion("""{"text":"Bonjour"}"""));
+        var prestataire = Prestataire(transport);
+        _settings.Current.Ai.Compat.BaseUrl = url;
+
+        var r = await prestataire.RewriteAsync("bonjur", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.Equal(attendue, Assert.Single(transport.Adresses));
+    }
+
+    /// <summary>
+    /// §7.18.4.1 — <b>l'instantané d'appel</b>. Le service change d'adresse dans les
+    /// réglages PENDANT l'appel (ici depuis le transport lui-même, le seul endroit d'où
+    /// un test peut s'intercaler au bon instant) : la reprise sans image du §7.13.9 doit
+    /// repartir vers le destinataire du DÉBUT, jamais vers le nouveau.
+    ///
+    /// <para>Sans l'instantané, le second envoi relit <c>_settings.Current</c> et emporte
+    /// la clé de l'un vers l'adresse de l'autre — le défaut vécu en sens inverse au §7.20.</para>
+    /// </summary>
+    [Fact]
+    public async Task Un_changement_d_adresse_pendant_l_appel_ne_deplace_pas_la_reprise()
+    {
+        const string depart = "https://premier.exemple.tld/v1";
+        const string apres = "https://second.exemple.tld/v1";
+
+        FauxTransport? transport = null;
+        transport = new FauxTransport(_ =>
+        {
+            // Premier envoi : refus 400 avec image ⇒ une reprise, sans elle (§7.13.9).
+            // Entre les deux, l'utilisateur change de prestataire dans les Paramètres.
+            _settings.Current.Ai.Compat.BaseUrl = apres;
+            return Task.FromResult(transport!.Appels == 1
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(Completion("""{"text":"Réponse"}"""), Encoding.UTF8, "application/json"),
+                });
+        });
+
+        var prestataire = Prestataire(transport);
+        _settings.Current.Ai.Compat.BaseUrl = depart;
+
+        var r = await prestataire.AskAsync("une question", [1, 2, 3], CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.True(r.ImageOmitted);
+        Assert.Equal(2, transport.Appels);
+        Assert.All(transport.Adresses, a => Assert.Equal(depart + "/chat/completions", a));
+    }
+
+    /// <summary>
+    /// §7.18.4.1 — la politique de REDIRECTION est la nôtre : le handler de production ne
+    /// suit aucun <c>3xx</c>, sans quoi une adresse sûre au départ rejouerait la requête —
+    /// clé et corps compris — vers une autre origine. Et la vérification TLS n'est jamais
+    /// désactivée : aucun rappel de validation de certificat n'est posé.
+    /// </summary>
+    [Fact]
+    public void Le_handler_de_production_refuse_les_redirections_et_garde_TLS()
+    {
+        using var handler = OpenAiCompatProvider.CreateTransportHandler();
+
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.Null(handler.ServerCertificateCustomValidationCallback);
+    }
+
+    /// <summary>§7.18.4.1, §7.18.5 — une réponse <c>3xx</c> n'est donc pas un détour
+    /// transparent mais une erreur de configuration, rendue comme telle.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.MovedPermanently)]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task Une_redirection_est_une_erreur_et_ne_rejoue_rien(HttpStatusCode code)
+    {
+        var transport = new FauxTransport(_ =>
+        {
+            var reponse = new HttpResponseMessage(code);
+            reponse.Headers.Location = new Uri("https://ailleurs.exemple.tld/v1/chat/completions");
+            return Task.FromResult(reponse);
+        });
+
+        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        // Un SEUL envoi : la requête n'est pas rejouée vers la destination annoncée.
+        Assert.Equal(1, transport.Appels);
+        // Et le message NOMME la cause : un 3xx n'est pas « demande refusée », c'est une
+        // adresse qui renvoie ailleurs — le seul message qui mène à la bonne correction.
+        Assert.Contains("redirection", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ailleurs", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

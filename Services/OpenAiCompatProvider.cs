@@ -179,6 +179,44 @@ public sealed class OpenAiCompatProvider : IAiProvider
     internal static int BudgetFor(string? effort)
         => effort is null ? MaxTokensParDefaut : AiPower.MaxTokensFor(effort);
 
+    /// <summary>
+    /// §7.18.4.1 (audit Astra, 11/09/2026 — constat AST-11) : <b>l'instantané d'un
+    /// appel</b>. Adresse de base, préréglage, modèle, clé et capacités sont capturés
+    /// ENSEMBLE au début de l'appel et ne sont plus relus ensuite.
+    ///
+    /// <para>Sans lui, <c>PostAsync</c> relisait <c>_settings.Current</c> — à l'entrée
+    /// pour l'adresse, plus loin pour le préréglage, et une TROISIÈME fois sur la reprise
+    /// sans image du §7.13.9. Un changement de prestataire pendant la préparation d'une
+    /// requête pouvait donc envoyer la clé de l'un à l'adresse de l'autre : le défaut déjà
+    /// vécu en sens inverse au §7.20 (une clé Mistral partie vers api.openai.com).</para>
+    /// </summary>
+    internal readonly record struct CompatCall(
+        string BaseUrl, string Preset, string Model, string? ApiKey, AiProviderCapabilities Capabilities);
+
+    /// <summary>§7.18.4.1 — l'instantané de CET appel, pris en une seule lecture des
+    /// réglages. Le modèle et la clé sont passés par l'appelant : le test de clé (§9.8)
+    /// emploie la SAISIE en cours, pas ce qui est enregistré.</summary>
+    private CompatCall Snapshot(string model, string? apiKey)
+    {
+        var compat = _settings.Current.Ai.Compat;
+        return new CompatCall(compat.BaseUrl, compat.Preset, model, apiKey, Capabilities);
+    }
+
+    /// <summary>
+    /// §7.18.4.1 — le handler de production, et la politique de REDIRECTION qui va avec :
+    /// <c>AllowAutoRedirect = false</c>. Une adresse sûre au départ ne garantit pas la
+    /// destination — un <c>301</c>, <c>302</c>, <c>307</c> ou <c>308</c> rejouerait la
+    /// requête, clé et corps compris, vers une AUTRE origine, éventuellement en clair.
+    /// Une réponse <c>3xx</c> est donc une erreur de configuration, rendue comme telle par
+    /// le mapping du §7.18.5.
+    ///
+    /// <para>La vérification TLS n'est JAMAIS désactivée : aucun
+    /// <c>ServerCertificateCustomValidationCallback</c> n'est posé ici, et ce test fait
+    /// partie de la preuve du constat AST-11.</para>
+    /// </summary>
+    internal static HttpClientHandler CreateTransportHandler()
+        => new() { AllowAutoRedirect = false };
+
     /// <summary>§7.18.2 — la clé ou la base URL vient de changer : le client mis en cache
     /// tient un pool de connexions vers l'ANCIEN service. L'oublier sans le libérer
     /// laisserait une socket vivante à chaque enregistrement des Paramètres.</summary>
@@ -206,7 +244,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
         lock (_clientGate)
         {
             if (_client is not null) return _client;
-            var client = _handler is null ? new HttpClient() : new HttpClient(_handler, disposeHandler: false);
+            // §7.18.4.1 : en production, le handler REFUSE les redirections. Un handler
+            // injecté est un double de test — il est terminal, il n'en suit aucune.
+            var client = _handler is null
+                ? new HttpClient(CreateTransportHandler(), disposeHandler: true)
+                : new HttpClient(_handler, disposeHandler: false);
             client.Timeout = Timeout.InfiniteTimeSpan;
             _client = client;
             return client;
@@ -449,6 +491,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
                 "Limite d'appels atteinte — réessayez dans un instant."),
             404 => (AiRewriteStatus.Failed,
                 "Modèle indisponible — vérifiez le modèle et l'adresse du service dans Paramètres → IA."),
+            // §7.18.4.1 (AST-11) : une redirection n'est JAMAIS suivie — clé et corps ne
+            // repartent pas vers une autre origine. Un 3xx est donc une erreur de
+            // configuration, pas un détour transparent.
+            >= 300 and <= 399 => (AiRewriteStatus.Failed,
+                "Le service renvoie vers une autre adresse — redirection refusée ; vérifiez l'adresse dans Paramètres → IA."),
             >= 500 and <= 599 => (AiRewriteStatus.Failed,
                 "Service momentanément indisponible."),
             _ => (AiRewriteStatus.Failed,
@@ -494,11 +541,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
         // §7.18.2 : prompt et schéma viennent de la façade, identiques à ceux d'Anthropic.
         // Seule la CONSIGNE de format s'y ajoute, faute de sortie structurée garantie.
-        var reponse = await PostAsync("Retouche IA", modele,
+        var reponse = await PostAsync("Retouche IA", Snapshot(modele, _credentials.Load(ProviderId)),
             WithJsonInstruction(AiRewriteService.SystemPrompt, AiRewriteService.RewriteSchemaJson),
             // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel.
             AiRewriteService.BuildRewriteMessage(text, instruction, AiRewriteService.NewNonce()),
-            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort,
+            BudgetFor(effort), ai.TimeoutSeconds, effort,
             // §7.13.9 : la retouche de sélection ne voit jamais d'image.
             imageJpeg: null, ct).ConfigureAwait(false);
         if (reponse.Status != AiRewriteStatus.Ok) return reponse;
@@ -531,14 +578,14 @@ public sealed class OpenAiCompatProvider : IAiProvider
         _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
                   $"effort {effort ?? "omis"}, question {question.Length} car.).");
 
-        var reponse = await PostAsync("Question IA", modele,
+        var reponse = await PostAsync("Question IA", Snapshot(modele, _credentials.Load(ProviderId)),
             // §7.13.9 : prompt v2 quand une image accompagne la question — même choix
             // pur que sur le prestataire de référence, la consigne JSON s'y ajoute après.
             WithJsonInstruction(AiRewriteService.AskSystemPromptFor(imageJpeg), AiRewriteService.AskSchemaJson),
             // La question EST la consigne de l'utilisateur : pas de bloc délimité ici,
             // il n'existe aucun tiers dont il faudrait neutraliser le texte (§7.13.7).
             question,
-            BudgetFor(effort), ai.TimeoutSeconds, _credentials.Load(ProviderId), effort,
+            BudgetFor(effort), ai.TimeoutSeconds, effort,
             // §7.13.9 : le seul chemin qui porte une image. La capacité, le réglage et le
             // consentement ont été tranchés par l'appelant — ici, des octets valent envoi.
             imageJpeg, ct).ConfigureAwait(false);
@@ -580,10 +627,10 @@ public sealed class OpenAiCompatProvider : IAiProvider
         var termes = AiRewriteService.CollectVocabularyTerms(_settings.Current);
         var debut = DateTime.UtcNow;
 
-        var reponse = await PostAsync("Correction IA", modele,
+        var reponse = await PostAsync("Correction IA", Snapshot(modele, _credentials.Load(ProviderId)),
             WithJsonInstruction(AiRewriteService.CorrectorSystemPrompt, AiRewriteService.CorrectorSchemaJson),
             AiRewriteService.BuildCorrectorMessage(text, termes, AiRewriteService.NewNonce()),
-            MaxTokensParDefaut, delai, _credentials.Load(ProviderId), effort,
+            MaxTokensParDefaut, delai, effort,
             // §7.13.9 : la correction automatique relit une transcription, elle n'a rien
             // à regarder.
             imageJpeg: null, ct).ConfigureAwait(false);
@@ -618,13 +665,13 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
     {
-        var reponse = await PostAsync("Test du prestataire", model,
+        var reponse = await PostAsync("Test du prestataire", Snapshot(model, apiKey),
             "Tu es un service de vérification.", "Réponds exactement : OK",
             // Un ping, mais 256 jetons et non 16 : sur un modèle à raisonnement, le
             // raisonnement compte dans le plafond, et un « OK » étranglé à 16 jetons rendait
             // un contenu VIDE — donc « clé fausse » sur une clé bonne (même piège que
             // l'Annexe D 113, transposé). L'effort le plus bas, quand il existe.
-            maxTokens: 256, _settings.Current.Ai.TimeoutSeconds, apiKey,
+            maxTokens: 256, _settings.Current.Ai.TimeoutSeconds,
             CorrectionEffortFor(_settings.Current.Ai.Compat), imageJpeg: null, ct).ConfigureAwait(false);
 
         if (reponse.Status == AiRewriteStatus.Ok)
@@ -644,17 +691,30 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// n'est envoyé : c'est le mode Ollama (§2.1.1 du plan), et un « Bearer » vide serait
     /// refusé là où l'absence d'en-tête est acceptée.
     /// </summary>
-    private async Task<AiRewriteResult> PostAsync(string quoi, string model, string system, string user,
-        int maxTokens, int timeoutSeconds, string? apiKey, string? reasoningEffort, byte[]? imageJpeg,
+    private async Task<AiRewriteResult> PostAsync(string quoi, CompatCall appel, string system, string user,
+        int maxTokens, int timeoutSeconds, string? reasoningEffort, byte[]? imageJpeg,
         CancellationToken ct, bool dejaRepris = false)
     {
-        var adresse = BuildEndpoint(_settings.Current.Ai.Compat.BaseUrl);
-        if (adresse.Length == 0)
+        var model = appel.Model;
+        if (string.IsNullOrWhiteSpace(appel.BaseUrl))
         {
             _log.Warn($"{quoi} : aucune adresse de service configurée.");
             return new(AiRewriteStatus.Failed,
                 Message: "Adresse du service absente — renseignez-la dans Paramètres → IA.");
         }
+        // §7.18.4.1 (AST-11) : TROISIÈME et dernier point de contrôle, immédiatement avant
+        // l'envoi — le SEUL qui protège d'un objet de réglages muté en mémoire après le
+        // chargement, et le seul qu'un chemin d'appel oublié ne contourne pas. Le refus se
+        // prononce AVANT que le handler ne voie quoi que ce soit : ni clé, ni texte ne
+        // quittent le processus. Le message ne répète pas l'adresse (§13).
+        if (!SettingsBounds.IsSafeCompatBaseUrl(appel.BaseUrl))
+        {
+            _log.Warn($"{quoi} : adresse du service refusée (§7.18.4.1) — HTTPS exigé hors boucle locale.");
+            return new(AiRewriteStatus.Failed,
+                Message: "Adresse du service refusée — HTTPS est exigé (HTTP seulement pour un service local). "
+                       + "Corrigez-la dans Paramètres → IA.");
+        }
+        var adresse = BuildEndpoint(appel.BaseUrl);
         if (string.IsNullOrWhiteSpace(model))
         {
             // §7.18.6 : aucun défaut inventé. Sans modèle saisi, on ne tente rien.
@@ -674,12 +734,13 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // §7.18.4.4 : le NOM du budget dépend du préréglage, l'effort du cran (ou rien).
             Content = new StringContent(
                 BuildChatBody(model, system, user, maxTokens,
-                    SettingsBounds.CompatPresetUsesCompletionTokens(_settings.Current.Ai.Compat.Preset),
+                    // §7.18.4.1 : le PRÉRÉGLAGE de l'instantané, jamais relu dans les réglages.
+                    SettingsBounds.CompatPresetUsesCompletionTokens(appel.Preset),
                     reasoningEffort, imageJpeg),
                 Encoding.UTF8, "application/json"),
         };
-        if (!string.IsNullOrWhiteSpace(apiKey))
-            requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+        if (!string.IsNullOrWhiteSpace(appel.ApiKey))
+            requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", appel.ApiKey.Trim());
 
         try
         {
@@ -696,8 +757,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
                 {
                     _log.Warn($"{quoi} : refus du service (code 400) avec une image jointe " +
                               $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
-                    var repli = await PostAsync(quoi, model, system, user, maxTokens, timeoutSeconds,
-                        apiKey, reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
+                    // §7.18.4.1 : la reprise rejoue le MÊME instantané — c'est le chemin qui
+                    // relisait les réglages une troisième fois, donc celui qui pouvait changer
+                    // de destinataire entre les deux envois d'un seul appel.
+                    var repli = await PostAsync(quoi, appel, system, user, maxTokens, timeoutSeconds,
+                        reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
                     // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE : un
                     // second échec rend l'erreur normale du prestataire, sans mention.
                     return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;

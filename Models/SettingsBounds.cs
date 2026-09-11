@@ -104,6 +104,42 @@ internal static class SettingsBounds
         return null;
     }
 
+    /// <summary>
+    /// §7.18.4.1 (révision audit Astra, 11/09/2026 — constat AST-11) : l'adresse d'un
+    /// prestataire compatible est-elle SÛRE ? <c>https</c> toujours ; <c>http</c>
+    /// UNIQUEMENT sur une adresse de boucle locale — c'est ce qui garde Ollama (§7.18.4)
+    /// utilisable sans clé sans laisser partir en clair la clé API <i>et</i> le texte de
+    /// l'utilisateur vers un service distant.
+    ///
+    /// <para>La décision se prend sur <see cref="Uri.IsLoopback"/>, JAMAIS sur une
+    /// comparaison de chaînes : <c>localhost.exemple.tld</c>, <c>127.0.0.1.exemple.tld</c>
+    /// et une IP de LAN (<c>192.168.…</c>) ressemblent tous à la boucle locale à un
+    /// préfixe ou un suffixe près, et n'en sont pas.</para>
+    ///
+    /// <para>Une <b>userinfo</b> (<c>https://secret@hôte/…</c>) vaut refus net, quel que
+    /// soit l'hôte : un
+    /// identifiant glissé dans une URL finit persisté, journalisé et transmis (§13). Les
+    /// schémas exotiques (<c>file</c>, <c>ftp</c>, <c>ws</c>, <c>data</c>…), les URL
+    /// relatives et les URL vides sont refusés au même titre.</para>
+    ///
+    /// <para>Fonction PURE, unique juge des TROIS points de contrôle du §7.18.4.1
+    /// (chargement, onglet IA, transport juste avant l'envoi) : un refus d'envoi se
+    /// prouve sans clé et sans réseau (doctrine <c>BuildInvocation</c>, Annexe D 92/93).</para>
+    /// </summary>
+    internal static bool IsSafeCompatBaseUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)) return false;
+        // Le SCHÉMA d'abord : `UserInfo` et `IsLoopback` ne veulent rien dire sur une URI
+        // opaque (`data:`, `mailto:`), et un schéma exotique est de toute façon refusé.
+        bool https = string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal);
+        bool http = string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal);
+        if (!https && !http) return false;
+        // Un identifiant dans l'URL : refus net, quel que soit l'hôte.
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+        return https || uri.IsLoopback;
+    }
+
     /// <summary>§7.18.4.1, §7.18.11 : le NOM d'affichage d'un préréglage, ou
     /// « Personnalisé » pour tout identifiant hors table — même repli que
     /// <see cref="CompatPresetBaseUrl"/> et que <c>Sanitize</c>. Existe pour que la marque

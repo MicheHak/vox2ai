@@ -152,6 +152,67 @@ public class SettingsWindowSmokeTests
         }
     }
 
+    /// <summary>
+    /// §7.18.4.1 (audit Astra, constat AST-11) — DEUXIÈME point de contrôle : l'onglet IA.
+    /// Ce test suit le parcours réel de l'utilisateur — il tape une adresse dans le champ
+    /// et quitte le champ —, donc il passe par le vrai gestionnaire d'événement, et non
+    /// par un prédicat appelé à côté. Un prédicat juste mais jamais branché laisserait le
+    /// défaut entier : une adresse HTTP distante emporte en clair la clé API ET le texte
+    /// de l'utilisateur.
+    /// </summary>
+    [Fact]
+    public void UneAdresseCompatibleDangereuseEstRefuseeParLOngletIa()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "voxlocal-url-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out var settings, dir);
+                window.Show();
+                window.UpdateLayout();
+
+                var box = (TextBox)window.FindName("CompatBaseUrlBox");
+                var hint = (TextBlock)window.FindName("CompatHint");
+                // Le préréglage par défaut est « Personnalisé » (§7.18.4.1) : c'est le seul
+                // où le champ se saisit, et donc le seul où ce contrôle a un sens.
+                Assert.False(box.IsReadOnly);
+
+                // Une adresse SÛRE s'enregistre, comme avant.
+                box.Text = "https://api.exemple.tld/v1";
+                box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("https://api.exemple.tld/v1", settings.Current.Ai.Compat.BaseUrl);
+
+                // HTTP distant : refus VISIBLE. Rien n'est enregistré, le champ reprend
+                // l'adresse retenue, et le message dit la règle sans répéter la saisie.
+                box.Text = "http://api.exemple.tld/v1";
+                box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("https://api.exemple.tld/v1", settings.Current.Ai.Compat.BaseUrl);
+                Assert.Equal("https://api.exemple.tld/v1", box.Text);
+                Assert.Contains("HTTPS", hint.Text, StringComparison.Ordinal);
+
+                // Un identifiant glissé dans l'URL : même refus, et il n'est pas recopié
+                // dans le message affiché (§13).
+                box.Text = "https://secret@api.exemple.tld/v1";
+                box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("https://api.exemple.tld/v1", settings.Current.Ai.Compat.BaseUrl);
+                Assert.DoesNotContain("secret", hint.Text, StringComparison.Ordinal);
+
+                // Et l'adresse d'un service LOCAL reste acceptée : Ollama sans clé
+                // continue de marcher (§7.18.4).
+                box.Text = "http://localhost:11434/v1";
+                box.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("http://localhost:11434/v1", settings.Current.Ai.Compat.BaseUrl);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>Premier <see cref="BrandBadge"/> de l'arbre visuel, ou <c>null</c>.</summary>
     private static BrandBadge? BadgeDe(DependencyObject racine)
     {

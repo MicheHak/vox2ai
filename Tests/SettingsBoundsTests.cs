@@ -142,6 +142,88 @@ public class SettingsBoundsTests
     public void ClampCompatModel_plafonne_a_cent_caracteres()
         => Assert.Equal(100, SettingsBounds.ClampCompatModel(new string('m', 250)).Length);
 
+    // ─── §7.18.4.1 (AST-11) : l'adresse du prestataire compatible est SÛRE ou refusée ───
+
+    /// <summary>
+    /// Le prédicat unique des TROIS points de contrôle du §7.18.4.1. Ce qui est admis :
+    /// HTTPS partout, HTTP sur la seule boucle locale — c'est Ollama (§7.18.4), qui doit
+    /// continuer de marcher sans clé.
+    /// </summary>
+    [Theory]
+    [InlineData("https://api.exemple.tld/v1")]
+    [InlineData("https://api.exemple.tld:8443/v1")]
+    [InlineData("https://127.0.0.1:8443/v1")]
+    [InlineData("http://localhost:11434/v1")]
+    [InlineData("http://127.0.0.1:11434/v1")]
+    [InlineData("http://127.0.0.5/v1")]
+    [InlineData("http://[::1]:11434/v1")]
+    [InlineData("  https://api.exemple.tld/v1  ")]
+    public void Une_adresse_compatible_sure_est_admise(string url)
+        => Assert.True(SettingsBounds.IsSafeCompatBaseUrl(url), url);
+
+    /// <summary>
+    /// Ce qui est refusé, et POURQUOI : une adresse HTTP distante emporte en clair la clé
+    /// API et le texte de l'utilisateur (AST-11). Les trois premiers cas sont le piège
+    /// exact de la fiche — un nom qui RESSEMBLE à la boucle locale n'en est pas une, et
+    /// c'est pourquoi la décision se prend sur <c>Uri.IsLoopback</c> et jamais sur une
+    /// comparaison de chaînes.
+    /// </summary>
+    [Theory]
+    [InlineData("http://localhost.exemple.tld/v1")]
+    [InlineData("http://127.0.0.1.exemple.tld/v1")]
+    [InlineData("http://monlocalhost/v1")]
+    [InlineData("http://api.exemple.tld/v1")]
+    [InlineData("http://192.168.1.10:11434/v1")]
+    [InlineData("http://10.0.0.5/v1")]
+    [InlineData("http://172.16.0.1/v1")]
+    [InlineData("https://secret@api.exemple.tld/v1")]
+    [InlineData("https://utilisateur:motdepasse@api.exemple.tld/v1")]
+    [InlineData("http://cle@localhost:11434/v1")]
+    [InlineData("ftp://exemple.tld/v1")]
+    [InlineData("ws://localhost:11434/v1")]
+    [InlineData("file:///C:/api/v1")]
+    [InlineData("data:text/plain,bonjour")]
+    [InlineData("api.exemple.tld/v1")]
+    [InlineData("/v1")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void Une_adresse_compatible_dangereuse_est_refusee(string? url)
+        => Assert.False(SettingsBounds.IsSafeCompatBaseUrl(url), url ?? "(null)");
+
+    /// <summary>Les CINQ préréglages de la table sont sûrs au sens du §7.18.4.1 — sans
+    /// quoi Sanitize viderait l'adresse d'un préréglage à chaque chargement, et le
+    /// prestataire deviendrait inutilisable sans que rien ne le dise.</summary>
+    [Fact]
+    public void Chaque_prereglage_de_la_table_porte_une_adresse_sure()
+    {
+        foreach (var p in SettingsBounds.CompatPresets)
+            Assert.True(SettingsBounds.IsSafeCompatBaseUrl(p.BaseUrl), p.Id);
+    }
+
+    /// <summary>
+    /// PREMIER point de contrôle (§7.18.4.1) : le chargement. Un settings.json édité à la
+    /// main — ou hérité d'une version qui acceptait HTTP sans distinction — ne réarme pas
+    /// une adresse dangereuse ; elle est VIDÉE, ce qui rend un prestataire « non
+    /// configuré », état que les Paramètres savent dire.
+    /// </summary>
+    [Theory]
+    [InlineData("http://api.exemple.tld/v1", "")]
+    [InlineData("https://secret@api.exemple.tld/v1", "")]
+    [InlineData("http://localhost.exemple.tld/v1", "")]
+    [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1")]
+    [InlineData("https://api.exemple.tld/v1", "https://api.exemple.tld/v1")]
+    public void Sanitize_vide_une_adresse_compatible_dangereuse(string saisie, string attendu)
+    {
+        var s = Settings.CreateDefault();
+        s.Ai.Compat.Preset = SettingsBounds.CompatPresetCustom;
+        s.Ai.Compat.BaseUrl = saisie;
+
+        SettingsService.Sanitize(s);
+
+        Assert.Equal(attendu, s.Ai.Compat.BaseUrl);
+    }
+
     // ─── §7.18.4.1 : Sanitize borne le prestataire compatible ───
 
     [Fact]

@@ -331,6 +331,19 @@ public partial class SettingsWindow
             return;
         }
 
+        // §7.18.4.1 (audit Astra, AST-11) : deuxième des TROIS points de contrôle — le
+        // refus VISIBLE, à la saisie. Une adresse HTTP distante emporterait la clé API et
+        // le texte de l'utilisateur en clair ; le champ reprend l'adresse RETENUE et le
+        // message ne répète ni la saisie, ni un secret (§13).
+        if (!CompatBaseUrlBox.IsReadOnly && url.Length > 0 && !SettingsBounds.IsSafeCompatBaseUrl(url))
+        {
+            CompatBaseUrlBox.Text = compat.BaseUrl;
+            CompatHint.Text = "Adresse refusée : une adresse en HTTPS est exigée. "
+                            + "HTTP n'est admis que pour un service local (localhost, 127.0.0.1). "
+                            + "Une adresse ne doit porter aucun identifiant.";
+            return;
+        }
+
         if (url == compat.BaseUrl && modele == compat.Model && rapide == compat.FastModel) return;
 
         compat.BaseUrl = url;
