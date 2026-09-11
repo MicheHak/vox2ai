@@ -57,6 +57,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     // (~300 ms) + amont de 0,5 s du redécodage intégral, marge comprise.
     private const int StandbyTrimThresholdSamples = 30 * SpeechEngine.SampleRate;
     private const int StandbyKeepSamples = 3 * SpeechEngine.SampleRate / 2;
+    // §10.2 — capacité du tampon audio d'une session : la durée maximale, plus 2 s de marge.
+    private const int AudioBufferSamples = (MaxSessionMs / 1000 + 2) * SpeechEngine.SampleRate;
 
     private readonly Logger _log;
     private readonly StateMachine _state;
@@ -106,31 +108,29 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     private readonly float[] _block = new float[VadBlockSize];
     private int _blockFill;
 
-    private readonly object _segmentsGate = new();
-    private readonly List<string> _segments = new();
-    private Task _decodeChain = Task.CompletedTask;
+    // §5.6.1, contrat 5 (AST-05) : tout l'état qu'un worker attardé pourrait relire APRÈS
+    // la fin de sa session vit dans le CONTEXTE de cette session — segments, chaîne de
+    // décodage, drapeau d'arrêt, fil des aperçus, tampon audio et position dedans. `_ctx`
+    // est la session en cours ; les workers, eux, ne relisent jamais ce champ : ils
+    // capturent leur contexte au démarrage (§5.5.1, §5.5.2) et n'écrivent que dedans.
+    private SessionContext? _ctx;
+
+    // Tampon audio disponible pour la PROCHAINE session (≤ 56 s, ~3,6 Mo) : sert au
+    // redécodage intégral et au rembourrage des segments, jamais écrit sur disque, effacé
+    // en fin de session (§10.2). Recyclé d'une session à l'autre — une phrase de dictée
+    // continue ne doit pas coûter 3,6 Mo de LOH (§5.5.1, P3) —, mais JAMAIS repris à une
+    // session dont un worker peut encore le copier (CanRecycleAudio, §5.6.1, contrat 5).
+    private float[]? _spareAudio = new float[AudioBufferSamples];
 
     // Pseudo-streaming (§5.5) : boucle des décodages partiels
-    private Thread? _partialThread;
-    private volatile bool _partialLoopStop;
     private int _partialBusy;                 // Interlocked : tick ignoré si décodage en cours
     private long _currentSegmentStart;        // début (échantillons session) du segment ouvert
 
-    private long _sessionSamples;
     private long _lastSpeechSample;
     private long _firstSpeechSample = -1;
     private bool _speechSeen;
-    // §7.19.5 — indice GLOBAL du premier échantillon encore présent dans _sessionAudio.
-    // N'avance que par le rognage de veille du mode continu ; 0 en mode normal, donc
-    // « position tampon = indice global − _audioBase » y est l'identité (non-régression).
-    private long _audioBase;
     private float _maxRms;   // diagnostic : niveau micro maximal observé (§10.3, métrique)
 
-    // Audio complet de la session (≤ 56 s, ~3,6 Mo) : sert au redécodage intégral
-    // et au rembourrage des segments. Jamais écrit sur disque, effacé à chaque
-    // fin de session (§10.2). Protégé par _vadGate.
-    private readonly float[] _sessionAudio = new float[(MaxSessionMs / 1000 + 2) * SpeechEngine.SampleRate];
-    private int _stopRequested;   // Interlocked : une seule fin de session
     private bool _cancelled;
     private string? _endNotice;
 
@@ -279,7 +279,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // avant le fil des partiels, avant le moindre champ réarmé ci-dessous. Tout ce qui
         // publiera un événement pour cette session connaît déjà son identifiant, et une
         // publication attardée de la session précédente porte encore l'ancien.
-        Interlocked.Exchange(ref _currentSessionId, Interlocked.Increment(ref _sessionIdSequence));
+        long sessionId = Interlocked.Increment(ref _sessionIdSequence);
+        Interlocked.Exchange(ref _currentSessionId, sessionId);
 
         // Réinitialisation complète
         _targetWindow = targetWindow;
@@ -290,17 +291,21 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // même mécanisme que les sessions MCP du lot 14.
         _forceAutoStop = forceAutoStop || continuous;
         IsContinuous = continuous;
-        _audioBase = 0;
         _mode = mode ?? _settings.Current.Transcription.DefaultMode;
-        lock (_segmentsGate) _segments.Clear();
-        _decodeChain = Task.CompletedTask;
+        // §5.6.1, contrat 5 : la session sortante est RETIRÉE — elle ne parlera plus à
+        // l'interface, même si un worker natif lui revient —, et la nouvelle reçoit un
+        // contexte NEUF : plus rien n'est « réarmé », donc plus rien n'est partagé. Le
+        // tampon audio n'est repris que si aucun worker de la session précédente ne peut
+        // encore le copier ; sinon on lui laisse le sien et on en alloue un.
+        _ctx?.Retire();
+        var ctx = new SessionContext(
+            sessionId, Interlocked.Exchange(ref _spareAudio, null) ?? new float[AudioBufferSamples]);
+        _ctx = ctx;
         _blockFill = 0;
-        _sessionSamples = 0;
         _lastSpeechSample = 0;
         _firstSpeechSample = -1;
         _speechSeen = false;
         _maxRms = 0f;
-        _stopRequested = 0;
         _cancelled = false;
         _aiCorrected = false;   // §7.18.11 : par session, comme tout ce qui précède
         _endNotice = resolution.UserNotice;
@@ -315,7 +320,6 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         }
 
         _currentSegmentStart = 0;
-        _partialLoopStop = false;
         _partialBusy = 0;
 
         _capture.SamplesAvailable += OnSamples;
@@ -328,6 +332,10 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         {
             _capture.SamplesAvailable -= OnSamples;
             _capture.CaptureStopped -= OnCaptureLost;
+            // §5.6.1, contrat 5 : aucun worker n'a démarré, donc aucun ne copie ce
+            // tampon — il retourne au pot au lieu de faire allouer la session suivante.
+            _ctx = null;
+            Interlocked.CompareExchange(ref _spareAudio, ctx.Audio, null);
             _log.Error("Échec du démarrage de la capture", ex);
             _state.TryTransition(AppState.Idle, "échec de capture");
             // §13 (audit 29/07, S3) : libellé français fixe à l'écran — le champ `Error`
@@ -343,13 +351,17 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         if (_settings.Current.Transcription.ShowPartialText &&
             !_settings.Current.Transcription.LowMemoryMode)
         {
-            _partialThread = new Thread(PartialLoop)
+            // §5.6.1, contrat 5 : le contexte est CAPTURÉ ici, à la création du fil ; la
+            // référence au fil vit dans le contexte, pour qu'un démarrage rapide n'écrase
+            // pas celle d'un fil qu'on n'a pas encore pu joindre (contrat 6).
+            var partialThread = new Thread(() => PartialLoop(ctx))
             {
                 IsBackground = true,
                 Priority = ThreadPriority.BelowNormal,
                 Name = "VoxLocal.Partials",
             };
-            _partialThread.Start();
+            ctx.PartialThread = partialThread;
+            partialThread.Start();
         }
 
         IsActive = true;
@@ -362,20 +374,20 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// source de vérité. Garde-fou de durée : 400 ms jusqu'à 12 s de parole,
     /// 1 000 ms jusqu'à 25 s, désactivée au-delà (dégradation silencieuse).
     /// </summary>
-    private void PartialLoop()
+    private void PartialLoop(SessionContext ctx)
     {
-        while (!_partialLoopStop && _stopRequested == 0)
+        while (!ctx.PartialLoopStop && !ctx.StopRequested)
         {
             long speechMs = 0;
             if (_speechSeen && _firstSpeechSample >= 0)
-                speechMs = (_sessionSamples - _firstSpeechSample) * 1000 / SpeechEngine.SampleRate;
+                speechMs = (ctx.SessionSamples - _firstSpeechSample) * 1000 / SpeechEngine.SampleRate;
 
             int interval = speechMs < 12_000
                 ? _settings.Current.Transcription.PartialIntervalMs
                 : speechMs < 25_000 ? 1000 : -1;
 
             Thread.Sleep(interval < 0 ? 500 : interval);
-            if (_partialLoopStop || _stopRequested != 0) break;
+            if (ctx.PartialLoopStop || ctx.StopRequested) break;
             if (!_speechSeen || interval < 0) continue;
 
             // Non-réentrance : tick ignoré, jamais mis en file (§5.5.1)
@@ -395,21 +407,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 long start, end, audioBase;
                 lock (_vadGate)
                 {
-                    audioBase = _audioBase;
+                    audioBase = ctx.AudioBase;
                     start = Math.Max(audioBase, _currentSegmentStart);
-                    end = Math.Min(_sessionSamples, audioBase + _sessionAudio.Length);
+                    end = Math.Min(ctx.SessionSamples, audioBase + ctx.Audio.Length);
                 }
-                float[]? chunk = CopyPartialChunk(_sessionAudio, start - audioBase, end - audioBase);
+                float[]? chunk = CopyPartialChunk(ctx.Audio, start - audioBase, end - audioBase);
                 if (chunk is null) continue;
 
-                string? partial = _engine.DecodePartial(chunk);
-                if (partial is { Length: > 0 } && _stopRequested == 0 && !_partialLoopStop)
-                {
-                    string accumulated;
-                    lock (_segmentsGate)
-                        accumulated = string.Join(" ", _segments);
-                    PartialTextChanged?.Invoke(accumulated, partial);
-                }
+                DecodePartialInto(ctx, _engine, chunk, PartialTextChanged);
             }
             catch (Exception ex)
             {
@@ -430,6 +435,32 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// est stable. Des bornes inversées (segment ouvert au-delà de _sessionSamples)
     /// donnent une longueur négative, donc null : jamais d'exception sur le fil audio.
     /// </summary>
+    /// <summary>
+    /// §5.5.1 + §5.6.1 (contrat 5) — un aperçu décodé puis publié DANS le contexte de sa
+    /// propre session. Statique, décodeur en paramètre : c'est le point exact où, avant
+    /// l'audit Astra, un worker attardé relisait `_stopRequested` et `_partialLoopStop`
+    /// réarmés par la session SUIVANTE, et publiait l'aperçu de H dans N (AST-05,
+    /// scénario 1). La garde se lit désormais sur le contexte capturé au démarrage, et le
+    /// texte accumulé qui accompagne l'aperçu est celui de cette session, pas de l'autre.
+    /// </summary>
+    internal static void DecodePartialInto(SessionContext ctx, ISpeechDecoder decoder, float[] chunk,
+                                           Action<string, string>? publish)
+    {
+        string? partial = decoder.DecodePartial(chunk);
+        if (partial is not { Length: > 0 }) return;
+        if (!ctx.CanPublishPartial) return;
+        publish?.Invoke(ctx.Accumulated, partial);
+    }
+
+    /// <summary>
+    /// §5.6.1, contrat 5 — le tampon audio d'une session ne retourne au pot commun que si
+    /// PLUS AUCUN worker ne peut le copier : fil des aperçus joint ET chaîne de décodage
+    /// terminée. Fonction PURE : c'est elle qui décide, et elle seule (doctrine du §2.5 —
+    /// ce qui décide d'un écrasement de mémoire se teste sans micro ni moteur).
+    /// </summary>
+    internal static bool CanRecycleAudio(bool partialThreadJoined, bool decodeChainCompleted)
+        => partialThreadJoined && decodeChainCompleted;
+
     internal static float[]? CopyPartialChunk(float[] sessionAudio, long start, long end)
     {
         int length = (int)(end - start);
@@ -533,7 +564,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// </summary>
     public void Retarget(IntPtr targetWindow, Task<bool>? targetHasTextInput)
     {
-        if (!IsActive || _stopRequested != 0) return;
+        if (!IsActive || _ctx is null || _ctx.StopRequested) return;
         _targetWindow = targetWindow;
         _targetHasTextInput = targetHasTextInput;
     }
@@ -542,7 +573,11 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
     private void OnSamples(float[] buffer, int count)
     {
-        if (_stopRequested != 0) return;
+        // §5.6.1, contrat 5 : le contexte est capturé À L'ENTRÉE du callback. Un callback
+        // WASAPI encore en vol quand la session suivante démarre écrit dans le tampon de
+        // SA session — jamais dans celui de la nouvelle, et il n'efface rien.
+        var ctx = _ctx;
+        if (ctx is null || ctx.StopRequested) return;
 
         float rms = _capture.RmsLevel;
         if (rms > _maxRms) _maxRms = rms;
@@ -555,11 +590,11 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // Copie dans l'audio de session (redécodage final + rembourrage).
             // §7.19.5 : les indices restent GLOBAUX, la position tampon est
             // « indice − _audioBase » (identité en mode normal, base 0).
-            long fillPos = _sessionSamples - _audioBase;
-            if (fillPos < _sessionAudio.Length)
+            long fillPos = ctx.SessionSamples - ctx.AudioBase;
+            if (fillPos < ctx.Audio.Length)
             {
-                int toCopy = (int)Math.Min(count, _sessionAudio.Length - fillPos);
-                Array.Copy(buffer, 0, _sessionAudio, (int)fillPos, toCopy);
+                int toCopy = (int)Math.Min(count, ctx.Audio.Length - fillPos);
+                Array.Copy(buffer, 0, ctx.Audio, (int)fillPos, toCopy);
             }
 
             int index = 0;
@@ -577,14 +612,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
                     if (vad.IsSpeechDetected())
                     {
-                        _lastSpeechSample = _sessionSamples + index;
+                        _lastSpeechSample = ctx.SessionSamples + index;
                         if (!_speechSeen)
                         {
                             _speechSeen = true;
                             // La parole réelle a commencé un peu avant la détection :
                             // le redécodage intégral part 0,5 s en amont.
                             _firstSpeechSample = Math.Max(0,
-                                _sessionSamples + index - SpeechEngine.SampleRate / 2);
+                                ctx.SessionSamples + index - SpeechEngine.SampleRate / 2);
                             _currentSegmentStart = _firstSpeechSample;
                             _state.TryTransition(AppState.Speaking,
                                 $"parole détectée (RMS {_capture.RmsLevel:F3})");
@@ -597,57 +632,57 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // (§5.4) et le drain reste sous _vadGate (vad.Front/Pop) ; comme _sessionSamples
             // n'est incrémenté qu'ensuite, ExtractPaddedLocked voit le même « disponible »
             // qu'avant, donc l'extraction rembourrée est identique.
-            DrainClosedSegmentsLocked(vad);
-            _sessionSamples += count;
+            DrainClosedSegmentsLocked(ctx, vad);
+            ctx.SessionSamples += count;
 
             // §7.19.5 : rognage de veille — en continu, tant qu'aucune parole n'est vue,
             // seule la queue de StandbyKeepSamples est conservée. Cesse dès la première
             // parole ; la queue couvre la latence de détection du VAD et l'amont du
             // redécodage intégral, donc rien d'utile n'est jamais rogné.
             if (IsContinuous && !_speechSeen)
-                _audioBase = ApplyStandbyTrim(_sessionAudio, _audioBase, _sessionSamples,
+                ctx.AudioBase = ApplyStandbyTrim(ctx.Audio, ctx.AudioBase, ctx.SessionSamples,
                     StandbyTrimThresholdSamples, StandbyKeepSamples);
         }
 
-        EvaluateTimeouts();
+        EvaluateTimeouts(ctx);
     }
 
     /// <summary>Segments clos par le VAD (pause de SilenceDurationMs ou 30 s de parole, §5.6).</summary>
-    private void DrainClosedSegmentsLocked(VoiceActivityDetector vad)
+    private void DrainClosedSegmentsLocked(SessionContext ctx, VoiceActivityDetector vad)
     {
         while (!vad.IsEmpty())
         {
             var segment = vad.Front();
             // Rembourrage 250/150 ms depuis l'audio de session : le VAD rogne
             // l'attaque des mots courts en début de segment (v1.2, test terrain).
-            var samples = ExtractPaddedLocked(segment.Start, segment.Samples.Length) ?? segment.Samples;
+            var samples = ExtractPaddedLocked(ctx, segment.Start, segment.Samples.Length) ?? segment.Samples;
             // Le segment ouvert suivant commence après celui-ci (boucle partielle, §5.5.1)
             _currentSegmentStart = (long)segment.Start + segment.Samples.Length;
             vad.Pop();
 
-            if (_stopRequested == 0 && _speechSeen)
+            if (!ctx.StopRequested && _speechSeen)
                 _state.TryTransition(AppState.Speaking,
                     $"segment clos ({samples.Length / (double)SpeechEngine.SampleRate:F1} s)");
-            QueueSegmentDecode(samples);
+            QueueSegmentDecode(ctx, samples);
         }
     }
 
     /// <summary>Extrait [début-250 ms ; fin+150 ms] depuis l'audio de session — indices
     /// GLOBAUX, le tampon commençant à _audioBase (§7.19.5). Appeler sous _vadGate.</summary>
-    private float[]? ExtractPaddedLocked(long segmentStart, int segmentLength)
+    private static float[]? ExtractPaddedLocked(SessionContext ctx, long segmentStart, int segmentLength)
     {
-        long availableEnd = Math.Min(_sessionSamples, _audioBase + _sessionAudio.Length);
-        if (segmentStart < _audioBase || segmentStart >= availableEnd) return null;
+        long availableEnd = Math.Min(ctx.SessionSamples, ctx.AudioBase + ctx.Audio.Length);
+        if (segmentStart < ctx.AudioBase || segmentStart >= availableEnd) return null;
 
         int pre = SpeechEngine.SampleRate * SegmentPadPreMs / 1000;
         int post = SpeechEngine.SampleRate * SegmentPadPostMs / 1000;
-        long start = Math.Max(_audioBase, segmentStart - pre);
+        long start = Math.Max(ctx.AudioBase, segmentStart - pre);
         long end = Math.Min(availableEnd, segmentStart + segmentLength + post);
         int length = (int)(end - start);
         if (length <= 0) return null;
 
         var result = new float[length];
-        Array.Copy(_sessionAudio, (int)(start - _audioBase), result, 0, length);
+        Array.Copy(ctx.Audio, (int)(start - ctx.AudioBase), result, 0, length);
         return result;
     }
 
@@ -655,41 +690,51 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// Décodage des segments clos pendant que la session continue : sérialisé en
     /// FIFO par chaînage de tâches (§5.6) — jamais deux décodages concurrents.
     /// </summary>
-    private void QueueSegmentDecode(float[] samples)
+    private void QueueSegmentDecode(SessionContext ctx, float[] samples)
     {
-        _decodeChain = _decodeChain.ContinueWith(_ =>
+        // §5.6.1, contrats 5 et 6 : la chaîne appartient au CONTEXTE — un segment attardé
+        // ne s'insère jamais dans la file de la session suivante, et la référence à la
+        // tâche vit jusqu'à sa fin (c'est elle que la finalisation attend).
+        ctx.DecodeChain = ctx.DecodeChain.ContinueWith(
+            _ => DecodeSegmentInto(ctx, _engine, samples, AccumulatedTextChanged, _log),
+            TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// §5.6 + §5.6.1 (contrat 5) — décodage d'UN segment clos, ajouté aux segments de SA
+    /// session. C'est ici que se jouait le scénario 2 de l'AST-05 : passé l'attente de 30 s
+    /// de la finalisation, le worker natif continue (un délai d'attente n'est pas une
+    /// annulation, invariant §C1) et ajoutait son texte dans les segments réarmés par la
+    /// session suivante. Le texte tombe désormais dans le contexte capturé, et n'est
+    /// annoncé à l'interface que si cette session n'a pas déjà été remplacée.
+    /// </summary>
+    internal static void DecodeSegmentInto(SessionContext ctx, ISpeechDecoder decoder, float[] samples,
+                                           Action<string>? publish, Logger log)
+    {
+        try
         {
-            try
-            {
-                var sw = Stopwatch.StartNew();
-                string text = _engine.DecodeFinal(samples);
-                // §10.3 : métriques uniquement, jamais le texte transcrit
-                _log.Info($"Segment décodé : {samples.Length / (double)SpeechEngine.SampleRate:F1} s " +
-                          $"d'audio → {text.Length} caractères en {sw.ElapsedMilliseconds} ms");
-                if (text.Length > 0)
-                {
-                    string accumulated;
-                    lock (_segmentsGate)
-                    {
-                        _segments.Add(text);
-                        accumulated = string.Join(" ", _segments);
-                    }
-                    AccumulatedTextChanged?.Invoke(accumulated);
-                }
-            }
-            catch (Exception ex)
-            {
-                _log.Error("Échec du décodage d'un segment", ex);
-            }
-        }, TaskScheduler.Default);
+            var sw = Stopwatch.StartNew();
+            string text = decoder.DecodeFinal(samples);
+            // §10.3 : métriques uniquement, jamais le texte transcrit
+            log.Info($"Segment décodé : {samples.Length / (double)SpeechEngine.SampleRate:F1} s " +
+                     $"d'audio → {text.Length} caractères en {sw.ElapsedMilliseconds} ms");
+            if (text.Length == 0) return;
+            string accumulated = ctx.AppendSegment(text);
+            if (ctx.CanPublishAccumulated)
+                publish?.Invoke(accumulated);
+        }
+        catch (Exception ex)
+        {
+            log.Error("Échec du décodage d'un segment", ex);
+        }
     }
 
     /// <summary>Limites de durée (§4.4), mesurées en échantillons — insensible aux aléas d'horloge.</summary>
-    private void EvaluateTimeouts()
+    private void EvaluateTimeouts(SessionContext ctx)
     {
-        if (_stopRequested != 0) return;
+        if (ctx.StopRequested) return;
 
-        long elapsedMs = _sessionSamples * 1000 / SpeechEngine.SampleRate;
+        long elapsedMs = ctx.SessionSamples * 1000 / SpeechEngine.SampleRate;
 
         if (!_speechSeen)
         {
@@ -705,7 +750,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // parole, la veille qui précède ne compte pas. À l'échéance, la livraison a lieu
         // et la relance (App, §7.19.7) poursuit : on ne s'arrête plus, on tranche.
         long cappedMs = IsContinuous
-            ? (_sessionSamples - Math.Max(0, _firstSpeechSample)) * 1000 / SpeechEngine.SampleRate
+            ? (ctx.SessionSamples - Math.Max(0, _firstSpeechSample)) * 1000 / SpeechEngine.SampleRate
             : elapsedMs;
         if (cappedMs >= MaxSessionMs)
         {
@@ -719,7 +764,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // l'arrêt automatique pour sa dictée manuelle (piège n°3 du plan LOT 14).
         if (transcription.AutoStopEnabled || _forceAutoStop)
         {
-            long silenceMs = (_sessionSamples - _lastSpeechSample) * 1000 / SpeechEngine.SampleRate;
+            long silenceMs = (ctx.SessionSamples - _lastSpeechSample) * 1000 / SpeechEngine.SampleRate;
             if (silenceMs >= transcription.AutoStopSilenceMs)
                 EndSession(null, decode: true, "arrêt automatique (silence)");
         }
@@ -737,7 +782,10 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
     private void EndSession(string? notice, bool decode, string reason)
     {
-        if (Interlocked.Exchange(ref _stopRequested, 1) != 0) return;
+        // §5.6.1, contrat 5 : la garde « une seule fin de session » porte sur le contexte
+        // de la session, pas sur un champ que la suivante remet à zéro.
+        var ctx = _ctx;
+        if (ctx is null || !ctx.TryRequestStop()) return;
         if (notice is not null) _endNotice = notice;
 
         // §C1 : une (seule) fin de session commence — Dispose devra désormais attendre
@@ -746,7 +794,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
         // §5.5.2 : la boucle partielle est arrêtée immédiatement pour libérer
         // le CPU au profit du décodage final.
-        _partialLoopStop = true;
+        ctx.PartialLoopStop = true;
 
         // Détachement immédiat — possiblement appelé depuis le thread audio :
         // l'arrêt effectif de la capture se fait sur un thread de travail
@@ -759,15 +807,19 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         else
             _log.Info($"Fin de session sans décodage ({reason}).");
 
-        Task.Run(() => FinalizeSession(decode));
+        Task.Run(() => FinalizeSession(ctx, decode));
     }
 
-    private void FinalizeSession(bool decode)
+    private void FinalizeSession(SessionContext ctx, bool decode)
     {
+        // §5.6.1, contrat 5 : un fil d'aperçus qu'on n'a PAS pu joindre peut encore copier
+        // le tampon — déclaré ici pour que le `finally` sache s'il a le droit de l'effacer.
+        bool partialJoined = false;
         try
         {
-            _partialThread?.Join(500);
-            _partialThread = null;
+            var partialThread = ctx.PartialThread;
+            partialJoined = partialThread is null || partialThread.Join(500);
+            if (partialJoined) ctx.PartialThread = null;
             _capture.Stop();
 
             if (decode && !_cancelled)
@@ -785,22 +837,20 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                             _blockFill = 0;
                         }
                         vad.Flush();   // clôture du segment encore ouvert (§5.4, §5.6)
-                        DrainClosedSegmentsLocked(vad);
+                        DrainClosedSegmentsLocked(ctx, vad);
                     }
                 }
             }
 
-            if (!_decodeChain.Wait(TimeSpan.FromSeconds(30)))
+            if (!ctx.DecodeChain.Wait(TimeSpan.FromSeconds(30)))
                 _log.Warn("File de décodage non drainée après 30 s.");
 
-            string text;
-            lock (_segmentsGate)
-                text = string.Join(" ", _segments).Trim();   // concaténation, espace (§5.6)
+            string text = ctx.Accumulated.Trim();   // concaténation, espace (§5.6)
             // §7.19 : en continu, la durée portée à l'historique est celle de la PHRASE
             // (depuis la première parole) — pas la veille qui l'a précédée.
             double audioSeconds = (IsContinuous
-                ? (_speechSeen && _firstSpeechSample >= 0 ? _sessionSamples - _firstSpeechSample : 0)
-                : _sessionSamples) / (double)SpeechEngine.SampleRate;
+                ? (_speechSeen && _firstSpeechSample >= 0 ? ctx.SessionSamples - _firstSpeechSample : 0)
+                : ctx.SessionSamples) / (double)SpeechEngine.SampleRate;
 
             // Diagnostic niveau micro : un RMS max < 0,01 signale un micro muet ou
             // très faible ; la parole normale se situe typiquement entre 0,02 et 0,3.
@@ -815,8 +865,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             if (decode && !_cancelled && _speechSeen && _firstSpeechSample >= 0)
             {
                 // §7.19.5 : indices globaux, tampon depuis _audioBase (0 en mode normal).
-                long availableEnd = Math.Min(_sessionSamples, _audioBase + _sessionAudio.Length);
-                long start = Math.Clamp(_firstSpeechSample, _audioBase, availableEnd);
+                long availableEnd = Math.Min(ctx.SessionSamples, ctx.AudioBase + ctx.Audio.Length);
+                long start = Math.Clamp(_firstSpeechSample, ctx.AudioBase, availableEnd);
                 int length = (int)(availableEnd - start);
                 if (length > 0 && length <= FullRedecodeMaxSeconds * SpeechEngine.SampleRate)
                 {
@@ -824,7 +874,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                     {
                         var full = new float[length];
                         lock (_vadGate)
-                            Array.Copy(_sessionAudio, (int)(start - _audioBase), full, 0, length);
+                            Array.Copy(ctx.Audio, (int)(start - ctx.AudioBase), full, 0, length);
                         var sw = Stopwatch.StartNew();
                         string fullText = _engine.DecodeFinal(full);
                         _log.Info($"Redécodage intégral : {length / (double)SpeechEngine.SampleRate:F1} s " +
@@ -904,14 +954,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // avant que `IsActive` retombe (dans le `finally`), c'est lui, et pas le
             // drapeau global, qui dit à qui ce texte appartient.
             SessionEnded?.Invoke(new SessionResult(
-                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected, CurrentSessionId));
+                text, audioSeconds, _cancelled, _endNotice, delivery, _aiCorrected, ctx.Id));
         }
         catch (Exception ex)
         {
             _log.Error("Échec de la fin de session", ex);
             _state.TryTransition(AppState.Error, "fin de session");
             SessionEnded?.Invoke(new SessionResult("", 0, true, "Erreur interne — voir le journal",
-                SessionId: CurrentSessionId));
+                SessionId: ctx.Id));
         }
         finally
         {
@@ -920,9 +970,20 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                 _vad?.Dispose();
                 _vad = null;
                 // §10.2 : l'audio est libéré à la fin de chaque session (§7.19.5 : la
-                // portion réellement remplie commence à _audioBase)
-                Array.Clear(_sessionAudio, 0,
-                    (int)Math.Min(_sessionSamples - _audioBase, _sessionAudio.Length));
+                // portion réellement remplie commence à ctx.AudioBase) — mais §5.6.1,
+                // contrat 5 : SEULEMENT si plus aucun worker de cette session ne peut le
+                // copier. Sinon on le lui laisse, il n'est pas recyclé, et la session
+                // suivante en alloue un neuf : un délai d'attente n'annule rien.
+                if (CanRecycleAudio(partialJoined, ctx.DecodeChain.IsCompleted))
+                {
+                    Array.Clear(ctx.Audio, 0,
+                        (int)Math.Min(ctx.SessionSamples - ctx.AudioBase, ctx.Audio.Length));
+                    Interlocked.CompareExchange(ref _spareAudio, ctx.Audio, null);
+                }
+                else
+                {
+                    _log.Warn("§5.6.1 : worker attardé — tampon audio laissé à sa session, non recyclé.");
+                }
             }
             // §5.5.1 (P3) : compaction LOH bornée, une seule fois, HORS de _vadGate — l'audio
             // vient d'être libéré et le fil des partiels est déjà joint (l.600).
@@ -1033,6 +1094,9 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         }
         _sessionCts?.Dispose();
         _sessionCts = null;
+        // §5.6.1, contrat 5 : plus personne à qui parler — un worker qui reviendrait après
+        // la fermeture ne publiera rien.
+        _ctx?.Retire();
         // Ne disposer l'événement que si l'attente a abouti : sinon FinalizeSession vit
         // encore et son `finally` appellerait Set() sur un objet libéré.
         if (finalise) _finalized.Dispose();

@@ -99,3 +99,10 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
 ## Défauts découverts hors tâche
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
+- [ ] **Résidu d'[A3] : la position VAD reste sur l'objet session** (Core/TranscriptionSession.cs)
+      — `_speechSeen`, `_firstSpeechSample` et `_currentSegmentStart` sont encore des champs
+      réarmés par `TryStart`, et la boucle des aperçus les relit pour calculer son intervalle
+      et ses bornes. Sans conséquence mémoire : les bornes sont bridées par le tampon du
+      CONTEXTE (`ctx.Audio`, `ctx.AudioBase`, `ctx.SessionSamples`) et la publication est
+      fermée par `ctx.CanPublishPartial`. Reste une lecture croisée à trancher en [A4], avec
+      le reste du cycle de vie.

@@ -25,7 +25,7 @@ public sealed record ModelValidation(
 /// lot 9). Jamais partagées : une instance sherpa-onnx n'est pas conçue pour des
 /// appels concurrents. Chargées séquentiellement, une seule fois, résidentes (§5.8).
 /// </summary>
-public sealed class SpeechEngine : IDisposable
+public sealed class SpeechEngine : IDisposable, ISpeechDecoder
 {
     public const int SampleRate = 16000;
 
