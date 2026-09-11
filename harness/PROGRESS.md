@@ -9,3 +9,4 @@
 > anciennes en une ligne chacune (le volume compte, pas le nombre de lignes).
 
 <!-- Format : - **[T1]** description — tests : n/n verts — note éventuelle -->
+- **[S1]** `docs/SPEC.md` seul : §5.6.1 neuf (identifiant de session immuable + dégradation worker natif lent, décision 2), révisions §7.14.5 (écriture MCP indisponible) et §7.14.9 (3 états + rejeu AST-03, lu comme contrat du lot B). Annexe D **180**. Tests 856/856.

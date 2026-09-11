@@ -809,6 +809,74 @@ Bénéfice de latence : les segments antérieurs étant décodés pendant que la
 > `InvalidOperationException` « Moteur non chargé » côté final, `null` (donc aucun
 > aperçu, §5.5.3) côté partiel. Voir Annexe D 159.
 
+#### 5.6.1 Appartenance d'une session — identifiant immuable et worker qui s'attarde
+
+> **Révision (audit Astra, 11/09/2026) — constats AST-01 et AST-05.** Jusqu'ici une
+> session de dictée n'était identifiée par **rien**. `TranscriptionSession` est unique et
+> `TryStart` réarme ses champs (`_segments`, `_stopRequested`, `_partialLoopStop`, la
+> chaîne de décodage) ; l'appartenance d'un résultat ou d'un aperçu à une session se
+> déduisait donc d'un booléen global — « une session est active » — et du seul fait
+> d'être abonné à `SessionEnded`. Cela suffit tant que la fin d'une session et le
+> démarrage de la suivante sont le même instant. Ils ne le sont pas : `SessionEnded` est
+> publié **avant** la fin du `finally` qui remet `IsActive` à `false`, et un worker natif
+> (aperçu du §5.5.1 comme décodage final du §5.5.2) peut revenir **après** que la session
+> suivante a réarmé les drapeaux. Le `Join(500 ms)` du drain et l'attente de 30 s de la
+> finalisation sont des **délais d'attente, pas des annulations** : passé le délai on
+> cesse d'attendre, le worker, lui, continue (invariant §C1, Annexe D 144 et 159).
+> Deux pannes réelles en découlent, et aucune n'est visible dans un journal :
+> une demande MCP qui attend son tour reçoit le texte de la dictée **humaine** qui vient
+> de finir (§7.14, `DictationBroker`) ; un décodage attardé de la session H ajoute ses
+> segments ou son aperçu dans la session N. Le contrat ci-dessous les ferme.
+
+**Contrat — appartenance.**
+
+1. Toute session porte un **identifiant immuable**, réservé dans `TryStart` **avant**
+   qu'un callback du démarrage puisse survenir (avant l'ouverture du micro, avant le
+   premier worker). Il ne change jamais, n'est jamais réutilisé, et ne dépend d'aucun
+   champ que `TryStart` réinitialise.
+2. Cet identifiant est porté par le **résultat** de la session (`SessionResult`) et par
+   tout événement d'aperçu. Un consommateur — courtier MCP, badge, bulle, dictée
+   continue — ne retient un événement que si l'identifiant est **le sien** ; jamais sur
+   « une session est active », jamais sur « je suis abonné ».
+3. Une annulation postée en différé (`Dispatcher.BeginInvoke`) **vise un identifiant**.
+   Une annulation de M qui s'exécute après le démarrage de N ne touche pas N.
+4. La portée d'appartenance couvre **tous** les dénouements : succès, silence,
+   `Échap`, expiration, erreur de démarrage, fermeture, et réarmement de dictée
+   continue (§7.19). Se désabonner n'arrête pas un worker natif : ce sont deux
+   garanties distinctes, et seule la première est instantanée.
+5. Chaque session possède un **contexte** propriétaire de ses buffers audio, de ses
+   segments, de son drapeau d'arrêt et de ses tâches. Les workers le **capturent au
+   démarrage** et n'écrivent que dedans. Un buffer n'est ni réutilisé ni effacé pendant
+   qu'un worker le copie : un identifiant empêche une *publication*, pas une *course
+   mémoire* sur un tableau partagé.
+6. Le nombre de workers reste **borné** malgré des démarrages et annulations rapides, et
+   les références aux tâches sont conservées **jusqu'à leur fin** — une tâche dont on a
+   perdu la référence est une tâche qu'on ne peut plus attendre.
+
+**Contrat — dégradation quand un worker natif dépasse l'attente** (décision arrêtée
+avant implémentation, AST-05). Trois issues étaient possibles ; celle retenue est la
+seule qui ne mente ni à l'utilisateur ni au moteur natif :
+
+- La session **reste en finalisation** tant que le worker n'est pas revenu. On ne
+  déclare pas terminée une session dont un décodage tourne encore.
+- Le **recognizer concerné refuse temporairement un nouveau travail** jusqu'au retour du
+  worker. Une nouvelle dictée n'est pas silencieusement servie par un moteur occupé.
+- Ni `Thread.Abort`, ni `Dispose` d'un recognizer en cours d'utilisation : l'invariant
+  §C1 tient, et un délai d'attente n'annule toujours pas une opération native.
+- Un texte **partiel** récupéré dans ce cas se déclare **partiel**. Il n'est jamais
+  présenté comme « la dictée complète », et une erreur de segment ne devient jamais un
+  succès (même règle qu'au §7.14.9 : ne jamais afficher une affirmation dont on n'a pas
+  le signal).
+
+*Écartées, et pourquoi :* mettre l'inférence dans un **processus remplaçable** (la seule
+issue qui rendrait l'annulation réellement effective) est une refonte dont la preuve
+demande une recette réelle, hors de portée de cette campagne ; l'**identifiant seul**
+ferme le mélange d'état mais pas la latence — un moteur occupé le reste.
+
+*Le signal « résultat disponible » et le signal « ressources de session libérées » sont
+distincts.* Le courtier et la dictée continue ne doivent pas les confondre : le premier
+autorise à rendre le texte, seul le second autorise à repartir.
+
 ### 5.7 Configuration des reconnaisseurs
 
 ```csharp
@@ -3283,6 +3351,61 @@ Cinq points de conception :
   *impossible*. La seule parade préventive serait un point de contrôle sur les arguments
   côté CLI (`PreToolUse`) : hors périmètre v1.7, noté ici pour ne pas être réinventé.
 
+> **RÉVISION (audit Astra, 11/09/2026) — constat AST-02. L'écriture MCP devient
+> INDISPONIBLE, et la décision « visible, non impossible » du paragraphe ci-dessus est
+> ABANDONNÉE.** Le paragraphe précédent disait exactement le vrai et en tirait la
+> mauvaise conclusion : puisque VoxLocal ne parle pas MCP, c'est le **modèle** qui
+> compose l'appel de l'étape 4. L'allowlist ne garantit donc ni les **arguments**, ni
+> l'**unicité** de l'appel. L'utilisateur confirme T avec les arguments A ; rien
+> n'empêche le modèle d'appeler T avec B, d'appeler T **deux fois**, ou de réussir une
+> opération puis une seconde, différente. L'épinglage des arguments et leur relecture
+> dans le flux rendent la divergence *visible* — **après**. Or l'écriture est un effet
+> **acquis** : un avertissement postérieur ne défait pas un ticket créé, un fichier
+> écrasé ou un message envoyé. Une barrière qui se contente de constater n'est pas une
+> barrière ; c'est la même faute que « du texte rendu » pris pour « l'opération a eu
+> lieu » (§7.14.9), portée cette fois sur un effet irréversible chez un tiers.
+>
+> **Ce qui change.**
+>
+> 1. Les outils marqués « Écriture » ne sont plus **proposés** ni **exécutables**.
+>    L'**appel 2** de la table ci-dessus (étape 4) n'existe plus pour eux : une
+>    proposition d'écriture est ramenée à une réponse, comme l'est déjà un nom d'outil
+>    absent du cache de découverte.
+> 2. La **lecture reste** entière : exploration, résumé, réponse — tout le §7.14 qui ne
+>    produit aucun effet chez un tiers est inchangé, y compris le refus nominal de la
+>    règle 2 bis (§7.14.4), qui reste la barrière de l'appel 1.
+> 3. Le refus porte une **explication produit** — pourquoi c'est indisponible, pas un
+>    message d'erreur technique — et s'affiche **comme les autres refus : sur le badge,
+>    jamais en notification** (§7.13.5).
+> 4. Le classement lecture / écriture qui décide de ce refus est une **fonction pure
+>    testée**, au même titre que `BuildInvocation` (doctrine §7.15, Annexe D 92-93) :
+>    ce qui interdit un effet ne se lit pas dans un journal.
+>
+> **Ce qui ne ferme PAS ce constat, et ne doit pas être tenté à la place** : un prompt
+> plus strict (le texte lu à l'appel 1 est du contenu tiers, et il est encore en contexte
+> quand le modèle compose l'appel — §7.14.2), une analyse du flux après coup, ou un
+> avertissement de divergence mieux formulé. Aucun des trois n'empêche l'effet.
+>
+> **Ce qui rouvrirait l'écriture**, noté ici pour ne pas être réinventé — et ni l'un ni
+> l'autre n'entre dans cette campagne, tous deux supposant un transport ou un mécanisme
+> de permission qu'il faut d'abord **vérifier sur la documentation du CLI réellement
+> installé**, jamais deviner (aucun flag CLI inventé, même règle qu'au §7.18.6 pour les
+> identifiants de modèle) :
+>
+> - un **adaptateur déterministe** : l'agent ne rend qu'une proposition, et c'est
+>   l'application qui exécute l'appel exact. Suppose que VoxLocal sache parler aux
+>   connecteurs, ce qui n'est pas le cas aujourd'hui — leurs connexions appartiennent au
+>   CLI ;
+> - une **passerelle à autorisation éphémère** (un point de contrôle `PreToolUse` côté
+>   CLI) vérifiant, **avant** l'envoi, le triplet `(outil, arguments, identifiant
+>   d'opération)` contre le snapshot affiché à l'utilisateur, avec droit consommé
+>   atomiquement une seule fois, refus des noms de propriétés dupliqués dans les
+>   arguments, et contrôle des droits **au moment de l'envoi** au cas où l'utilisateur
+>   les aurait révoqués entre-temps.
+>
+> Tant qu'aucun des deux n'est vérifiable, la bonne réponse produit n'est pas une
+> barrière de façade : c'est de **ne pas offrir la fonction**.
+
 #### 7.14.6 Le badge pendant l'action
 
 Le §7.13.5 a posé `ShowActivity` / `FlashActivity` / `ClearActivity` et laissé deux
@@ -3407,6 +3530,64 @@ C'est la troisième fois dans ce lot que l'interface affirme quelque chose que l
 sait pas : Annexe D 100 (« à confirmer » lu comme « c'est fait »), Annexe D 101 (« les
 arguments diffèrent » sans dire lesquels), et celle-ci. La règle transverse tient en une
 phrase : **ne jamais afficher une affirmation dont on n'a pas le signal.**
+
+> **Révision (audit Astra, 11/09/2026) — constats AST-06 et AST-03 : la preuve
+> d'exécution passe de DEUX états implicites à TROIS états explicites.** La règle
+> ci-dessus était juste et son implémentation la trahissait : un appel d'outil naissait
+> `Failed = false` et ne passait à `true` que si un `tool_result` portait
+> `is_error: true`. Autrement dit, **l'absence de nouvelle valait bonne nouvelle**. Un
+> `tool_use` émis puis un texte final, sans aucun `tool_result` — flux tronqué, processus
+> tué, sortie bornée atteinte, résultat arrivé après la fin de lecture —, et
+> `!Failed` déclarait l'action réussie. C'est le même défaut que celui du §7.14.9,
+> déplacé d'un cran : on ne lisait plus la prose du modèle, on lisait un **défaut de
+> champ**.
+>
+> **Contrat — l'issue d'un appel d'outil.**
+>
+> 1. Trois états au minimum, sans valeur par défaut optimiste : **`Pending`** (émis,
+>    aucun résultat reçu — *indéterminé*, jamais « réussi »), **`Succeeded`**,
+>    **`Failed`**. L'état initial est `Pending`.
+> 2. L'**identifiant** de l'appel est conservé, et un résultat n'est rattaché qu'à
+>    l'identifiant **exact** qu'il nomme. Un résultat portant un identifiant inconnu est
+>    ignoré, pas appliqué au dernier appel vu.
+> 3. **Résultats hors ordre et identifiants dupliqués** : un résultat peut arriver après
+>    un autre appel (il est rattaché par identifiant, pas par rang) ; un second résultat
+>    pour un identifiant déjà résolu **ne rétrograde pas** une issue terminale — le
+>    premier résultat reçu fait foi, le suivant est journalisé (identifiant et statut
+>    seulement) et ignoré.
+> 4. Le **statut terminal du CLI et son code de sortie** sont retenus en plus des issues
+>    d'outils. Un texte final non vide ne vaut plus `Ok` à lui seul.
+> 5. **Un succès d'outil suivi d'une erreur CLI reste un effet ACQUIS.** On ne le
+>    transforme jamais en « rien n'a eu lieu » : c'est précisément ce raisonnement qui
+>    autoriserait un rejeu (AST-03) sur une opération déjà passée.
+> 6. Les formes JSON sont **validées avant** lecture de propriété, et les bornes
+>    numériques du terminal vérifiées. Un champ absent ou d'un autre type n'est pas une
+>    valeur par défaut : c'est une forme inattendue, et elle laisse l'appel `Pending`.
+> 7. **Deux appels dont un `Pending` ne produisent aucune conclusion globale.**
+>    L'incertitude d'un seul appel suffit à rendre l'ensemble incertain ; l'interface le
+>    dit, elle ne moyenne pas.
+>
+> **Contrat — le droit de retenter** (AST-03). Le rejeu générique de l'appel d'écriture
+> est supprimé et remplacé par une **preuve d'exécution** à quatre valeurs :
+> `NotStarted`, `StartedOutcomeUnknown`, `CompletedSucceeded`, `CompletedFailed`.
+>
+> - Une reprise autonome n'est permise que sur une preuve **précise d'absence de
+>   session, établie AVANT tout lancement**. « Zéro appel observé dans un flux tronqué »
+>   n'en est pas une : on n'a pas vu, ce n'est pas qu'il ne s'est rien passé.
+> - Sur **expiration après départ** : le droit est **consommé**, et le résultat est
+>   annoncé **indéterminé**. Une annulation utilisateur et un refus de sécurité
+>   n'ouvrent **aucun** rejeu.
+> - Un **redémarrage de l'application** après un résultat inconnu ne rejoue jamais
+>   automatiquement.
+> - `Failed = false` n'est donc plus, nulle part, une preuve de succès ni un droit à
+>   retenter. Les tests qui le fabriquaient sont migrés vers une preuve de résultat
+>   explicite — pas recréés sous un autre nom.
+>
+> *Note* : avec la révision du §7.14.5 ci-dessus (écriture MCP indisponible), ces
+> contrats ne s'appliquent plus qu'aux outils de **lecture** et au statut terminal du
+> CLI. Ils sont conservés en entier : ce sont eux, et non l'indisponibilité de
+> l'écriture, qui empêchent l'interface d'affirmer ce qu'elle ne sait pas — et ce sont
+> eux qu'il faudra si l'écriture rouvre un jour.
 
 #### 7.14.8 Le modèle est LE facteur de latence
 
@@ -6466,6 +6647,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 177 | **« Que quand je parle à l'IA, elle me réponde en vocal » (demande du 02/09/2026, lot 30).** La réponse d'une question dictée (§7.13.7) arrive en bulle et s'y lit en silence — c'est le seul texte de l'application qu'on **attend sans le regarder**, et c'est ce qui justifie de le porter à l'oreille plutôt qu'une retouche (qu'on a sous les yeux) ou une correction (qui tourne à chaque dictée). Le §7.20 le fait lire par le prestataire qui vient de l'écrire (`POST /v1/audio/speech`, `gpt-4o-mini-tts`, vérifié sur la documentation du fournisseur le 02/09/2026). **Deux pièges, trouvés tous les deux en lisant le code AVANT de l'écrire**, aucun à la recette. (a) La formulation naturelle du besoin — « s'il y a une clé OpenAI, la voix s'active » — était **dangereuse** : `credentials-openai-compat.dat` est le MÊME fichier pour les cinq préréglages (§7.18.7), donc « une clé existe » est vrai chez un utilisateur Mistral, et la règle aurait envoyé **une clé Mistral dans un en-tête `Authorization` vers `api.openai.com`**. C'est la leçon 167 rejouée un cran plus haut : là un logo mentait, ici un **secret fuit chez un tiers**. La capacité se lit donc sur le COUPLE `ai.provider` + `ai.compat.preset`, comme `ProviderBrand.Of`. (b) Le défaut du parc est `anthropic` (§7.18.2), qui **ne publie aucune API de synthèse** : la fonctionnalité est donc invisible sur la configuration par défaut — dit et arbitré avec l'utilisateur avant d'écrire, jamais découvert après. Trois formes reprises telles quelles d'ailleurs dans le dépôt : le réglage vit **dans le panneau du prestataire** (§7.18.4 — sinon un aller-retour entre prestataires l'écrase) ; il **disparaît** hors préréglage OpenAI comme `AiPowerSection` hors échelle, jamais un contrôle grisé que personne ne sait expliquer ; et la décision d'envoi est une **fonction pure** `ShouldSpeak` à cinq termes, testée sans clé ni réseau (doctrine §7.15, Annexe D 92-93) — parce que masquer une case ne la remet pas à `false` dans `settings.json`. Le seul point capable de casser autre chose que lui-même : le **demi-duplex**. Avec un AGC ×15 (§5.3) et un VAD (§5.4), un haut-parleur qui récite pendant que le micro est ouvert fait transcrire à VoxLocal **sa propre voix**, et la session ne se termine plus puisque le silence de 2 s n'arrive jamais ; toute transition vers `Listening` coupe donc la lecture, marshalée sur le Dispatcher pour la raison C6 (Annexe D 149). Enseignement : **la formulation d'un besoin par son utilisateur est une spécification, pas une implémentation** — « s'il y a une clé » disait exactement la bonne intention et exactement la mauvaise condition, et c'est la lecture du magasin de clés, pas le débat, qui a fait apparaître l'écart. **Quatre défauts trouvés à la relecture, sur la seule question « est-ce production ready ? »** — aucun n'aurait été vu autrement, et c'est l'enseignement secondaire : (i) la garde du demi-duplex n'était lue qu'AVANT l'appel réseau, si bien que `Suspend` pouvait passer entre le contrôle et le démarrage du son — elle se relit désormais sous le verrou de lecture ; (ii) le TRANSPORT n'avait aucun test, sur une fonctionnalité dont l'échec est silencieux par construction, donc invisible à jamais — d'où `FetchAsync` extraite et un faux `HttpMessageHandler` ; (iii) le poids annoncé du WAV était faux d'un facteur quatre (~1 Mo, pas « quelques centaines de Ko ») — un chiffre inventé dans une spec normative vaut moins que pas de chiffre ; (iv) **rien n'arrêtait la voix** (§7.20.8), le seul moyen étant d'ouvrir une dictée. La voie **locale** (`OfflineTts` de sherpa-onnx, déjà référencé pour la transcription, voix Piper française de 20 Mo) est consignée au §7.20.7 : elle reste le seul chemin vers une voix qui marche sur `anthropic` | §7.20, §7.20.8, §7.18.1, §7.18.7, §9.8, §4.1 |
 | 178 | **La voix ne sortait pas, et le journal disait que tout allait bien (recette réelle du 02/09/2026, 17:03 et 19:07).** Réglages parfaits — préréglage OpenAI, clé en place, case cochée —, appel réseau réussi, **117 Ko de synthèse reçus**, et pas un son. Trois lignes de journal séparaient le succès de l'échec : `lecture de 117 Ko de synthèse.` puis `§7.20.4 : lecture audio impossible — silence. — ArgumentOutOfRangeException`. **Cause** : l'endpoint `/v1/audio/speech` écrit son audio **en flux**, si bien que l'en-tête RIFF d'une sortie `wav` porte une taille de bloc `data` **provisoire** — la vraie n'est pas connue au moment où l'en-tête part. `WaveFileReader` en tire une longueur invalide et lève. Le §7.20.4 avait pourtant choisi le WAV **contre** le MP3 pour « un mode de panne en moins » (pas d'ACM à installer) : le raisonnement était juste, la prémisse fausse — un WAV de flux n'est pas un fichier WAV. Corrigé en demandant du **PCM brut** et en portant le format nous-mêmes (`PcmFormat`, 24 kHz/16 bits/mono, vérifié le jour même) : sans en-tête, il n'y a plus rien à mal lire, et la classe entière de défauts disparaît au lieu du seul défaut du jour. **Deux enseignements, et le second est le plus cher.** (a) Un format « standard » choisi pour sa robustesse peut être le maillon fragile quand la source l'écrit en flux — le format le plus sûr est celui qui n'a **rien à analyser**. (b) Le **fail-open silencieux** (§7.20.4), posé pour qu'un échec de synthèse ne ressemble jamais à un échec de la question, a transformé une panne **totale** en non-événement : la fonctionnalité n'a jamais fonctionné une seule fois, et rien à l'écran ne l'a dit. Le journal, lui, l'a dit exactement — d'où le fait qu'un WARN avec le type d'exception soit la contrepartie NON NÉGOCIABLE de tout fail-open, et que la première recette réelle reste la seule preuve qui compte (leçon 166, rejouée un lot plus loin sur le même produit). Ce qui **ne bouge pas** : le fail-open lui-même, qui reste le bon choix — un confort qui échoue doit se taire, pas alarmer | §7.20.4 |
 | 179 | **« Il y a un décalage entre l'affichage de la bulle et la réponse audio, c'est normal ? » (recette du 02/09/2026, après le correctif 178).** Oui, et le journal le chiffrait : bulle à 21:52:34.024, requête de synthèse 6 ms plus tard, voix à 21:52:35.380 — **1,35 s** (0,75 s et 1,62 s aux essais précédents). Le décalage n'était pas dans la lecture mais dans la FABRICATION : deux appels réseau, le second devant aboutir avant la première syllabe. **Le §7.20.4 avait nommé le mauvais levier** : il annonçait le passage au MP3 (dix fois moins de données) comme « premier levier si la latence gêne ». Faux — 105 Ko sur une liaison domestique se transfèrent en une fraction de seconde, donc l'essentiel du délai est du temps de GÉNÉRATION chez le fournisseur ; le MP3 aurait économisé de la bande passante, pas de l'attente. Une optimisation raisonnée sans mesure désigne la mauvaise pièce, et l'avait écrite dans une spec normative. Corrigé par la **diffusion continue** (§7.20.9) : `ResponseHeadersRead`, `BufferedWaveProvider`, la carte son démarre sur 300 ms d'audio en tampon. Le PCM brut du 178 — choisi contre un défaut — se trouve être la **condition** de ce gain : rien à décoder, les octets reçus sont déjà des échantillons jouables. Trois précautions : étranglement de la réception (la synthèse arrive plus vite que le temps réel, sans plafond une réponse de quatre minutes tiendrait en mémoire), `ReadFully` pour qu'un à-coup rende du silence au lieu de terminer la voix — d'où une fin que **nous** constatons, NAudio ne s'arrêtant plus de lui-même —, et `Stop` qui coupe **aussi la réception**, sans quoi une requête vivante alimenterait un tampon que plus personne n'écoute. Le piège à ne jamais simplifier : **deux délais distincts** — le délai configuré (§7.12) couvre jusqu'aux EN-TÊTES, pas la diffusion, qui dure aussi longtemps que la parole ; les confondre couperait toute réponse longue en plein milieu d'une phrase. **Et le texte ?** Question posée dans le même souffle, réponse NON, d'abord pour une raison contre-intuitive : diffuser le texte **aggraverait** l'écart remarqué, la bulle arrivant encore plus tôt pendant que la voix attend toujours sa synthèse. S'y ajoutent trois empêchements, chacun suffisant : la remise lit un objet structuré `{text, kind}` qu'on ne peut pas parser à moitié (§7.18.4), les gardes portent sur le texte complet, et la bulle est dimensionnée par son contenu dans un empilement à reflux (§7.9.6). Enseignement : **mesurer avant de nommer un levier** — la question naïve d'un utilisateur (« c'est normal ? ») a produit le chiffre qui a défait une phrase de spec écrite avec assurance | §7.20.9, §7.20.4 |
+| 180 | **Audit Astra du 08/09/2026 — les contrats des lots A et B, écrits AVANT une ligne de code (règle n° 1 du dépôt).** Quatre défauts trouvés par lecture, aucun par la recette, et aucun ne laissant de trace dans un journal. **(a) Une session de dictée n'était identifiée par rien** : `TranscriptionSession` est unique, `TryStart` réarme ses champs, et l'appartenance d'un résultat se déduisait d'un booléen global. Or `SessionEnded` part **avant** la fin du `finally`, et le courtier MCP s'abonnait à **tous** les `SessionEnded` puis attendait son tour sur le dispatcher : la dictée **humaine** qui finissait entre-temps résolvait son TCS, et son texte partait chez l'appelant externe. Ce n'est pas un mélange d'affichage, c'est une **fuite de confidentialité** — du texte dicté à l'écran d'un tiers, sur un produit dont c'est l'argument. Enseignement : **un abonnement sans destinataire est un abonnement à tout le monde** ; d'où l'identifiant **immuable**, réservé avant que le moindre callback du démarrage puisse survenir, porté par le résultat et par les aperçus, et visé par les annulations différées (§5.6.1). **(b) Un délai d'attente n'est pas une annulation** — `Join(500)`, attente de 30 s : passé le délai on cesse d'attendre, le worker natif continue et écrit dans les segments de la session **suivante**. L'identifiant seul ne suffit pas ici : il empêche une *publication*, pas une *course mémoire* sur un tableau partagé, d'où le **contexte de session** capturé par les workers au démarrage. Trois dégradations étaient possibles ; retenue, la seule qui ne mente à personne : la session **reste en finalisation** et le recognizer **refuse temporairement** un nouveau travail. Écartés : le processus d'inférence remplaçable — la seule issue qui rendrait l'annulation réellement effective, mais une refonte dont la preuve demande une recette réelle — et l'identifiant seul. Ni `Thread.Abort`, ni `Dispose` d'un recognizer en cours d'usage : l'invariant §C1 (Annexe D 144, 159) tient. **(c) `AgentToolCall(..., bool Failed = false)`, ou l'absence de nouvelle prise pour une bonne nouvelle** : un `tool_use` suivi d'un texte final sans aucun `tool_result` — flux tronqué, processus tué, sortie bornée atteinte — passait pour « action exécutée ». C'est le §7.14.9 rejoué un cran plus bas : on ne lisait plus la prose du modèle, on lisait un **défaut de champ**. D'où trois états sans défaut optimiste (`Pending` / `Succeeded` / `Failed`), le rattachement par identifiant exact, les résultats hors ordre et identifiants dupliqués traités explicitement, et le statut terminal du CLI retenu — un succès d'outil suivi d'une erreur CLI restant un effet **acquis**, sans quoi on s'autoriserait à le rejouer. **(d) Et le plus coûteux à admettre : « visible, non impossible » n'était pas une garantie.** Le §7.14.5 disait exactement le vrai — VoxLocal ne parle pas MCP, c'est le modèle qui compose l'appel — et en tirait la mauvaise conclusion : l'utilisateur confirme l'outil T avec les arguments A, rien n'empêche le modèle d'appeler T avec B, de l'appeler deux fois, ou de réussir une opération puis une autre. L'épinglage rendait la divergence visible **après**, sur un effet **irréversible chez un tiers**. Une barrière qui constate n'est pas une barrière. Les deux parades préventives — adaptateur déterministe, passerelle à autorisation éphémère — supposent un transport ou un mécanisme de permission qu'il faut **vérifier sur la documentation du CLI réellement installé** ; sans cette vérification, les écrire serait inventer un flag, faute que le §7.18.6 interdit déjà pour les identifiants de modèle. **Décision : l'écriture MCP devient indisponible, avec une explication produit, la lecture reste entière.** Enseignement transverse aux quatre : *quand une garantie ne peut pas être tenue, la réponse produit honnête est de retirer la fonction, pas de la décorer* — et un prompt plus strict, une analyse du flux après coup ou un avertissement mieux formulé ne ferment aucun des quatre | §5.6.1, §7.14.5, §7.14.9, §7.14.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
