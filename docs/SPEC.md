@@ -209,6 +209,41 @@ tourner **pendant** que l'application est ouverte.
 > lui répondre supposerait une requête qu'on n'a jamais lue. Au passage, la lecture se fait
 > par blocs et non plus octet par octet. Voir Annexe D 160.
 
+> **Révision (audit Astra, 11/09/2026) — constat AST-08 : le SENS RETOUR du tube est borné
+> à son tour, et le drainage natif est RETIRÉ (contrat du §7.14, décision 3 de la
+> campagne).** La correction de juillet ci-dessus n'a borné que la **lecture**. L'écriture,
+> elle, se terminait par `WaitForPipeDrain()` — une attente **native et synchrone** qui ne
+> rend la main que lorsque le client a tout lu — précédée d'une écriture portant le jeton
+> **global**, qui ne tombe qu'à l'arrêt du serveur. Le même scénario que pour la lecture
+> rejoue donc dans l'autre sens : quatre clients du même utilisateur envoient une requête
+> **valide**, cessent de lire sans fermer, et immobilisent les quatre boucles d'acceptation.
+> Aucun pont légitime n'est plus servi, et rien ne le dit.
+>
+> **Contrat.**
+>
+> 1. L'écriture **et** la fin de connexion sont bornées par un jeton **lié à l'arrêt
+>    global** (`CreateLinkedTokenSource`) assorti d'un délai propre à l'envoi. Expiration =
+>    connexion fermée, boucle libérée, instance de serveur de nouveau disponible.
+> 2. `WaitForPipeDrain()` est **retiré**, pas enveloppé. L'emballer dans un
+>    `Task.Run(…).WaitAsync(délai)` libérerait la boucle mais laisserait l'attente native
+>    survivre : la fuite se déplacerait simplement sur des workers. Même leçon que
+>    `Task.Run(action, ct)`, qui n'interrompt pas un délégué déjà démarré (§7.14.7).
+> 3. **Aucun changement de protocole.** Une ligne JSON UTF-8 terminée par `\n`, une réponse,
+>    puis fermeture. **Pas d'ACK** : l'ajouter côté serveur seul ferait expirer un pont déjà
+>    lancé, qui n'en envoie aucun et lit une seule ligne avant de fermer. Un serveur neuf
+>    doit servir un pont ancien — c'est exactement la situation d'une mise à jour appliquée
+>    à la fermeture (§12.5) pendant qu'une session de Claude Code garde son pont ouvert.
+>    `Services/McpStdioBridge.cs` n'est donc pas touché.
+> 4. **Un seul lecteur possède le flux à la fois.** Le guetteur de déconnexion lit lui aussi
+>    le tube : il est terminé avant toute autre lecture. Deux lectures concurrentes sur le
+>    même `NamedPipeServerStream` sont une course, pas une nuance.
+> 5. **Garantie de livraison assumée.** Sans drainage natif, ce qui est garanti est « écrit
+>    et vidé (`FlushAsync`) dans le délai », non « certainement lu par le client ». Aucun
+>    effet de VoxLocal n'en dépend : la dictée a déjà eu lieu et l'historique est déjà écrit
+>    (§7.9.1) quand la réponse part. La recette réelle du tube, elle, reste humaine.
+> 6. Le critère de fermeture est la **capacité retrouvée** : après quatre clients qui ne
+>    lisent pas et expiration, un client valide est servi.
+
 ---
 
 ## 3. Modèle de reconnaissance vocale
@@ -2617,6 +2652,16 @@ avant d'injecter (§7.9.1). Ici la remise dégrade en cascade : injection, sinon
 note, sinon presse-papiers + notification. Il n'entre pas dans l'historique : ce n'est
 pas une transcription, mais la transformation d'un texte qui existait déjà ailleurs.
 
+> **Révision (audit Astra, 11/09/2026) — constat AST-07 : le parcours du §7.13.4 et la
+> règle de cible ci-dessus deviennent ASYNCHRONES.** La règle elle-même ne bouge pas — la
+> cible perdue envoie toujours le résultat en bulle de note — mais le moment où on la
+> vérifie change : elle est réexaminée **dans le worker, juste avant l'effet**, et non plus
+> au retour de l'appel réseau, car entre les deux il y a désormais une attente réelle. La
+> remise (`DeliverSelectionRewrite`, `HandOffSelectionRewrite`) n'attend plus l'injection
+> sur le fil UI, et la politique de réactivation d'ici reste **distincte** de celle de la
+> dictée ordinaire (§8.6) : un mode explicite les sépare, elles ne sont jamais fondues.
+> Contrat complet au **§8.7**.
+
 #### 7.13.7 Sans sélection : poser une question
 
 *Ajouté le 28/07/2026 (demande utilisateur, Annexe D 130).*
@@ -4745,6 +4790,99 @@ Capacités : échelle de puissance **oui sur le préréglage OpenAI, non ailleur
 par le prestataire d'après son préréglage — révision du 28/08/2026), sortie structurée
 garantie **non**, catalogue fixe **non**, clé **facultative**.
 
+#### 7.18.4.1 L'adresse du prestataire compatible — HTTPS, sauf boucle locale
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-11.** `IsAbsoluteHttpUrl` (`Sanitize`)
+> acceptait `http` et `https` **sans distinction**, l'onglet IA enregistrait l'adresse telle
+> que saisie, et `PostAsync` composait l'URL puis ajoutait `Authorization: Bearer …` dès
+> qu'une clé existe. Une adresse HTTP **distante** envoyait donc en clair sur le réseau la
+> **clé API** *et* le **texte de l'utilisateur** — sélection retouchée, question dictée,
+> dictée à corriger. C'est la frontière du §13 franchie par une faute de frappe, un
+> copier-coller de documentation, ou un `settings.json` édité à la main.
+
+**Contrat — ce qui est accepté.**
+
+1. `https` toujours. `http` **uniquement** si `uri.IsLoopback` est vrai : `127.0.0.1`,
+   `[::1]`, `localhost`. Ollama et les serveurs locaux (§7.18.4, préréglage Ollama)
+   continuent de fonctionner **sans clé**, comme aujourd'hui.
+2. Un nom qui *ressemble* à la boucle locale n'en est pas une : `localhost.exemple.tld`,
+   `127.0.0.1.exemple.tld`, un enregistrement DNS privé, une IP de LAN (`192.168.…`,
+   `10.…`, `172.16.…`) ou de tout autre hôte. La décision se prend sur `uri.IsLoopback`,
+   **jamais** sur une comparaison de chaînes, un préfixe ou un suffixe.
+3. Aucune **userinfo** dans l'adresse (`https://secret@hôte/…`) : un identifiant glissé dans
+   une URL finit persisté, journalisé et transmis. Refus net.
+4. Schéma exotique (`file`, `ftp`, `ws`, `data`…), URL relative, URL vide : refus.
+
+**Contrat — où c'est vérifié. Trois endroits, et les trois sont nécessaires.**
+
+- `Sanitize` de `SettingsService`, **au chargement** : un fichier édité à la main ou hérité
+  d'une version antérieure ne réarme pas une adresse dangereuse.
+- L'**UI** (`UI/SettingsWindow.Ai.cs`), à la saisie : refus visible, message qui ne répète
+  ni la clé ni un secret.
+- Le **transport** (`Services/OpenAiCompatProvider.cs`), **immédiatement avant l'envoi** :
+  c'est le seul contrôle qui protège d'un objet de réglages **muté en mémoire** après le
+  chargement, et le seul qu'un chemin d'appel oublié ne contourne pas.
+
+Le prédicat qui décide est une **fonction pure testée**, au même titre que `BuildInvocation`
+(doctrine §7.15, Annexe D 92-93) : un refus d'envoi se prouve sans handler HTTP.
+
+**Les redirections sont refusées** (`AllowAutoRedirect = false`). Une adresse sûre au départ
+ne garantit pas la destination : un `301`, `302`, `307` ou `308` rejouerait la requête —
+clé et corps compris — vers une **autre origine**, éventuellement en clair. Aucune
+redirection n'est suivie ; une réponse `3xx` est une erreur de configuration, rendue comme
+telle par le mapping du §7.18.5. La politique est **la nôtre** : on ne prête au runtime ni
+faille ni garantie qu'on n'a pas vérifiée sur la version réellement utilisée.
+
+**Snapshot d'appel.** Adresse de base, clé, identifiant de modèle et capacités sont capturés
+**ensemble** au début de l'appel et ne sont plus relus ensuite. Un changement de prestataire
+pendant la préparation d'une requête ne peut donc pas envoyer la clé de l'un à l'adresse de
+l'autre — le défaut déjà vécu en sens inverse (une clé d'un fournisseur partie vers
+l'adresse d'un autre, §7.20).
+
+**Ce qui ne change pas** : la vérification TLS n'est **jamais** désactivée et aucun
+certificat n'est ignoré ; la clé reste hors de `settings.json` (DPAPI, §7.18.7, §10.4) et
+n'apparaît ni au journal, ni dans un message d'erreur (§13).
+
+#### 7.18.4.2 La réponse du prestataire compatible est plafonnée en OCTETS
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-12.** `PostAsync` lit en
+> `HttpCompletionOption.ResponseContentRead` puis appelle `ReadAsStringAsync` : le corps est
+> **entièrement matérialisé en mémoire** avant tout examen, et le client partagé de
+> `Client()` ne porte aucun plafond. Le budget envoyé (`max_tokens` /
+> `max_completion_tokens`, §7.18.4 point 4) est une **demande adressée à un tiers**, pas une
+> limite locale : un serveur compatible mal réglé, en panne ou hostile — et l'adresse est
+> **saisie par l'utilisateur** — peut répondre un corps sans aucun rapport avec ce budget.
+> Les corps d'**erreur** HTTP empruntent le même chemin et échappaient au même contrôle.
+
+**Plafond : 4 MiB, soit 4 194 304 octets**, pour **toute** réponse du transport compatible,
+succès comme erreur. Justification, parce qu'un plafond non justifié est un nombre rond
+choisi au hasard : le plus haut budget de jetons que le produit demande est celui du cran
+maximal (`AiPower.MaxTokensFor`, §7.16.2) — quelques milliers de jetons de sortie, soit au
+pire quelques centaines de kilo-octets d'UTF-8 ; l'enveloppe JSON, les échappements et les
+champs de métadonnées n'en font pas plus de quelques fois cela. 4 MiB laisse donc plus d'un
+ordre de grandeur au-dessus de toute réponse légitime, tout en gardant la mémoire du
+processus hors de portée d'une réponse-piège.
+
+Mise en œuvre :
+
+- `MaxResponseContentBufferSize` est posé dans `Client()` **avant le premier envoi**. La
+  propriété se verrouille dès la première requête : la poser après n'a aucun effet, et ne
+  lève rien qui le signalerait.
+- Le plafond couvre les **corps d'erreur** et les handlers employés par les tests : une
+  limite qui ne vaut que sur le chemin nominal ne protège de rien.
+- Un dépassement est un **échec contrôlé** : la réponse est libérée, aucun corps tronqué
+  n'est analysé (une troncature n'est jamais un succès — même règle que
+  `finish_reason = "length"`, §7.18.4 point 5), et le §7.18.5 rend un statut, pas une
+  exception brute.
+- Conséquence produit : la **correction automatique** reste fail-open (§7.15) — le texte
+  d'origine est rendu intact, et l'utilisateur n'est pas averti d'un incident qui ne lui
+  coûte rien.
+- La **reprise sans image** (§7.13.9 : une seule, sans lire le corps du premier refus) ne
+  double pas le budget : le plafond vaut **par tentative**, et la première réponse est
+  libérée avant la seconde.
+- `Content-Length` n'est pas une preuve : absent en `chunked`, il peut aussi être faux.
+  Seul compte le nombre d'octets **réellement reçus**.
+
 #### 7.18.5 Les erreurs — un mapping PUR, le même enum à l'arrivée
 
 | Ce qui arrive | `AiRewriteStatus` |
@@ -5492,6 +5630,58 @@ Le texte est injecté dans la fenêtre qui avait le focus **au moment du déclen
 
 **Applications élevées** — si l'application cible tourne en administrateur et pas VoxLocal, `SendInput` est bloqué par l'UIPI. Le texte reste disponible dans le presse-papiers et l'historique. À documenter.
 
+### 8.7 L'injection n'attend jamais sur le fil UI (révision audit Astra, 11/09/2026)
+
+> **Constat AST-07.** `TextInjector` crée un thread STA dédié — c'est nécessaire, le
+> presse-papiers l'exige (§8.3) — puis l'appelant fait `thread.Join()` **sans borne**. Un
+> STA interne ne rend pas une méthode asynchrone si celui qui l'appelle l'attend. Or cet
+> appelant est le **fil UI**, et c'est lui qui héberge les hooks bas niveau : la molette
+> (§7.16), le double-Ctrl (§7.17), Échap (§7.8). Pendant l'attente, le dispatcher ne traite
+> plus rien ; une opération presse-papiers verrouillée par une autre application peut
+> prolonger fortement cette indisponibilité (§8.3 : cinq réessais, et rien ne garantit que
+> le verrou tombe). Windows **retire silencieusement** un hook bas niveau qui dépasse son
+> délai (`LowLevelHooksTimeout`) : l'application perd alors sa molette ou son double-Ctrl
+> sans aucune notification, aucune exception, aucune ligne de journal. Chemins recensés :
+> `StartSelectionRewrite`, `DeliverSelectionRewrite` et `HandOffSelectionRewrite`
+> (`App.xaml.cs`), plus tout appelant de bulle ou de favori (§7.17).
+
+**Contrat.**
+
+1. `TextInjector` offre `InjectAsync` et `CopyToClipboardAsync`. **Le thread STA interne
+   reste** : ce qui disparaît, c'est le `Join()` non borné de l'appelant. Le fil UI confie
+   le travail et retourne à sa boucle de messages.
+2. **Tous** les appelants recensés passent à l'asynchrone. Un seul appelant synchrone
+   restant laisse le défaut entier : c'est lui qui bloquera le jour où le presse-papiers
+   sera verrouillé.
+3. **Les transactions presse-papiers sont sérialisées.** Rendre l'injection asynchrone sans
+   cela serait *pire* que la laisser synchrone : deux remises simultanées entrelaceraient
+   leurs mémorisation / écriture / Ctrl+V / restauration, et l'une restaurerait le contenu
+   de l'autre. Une transaction à la fois, dans l'ordre d'arrivée. Les gardes de fraîcheur
+   existantes gardent leur sens **à l'intérieur** de la transaction (numéro de séquence du
+   §7.13.3, restauration du seul contenu textuel du §8.4) : on ne restaure jamais par-dessus
+   un presse-papiers que l'utilisateur vient de modifier.
+4. **La cible est revalidée dans le worker, immédiatement avant l'effet**, jamais seulement
+   au moment de l'appel — entre les deux il y a maintenant une attente.
+5. **Deux politiques de réactivation, explicites et jamais fondues.** La dictée ordinaire
+   réactive sa cible si elle a perdu le premier plan (§8.6) ; la retouche de sélection ne le
+   fait pas (§7.13.6) et dégrade en bulle. Le mode est porté par l'appel, pas déduit d'un
+   état global : c'est exactement la confusion que l'audit désigne comme l'erreur tentante.
+6. **Une attente abandonnée n'annule pas un `SendInput` futur.** Le worker consulte son
+   jeton d'annulation avant l'écriture du presse-papiers **et** avant `SendInput`. Une
+   fermeture, une expiration ou un Échap pendant l'attente ne doivent pas produire un
+   collage deux secondes plus tard dans la fenêtre qui est alors au premier plan.
+7. L'issue est un **résultat explicite** — injecté, cible non conforme, presse-papiers
+   inaccessible, annulé — jamais une exception ni un `false` muet : la cascade de dégradation
+   du §7.13.6 (injection, sinon bulle, sinon presse-papiers) a besoin de savoir **laquelle**
+   des trois pannes elle traite, et le §13 exige un message honnête.
+8. Inchangé : le texte n'est jamais perdu, `HistoryService` écrit toujours **avant**
+   l'injection (§7.9.1), et l'injection a toujours lieu même si le presse-papiers contenait
+   du non-texte (§8.4).
+
+**Ce qui ne ferme PAS ce constat** : envelopper l'appel dans `await Task.Run(Inject)`. Cela
+libère le fil UI — et ouvre des entrelacements neufs tant que le presse-papiers n'est pas
+sérialisé (point 3) et la cible pas revalidée dans le worker (point 4).
+
 ---
 
 ## 9. Interface de paramètres
@@ -5640,6 +5830,12 @@ qui mérite mieux qu'une ligne dans un « À propos ». À droite, « Modificati
 enregistrées » apparaît 2,4 s puis s'efface : la fenêtre n'a **aucun bouton
 « Enregistrer »** (§9 : application immédiate), donc quelque chose doit dire que c'est
 écrit. Tous les chemins de sauvegarde passent par un point unique, `SettingsWindow.Save()`.
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-10.** « Modifications enregistrées »
+> était affiché **inconditionnellement** par `Save()`, que l'écriture ait réussi ou non.
+> Désormais l'accusé n'apparaît que sur une **preuve** de persistance ; sinon la barre
+> d'état porte un état « non enregistré » nommant la cause, et le réglage reste appliqué en
+> mémoire sans qu'on promette qu'il survivra au redémarrage. Contrat complet au **§10.1**.
 
 **Ce qui n'a délibérément pas été repris de la maquette** : sa barre de titre dessinée en
 HTML. Celle de Windows porte le backdrop DWM (§7.10.7), les gestes système (Snap Layouts,
@@ -5790,6 +5986,85 @@ processus tiers est lancé sur la machine.
 **Écriture atomique** : écrire dans un fichier temporaire puis `File.Replace`. Cas particulier de la première écriture : `File.Replace` exige que la destination existe déjà — si `settings.json` n'existe pas encore, utiliser `File.Move`. Un fichier corrompu ne doit **jamais** empêcher le démarrage — en cas d'échec de désérialisation, repartir des valeurs par défaut et renommer le fichier fautif en `.bak`.
 
 Le champ `version` permet la migration des schémas futurs.
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-10 : une écriture qui échoue doit se
+> VOIR.** `SaveLocked` attrapait l'exception et rendait `void` ; `SettingsWindow.Save()`
+> appelait `AnnounceSaved()` juste après, sans rien demander (§9.7). Disque plein, fichier
+> tenu par un antivirus, profil en lecture seule : l'utilisateur lit « enregistré » et son
+> réglage a disparu au redémarrage suivant. Le même patron valait pour `HistoryService` — y
+> compris `Clear`, qui vide la mémoire puis écrit sans regarder le résultat : une
+> suppression d'historique annoncée, et un historique intact au prochain démarrage — et
+> pour `FavoritesService`.
+
+**Contrat — un résultat de persistance explicite.**
+
+1. Toute écriture rend un **résultat** : réussi, ou échoué avec une **cause contrôlée**
+   (destination inaccessible, disque plein, accès refusé, sérialisation). Jamais un `void`,
+   jamais une exception système brute remontée à l'UI : la cause est une valeur du domaine,
+   pas un message d'exception affiché tel quel (§13).
+2. **`Clear` persiste avant de publier.** Une suppression écrit d'abord le candidat vide ; si
+   l'écriture échoue, l'état mémoire précédent est **restauré** et rien n'est annoncé
+   supprimé. Pas de faux accusé de suppression.
+3. **`Add` d'historique a la politique INVERSE, et c'est délibéré.** Si le disque échoue, le
+   texte **reste en mémoire**, sa remise à l'utilisateur se poursuit (injection, bulle,
+   presse-papiers) et la non-persistance est signalée. On ne jette jamais une dictée :
+   `HistoryService` est le filet, et il écrit **avant** l'injection (§7.9.1). Une suppression
+   qu'on n'a pas pu écrire s'annule ; une dictée qu'on n'a pas pu écrire se rend quand même.
+4. **La propagation fait partie du contrat**, elle n'en est pas la suite facultative :
+   `SettingsWindow.Save()` n'annonce plus rien sans preuve et expose un état « non
+   enregistré » (§9.7) ; la sauvegarde différée du cran de puissance (`AiPowerController`,
+   §7.16.7) n'émet **aucun** événement de succès sur échec ; `FavoritesService` reflète la
+   persistance réelle dans le résultat d'épinglage et de suppression (§7.17.2). Un `TrySave`
+   disponible mais non employé partout laisse le défaut entier.
+5. **Ce qui ne change pas** : l'écriture atomique (temporaire puis `File.Replace`, `File.Move`
+   à la première écriture), le verrou unique d'écrivain, le repli `.bak` sur fichier
+   corrompu. **Ne pas** ajouter `FileShare.ReadWrite` pour masquer une concurrence
+   d'écrivains — même leçon qu'au §10.3 pour le journal, où un refus d'ouverture est un
+   *signal*. **Ne pas** ajouter de réessai automatique agressif : un réessai différé
+   écraserait un changement plus récent. Si réessai un jour, instantané versionné et durée
+   bornée.
+6. **Pour les tests** : `HistoryService` reçoit un stockage **injectable** et un répertoire
+   optionnel, comme `SettingsService` en a déjà un. Le vrai historique de l'utilisateur n'est
+   jamais touché pour éprouver une erreur d'écriture (§13).
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-14 : un `null` dans un JSON VALIDE ne
+> doit pas tout remettre à zéro.** `Load` désérialise puis appelle `Sanitize`, qui accède
+> directement à `s.Audio`, `s.Ai`, `s.Ai.Compat`… Les propriétés de `Models/Settings.cs` sont
+> initialisées et non-nullables **à la compilation**, ce qui n'empêche pas
+> `System.Text.Json` d'y écrire `null` quand le fichier le porte. Un `"audio": null` — édition
+> à la main, outil tiers, fichier réparé — fait donc jeter `Sanitize` ; le `catch` global
+> l'assimile à un **fichier corrompu**, sauvegarde en `.bak` et repart de
+> `Settings.CreateDefault()`. Tous les autres réglages de l'utilisateur sont perdus alors
+> qu'un seul nœud manquait, et l'accusé de suppression du §10.1 ci-dessus n'a rien à voir
+> là-dedans : celui-ci se produit **au démarrage**, en silence.
+
+**Contrat — réparation nœud par nœud.**
+
+1. `Sanitize` **normalise chaque nœud avant** d'appliquer la moindre borne : `Audio`,
+   `Transcription`, `Ai`, `Ai.Compat`, `SelectionRewrite` et son `Hotkey`, `Actions` et ses
+   `Servers`, `Vocabulary` et ses `Rules`, `TechnicalTerms`, `Badge`, `Bubble`, `Behavior`,
+   `History`, `Favorites`, `Appearance`.
+2. Chaque défaut vient de **sa** fabrique, pas d'un `new()` indistinct : un raccourci a des
+   valeurs précises (§4.2, §7.19.2), un nombre de fils dépend de la machine (§5.7). Un nœud
+   réparé avec les mauvaises valeurs est un défaut plus discret que l'exception qu'il
+   remplace.
+3. Une **collection** perd ses éléments nuls et ses chaînes invalides, **jamais** ses entrées
+   valides. Les droits `Actions` d'un serveur réparé sont les **plus restrictifs**, jamais
+   les plus permissifs (§7.14.4).
+4. **Une réparation n'invente jamais un consentement** ni n'arme une fonction qui parle au
+   réseau : consentement IA (§7.12), consentement image (§7.13.9), correction automatique
+   (§7.15), voix (§7.20), vérification des mises à jour (§12.5) restent à leur défaut
+   **désactivé**. Réparer, ce n'est pas armer.
+5. `Settings.CreateDefault()` injecte un **vocabulaire de démonstration** réservé aux
+   installations neuves (§9.6) : il n'est **jamais** réintroduit dans le fichier d'un
+   utilisateur existant dont on répare un nœud.
+6. **Deux causes distinctes, deux traitements.** Un JSON syntaxiquement **corrompu** garde le
+   repli documenté plus haut : `.bak` récupérable puis valeurs par défaut. Un JSON **valide**
+   dont un nœud est nul ou absent est **réparé sur place**, sans `.bak` et sans perte. Les
+   migrations explicites déjà présentes dans `Sanitize` sont conservées, sans élargir leur
+   champ.
+7. `Sanitize` est **idempotente** : deux appels donnent le même résultat, et un réglage
+   voisin non-défaut survit à toutes les réparations.
 
 ### 10.2 Historique
 
@@ -6105,6 +6380,39 @@ end;
 > aussi §7.16.7 (le cran de puissance). Voir Annexe D 144.
 
 **Confidentialité :** un contrôle de mise à jour est une requête réseau, mais **aucune donnée utilisateur n'est envoyée** ; d'où le réglage désactivable et la formulation « votre voix ne quitte jamais votre PC » (§3.2).
+
+> **Révision (audit Astra, 11/09/2026) — constat AST-13, la part CODE seulement.** La panne
+> décrite en tête de section dure depuis juillet et **aucune ligne de code n'a bougé** :
+> l'adresse du flux est une constante d'`App.xaml.cs`, `UpdateService` la consomme sans
+> pouvoir en recevoir une autre, l'échec se réduit à une ligne de journal, et rien dans
+> l'application ne dit à l'utilisateur qu'elle ne se met plus à jour. Ce qui suit est ce que
+> le code **peut** tenir ; le reste est humain et nommé au point 5.
+>
+> 1. **L'adresse du flux est une configuration, pas une constante** : elle dépend du build et
+>    du canal, et elle est **injectable** — `UpdateService` la reçoit, il ne la fabrique pas.
+>    C'est ce qui rend la vérification éprouvable **sans réseau** (un faux vérificateur
+>    suffit) et une bascule d'hébergement possible sans toucher au code.
+> 2. **Aucun PAT GitHub, aucun secret, ni dans le binaire ni dans `settings.json`** — jamais,
+>    quelle que soit la commodité. Un flux de mise à jour doit être lisible par une machine
+>    sans identité ; si ce n'est pas le cas, ce n'est pas le code qu'il faut corriger, c'est
+>    l'hébergement.
+> 3. **Un état de vérification observable** est exposé dans les Paramètres : date du dernier
+>    essai, issue (à jour / mise à jour prête / vérification impossible) et version prête le
+>    cas échéant. Une information **persistante et consultable** plutôt qu'une alerte à
+>    chaque démarrage hors ligne : un utilisateur sans réseau n'a rien à réparer, et le
+>    §7.13.5 vaut ici aussi — un refus s'affiche, il ne notifie pas.
+> 4. **Fail-open strict, inchangé (§13)** : aucune dictée n'est bloquée, retardée ni dégradée
+>    par la mise à jour ; une erreur reste un état et une ligne de journal, jamais une
+>    modale. `IsInstalled` faux (build de développement, install Inno) reste un no-op.
+> 5. **Ce que le code ne peut PAS fermer — donc le constat reste « préparé », jamais
+>    « corrigé »** : l'hébergement réel, le choix du canal, la recette N ⇒ N+1 (installation,
+>    découverte, téléchargement, fermeture, démarrage en N+1), le rollback, et la migration
+>    des installations qui **ne peuvent plus apprendre** la nouvelle adresse puisqu'elles ne
+>    peuvent plus rien télécharger (piège déjà noté en tête de section). Un canal configurable
+>    et un état affiché ne rétablissent pas une distribution inaccessible.
+> 6. Les API de la version **épinglée** de Velopack font foi : ne rien extrapoler d'une
+>    version plus récente (délai, signature, rollback). Même règle qu'au §7.18.6 pour les
+>    identifiants de modèle — ce qu'on ne peut pas vérifier ne s'écrit pas.
 
 ---
 
@@ -6648,6 +6956,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 178 | **La voix ne sortait pas, et le journal disait que tout allait bien (recette réelle du 02/09/2026, 17:03 et 19:07).** Réglages parfaits — préréglage OpenAI, clé en place, case cochée —, appel réseau réussi, **117 Ko de synthèse reçus**, et pas un son. Trois lignes de journal séparaient le succès de l'échec : `lecture de 117 Ko de synthèse.` puis `§7.20.4 : lecture audio impossible — silence. — ArgumentOutOfRangeException`. **Cause** : l'endpoint `/v1/audio/speech` écrit son audio **en flux**, si bien que l'en-tête RIFF d'une sortie `wav` porte une taille de bloc `data` **provisoire** — la vraie n'est pas connue au moment où l'en-tête part. `WaveFileReader` en tire une longueur invalide et lève. Le §7.20.4 avait pourtant choisi le WAV **contre** le MP3 pour « un mode de panne en moins » (pas d'ACM à installer) : le raisonnement était juste, la prémisse fausse — un WAV de flux n'est pas un fichier WAV. Corrigé en demandant du **PCM brut** et en portant le format nous-mêmes (`PcmFormat`, 24 kHz/16 bits/mono, vérifié le jour même) : sans en-tête, il n'y a plus rien à mal lire, et la classe entière de défauts disparaît au lieu du seul défaut du jour. **Deux enseignements, et le second est le plus cher.** (a) Un format « standard » choisi pour sa robustesse peut être le maillon fragile quand la source l'écrit en flux — le format le plus sûr est celui qui n'a **rien à analyser**. (b) Le **fail-open silencieux** (§7.20.4), posé pour qu'un échec de synthèse ne ressemble jamais à un échec de la question, a transformé une panne **totale** en non-événement : la fonctionnalité n'a jamais fonctionné une seule fois, et rien à l'écran ne l'a dit. Le journal, lui, l'a dit exactement — d'où le fait qu'un WARN avec le type d'exception soit la contrepartie NON NÉGOCIABLE de tout fail-open, et que la première recette réelle reste la seule preuve qui compte (leçon 166, rejouée un lot plus loin sur le même produit). Ce qui **ne bouge pas** : le fail-open lui-même, qui reste le bon choix — un confort qui échoue doit se taire, pas alarmer | §7.20.4 |
 | 179 | **« Il y a un décalage entre l'affichage de la bulle et la réponse audio, c'est normal ? » (recette du 02/09/2026, après le correctif 178).** Oui, et le journal le chiffrait : bulle à 21:52:34.024, requête de synthèse 6 ms plus tard, voix à 21:52:35.380 — **1,35 s** (0,75 s et 1,62 s aux essais précédents). Le décalage n'était pas dans la lecture mais dans la FABRICATION : deux appels réseau, le second devant aboutir avant la première syllabe. **Le §7.20.4 avait nommé le mauvais levier** : il annonçait le passage au MP3 (dix fois moins de données) comme « premier levier si la latence gêne ». Faux — 105 Ko sur une liaison domestique se transfèrent en une fraction de seconde, donc l'essentiel du délai est du temps de GÉNÉRATION chez le fournisseur ; le MP3 aurait économisé de la bande passante, pas de l'attente. Une optimisation raisonnée sans mesure désigne la mauvaise pièce, et l'avait écrite dans une spec normative. Corrigé par la **diffusion continue** (§7.20.9) : `ResponseHeadersRead`, `BufferedWaveProvider`, la carte son démarre sur 300 ms d'audio en tampon. Le PCM brut du 178 — choisi contre un défaut — se trouve être la **condition** de ce gain : rien à décoder, les octets reçus sont déjà des échantillons jouables. Trois précautions : étranglement de la réception (la synthèse arrive plus vite que le temps réel, sans plafond une réponse de quatre minutes tiendrait en mémoire), `ReadFully` pour qu'un à-coup rende du silence au lieu de terminer la voix — d'où une fin que **nous** constatons, NAudio ne s'arrêtant plus de lui-même —, et `Stop` qui coupe **aussi la réception**, sans quoi une requête vivante alimenterait un tampon que plus personne n'écoute. Le piège à ne jamais simplifier : **deux délais distincts** — le délai configuré (§7.12) couvre jusqu'aux EN-TÊTES, pas la diffusion, qui dure aussi longtemps que la parole ; les confondre couperait toute réponse longue en plein milieu d'une phrase. **Et le texte ?** Question posée dans le même souffle, réponse NON, d'abord pour une raison contre-intuitive : diffuser le texte **aggraverait** l'écart remarqué, la bulle arrivant encore plus tôt pendant que la voix attend toujours sa synthèse. S'y ajoutent trois empêchements, chacun suffisant : la remise lit un objet structuré `{text, kind}` qu'on ne peut pas parser à moitié (§7.18.4), les gardes portent sur le texte complet, et la bulle est dimensionnée par son contenu dans un empilement à reflux (§7.9.6). Enseignement : **mesurer avant de nommer un levier** — la question naïve d'un utilisateur (« c'est normal ? ») a produit le chiffre qui a défait une phrase de spec écrite avec assurance | §7.20.9, §7.20.4 |
 | 180 | **Audit Astra du 08/09/2026 — les contrats des lots A et B, écrits AVANT une ligne de code (règle n° 1 du dépôt).** Quatre défauts trouvés par lecture, aucun par la recette, et aucun ne laissant de trace dans un journal. **(a) Une session de dictée n'était identifiée par rien** : `TranscriptionSession` est unique, `TryStart` réarme ses champs, et l'appartenance d'un résultat se déduisait d'un booléen global. Or `SessionEnded` part **avant** la fin du `finally`, et le courtier MCP s'abonnait à **tous** les `SessionEnded` puis attendait son tour sur le dispatcher : la dictée **humaine** qui finissait entre-temps résolvait son TCS, et son texte partait chez l'appelant externe. Ce n'est pas un mélange d'affichage, c'est une **fuite de confidentialité** — du texte dicté à l'écran d'un tiers, sur un produit dont c'est l'argument. Enseignement : **un abonnement sans destinataire est un abonnement à tout le monde** ; d'où l'identifiant **immuable**, réservé avant que le moindre callback du démarrage puisse survenir, porté par le résultat et par les aperçus, et visé par les annulations différées (§5.6.1). **(b) Un délai d'attente n'est pas une annulation** — `Join(500)`, attente de 30 s : passé le délai on cesse d'attendre, le worker natif continue et écrit dans les segments de la session **suivante**. L'identifiant seul ne suffit pas ici : il empêche une *publication*, pas une *course mémoire* sur un tableau partagé, d'où le **contexte de session** capturé par les workers au démarrage. Trois dégradations étaient possibles ; retenue, la seule qui ne mente à personne : la session **reste en finalisation** et le recognizer **refuse temporairement** un nouveau travail. Écartés : le processus d'inférence remplaçable — la seule issue qui rendrait l'annulation réellement effective, mais une refonte dont la preuve demande une recette réelle — et l'identifiant seul. Ni `Thread.Abort`, ni `Dispose` d'un recognizer en cours d'usage : l'invariant §C1 (Annexe D 144, 159) tient. **(c) `AgentToolCall(..., bool Failed = false)`, ou l'absence de nouvelle prise pour une bonne nouvelle** : un `tool_use` suivi d'un texte final sans aucun `tool_result` — flux tronqué, processus tué, sortie bornée atteinte — passait pour « action exécutée ». C'est le §7.14.9 rejoué un cran plus bas : on ne lisait plus la prose du modèle, on lisait un **défaut de champ**. D'où trois états sans défaut optimiste (`Pending` / `Succeeded` / `Failed`), le rattachement par identifiant exact, les résultats hors ordre et identifiants dupliqués traités explicitement, et le statut terminal du CLI retenu — un succès d'outil suivi d'une erreur CLI restant un effet **acquis**, sans quoi on s'autoriserait à le rejouer. **(d) Et le plus coûteux à admettre : « visible, non impossible » n'était pas une garantie.** Le §7.14.5 disait exactement le vrai — VoxLocal ne parle pas MCP, c'est le modèle qui compose l'appel — et en tirait la mauvaise conclusion : l'utilisateur confirme l'outil T avec les arguments A, rien n'empêche le modèle d'appeler T avec B, de l'appeler deux fois, ou de réussir une opération puis une autre. L'épinglage rendait la divergence visible **après**, sur un effet **irréversible chez un tiers**. Une barrière qui constate n'est pas une barrière. Les deux parades préventives — adaptateur déterministe, passerelle à autorisation éphémère — supposent un transport ou un mécanisme de permission qu'il faut **vérifier sur la documentation du CLI réellement installé** ; sans cette vérification, les écrire serait inventer un flag, faute que le §7.18.6 interdit déjà pour les identifiants de modèle. **Décision : l'écriture MCP devient indisponible, avec une explication produit, la lecture reste entière.** Enseignement transverse aux quatre : *quand une garantie ne peut pas être tenue, la réponse produit honnête est de retirer la fonction, pas de la décorer* — et un prompt plus strict, une analyse du flux après coup ou un avertissement mieux formulé ne ferment aucun des quatre | §5.6.1, §7.14.5, §7.14.9, §7.14.4 |
+| 181 | **Audit Astra du 08/09/2026 — les contrats des lots C à H, écrits AVANT une ligne de code (suite de l'entrée 180).** Sept défauts de plus, tous trouvés par lecture, aucun par la recette, et six d'entre eux muets dans le journal. **(a) L'injection attendait sur le fil UI (AST-07).** `TextInjector` crée un thread STA — nécessaire pour le presse-papiers — mais l'appelant faisait `thread.Join()` sans borne, et cet appelant est le fil qui héberge la molette, le double-Ctrl et Échap : un presse-papiers verrouillé par une autre application gèle les hooks, et Windows **retire silencieusement** un hook bas niveau qui dépasse son délai. D'où `InjectAsync`/`CopyToClipboardAsync`, tous les appelants convertis, **transactions presse-papiers sérialisées** (sans quoi l'asynchrone est pire que le synchrone : deux remises entrelacées, l'une restaurant le contenu de l'autre), cible revalidée **dans le worker** juste avant l'effet, annulation consultée avant `SendInput`, et les deux politiques de réactivation — dictée (§8.6) et retouche (§7.13.6) — séparées par un mode explicite, jamais fondues. **(b) Le sens retour du tube MCP n'était pas borné (AST-08).** L'entrée 160 avait borné la lecture ; l'écriture se terminait par `WaitForPipeDrain()`, attente native et synchrone, précédée d'une écriture au jeton global. Quatre clients qui envoient une requête valide puis cessent de lire immobilisent les quatre boucles d'acceptation. Le drainage est **retiré**, pas enveloppé — `Task.Run(…).WaitAsync(délai)` déplacerait la fuite sur des workers —, l'écriture et la fin de connexion prennent un jeton lié à l'arrêt, un seul lecteur possède le flux à la fois, et **le protocole ne change pas** : pas d'ACK, un serveur neuf doit servir un pont déjà lancé. **(c) HTTP distant était accepté, clé et texte compris (AST-11).** `IsAbsoluteHttpUrl` ne distinguait pas les schémas : une adresse de prestataire compatible en `http://` envoyait en clair la clé API *et* le texte de l'utilisateur. Règle : HTTPS, `http` seulement si `uri.IsLoopback` — jamais sur un nom qui *ressemble* à localhost —, pas d'userinfo, vérification aux **trois** endroits (chargement, UI, transport juste avant l'envoi — le seul qui protège d'un réglage muté en mémoire), **redirections refusées** et snapshot d'appel unique pour adresse, clé, modèle et capacités. **(d) La réponse du prestataire n'avait aucun plafond d'octets (AST-12).** Le budget de jetons est une demande faite à un tiers, pas une limite locale, et le corps était matérialisé entièrement avant tout examen, corps d'erreur compris. Plafond **4 MiB** posé dans `Client()` avant le premier envoi, dépassement en échec contrôlé, aucun corps tronqué analysé, correction automatique toujours fail-open. **(e) Une sauvegarde qui échoue s'annonçait réussie (AST-10).** `SaveLocked` rendait `void`, `Save()` appelait `AnnounceSaved()` sans rien demander ; disque plein = « enregistré » puis réglage perdu au redémarrage, et `Clear` d'historique annonçait une suppression qui ne survivait pas. Résultat de persistance explicite à cause contrôlée, `Clear` qui persiste **avant** de publier, `Add` d'historique à la politique **inverse** (le texte reste en mémoire et se rend quand même — on ne jette jamais une dictée), et propagation jusqu'à l'UI, au cran de puissance différé et aux favoris : un `TrySave` non employé partout laisse le défaut entier. **(f) Un `null` dans un JSON valide remettait tout à zéro (AST-14).** Les propriétés de `Settings` sont non-nullables à la compilation, ce qui n'empêche pas `System.Text.Json` d'y écrire `null` : un `"audio": null` faisait jeter `Sanitize`, que le `catch` global confondait avec un fichier corrompu — `.bak` et défauts, tous les autres réglages perdus. Réparation **nœud par nœud** avec les fabriques spécifiques, collections filtrées sans perte des entrées valides, droits Actions les plus restrictifs, aucun consentement inventé, vocabulaire de démonstration jamais réinjecté chez un utilisateur existant, `Sanitize` idempotente, et JSON corrompu distingué de nœud nul. **(g) Le flux de mises à jour restait figé dans le code (AST-13).** Adresse rendue configurable par build/canal et **injectable**, sans aucun PAT embarqué, plus un état de vérification observable dans les Paramètres (date, issue, version prête) au lieu d'une alerte à chaque démarrage hors ligne. La part humaine — hébergement, recette N ⇒ N+1, rollback, migration des installations qui ne peuvent plus apprendre l'adresse — n'entre pas dans le code : le constat reste **préparé**, pas corrigé | §2.5, §7.13.6, §7.18.4.1, §7.18.4.2, §8.7, §9.7, §10.1, §12.5 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
