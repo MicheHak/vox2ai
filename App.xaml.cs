@@ -1232,7 +1232,7 @@ public partial class App : Application
                 // §7.13.9, lot R : le bandeau dit si l'image n'est PAS partie — capacité
                 // `SupportsImages` fausse, ou repli sans image après un 400. Le libellé est
                 // choisi par la fonction PURE `SelectionDelivery.Banner`, jamais composé ici.
-                HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft,
+                await HandOffSelectionRewrite(result.Text!, AiOutputKind.Draft,
                     SelectionDelivery.Banner(AiOutputKind.Draft, question: true, result.ImageOmitted));
                 // §7.20 : la réponse est POSÉE, puis lue — cet ordre est normatif
                 // (§7.20.7). La lecture est un épiphénomène de la remise : elle ne la
@@ -1245,7 +1245,7 @@ public partial class App : Application
             }
 
             bool hasInput = await hasInputProbe;
-            DeliverSelectionRewrite(result.Text!, result.Kind, target, hasInput);
+            await DeliverSelectionRewrite(result.Text!, result.Kind, target, hasInput, cts.Token);
         }
         catch (Exception ex)
         {
@@ -1339,11 +1339,14 @@ public partial class App : Application
     /// §7.13.4 : remise du texte retouché, en cascade — injection, sinon bulle, sinon
     /// presse-papiers. TROIS raisons de ne PAS coller, toutes définitives : le modèle a
     /// RÉDIGÉ au lieu de retoucher (lot 21), la cible est en lecture seule (une page
-    /// web), ou elle n'est plus au premier plan — auquel cas `TextInjector` la
-    /// réactiverait et le collage écraserait ce qui est MAINTENANT sélectionné,
-    /// ailleurs (§7.13.6).
+    /// web), ou elle n'est plus au premier plan — la réactiver ferait écraser ce qui est
+    /// MAINTENANT sélectionné, ailleurs (§7.13.6). Depuis le §8.7 (AST-07) ce refus n'est
+    /// plus seulement une garde d'appelant : il est PORTÉ par l'appel
+    /// (<see cref="ForegroundPolicy.RequireForeground"/>) et rejoué dans le worker, car
+    /// entre la décision et l'effet il y a maintenant une attente.
     /// </summary>
-    private void DeliverSelectionRewrite(string text, AiOutputKind kind, IntPtr target, bool hasInput)
+    private async Task DeliverSelectionRewrite(string text, AiOutputKind kind, IntPtr target,
+        bool hasInput, CancellationToken ct)
     {
         // §7.13.4 — le verdict est porté par la fonction PURE `SelectionDelivery.Decide`
         // (audit O2/T1, Annexe D 148) : trois raisons de ne PAS coller, toutes définitives,
@@ -1362,14 +1365,19 @@ public partial class App : Application
                     : !hasInput
                         ? "§7.13.4 : cible en lecture seule — le résultat part en bulle."
                         : "§7.13.6 : la cible n'est plus au premier plan — aucun collage, remise en bulle.");
-            HandOffSelectionRewrite(text, kind);
+            await HandOffSelectionRewrite(text, kind);
             return;
         }
 
-        var report = _injector!.Inject(text, target, _settings!.Current.Behavior.PreserveClipboard);
+        // §8.7 : le fil UI ne fait plus `Join()` — il confie la séquence au thread STA et
+        // retourne à sa boucle de messages, donc à ses hooks (§7.16, §7.17, §7.8). La
+        // politique est EXPLICITE (contrat 5) : la retouche ne réactive jamais sa cible
+        // (§7.13.6) ; si elle a changé pendant l'attente, le worker le revoit et dégrade.
+        var report = await _injector!.InjectAsync(text, target,
+            _settings!.Current.Behavior.PreserveClipboard, ForegroundPolicy.RequireForeground, ct);
         if (report.Outcome != InjectionOutcome.Injected)
         {
-            HandOffSelectionRewrite(text, kind);
+            await HandOffSelectionRewrite(text, kind);
             return;
         }
         if (report.UserNotice is not null)
@@ -1379,7 +1387,7 @@ public partial class App : Application
     /// <summary>Filet du §7.13.6 : le texte retouché n'est jamais perdu. La bulle porte le
     /// bandeau permanent du §7.12.1 — ce texte est passé par un service en ligne, et
     /// jusqu'au lot 21 elle s'annonçait « TRANSCRIPTION PRÊTE », ce qu'elle n'est pas.</summary>
-    private void HandOffSelectionRewrite(string text, AiOutputKind kind, string? banner = null)
+    private async Task HandOffSelectionRewrite(string text, AiOutputKind kind, string? banner = null)
     {
         // §7.13.7 : une RÉPONSE n'est ni une retouche ni une rédaction tirée d'un texte —
         // le bandeau le dit, sans quoi la bulle annoncerait un travail sur un original
@@ -1396,7 +1404,10 @@ public partial class App : Application
         if (_settings!.Current.Bubble.Enabled
             && _bubbles!.Show(text, 0, banner, ProviderBrand.Of(_settings.Current)))
             return;
-        if (_injector!.CopyToClipboard(text))
+        // §8.7 contrats 1 et 8 : asynchrone comme l'injection — mais SANS jeton. Ce chemin
+        // est le filet du §7.13.6 : le texte n'est jamais perdu, même quand la retouche
+        // vient d'être annulée. L'annuler lui aussi le jetterait.
+        if (await _injector!.CopyToClipboardAsync(text))
             ShowTrayNotification(kind == AiOutputKind.Draft
                 ? "Texte rédigé copié dans le presse-papiers."
                 : "Texte retouché copié dans le presse-papiers.");
