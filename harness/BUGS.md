@@ -111,3 +111,14 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       session précédente est en vol (`ctx.HasLiveWorkers`) : plus personne ne peut réarmer ces
       champs sous les pieds d'un aperçu ou d'une finalisation attardés. Les déplacer serait un
       refactor sans défaut à corriger — à revoir seulement si la règle du refus change.
+
+- [ ] **Un refus VoxLocal `Blocked` se lit « issue indéterminée »** (Services/ClaudeCodeAgent.cs,
+      propriété `Evidence`, §7.14.9) — relevé en [B3], hors tâche, non corrigé. `Evidence` ne
+      reconnaît comme « rien n'a démarré » que `NotInstalled` et `NoServerList` ; un refus
+      `Blocked` rendu AVANT tout lancement (barrière d'écriture AST-02) retombe donc sur
+      `StartedOutcomeUnknown`. Sans conséquence aujourd'hui : `ConsumesRight` exclut déjà
+      `Blocked`, `ClosesProposal` aussi, et la barrière ne laisse plus aucune proposition
+      porter d'outil. Mais le statut couvre DEUX choses — le refus préalable et la garde
+      d'invocation qui, elle, peut survenir après un départ : les séparer demanderait de
+      toucher au contrat AST-03 figé en [B2]. À trancher par un humain.
+
