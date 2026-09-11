@@ -48,6 +48,18 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     private const int MaxTokensParDefaut = 4096;
 
+    /// <summary>
+    /// §7.18.4.2 (constat AST-12) — plafond d'OCTETS de toute réponse de ce transport,
+    /// succès comme erreur : <b>4 MiB</b>. Le budget de jetons ci-dessus est une demande
+    /// adressée à un tiers, pas une limite locale — l'adresse du service est saisie par
+    /// l'utilisateur, et un serveur en panne, mal réglé ou hostile répond ce qu'il veut.
+    /// La justification du nombre est dans la spec : le plus haut budget de jetons que le
+    /// produit demande tient dans quelques centaines de kilo-octets d'UTF-8, enveloppe
+    /// JSON comprise ; 4 MiB laisse plus d'un ordre de grandeur au-dessus de toute
+    /// réponse légitime tout en gardant la mémoire du processus hors de portée.
+    /// </summary>
+    internal const int MaxReponseOctets = 4 * 1024 * 1024;
+
     private readonly Logger _log;
     private readonly SettingsService _settings;
     private readonly CredentialStore _credentials;
@@ -250,6 +262,12 @@ public sealed class OpenAiCompatProvider : IAiProvider
                 ? new HttpClient(CreateTransportHandler(), disposeHandler: true)
                 : new HttpClient(_handler, disposeHandler: false);
             client.Timeout = Timeout.InfiniteTimeSpan;
+            // §7.18.4.2 (AST-12) : le plafond d'octets, posé AVANT le premier envoi — la
+            // propriété se verrouille dès la première requête, et la poser après ne lève
+            // rien qui le signalerait. Il vaut pour TOUT ce qui passe par ce client, corps
+            // d'erreur et handler injecté par les tests compris : une limite qui ne vaut
+            // que sur le chemin nominal ne protège de rien.
+            client.MaxResponseContentBufferSize = MaxReponseOctets;
             _client = client;
             return client;
         }
@@ -744,54 +762,71 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
         try
         {
-            using var http = await Client().SendAsync(requete, HttpCompletionOption.ResponseContentRead, cts.Token)
-                .ConfigureAwait(false);
-
-            if (!http.IsSuccessStatusCode)
+            // La portée du `using` s'arrête AVANT la reprise du §7.13.9 : la première
+            // réponse — corps d'erreur compris, jusqu'au plafond du §7.18.4.2 — est
+            // libérée avant que la seconde ne soit demandée. Sans cela, un appel unique
+            // tiendrait DEUX corps en mémoire et doublerait silencieusement le budget.
+            using (var http = await Client().SendAsync(requete, HttpCompletionOption.ResponseContentRead, cts.Token)
+                .ConfigureAwait(false))
             {
+                if (http.IsSuccessStatusCode)
+                {
+                    var corps = await http.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                    bool lu = TryReadChatOutput(corps, out var texte, out var raison);
+
+                    // La troncature se teste AVANT de conclure à une réponse illisible (Annexe D
+                    // 122/124) : un JSON coupé en plein milieu échoue d'abord à la lecture, et le
+                    // journal accuserait alors le mauvais coupable.
+                    if (MapFinishReason(raison) is { } anomalie)
+                    {
+                        _log.Warn($"{quoi} : sortie tronquée (plafond {maxTokens}).");
+                        return new(anomalie.Status, Message: anomalie.Message);
+                    }
+                    if (!lu)
+                    {
+                        _log.Warn($"{quoi} : réponse vide ou inattendue du service.");
+                        return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+                    }
+
+                    return AiRewriteResult.Ok(texte);
+                }
+
                 // §7.13.9, décision §2.3-12 : le SEUL rejeu de ce transport — un 400 avec
                 // image, une fois, sans elle. Le corps n'est pas lu ici non plus (§13) :
                 // le code de statut décide, et la fonction est pure.
-                if (AiRewriteService.ShouldRetryWithoutImage(
+                if (!AiRewriteService.ShouldRetryWithoutImage(
                         (int)http.StatusCode, imageJpeg is { Length: > 0 }, dejaRepris))
                 {
-                    _log.Warn($"{quoi} : refus du service (code 400) avec une image jointe " +
-                              $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
-                    // §7.18.4.1 : la reprise rejoue le MÊME instantané — c'est le chemin qui
-                    // relisait les réglages une troisième fois, donc celui qui pouvait changer
-                    // de destinataire entre les deux envois d'un seul appel.
-                    var repli = await PostAsync(quoi, appel, system, user, maxTokens, timeoutSeconds,
-                        reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
-                    // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE : un
-                    // second échec rend l'erreur normale du prestataire, sans mention.
-                    return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+                    var (statut, message) = MapStatus(http.StatusCode);
+                    // §13 : le CODE seul au journal — un corps d'erreur de fournisseur inconnu
+                    // peut porter l'URL appelée, donc parfois la clé.
+                    _log.Warn($"{quoi} : refus du service (code {(int)http.StatusCode}).");
+                    return new(statut, Message: message);
                 }
 
-                var (statut, message) = MapStatus(http.StatusCode);
-                // §13 : le CODE seul au journal — un corps d'erreur de fournisseur inconnu
-                // peut porter l'URL appelée, donc parfois la clé.
-                _log.Warn($"{quoi} : refus du service (code {(int)http.StatusCode}).");
-                return new(statut, Message: message);
+                _log.Warn($"{quoi} : refus du service (code 400) avec une image jointe " +
+                          $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
             }
 
-            var corps = await http.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            bool lu = TryReadChatOutput(corps, out var texte, out var raison);
-
-            // La troncature se teste AVANT de conclure à une réponse illisible (Annexe D
-            // 122/124) : un JSON coupé en plein milieu échoue d'abord à la lecture, et le
-            // journal accuserait alors le mauvais coupable.
-            if (MapFinishReason(raison) is { } anomalie)
-            {
-                _log.Warn($"{quoi} : sortie tronquée (plafond {maxTokens}).");
-                return new(anomalie.Status, Message: anomalie.Message);
-            }
-            if (!lu)
-            {
-                _log.Warn($"{quoi} : réponse vide ou inattendue du service.");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
-            }
-
-            return AiRewriteResult.Ok(texte);
+            // §7.18.4.1 : la reprise rejoue le MÊME instantané — c'est le chemin qui
+            // relisait les réglages une troisième fois, donc celui qui pouvait changer
+            // de destinataire entre les deux envois d'un seul appel.
+            var repli = await PostAsync(quoi, appel, system, user, maxTokens, timeoutSeconds,
+                reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
+            // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE : un
+            // second échec rend l'erreur normale du prestataire, sans mention.
+            return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+        }
+        catch (HttpRequestException ex) when (IsResponseTooLarge(ex))
+        {
+            // §7.18.4.2 (AST-12) : le corps a dépassé le plafond d'octets. La réponse est
+            // déjà libérée — rien n'en est analysé, et surtout pas la part reçue : une
+            // troncature n'est jamais un succès (même règle que `finish_reason = "length"`).
+            // Au journal, le plafond ; jamais un extrait du corps (§13).
+            _log.Warn($"{quoi} : réponse du service au-delà du plafond de " +
+                      $"{MaxReponseOctets / (1024 * 1024)} Mio (§7.18.4.2).");
+            return new(AiRewriteStatus.Failed,
+                Message: "Réponse du service trop volumineuse — elle a été ignorée.");
         }
         catch (HttpRequestException ex)
         {
@@ -812,6 +847,29 @@ public sealed class OpenAiCompatProvider : IAiProvider
             _log.Info($"{quoi} : délai de {timeoutSeconds} s dépassé.");
             return new(AiRewriteStatus.TimedOut, Message: "Le service a mis trop de temps à répondre.");
         }
+    }
+
+    /// <summary>
+    /// §7.18.4.2 — reconnaître le dépassement du plafond d'octets. Fonction PURE : ce qui
+    /// décide de la forme d'un échec rendu à l'utilisateur se prend en défaut sans réseau
+    /// (doctrine <c>BuildInvocation</c>, Annexe D 92/93).
+    ///
+    /// <para>Le message de l'exception n'est PAS regardé : il est localisé et porte le
+    /// plafond, ce n'est pas un contrat. Le runtime marque au contraire ce refus d'un
+    /// <see cref="HttpRequestError.ConfigurationLimitExceeded"/> — la seule valeur de cet
+    /// enum qui désigne une limite posée par NOUS, jamais un incident du réseau. La chaîne
+    /// des exceptions internes est parcourue : selon le chemin (longueur annoncée au-delà
+    /// du plafond, ou octets réellement reçus au-delà), le runtime lève directement ou
+    /// enveloppe.</para>
+    /// </summary>
+    internal static bool IsResponseTooLarge(Exception? ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

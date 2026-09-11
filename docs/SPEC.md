@@ -4929,6 +4929,7 @@ Mise en œuvre :
 | 429 | `RateLimited` |
 | 404 | `Failed` — modèle inconnu du fournisseur, ou base URL erronée |
 | 5xx | `Failed` |
+| Corps au-delà du plafond d'octets (§7.18.4.2) | `Failed` — rien de la part reçue n'est analysé |
 | Échec réseau (DNS, connexion refusée, TLS) | `Offline` |
 | Délai dépassé | `TimedOut` |
 | Jeton d'annulation déclenché | `Cancelled` |

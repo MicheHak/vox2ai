@@ -946,4 +946,306 @@ public class OpenAiCompatProviderTests : IDisposable
         Assert.DoesNotContain("sk-secrete", r.Message ?? "", StringComparison.Ordinal);
         Assert.DoesNotContain("exemple", r.Message ?? "", StringComparison.Ordinal);
     }
+
+    // ─── 6. Le plafond d'OCTETS de la réponse (§7.18.4.2, constat AST-12) ───
+    //
+    // Le budget de jetons envoyé est une demande faite à un tiers ; ici, la seule limite
+    // qui vaut est locale. L'adresse du service est SAISIE par l'utilisateur : un serveur
+    // en panne, mal réglé ou hostile répond ce qu'il veut, et le corps était entièrement
+    // matérialisé avant tout examen — corps d'erreur compris.
+    //
+    // Les corps volumineux de ces tests sont ENGENDRÉS (`FluxGenere`), jamais alloués
+    // d'avance : un tableau de 4 Mio dans le test fausserait la mesure qu'il prétend faire.
+
+    /// <summary>Un corps de la taille exacte demandée, et qui reste une réponse
+    /// PARFAITEMENT valide : le bourrage entre dans la valeur `text` — chaque caractère y
+    /// pèse un octet en UTF-8 et n'y est jamais échappé.</summary>
+    private static string CompletionDeTaille(int octets)
+    {
+        var vide = Completion("{\"text\":\"\"}");
+        int manque = octets - Encoding.UTF8.GetByteCount(vide);
+        Assert.True(manque >= 0, "l'enveloppe seule dépasse déjà la taille demandée");
+        return Completion("{\"text\":\"" + new string('a', manque) + "\"}");
+    }
+
+    /// <summary>Un flux qui ENGENDRE à la lecture une réponse `chat/completions`
+    /// PARFAITEMENT valide de la taille demandée : ni tableau géant, ni fichier. Elle est
+    /// valide à dessein — sans le plafond, elle serait lue et rendue `Ok`, et c'est ce qui
+    /// rend les tests discriminants. Non « seekable », donc <c>StreamContent</c> n'en
+    /// déduit aucune longueur : c'est exactement le cas `chunked`. Il retient sa
+    /// libération — un dépassement doit relâcher le flux, pas le laisser ouvert.</summary>
+    private sealed class FluxGenere : Stream
+    {
+        private readonly byte[] _debut;
+        private readonly byte[] _fin;
+        private readonly long _total;
+        private long _pos;
+
+        public FluxGenere(long octets)
+        {
+            // L'enveloppe, coupée autour du bourrage : `@` marque la place du texte.
+            var enveloppe = Completion("{\"text\":\"@\"}");
+            int i = enveloppe.IndexOf('@', StringComparison.Ordinal);
+            _debut = Encoding.UTF8.GetBytes(enveloppe[..i]);
+            _fin = Encoding.UTF8.GetBytes(enveloppe[(i + 1)..]);
+            _total = Math.Max(octets, _debut.Length + _fin.Length);
+        }
+
+        public bool Libere { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = 0;
+            while (n < count && _pos < _total)
+            {
+                buffer[offset + n] = Octet(_pos);
+                _pos++;
+                n++;
+            }
+            return n;
+        }
+
+        /// <summary>Début d'enveloppe, bourrage, fin d'enveloppe — sans jamais rien
+        /// matérialiser.</summary>
+        private byte Octet(long i)
+        {
+            if (i < _debut.Length) return _debut[i];
+            long depart = _total - _fin.Length;
+            return i >= depart ? _fin[(int)(i - depart)] : (byte)'a';
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            Libere = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Un contenu qui retient sa libération — celui de la PREMIÈRE réponse, pour
+    /// prouver qu'elle n'est plus en mémoire quand la reprise du §7.13.9 part.</summary>
+    private sealed class ContenuSuivi : HttpContent
+    {
+        private readonly byte[] _octets;
+
+        public ContenuSuivi(string corps) => _octets = Encoding.UTF8.GetBytes(corps);
+
+        public bool Libere { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => stream.WriteAsync(_octets, 0, _octets.Length);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _octets.Length;
+            return true;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Libere = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Un transport qui rend le code donné avec un corps ENGENDRÉ de la taille
+    /// demandée. <paramref name="longueurAnnoncee"/> non nulle ⇒ un `Content-Length`
+    /// MENSONGER, ce qu'aucune borne ne doit croire.</summary>
+    private static (FauxTransport Transport, FluxGenere Flux) Gros(
+        HttpStatusCode code, long octets, long? longueurAnnoncee = null)
+    {
+        var flux = new FluxGenere(octets);
+        var transport = new FauxTransport(_ =>
+        {
+            var contenu = new StreamContent(flux);
+            if (longueurAnnoncee is { } annoncee) contenu.Headers.ContentLength = annoncee;
+            return Task.FromResult(new HttpResponseMessage(code) { Content = contenu });
+        });
+        return (transport, flux);
+    }
+
+    /// <summary>
+    /// La limite EXACTE est admise : le plafond protège d'une réponse-piège, il ne rogne
+    /// aucune réponse légitime. Ce test est le garde-fou de la non-régression — sans lui,
+    /// un plafond posé un octet trop bas casserait le produit sans que rien ne le dise.
+    /// </summary>
+    [Fact]
+    public async Task Une_reponse_exactement_au_plafond_est_lue_normalement()
+    {
+        var corps = CompletionDeTaille(OpenAiCompatProvider.MaxReponseOctets);
+        Assert.Equal(OpenAiCompatProvider.MaxReponseOctets, Encoding.UTF8.GetByteCount(corps));
+        var transport = new FauxTransport(HttpStatusCode.OK, corps);
+
+        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.StartsWith("aaaa", r.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Un octet de plus, et la réponse est refusée — alors qu'elle est un JSON
+    /// PARFAITEMENT lisible. C'est le point du constat : rien de ce qui dépasse n'est
+    /// analysé, et surtout pas la part reçue (une troncature n'est jamais un succès).
+    /// </summary>
+    [Fact]
+    public async Task Un_seul_octet_au_dela_du_plafond_refuse_toute_la_reponse()
+    {
+        var corps = CompletionDeTaille(OpenAiCompatProvider.MaxReponseOctets + 1);
+        var transport = new FauxTransport(HttpStatusCode.OK, corps);
+
+        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.True(string.IsNullOrEmpty(r.Text), "aucun texte ne doit sortir d'une réponse hors plafond");
+        Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Le cas `chunked` : aucune longueur annoncée, donc rien à vérifier avant de lire.
+    /// Seuls comptent les octets REÇUS — et le flux est relâché au refus.
+    /// </summary>
+    [Fact]
+    public async Task Un_corps_sans_longueur_annoncee_est_borne_aux_octets_recus()
+    {
+        var (transport, flux) = Gros(HttpStatusCode.OK, OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
+
+        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        // Le corps engendré est un JSON VALIDE : sans plafond il serait lu et rendu `Ok`.
+        // C'est le message qui prouve lequel des deux refus a eu lieu.
+        Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.True(string.IsNullOrEmpty(r.Text));
+        Assert.True(flux.Libere, "le flux de la réponse refusée doit être libéré");
+    }
+
+    /// <summary>
+    /// `Content-Length` n'est pas une preuve : il peut être FAUX. Un en-tête qui annonce
+    /// 42 octets ne lève pas le plafond pour les 4 Mio qui arrivent derrière.
+    /// </summary>
+    [Fact]
+    public async Task Une_longueur_annoncee_trompeuse_ne_leve_pas_le_plafond()
+    {
+        var (transport, _) = Gros(HttpStatusCode.OK,
+            OpenAiCompatProvider.MaxReponseOctets + 64 * 1024, longueurAnnoncee: 42);
+
+        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.True(string.IsNullOrEmpty(r.Text));
+    }
+
+    /// <summary>
+    /// Le corps d'ERREUR emprunte le même chemin et échappait au même contrôle : un 500
+    /// qui répond 4 Mio de prose est borné comme le reste, et rien de ce corps ne remonte
+    /// à l'utilisateur (§13).
+    /// </summary>
+    [Fact]
+    public async Task Un_enorme_corps_d_erreur_HTTP_est_borne_lui_aussi()
+    {
+        var (transport, flux) = Gros(HttpStatusCode.InternalServerError,
+            OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
+
+        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+
+        Assert.Equal(AiRewriteStatus.Failed, r.Status);
+        // Le plafond tombe AVANT le mapping du code 500 : c'est la preuve que le corps
+        // d'erreur est borné lui aussi, et non lu en entier avant d'être jeté.
+        Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("aaaa", r.Message ?? "", StringComparison.Ordinal);
+        Assert.True(flux.Libere);
+    }
+
+    /// <summary>
+    /// Conséquence produit (§7.15) : la correction automatique reste fail-open. Une
+    /// réponse hors plafond ne rend AUCUN texte — donc le texte d'origine de la dictée
+    /// est celui qui part, et l'utilisateur n'est pas averti d'un incident qui ne lui
+    /// coûte rien.
+    /// </summary>
+    [Fact]
+    public async Task La_correction_automatique_hors_plafond_ne_rend_aucun_texte()
+    {
+        var (transport, _) = Gros(HttpStatusCode.OK, OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
+        var prestataire = Prestataire(transport);
+        _settings.Current.Ai.AutoCorrect = true;
+
+        var r = await prestataire.CorrectAsync("la dictée de l'utilisateur", CancellationToken.None);
+
+        Assert.NotEqual(AiRewriteStatus.Ok, r.Status);
+        Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.True(string.IsNullOrEmpty(r.Text),
+            "un texte rendu ici écraserait la dictée par une réponse jamais lue");
+    }
+
+    /// <summary>
+    /// Le plafond vaut PAR TENTATIVE : la reprise sans image (§7.13.9) ne doit donc pas
+    /// cumuler deux corps en mémoire. La première réponse — corps d'erreur compris — est
+    /// libérée AVANT que la seconde ne soit demandée, sans quoi un appel unique pèserait
+    /// deux fois le plafond.
+    /// </summary>
+    [Fact]
+    public async Task La_reprise_sans_image_libere_la_premiere_reponse_avant_de_repartir()
+    {
+        ContenuSuivi? premier = null;
+        bool libereQuandLaRepriseEstPartie = false;
+        int rang = 0;
+        var transport = new FauxTransport(_ =>
+        {
+            if (++rang == 1)
+            {
+                premier = new ContenuSuivi("""{"error":{"message":"image refusée"}}""");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = premier });
+            }
+            libereQuandLaRepriseEstPartie = premier!.Libere;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Completion("""{"text":"la réponse"}"""), Encoding.UTF8, "application/json"),
+            });
+        });
+
+        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+
+        Assert.Equal(2, transport.Appels);
+        Assert.True(libereQuandLaRepriseEstPartie,
+            "la première réponse doit être libérée avant que la reprise ne parte");
+        Assert.Equal(AiRewriteStatus.Ok, r.Status);
+        Assert.True(r.ImageOmitted);
+    }
+
+    /// <summary>
+    /// La fonction PURE qui reconnaît le dépassement : ce qui décide de la forme de
+    /// l'échec rendu se prend en défaut sans réseau. Un incident de réseau ordinaire ne
+    /// doit JAMAIS être annoncé comme une réponse trop volumineuse, et réciproquement —
+    /// sinon le journal accuse le mauvais coupable.
+    /// </summary>
+    [Fact]
+    public void Le_depassement_du_plafond_se_distingue_d_un_incident_de_reseau()
+    {
+        Assert.False(OpenAiCompatProvider.IsResponseTooLarge(null));
+        Assert.False(OpenAiCompatProvider.IsResponseTooLarge(new HttpRequestException("connexion refusée")));
+        Assert.False(OpenAiCompatProvider.IsResponseTooLarge(
+            new HttpRequestException(HttpRequestError.ConnectionError, "connexion refusée")));
+
+        var depassement = new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, "plafond");
+        Assert.True(OpenAiCompatProvider.IsResponseTooLarge(depassement));
+        // Enveloppée : selon le chemin, le runtime lève directement ou emballe.
+        Assert.True(OpenAiCompatProvider.IsResponseTooLarge(
+            new HttpRequestException("échec d'envoi", depassement)));
+    }
 }
