@@ -16,6 +16,18 @@
 > lots A et E seulement (branche `campagne-memoire-perf`) ; B/C/D hors
 > périmètre (§5).
 
+> **Suite (11/09/2026) — ce que l'audit Astra a fermé par-dessus, sans rien réécrire ici.**
+> Le §3.4 point 1 avait borné la **lecture** du pipe MCP (64 Ko par ligne, 10 s d'inactivité —
+> `McpPipeServer.MaxLineBytes`, Annexe D 160). L'audit Astra a montré que le **sens retour** ne
+> l'était pas : l'écriture se terminait par un `WaitForPipeDrain()` natif et synchrone, et quatre
+> clients qui envoient une requête valide puis cessent de lire immobilisaient les quatre boucles
+> d'acceptation. C'est **AST-08** : drainage **retiré** (pas enveloppé), écriture et fin de
+> connexion bornées par un jeton lié à l'arrêt, **protocole inchangé** — spec §2.5, Annexe D 181,
+> journal `harness/PROGRESS.md` entrée `[E1]`. La borne de sortie du CLI du §3.4 point 2 (16 Mo
+> cumulés) reste celle décidée ci-dessus.
+> **Ce qu'Astra n'a pas touché** : le protocole de mesure du §4 et les lots C/D qui en dépendent
+> restent à dérouler tels qu'écrits ici, par un humain, sur l'instance vivante.
+
 ---
 
 ## 1. Le signalement — verdict : ni fuite, ni doublon (mesuré, non réfuté par le contre-audit)

@@ -377,6 +377,7 @@ VoxLocal/
 │   ├── AudioDeviceManager.cs    // énumération, hotplug, suivi du défaut
 │   ├── SpeechEngine.cs          // sherpa-onnx : VAD + OfflineRecognizer
 │   ├── TranscriptionSession.cs  // orchestration, machine à états
+│   ├── SessionContext.cs        // l'état d'UNE dictée, capturé par ses workers (§5.6.1)
 │   ├── TextInjector.cs          // presse-papiers + SendInput
 │   ├── HotkeyManager.cs         // RegisterHotKey + boucle de messages
 │   ├── EscapeHook.cs            // WH_KEYBOARD_LL temporaire
@@ -399,7 +400,10 @@ VoxLocal/
 │   ├── AnthropicApiProvider.cs  // prestataire de référence, SDK Anthropic (§7.18.3)
 │   ├── OpenAiCompatProvider.cs  // chat/completions, HttpClient nu (§7.18.4)
 │   ├── SpeechService.cs         // réponse lue à voix haute, /audio/speech (§7.20)
-│   ├── ModelDownloader.cs       // secours uniquement
+│   ├── ModelDownloader.cs       // secours uniquement ; installation transactionnelle (§3.4)
+│   ├── Persistence.cs           // résultat d'écriture + magasin injectable (§9.7, §10.1)
+│   ├── UpdateFeed.cs            // flux injecté + état de vérification observable (§12.5)
+│   ├── UpdateFeedConfiguration.cs // adresse du flux résolue AU BUILD, fonctions pures (§12.5)
 │   └── Logger.cs
 ├── UI/
 │   ├── BadgeWindow.xaml
@@ -3183,6 +3187,14 @@ claude -p "ok" --output-format stream-json --verbose --allowedTools ToolSearch
 
 > **`--allowedTools` est une pré-approbation** (ce qui ne demandera pas confirmation) ;
 > **`--disallowedTools` est la seule barrière** (ce qui n'existe pas).
+
+> **Portée depuis le 11/09/2026 (audit Astra, constat AST-02) : cette barrière ne protège
+> plus qu'une LECTURE.** Tout ce que décrit ce §7.14.4 reste exact et reste en vigueur pour
+> l'appel 1 — mais l'**écriture MCP est indisponible** (§7.14.5) : un outil marqué
+> « Écriture » n'est plus proposé, plus exécuté, et n'entre plus dans l'allowlist de
+> l'appel 1, le classement lecture/écriture la filtrant lui aussi. Le refus nominal de la
+> règle 2 bis, lui, ne bouge pas : il continue de faire disparaître ces outils de la
+> découverte. Lire les deux sections dans cet ordre, jamais celle-ci seule.
 
 > **Correction v1.7 (audit du 27/07/2026) — le reçu `init` est AVEUGLE aux outils MCP,
 > c'est-à-dire à tout ce qui compte ici.** La règle 5 ci-dessous affirmait qu'il détecte

@@ -3,6 +3,18 @@
 > **Statut au 29/07/2026 : DIAGNOSTIC FAIT, MESURÉ, RIEN DE CODÉ.** Aucune ligne modifiée, aucun dépôt créé.
 > Deux décisions attendent l'utilisateur (§4). Ce document est autoportant : il ne suppose pas d'avoir lu la conversation d'origine.
 
+> **Suite (11/09/2026) — la part CODE est livrée, le §1 reste vrai.** L'audit Astra a repris ce
+> diagnostic sous le nom **AST-13** ; la campagne `campagne-astra` en a corrigé ce qui pouvait
+> l'être sans réseau ni décision d'hébergement (spec §12.5, Annexe D 181, journal
+> `harness/PROGRESS.md` entrée `[C1]`) : l'adresse du flux n'est plus la constante
+> d'`App.xaml.cs` citée ci-dessous mais une **configuration de build**, le flux est **injectable**
+> (donc éprouvable sans réseau), aucun PAT n'est embarqué, et l'échec de vérification n'est plus
+> une ligne de journal — les Paramètres montrent date, issue et version prête.
+> **Rien d'autre n'a bougé** : la panne décrite au §1 dure toujours, les deux décisions du §4
+> attendent toujours, et la recette du §5 reste à dérouler — **augmentée d'une recette N ⇒ N+1
+> avec rollback**, sans laquelle AST-13 reste « préparé », jamais « corrigé ». Le §7 ci-dessous
+> n'est pas réécrit : il dit ce qui était vrai le 29/07.
+
 ---
 
 ## 1. Le constat — l'auto-update est mort, silencieusement
