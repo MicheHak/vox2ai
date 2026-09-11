@@ -15,7 +15,7 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
 > Ce fichier-ci ne garde que ce qui est propre à VoxLocal et à cette campagne,
 > et il est **relu par l'agent à chaque tour : le garder maigre**.
 
-## ⚠ Les trois règles absolues — avant toute modification du harness
+## ⚠ Les quatre règles absolues — avant toute modification du harness
 
 1. **GÉNÉRICITÉ** — aucune modification ne doit rendre le harness dépendant du
    projet. Le moteur (`loop.sh`, `digest.py`) et les gabarits ne nomment jamais
@@ -32,6 +32,14 @@ l'outillage de campagne, pas du produit — à retirer une fois la campagne fini
    la source, puis se redéploie ici par
    `bash <source>/init.sh --export <ce dépôt>/harness` (il remplace le moteur et
    laisse `project.sh`, la campagne et `logs/` intacts).
+<!-- # lint-ignore-begin : la règle 4 DOIT nommer le dépôt du moteur — c'est son adresse de remontée, pas une dépendance au projet hôte. -->
+4. **REMONTÉE** — tout défaut, échec, erreur ou comportement inattendu **du
+   moteur** (pas du projet) ouvre une **issue GitHub sur MicheHak/skill_agent_harness-**, tout
+   de suite, avant même de chercher à le corriger. `BUGS.md` porte la dette du
+   PROJET ; l'issue porte le défaut DU MOTEUR — les deux ne se remplacent pas.
+   C'est ce qui referme la boucle : chaque campagne, sur n'importe quel projet,
+   améliore le moteur de la suivante.
+<!-- # lint-ignore-end -->
 
 Vérifiées mécaniquement par `./harness/lint.sh`, joué par le banc (qui échoue)
 et par le préflight (qui prévient). Une exception se déclare en clair, dans le

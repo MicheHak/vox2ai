@@ -35,12 +35,39 @@ const body  = html.slice(start, html.indexOf(CLOSE, start));
 // déplacé la coupe en amont, et la moitié des fonctions pures disparaissait
 // (« parseTurns is not defined », loin de la vraie cause).
 const pure  = body.slice(0, body.lastIndexOf('/* ====', body.indexOf('\n   RENDU\n')));
-eval(pure + '\nglobalThis.T={parseTurns,parseTodo,parseBugs,parseLoopLog,loopSignals,sniffVerdict,readLive,totalSpent,ctxWindow,costTrack,costChartSvg,taskGrid,taskStats,gridLegend,auditsByTask,escHtml,currentActivityBase,providerInfo,parseRuntime,runtimeHealth};');
+eval(pure + '\nglobalThis.T={parseTurns,parseTodo,parseBugs,parseLoopLog,loopSignals,sniffVerdict,readLive,totalSpent,ctxWindow,costTrack,costChartSvg,taskGrid,taskStats,gridLegend,auditsByTask,escHtml,currentActivityBase,providerInfo,parseRuntime,runtimeHealth,stderrNotice,parseProgress};');
 const T = globalThis.T;
+const E = T;
 let ko = 0;
 const chk = (nom, cond, got) => { if (cond) console.log('  ok  ' + nom); else { console.log('  KO  ' + nom + '  →  ' + JSON.stringify(got)); ko++; } };
 
 const acts = '<a href="turn-2-0908-1200.jsonl"></a><a href="audit-2-0908-1200.jsonl"></a><a href="turn-3-0908-1200.jsonl"></a>';
+for (const provider of ['claude', 'codex']){
+  const audit = `audit-2-0908-1200-${provider}`;
+  chk(`activité : audit suffixé ${provider}`, T.currentActivityBase(`turn-2-0908-1200.jsonl ${audit}.jsonl`) === audit, audit);
+  chk(`activité : double audit suit le fournisseur actif ${provider}`, T.currentActivityBase('audit-2-0908-1200-claude.jsonl audit-2-0908-1200-codex.jsonl', provider) === audit, audit);
+  chk(`activité : tour suivant après audit ${provider}`, T.currentActivityBase(`${audit}.jsonl turn-3-0908-1200.jsonl`) === 'turn-3-0908-1200', audit);
+  const success = T.readLive([provider === 'codex' ? {type:'turn.completed'} : {type:'result', is_error:false}]).result;
+  const failure = T.readLive([provider === 'codex' ? {type:'turn.failed'} : {type:'result', is_error:true}]).result;
+  chk(`stderr ${provider} : fin réussie sans fausse panne`, E.stderrNotice('diagnostic CLI', success).kind === 'warn', null);
+  chk(`stderr ${provider} : échec conservé`, E.stderrNotice('Permission denied: .git/index.lock', failure).kind === 'err', null);
+}
+const snapshot = '2026-09-09T05:27:12.191134Z WARN codex_core::shell_snapshot: Failed to create shell snapshot for powershell: Shell snapshot not supported yet for PowerShell';
+chk('stderr : snapshot seul informatif', E.stderrNotice(snapshot, null).kind === 'info', null);
+chk('stderr : erreur derrière le snapshot visible', E.stderrNotice(snapshot + '\nPermission denied: .git/index.lock', null).text === 'Permission denied: .git/index.lock', null);
+chk('stderr : vide sans alerte', E.stderrNotice('', null) === null, null);
+const dotted = T.parseTodo('## Lot A\n- [x] **[T16.1]** fini\n- [ ] **[T16.2]** suivant');
+chk('TODO : sous-tâches identifiées et avancement conservé', dotted.lots[0].tasks[0].id === 'T16.1' && dotted.lots[0].tasks[0].done && dotted.lots[0].tasks[1].id === 'T16.2', dotted);
+chk('journal : sous-tâche identifiée', E.parseProgress('- [T16.1] tests : verts').has('T16.1'), null);
+const commandStart = {type:'item.started', item:{id:'cmd1', type:'command_execution', command:'run-tests', status:'in_progress'}};
+const commandEnd = {type:'item.completed', item:{...commandStart.item, status:'completed', exit_code:1}};
+const liveStart = T.readLive([commandStart]);
+const liveEnd = T.readLive([commandStart, {...commandStart, type:'item.updated'}, commandEnd]);
+chk('Codex : outil visible avant sa fin', liveStart.rows.some(r => r.kind === 'tool') && !liveStart.result, liveStart);
+chk('Codex : outil compté une seule fois', liveEnd.tools[0].c === 1 && liveEnd.rows.filter(r => r.kind === 'tool').length === 1, liveEnd);
+chk('Codex : échec sans texte reconnu et rattaché', liveEnd.rows.some(r => r.kind === 'res' && r.ko && r.id === 'cmd1'), liveEnd);
+const claudeTool = T.readLive([{type:'assistant', message:{content:[{type:'tool_use', id:'c1', name:'Bash', input:{command:'run-tests'}}]}}, {type:'user', message:{content:[{type:'tool_result', tool_use_id:'c1', is_error:true, content:''}]}}]);
+chk('Claude : outil et résultat restent rattachés', claudeTool.rows.some(r => r.kind === 'tool' && r.id === 'c1') && claudeTool.rows.some(r => r.kind === 'res' && r.id === 'c1' && r.ko), claudeTool);
 chk('activité : le tour suivant prend la priorité sur la review précédente',
     T.currentActivityBase(acts) === 'turn-3-0908-1200', T.currentActivityBase(acts));
 chk('activité : la review prend la priorité sur son tour',
@@ -218,7 +245,7 @@ chk('KPI : les dix ont un conteneur nommé',
 chk('légende : le gris est annoncé quelle que soit la version', /à faire/.test(T.gridLegend({})), T.gridLegend({}));
 // Archiver ne doit pas faire reculer l'avancement : le monitor lit l'archive.
 chk('archive : fichier configuré', /todoArchiveFile:\s*'TODO-archive\.md'/.test(body), null);
-chk('archive : relue à chaque tick', /conditionalGet\(CONFIG\.todoArchiveFile\)/.test(body), null);
+chk('archive : relue avec backoff si absente', /conditionalGet\(CONFIG\.todoArchiveFile, true\)/.test(body), null);
 chk('archive : comptée dans les totaux', /const allLots\s*=\s*\[\.\.\.arch\.lots,\s*\.\.\.todo\.lots\]/.test(body), null);
 
 const log = [
@@ -385,5 +412,87 @@ const declared = new Set([...html.matchAll(/\bid="([a-z0-9-]+)"/g)].map(m => m[1
 const orphans = [...new Set(ids)].filter(i => !declared.has(i));
 chk(`DOM : ${new Set(ids).size} identifiants lus par le rendu existent tous`, orphans.length === 0, orphans);
 
-console.log(ko ? `\n▶ ${ko} échec(s)` : '\n▶ tout vert');
-process.exit(ko ? 1 : 0);
+// Exécuter le rendu avec un DOM minimal vérifie aussi que les compteurs et
+// les lots changent ensemble, sans exception qui fige la moitié de la page.
+const vm = require('vm');
+const nodes = new Map();
+const context = vm.createContext({TextDecoder, TextEncoder, document:{
+  body:{classList:{toggle(){}}},
+  getElementById(id){
+    if (!nodes.has(id)) nodes.set(id, {style:{}, scrollHeight:0, scrollTop:0, clientHeight:0});
+    return nodes.get(id);
+  }
+}});
+vm.runInContext(body.slice(0, body.indexOf('/* Onglets.')) + '\nglobalThis.view={S,render,scopedTurns,conditionalGet,pollLive};', context);
+for (const provider of ['claude', 'codex']){
+  const {S, render} = context.view;
+  S.ok = true;
+  S.todo = '## Lot A\n- [ ] **[T16.1]** tâche';
+  S.locked = true;
+  S.err = provider === 'codex' ? snapshot : '';
+  S.live = provider === 'codex' ? [commandStart] : [{type:'assistant', message:{content:[{type:'tool_use', id:'c1', name:'Bash', input:{command:'run-tests'}}]}}];
+  render();
+  chk(`rendu ${provider} : tâche ouverte et étape visible`, nodes.get('k-todo').textContent === '0/1' && nodes.get('flow-note').textContent.startsWith('1 étapes'), nodes.get('k-todo'));
+  S.todo = S.todo.replace('[ ]', '[x]');
+  S.progress = '- [T16.1] tests : verts';
+  S.live.push(provider === 'codex' ? {type:'turn.completed'} : {type:'result', is_error:false});
+  render();
+  chk(`rendu ${provider} : compteur et lot actualisés`, nodes.get('k-todo').textContent === '1/1' && nodes.get('board').innerHTML.includes('✓1'), nodes.get('board'));
+  chk(`rendu ${provider} : aucune fausse panne stderr`, !nodes.get('banners').innerHTML.includes('banner err'), nodes.get('banners'));
+}
+
+{
+  const {S, render} = context.view;
+  S.scope = 'session';
+  S.runtimeRaw = 'state=running\nrole=execution\nprovider=claude\ntokens=1500\ntokens_unmeasured=2\n';
+  render();
+  chk('KPI jetons : cumul incomplet affiché (+N?)', /\+2\?/.test(nodes.get('k-tokens').textContent) && nodes.get('w-tokens').hidden === false, nodes.get('k-tokens').textContent);
+  S.runtimeRaw = 'state=running\nrole=execution\nprovider=claude\ntokens=1500\ntokens_unmeasured=0\n';
+  render();
+  chk('KPI jetons : rien d\'ajouté sans appel non mesuré', !/\?/.test(nodes.get('k-tokens').textContent), nodes.get('k-tokens').textContent);
+}
+
+async function networkChecks(){
+  const {S, conditionalGet, pollLive, scopedTurns} = context.view;
+  const log = '═══ session 0908-1200 · campagne · 2026-09-08 12:00:00 ═══\n═══ session 0909-1200 · campagne · 2026-09-09 12:00:00 ═══\n';
+  const records = '2026-09-08 12:01:00\tT1\tessai1\t1s\trc=1\tcost_usd=10\n2026-09-09 12:01:00\tT1\tessai1\t1s\trc=0\tcost_usd=1\n';
+  chk('session : ancienne erreur exclue par défaut', scopedTurns(records, log, 'session').length === 1 && scopedTurns(records, log, 'session')[0].rc === 0, null);
+  chk('session : historique complet disponible', scopedTurns(records, log, 'campaign').length === 2, null);
+  chk('stderr : code de sortie prime sur succès JSON', T.stderrNotice(snapshot, {is_error:false}, 1).kind === 'err', null);
+  chk('activité : retry courant reconnu', T.currentActivityBase('turn-1-0909-1200.jsonl turn-1-0909-1200-r2.jsonl') === 'turn-1-0909-1200-r2', null);
+  const response = (status, text, headers={}) => ({status, ok:status >= 200 && status < 300,
+    headers:{get:k => headers[k] || null}, text:async()=>text,
+    arrayBuffer:async()=>new TextEncoder().encode(text).buffer});
+  let requests = 0;
+  context.fetch = async () => { requests++; return response(404, ''); };
+  await conditionalGet('optional-test', true);
+  await conditionalGet('optional-test', true);
+  chk('HTTP : absence mémorisée, pas de 404 à chaque tick', requests === 1, requests);
+  S.missing['optional-test'].until = 0;
+  context.fetch = async () => { requests++; return response(200, 'nouveau'); };
+  chk('HTTP : fichier apparu relu après backoff', await conditionalGet('optional-test', true) === 'nouveau' && requests === 2, requests);
+  let stream = JSON.stringify(commandStart) + '\n';
+  let rangeEnd = false;
+  context.fetch = async (path, options={}) => {
+    if (path === 'logs/') return response(200, 'turn-1-0909-1200.jsonl');
+    if (options.method === 'HEAD') return response(200, '', {'Last-Modified':'Wed, 09 Sep 2026 12:00:00 GMT'});
+    if (path.endsWith('.err')) return response(200, snapshot);
+    if (path.endsWith('.exit-code')) return response(200, '0');
+    return rangeEnd ? response(416, '', {'Content-Range':`bytes */${new TextEncoder().encode(stream).length}`}) : response(200, stream);
+  };
+  S.base = null;
+  await pollLive();
+  S.lastLineAt = 123;
+  await pollLive();
+  chk('HTTP sans Range : anciennes lignes ni dupliquées ni signalées actives', S.live.length === 1 && S.lastLineAt === 123, S.live);
+  stream += JSON.stringify({type:'turn.completed'}) + '\n';
+  await pollLive();
+  chk('HTTP sans Range : nouveaux événements ajoutés', S.live.length === 2 && S.live[1].type === 'turn.completed', S.live);
+  rangeEnd = true;
+  await pollLive();
+  chk('HTTP 416 en fin de fichier : timeline conservée', S.live.length === 2, S.live);
+}
+networkChecks().then(() => {
+  console.log(ko ? `\n▶ ${ko} échec(s)` : '\n▶ tout vert');
+  process.exitCode = ko ? 1 : 0;
+}).catch(error => { console.error(error); process.exitCode = 1; });

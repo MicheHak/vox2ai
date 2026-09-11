@@ -27,6 +27,40 @@ CLAUDE_REVIEW_MODEL="${CLAUDE_REVIEW_MODEL:-}"
 CODEX_REVIEW_MODEL="${CODEX_REVIEW_MODEL:-}"
 AUDIT_MAX_ROUNDS="${AUDIT_MAX_ROUNDS:-3}"
 
+# ── Réglages du moteur ≥ 2.0 (portés le 11/09/2026, valeurs = défauts du gabarit) ──
+# Commit par le parent pour Codex, par l'agent pour Claude ; surcharge explicite possible.
+COMMIT_MODE="${COMMIT_MODE:-auto}"
+# Sauvetages et pannes d'infrastructure tolérés par session avant arrêt (code 15).
+RESCUE_MAX="${RESCUE_MAX:-3}"
+INFRA_FAILURE_MAX="${INFRA_FAILURE_MAX:-3}"
+RESCUE_LOG_MODE="${RESCUE_LOG_MODE:-commits}"
+# Durée maximale d'une session (code 14) ; 0 exige ALLOW_UNLIMITED=1.
+MAX_WALL_MINUTES="${MAX_WALL_MINUTES:-120}"
+ALLOW_UNLIMITED="${ALLOW_UNLIMITED:-0}"
+# Contexte obligatoire hors budget : `warn` prévient, `fail` arrête (code 16).
+CONTEXT_POLICY="${CONTEXT_POLICY:-warn}"
+# Vérification d'authentification des fournisseurs au préflight.
+PROVIDER_PREFLIGHT="${PROVIDER_PREFLIGHT:-auto}"
+# Secondes accordées à l'arrêt d'un arbre de processus et à sa confirmation ;
+# au-delà, code 18 et marqueur logs/stop-unconfirmed (cf. --confirm-stopped).
+STOP_TIMEOUT="${STOP_TIMEOUT:-10}"
+# Commandes de préflight propres à l'agent et à l'examinateur (vides = aucune).
+AGENT_PREFLIGHT_CMD="${AGENT_PREFLIGHT_CMD:-}"
+REVIEW_PREFLIGHT_CMD="${REVIEW_PREFLIGHT_CMD:-}"
+# Le bac à sable de Codex peut exécuter l'agent sous un AUTRE compte que le
+# propriétaire des fichiers (c'est le cas sous Windows) : Git refuse alors toute
+# commande (« dubious ownership ») et l'examinateur signe tout en aveugle.
+# `on` pose safe.directory dans l'environnement du shell de l'agent, rien d'écrit.
+CODEX_GIT_SAFE_DIRECTORY="${CODEX_GIT_SAFE_DIRECTORY:-on}"
+
+# Tableaux Bash : chaque élément reste un argument, même avec des espaces.
+CODEX_EXTRA_ARGS=()
+CODEX_REVIEW_EXTRA_ARGS=()
+CODEX_WRITABLE_DIRS=()
+CODEX_DISABLED_MCP_SERVERS=()
+CLAUDE_EXTRA_ARGS=()
+CLAUDE_REVIEW_EXTRA_ARGS=()
+
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
 # dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
 COMMIT_PREFIX="${COMMIT_PREFIX:-ia}"
@@ -123,6 +157,16 @@ FINISH_HINT="${FINISH_HINT:-Pense à relancer VoxLocal : bin/Release/net8.0-wind
 # supprimer sur un projet dont les outils sont dans le PATH.
 project_preflight() {
   [ -x "$DOTNET" ] || [ -f "$DOTNET" ] || die "dotnet introuvable : $DOTNET"
+}
+
+# Assainissement joué par la boucle AVANT CHAQUE vérification (moteur ≥ 2.3),
+# best-effort : tue les résidus qui fabriquent de FAUX ROUGES. Ici, la seule
+# cause mesurée est une instance VoxLocal encore vivante (instance unique +
+# verrous de DLL) : on rejoue STOP_APP. Les workers `testhost` ne sont PAS tués :
+# d'autres fenêtres VS Code jouent la même suite en parallèle sur cette machine.
+project_preverify() {
+  eval "$STOP_APP" >/dev/null 2>&1
+  true
 }
 
 # Refus nominal des outils : avec --dangerously-skip-permissions, la denylist

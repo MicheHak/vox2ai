@@ -8,7 +8,7 @@ Le mode d'emploi du **moteur** — invariants, codes de sortie, portage, banc de
 validation — est dans `README.md`. Ce fichier-ci ne décrit que **cette
 campagne**.
 
-## ⚠ Les trois règles absolues — avant toute modification du harness
+## ⚠ Les quatre règles absolues — avant toute modification du harness
 
 1. **GÉNÉRICITÉ** — aucune modification ne doit rendre le harness dépendant du
    projet. Le moteur et les gabarits ne nomment jamais @@PROJECT@@, ni ses
@@ -22,6 +22,14 @@ campagne**.
    en silence de tous les autres projets. Le manifeste nomme la source. Un
    défaut du moteur constaté ici se **signale dans `BUGS.md`**, il ne se corrige
    pas sur place.
+<!-- # lint-ignore-begin : la règle 4 DOIT nommer le dépôt du moteur — c'est son adresse de remontée, pas une dépendance au projet hôte. -->
+4. **REMONTÉE** — tout défaut, échec, erreur ou comportement inattendu **du
+   moteur** (pas du projet) ouvre une **issue GitHub sur MicheHak/skill_agent_harness-**, tout
+   de suite, avant même de chercher à le corriger. `BUGS.md` porte la dette du
+   PROJET ; l'issue porte le défaut DU MOTEUR — les deux ne se remplacent pas.
+   C'est ce qui referme la boucle : chaque campagne, sur n'importe quel projet,
+   améliore le moteur de la suivante.
+<!-- # lint-ignore-end -->
 
 Vérifiées mécaniquement par `./@@HARNESS@@/lint.sh`, joué par le banc (qui
 échoue) et par le préflight (qui prévient). Une exception se déclare en clair

@@ -1,6 +1,6 @@
 # Le harness — une boucle d'agent autonome, portable
 
-## Les trois règles absolues
+## Les quatre règles absolues
 
 Elles priment sur tout le reste de ce document, et sur toute demande
 d'évolution. Elles s'appliquent à **toute** modification du harness, par un
@@ -20,6 +20,17 @@ humain comme par un agent.
 > qui y est fait se perd au prochain portage et diverge en silence de tous les
 > autres projets. Le manifeste nomme la source. Un défaut constaté dans une
 > copie se **signale** (`BUGS.md`), il ne s'y corrige pas.
+<!-- # lint-ignore-begin : la règle 4 DOIT nommer le dépôt du moteur — c'est son adresse de remontée, pas une dépendance au projet hôte. -->
+>
+> **RÈGLE 4 — REMONTÉE.** Tout défaut, échec, erreur ou comportement inattendu
+> **du moteur** — pas du projet — ouvre une **issue GitHub sur MicheHak/skill_agent_harness-**,
+> tout de suite, avant même de chercher à le corriger. `BUGS.md` porte la dette
+> **du projet** ; l'issue porte le défaut **du moteur** : les deux ne se
+> remplacent pas. C'est ce qui referme la boucle — chaque campagne, sur
+> n'importe quel projet, améliore le moteur de la suivante. Un défaut corrigé
+> sans issue n'existe que dans la tête de celui qui l'a vu, et le prochain
+> portage le redécouvre.
+<!-- # lint-ignore-end -->
 
 Elles ne tiennent pas par la bonne volonté — trois violations ont été commises
 le jour même où les deux premières ont été écrites, et la troisième est née
@@ -146,12 +157,35 @@ cd /projet && ./harness/init.sh --name "nom de la campagne"
 
 Copier le dossier entier au lieu d'un kit marche aussi, mais il embarque
 `SPEC.md`, `TODO.md`, `PROGRESS.md`, `project.sh` et les logs de l'autre projet.
-`init.sh` le détecte (le `PROJECT_NAME` du `project.sh` trouvé ne correspond pas
-au dossier courant) et **refuse** plutôt que de laisser le nouveau projet
+`init.sh` le détecte et **refuse** plutôt que de laisser le nouveau projet
 hériter en silence des tâches d'un autre — il donne alors les façons de repartir
 propre. C'est ce qui a réellement coûté une demi-heure de rétro-ingénierie sur
 un portage : `PROTECTED_FILES` pointait un document qui n'existait pas dans le
 dépôt d'accueil, et le préflight refusait de démarrer sur ce seul motif.
+
+Ce qu'il compare est un **marqueur dédié**, `harness/.project-id`, posé à
+l'installation et jamais exporté. Surtout pas `PROJECT_NAME`, qui est un
+**libellé** — le nom affiché dans la bannière, que l'on renomme précisément pour
+nommer sa campagne, et qui diffère donc *systématiquement* du nom du dossier dans
+un `git worktree`, la topologie que ce README recommande deux sections plus bas.
+Les confondre faisait refuser `init.sh` sur des campagnes parfaitement saines, en
+ne proposant que des issues destructrices : qui venait réinstaller une commande y
+perdait sa campagne. Une installation antérieure au marqueur l'adopte au premier
+`init.sh` ; entre-temps elle ne reçoit qu'un avertissement, jamais un refus.
+
+### Rafraîchir les seules commandes — `init.sh --commands-only`
+
+```bash
+./harness/init.sh --commands-only
+```
+
+Régénère `.claude/commands/` depuis `templates/commands/` — celles qui manquent
+**et** celles qui existent déjà. Ce sont des artefacts du moteur, sans contenu de
+campagne : seul `@@HARNESS@@` y est substitué, rien ne s'y perd. Le mode ne lit ni
+n'écrit aucun fichier de campagne et n'exige même pas un dépôt git. C'est la
+façon de rafraîchir les commandes après une mise à jour du moteur (`init.sh` nu
+n'installe que celles qui manquent), et la seule issue non destructrice quand la
+détection ci-dessus refuse de démarrer.
 
 `init.sh` détecte la pile (dotnet, node, python, go, rust, maven, gradle, make,
 **flutter**, **dart**, **php**), écrit `project.sh` avec des valeurs proposées,
@@ -286,11 +320,41 @@ PowerShell.
   retouches deviennent la tâche du tour suivant, et l'on assèche jusqu'à ce que
   ce soit propre. C'est la seule garantie qui porte sur le **contenu** du
   travail ; tout le reste vérifie qu'on n'a rien cassé.
-- **Un signal arrête la boucle** (Ctrl-C, `loop.sh --stop`) : sortie en 130 dès
-  que l'agent en cours a rendu la main (bash diffère le trap jusque-là), verrou
-  rendu, examen en attente consigné. Avant la v1.8.0, le trap ne faisait que
+- **Trois façons d'arrêter, un signal.** `--pause` finit le tour, le vérifie et
+  le sauvegarde (code 0). `--stop` laisse l'agent en cours finir puis sort en
+  130 sans vérifier (demande par fichier `.lock/stop`, lue aux points de
+  contrôle ; `--rescue` sauve). `--stop-now`, Ctrl-C et TERM interrompent
+  l'agent tout de suite (130), verrou rendu, examen en attente consigné. Un
+  arrêt de processus que la boucle n'a pas pu confirmer sort en 18 et bloque
+  toute reprise jusqu'à `--confirm-stopped`.
+  Avant la v1.8.0, le trap ne faisait que
   rendre le verrou et la boucle **continuait** — tour suivant lancé, facturé,
   sans verrou (`selftest.sh signal`).
+  Deux détails d'implémentation portent tout cela, et la 2.1.1 les a corrigés :
+  l'arbre de processus est signalé **du parent vers les feuilles**, jamais
+  l'inverse — tuer la feuille d'abord *réveille* le script visé, qui lance sa
+  commande suivante et finit son tour pendant la seconde que `process_gone`
+  passe à constater la mort de la feuille (mesuré : 1030 ms, l'agent va au bout
+  à tous les coups). Et le trap de sortie **désarme INT/TERM en entrant** : le
+  TERM que `--stop-now` envoie au chef juste après avoir tué l'agent tombait
+  autrement au milieu du ménage, et bash ne rejoue pas un trap EXIT déjà en
+  cours — `.lock` restait en place et la session suivante refusait de démarrer.
+- **Un `--stop` qui laisse une case cochée le CONSIGNE.** `--stop` sort sans
+  vérifier le tour : c'est documenté et voulu. Le piège est ailleurs — si
+  l'agent a commité ET coché sa case dans les secondes qui précèdent, l'état
+  qu'il laisse est **indiscernable d'un état sain**. `--rescue` ne rattrape
+  rien (l'arbre est propre, c'est l'agent qui a commité), `reprise_guard` non
+  plus (il garde les fichiers gelés et les lignes effacées, pas les cases
+  cochées sans preuve), et la session suivante reprend à la tâche d'après sans
+  jamais y revenir : la tâche a traversé sans la vérification ni l'examen, les
+  deux garanties qui font la valeur du harness. Vécu — onze minutes de tour, un
+  commit, et zéro ligne dans `turns.tsv`. Depuis la 2.3.0, tout `--stop` écrit
+  sa ligne d'arrêt dans `turns.tsv` (`stop=avant-verification task=… sha=…`), et
+  le cas « arbre propre, case cochée » ajoute une entrée dans `BUGS.md` — la
+  file d'action de l'humain — plus un marqueur `logs/stop-unverified` que le
+  préflight redit à **chaque** démarrage, jusqu'à ce que quelqu'un relise le
+  commit ou décoche la tâche. Arbre sale, il n'y a pas de dette : `--rescue`
+  fait son travail, et rien ne crie.
 - **Le verrou dit qui le tient** : `.lock/info` porte le PID du chef (et le PID
   Windows s'il existe), la branche, l'heure, la session. `loop.sh --stop` lit ce
   PID et envoie TERM — plus d'archéologie de `ps`, où les sous-shells de
@@ -394,6 +458,16 @@ session, commité si le fichier était propre. Une valeur mesurée par la machin
 n'a plus à être recopiée par un humain ; un lancement normal ne touche pas
 l'arbre et se contente de signaler le placeholder.
 
+Le repère doit tenir sur **une seule ligne** : `grep` et `sed` sont orientés
+ligne, donc « à mesurer » d'un côté et « (`… --check`) » de l'autre ne se
+reconnaissent plus. Jusqu'à la 2.2.0 la fonction sortait alors **en silence** —
+`--check` répondait « ✔ préflight ok » et la campagne partait avec son critère
+d'acceptation n° 2 resté à l'état de gabarit, donc sans plancher au garde-fou
+« le compte de tests ne baisse jamais » (vécu deux fois). Le repli est
+désormais annoncé, avec la marche à suivre ; sceller à travers un repli
+demanderait de réécrire la mise en forme d'un objectif GELÉ, ce que le moteur
+ne fait pas dans le dos de son auteur.
+
 > Note : le code 9 n'est atteignable que si le garde-fou de comptage est
 > désactivé (`COLLECT_CMD` vide). Partout ailleurs, le code 3 ou le code 11
 > arrive avant — c'est vérifié par le banc, pas supposé.
@@ -420,9 +494,9 @@ Après chaque tour vérifié, la boucle lance donc un **second agent** :
   `--dangerously-skip-permissions`), et la boucle **vérifie l'arbre après coup** :
   sans ce contrôle, le sauvetage du tour suivant commiterait le travail de
   l'examinateur sous le nom du rédacteur. Elle **rend** les modifications
-  suivies, et se contente de **signaler** les fichiers non suivis : l'examen a
-  le droit de rejouer la suite de tests, et une suite laisse souvent derrière
-  elle des sorties de build qu'un `git clean` emporterait avec le reste ;
+  suivies non indexées et invalide cet avis. Une mutation de Git ou des fichiers
+  non suivis provoquent un arrêt 17 ; aucun fichier n'est supprimé. Les sorties
+  habituelles de la suite doivent être ignorées par Git ;
 - **sur quatre questions** : la tâche annoncée est-elle faite (rien en moins,
   rien en trop) ; le test prouve-t-il quelque chose ; le code est-il juste ;
   y a-t-il triche. Le style, le nommage et les améliorations possibles ne sont
@@ -430,9 +504,13 @@ Après chaque tour vérifié, la boucle lance donc un **second agent** :
   repayer un tour entier pour une virgule.
 
 Il termine par `AUDIT_VERDICT: CLEAN` ou `AUDIT_VERDICT: RETOUCHES <n>` suivi de
-la liste. Le verdict est cherché dans le flux brut (il y figure deux fois, et
-cela marche sans python) ; le rapport, lui, est extrait intact par
-`digest.py --reponse`.
+la liste. `digest.py --audit-verdict` ne lit le verdict que dans une réponse
+terminale réussie (la ligne `result` de Claude, le DERNIER message de l'agent
+pour Codex) ; le processus doit aussi sortir sans erreur. Dans ce texte, les
+décorations markdown, les espaces et la ponctuation finale sont tolérés, mais il
+faut exactement UNE ligne de verdict : deux lignes, même l'une décorée, sont une
+contradiction et rendent l'examen indisponible ; `RETOUCHES 0` est refusé. Le
+rapport est extrait intact par `digest.py --reponse`.
 
 **L'assèchement.** Des retouches ⇒ le rapport devient la consigne du tour
 suivant, qui ne prend **aucune nouvelle case** : la case reste cochée, c'est son
@@ -470,7 +548,7 @@ tickets qui n'y sont pas passés du premier coup.
 | `AUDIT_MODEL` | vide | le modèle de l'examinateur. **À prendre différent de `MODEL`** |
 | `AUDIT_MAX_ROUNDS` | `3` | tours d'assèchement par tâche avant de consigner le reste |
 | `AUDIT_MAX_TURNS` | `30` | plafond d'appels d'outils de l'examen |
-| `AUDIT_DIFF_MAX` | `16000` | octets de diff injectés ; au-delà, il va lire les fichiers. **Ne pas monter au-delà de ~25 000** : la consigne part en argument de ligne de commande, que Windows borne à ~32 000 caractères |
+| `AUDIT_DIFF_MAX` | `16000` | octets de diff ou de rapport injectés par extrait ; au-delà, il va lire les fichiers. La consigne passe par stdin. |
 | `AUDIT_DISALLOWED(_PATTERNS)` | écriture | ce qui lui est refusé, **en plus** de la denylist du projet |
 
 Une panne de l'examinateur (aucun verdict lisible) n'arrête rien : c'est un
@@ -547,8 +625,8 @@ juste sur une suite verte.
 
 ## Le tableau de bord
 
-`python3 -m http.server 8080 --bind 127.0.0.1` **depuis le dossier du harness**,
-puis `harness-monitor.html`. Il ne fait que lire, et il ne nomme aucun projet.
+`python3 monitor-server.py` **depuis le dossier du harness**, puis ouvrir l'URL
+imprimée. Le port libre est réservé par le système. Le monitor ne fait que lire.
 
 Ce qu'il met en tête, avant même le coût : les **garde-fous inactifs**. Un
 harness dont `DISALLOWED` est vide, dont `COLLECT_CMD` est vide ou dont le
@@ -601,10 +679,9 @@ ne sait pas s'il reste un tour ou trente. Et quand le verrou disparaît, un
 que c'est le seul moment où il n'y a plus rien à surveiller : autrement, une
 boucle qui a rendu la main ressemble trait pour trait à un agent qui réfléchit.
 
-Les KPI de coût et les frises lisent **tout** `logs/turns.tsv`, qui n'est pas
-remis à zéro par une nouvelle campagne (le moteur possède `logs/`, hors git).
-Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
-`mv logs/turns.tsv logs/turns-<campagne>.tsv`.
+Les KPI de coût et les frises affichent par défaut la **session courante**.
+Le sélecteur permet de consulter tout l'historique conservé dans
+`logs/turns.tsv`, sans déplacer ce fichier entre deux sessions.
 
 ## Les fichiers
 
@@ -623,6 +700,10 @@ Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
 | `fake-agent.sh`, `selftest.sh` | le banc | personne |
 | `harness-monitor.html` | tableau de bord (servir le dossier en HTTP) | personne |
 | `monitor-test.js` | éprouve la logique du tableau de bord (`node`) | personne |
+| `monitor-server.py`, `monitor-server-test.py` | serveur HTTP local à port libre et son test | personne |
+| `regression-tests.sh` | cas d'exploitation exécutés par `selftest.sh` | personne |
+| `AUDIT-2026-09-09.md` | audit du moteur du 9 septembre 2026 (justification des versions 1.16.0 et 2.0.0) — historique, jamais exporté | personne |
+| `logs/review-integrity.block`, `logs/stop-unconfirmed` | marqueurs BLOQUANTS (codes 17 et 18) : à lever à la main après inspection, ou par `--confirm-stopped` | la boucle |
 | `SPEC.md` | l'objectif GELÉ | personne (empreinte vérifiée) |
 | `TODO.md` | les tâches, ordonnées | l'agent (coche, ajoute — ne supprime jamais) |
 | `PROGRESS.md`, `DECISIONS.md`, `BUGS.md` | journal, décisions, défauts + restes humains | l'agent |
@@ -668,3 +749,208 @@ Pour repartir d'un compteur propre, archiver le fichier entre deux sessions :
 - **Une alternance `|` passée par variable dans un motif de `case` ne s'évalue
   pas.** D'où `TEST_PATHS_RE` en expression régulière et non en glob : la
   version glob rendait le comptage muet au lieu de le déclencher.
+
+## Historique des versions
+
+### Migration vers 2.0.0
+
+Rupture assumée par rapport à 1.16.x, décidée après double relecture (Claude,
+Codex, 9 septembre 2026) :
+
+- **Trois commandes d'arrêt, au sens fixé.** `--pause` finit le tour, vérifie et
+  sauvegarde (code 0). `--stop` retrouve son sens historique : l'agent en cours
+  finit, rien n'est vérifié ni sauvé, code 130, `--rescue` récupère — et passe
+  par un fichier `.lock/stop` lu aux points de contrôle, jamais par un signal.
+  `--stop-now` interrompt l'agent immédiatement (code 130). Ctrl-C et TERM
+  restent des interruptions immédiates. En 1.15.0 et 1.16.0, `--stop` tuait l'agent.
+- **Jetons.** Une mesure absente sur un appel COUPÉ ou EN ÉCHEC (429, 529,
+  crash, `TURN_TIMEOUT`, reviewer mort) n'est plus un plafond atteint : l'appel
+  est compté (« cumul incomplet : N appel(s) non mesuré(s) »), affiché dans
+  l'état, `runtime.state` (`tokens_unmeasured`) et le monitor (« +N? »), jamais
+  effacé dans la session ; les rejeux bornés reprennent. Seul un appel ABOUTI
+  sans mesure arrête encore (code 13). `MAX_TOKENS` est une limite entre appels
+  sur des mesures publiées, pas une garantie de consommation réelle. Mesuré
+  avant : un seul 429 avec `MAX_TOKENS` actif tuait la nuit.
+- **Arrêt confirmé.** `STOP_TIMEOUT` (10 s) borne chaque `taskkill`/`kill` et sa
+  confirmation. Un arrêt non confirmé (Windows sans `taskkill` utilisable, ou
+  trop lent) écrit `logs/stop-unconfirmed` et sort en **18** : ni vérification,
+  ni sauvetage, ni `--rescue`, ni relance tant que le marqueur existe ;
+  `--confirm-stopped` le lève une fois les PID éteints. `--check`, `--stop`,
+  `--stop-now` et `--pause` restent libres. Sous Git Bash, `timeout` est livré :
+  le repli Bash ne sert qu'aux fonctions shell et aux machines sans `timeout`.
+- **Verdict d'examen.** Décorations markdown, espaces et ponctuation finale
+  tolérés ; il faut exactement UNE ligne de verdict dans la réponse terminale,
+  sinon l'examen est indisponible — une contradiction, même décorée, est
+  refusée ; pour Codex, seul le dernier message du dernier tour compte.
+  `RETOUCHES 0` reste refusé.
+- **Signal SANS-TEST** émis après le commit réellement livré, avec son SHA,
+  aussi en commit parent (il était muet dans ce mode).
+- **Identifiants de tâches** : regex awk sans intervalle `{n,m}` (awk BSD < 2019
+  et mawk < 2020 le prenaient à la lettre) ; `lint.sh` le refuse désormais.
+- **Reprise Codex** : contrat relevé hors ligne sur codex-cli 0.153.4 —
+  `exec resume` accepte `-c`, `-m`, `--json`, refuse les options de premier
+  lancement. `CODEX_EXTRA_ARGS` ne doit contenir ni `--sandbox`, ni `-C`, ni
+  `-o`, ni `--output-schema`, ni `--color`, ni `-p` : refusés au préflight. Un
+  avertissement « overrides ignored » du CLI à la reprise est relayé.
+- Défauts conservés de 1.15.0 : `MAX_WALL_MINUTES=120` (0 exige
+  `ALLOW_UNLIMITED=1`), `COMMIT_MODE=auto` (Codex ne commite pas, le parent le
+  fait). Un `project.sh` antérieur à 1.15.0 hérite de ces défauts.
+- Codes de sortie : 13 « plafond atteint, ou appel abouti sans mesure », 15 à
+  18 documentés en tête de `loop.sh` et dans `--help`.
+
+Les notes ci-dessous décrivent chaque version telle que livrée ; 2.0.0 modifie
+le sens de `--stop` et la comptabilité des jetons décrits en 1.15.0 et 1.16.0.
+
+### Durcissement de la version 1.16.0
+
+Les reviews ne valident désormais que la réponse finale d'un appel réussi.
+Une formule `AUDIT_VERDICT` dans une sortie d'outil, un flux interrompu ou un
+processus en erreur ne vaut plus CLEAN. Si un examen de correction devient
+indisponible, le dernier rapport exploitable est conservé intégralement dans
+`BUGS.md`, puis commité ; un refus de commit conserve le rapport actif.
+
+Les plafonds de coût et de jetons sont contrôlés avant **chaque nouvel appel**,
+y compris une reprise ou le second reviewer. Une mesure de jetons manquante
+empêche un nouvel appel quand `MAX_TOKENS` est actif. Le travail déjà produit
+reste vérifié et sauvegardé si possible. Un appel déjà engagé peut dépasser le
+plafond : il ne s'agit pas d'une limite de facturation imposée au fournisseur.
+
+| Réglage | Défaut | Portée |
+|---|---|---|
+| `TURN_TIMEOUT` | 1800 s | Un appel modèle, réduit au temps de session restant |
+| `VERIFY_TIMEOUT` | 1800 s | Une exécution de tests, découverte ou hook de vérification |
+| `PREFLIGHT_TIMEOUT` | 30 s | Une sonde CLI/authentification ou commande STOP_APP |
+| `WALL_MIN_SLICE` | 1 s | Sous ce reste de budget de session, la durée est déclarée ATTEINTE plutôt que de lancer un appel qui sera tué avant son premier événement — et facturé quand même. Le seuil rend aussi la décision déterministe : `elapsed` étant un entier de secondes, un budget inférieur à la seconde partait tantôt en code 14, tantôt en incident d'agent (code 7), selon le côté de la frontière de seconde. |
+
+Ces délais doivent être strictement positifs. `timeout`/`gtimeout` est utilisé
+avec arrêt forcé après deux secondes de grâce ; sans cet outil, un watchdog
+Bash interrompt l'arbre de processus à l'échéance. La vérification et la
+sauvegarde peuvent dépasser la durée de session, chacune restant bornée.
+
+Le prompt Claude passe par stdin avec une courte instruction en argument,
+selon le [contrat CLI documenté](https://code.claude.com/docs/en/cli-usage).
+Le diff reste limité par `AUDIT_DIFF_MAX` pour contenir le contexte, et les
+consignes renvoient au rapport complet si l'extrait est insuffisant.
+`CONTEXT_POLICY=fail` contrôle aussi la consigne réellement préparée avant
+appel. `CONTEXT_FILES=('doc avec espaces.md')` ajoute des lectures obligatoires
+au capteur ; les fichiers AGENTS sont pris en compte. Ce capteur en octets
+reste une estimation du parcours de lecture, pas de la fenêtre du modèle.
+
+Un reviewer qui change HEAD, la branche, l'index ou crée des fichiers non
+ignorés provoque un arrêt **17**, avec état conservé dans
+`logs/review-integrity.block`. Inspecter le dépôt, résoudre les modifications,
+puis retirer ce marqueur pour reprendre. Le sauvetage automatique est bloqué
+tant qu'il existe. Des modifications suivies non indexées sont restaurées
+comme auparavant, mais invalident le verdict de cet examen. Les sorties de
+tests habituelles doivent être ignorées par Git dans le projet.
+
+Le monitor ne télécharge plus le JSONL entier à chaque poll : le serveur gère
+les plages d'octets 206/416. Les tâches sont contrôlées aussi par leurs
+identifiants : remplacer une tâche par une autre à nombre de cases constant
+est refusé. Aucune nouvelle dépendance n'est requise.
+
+Version 1.15.0 : le monitor distingue les diagnostics stderr d'un échec de
+tour, suit les audits suffixés Claude/Codex et affiche les outils Codex dès
+leur démarrage. Les identifiants de sous-tâches (`T16.1`) sont reconnus dans
+le TODO, le journal et l'attribution des tours, avec les deux fournisseurs.
+
+Un avertissement `shell_snapshot` PowerShell ne prouve pas un arrêt : consulter
+l'événement terminal (`result` pour Claude, `turn.completed`/`turn.failed` pour
+Codex), le bilan du tour et `logs/runtime.state`. Une erreur d'accès à `.git`
+reste un diagnostic distinct ; ne pas modifier les ACL sur la seule foi de
+cet avertissement. Le harness transmet déjà `exec` au CLI Codex : un wrapper
+doit relayer ses arguments sans ajouter une seconde sous-commande. Sous
+Windows, `shift` dans un batch ne modifie pas `%*` ; un wrapper Bash peut
+utiliser `exec codex "$@"` pour transmettre exactement les arguments reçus.
+
+### Exploitation depuis la version 1.15.0
+
+`COMMIT_MODE=auto` laisse Claude commiter et confie les commits Codex au
+processus parent du harness. `COMMIT_MODE=harness` active aussi ce fonctionnement
+avec Claude ; `agent` conserve l'ancien protocole. Un tour réussi laisse son
+code, ses cases et son journal dans l'arbre. Le parent contrôle les fichiers
+gelés, les tâches, les tests et les BOM avant de commiter ; une interruption
+reste un sauvetage à relire. Le préflight essaie d'écrire une sonde temporaire
+dans les métadonnées Git réelles, y compris celles d'un worktree, puis la retire.
+Il ne modifie aucune ACL. Des hooks Git ou des permissions plus fines peuvent
+encore refuser le commit : le travail est alors conservé et la campagne s'arrête.
+
+Cette sonde mesure le **parent**, jamais l'agent — et l'agent Codex, lui, est
+enfermé dans un bac à sable qui n'autorise l'écriture que sous son dossier de
+travail. Dans un `git worktree` **lié**, `index.lock` vit dans les métadonnées du
+dépôt principal, hors de ce dossier : `git add` y échoue en *Permission denied*,
+et ni une racine d'écriture supplémentaire, ni un dossier autorisé en plus, ni une
+ACL nominative n'y changent quoi que ce soit. Le préflight **refuse** désormais
+cette combinaison (`COMMIT_MODE=agent`, Codex, worktree lié) au lieu de la laisser
+découvrir après plusieurs tours dont pas un n'a été commité — `COMMIT_MODE=harness`,
+le défaut de ce fournisseur, confie le commit au parent et règle le problème.
+
+Symptôme voisin et plus insidieux : lorsque le bac à sable exécute l'agent sous un
+autre compte que le propriétaire des fichiers, git refuse **toute** commande
+(*detected dubious ownership*) et l'agent ne voit ni son statut ni son diff, sans
+que rien ne le dise. Mesuré : un examinateur dans cet état a rendu « propre, 0
+retouche » trois fois de suite ; le même, une fois `safe.directory` posé, a trouvé
+des retouches réelles à chaque tour — dont un composant livré qu'aucun appelant
+n'utilisait. Un examen aveugle qui approuve tout est pire qu'un examen absent.
+`CODEX_GIT_SAFE_DIRECTORY=on` (le défaut) pose ce réglage dans l'environnement du
+shell de l'agent, et rien d'autre : trois variables, aucune configuration git
+modifiée sur la machine, rien qui survive au processus.
+
+| Réglage | Comportement |
+|---|---|
+| `RESCUE_MAX=3` | Arrêt après des sauvetages successifs sur la même tâche ; les commits techniques ne réarment plus le compteur de progression. |
+| `INFRA_FAILURE_MAX=3` | Arrêt `infrastructure_failure_repeated` pour une erreur répétée de création de `index.lock` refusée, détectée dans les erreurs d'outils Claude/Codex ou stderr. |
+| `RESCUE_LOG_MODE=single` | Un seul commit de sauvetage, dette comprise, retrouvé par un identifiant dans son message. Le défaut `commits` conserve les deux commits historiques. |
+| `MAX_WALL_MINUTES=120` | Limite par défaut. Pour supprimer coût, jetons **et** durée, il faut aussi `ALLOW_UNLIMITED=1`. |
+| `CONTEXT_POLICY=fail` | Refuse de lancer un tour si le chemin de lecture dépasse `CONTEXT_BUDGET`. Le défaut `warn` conserve le signal sans blocage. |
+| `PROVIDER_PREFLIGHT=auto` | Vérifie l'authentification si le CLI expose la commande ; `strict` refuse aussi un CLI qui ne permet pas ce contrôle ; `off` le désactive explicitement. |
+| `project_preverify` (crochet de `project.sh`) | Assainit l'environnement avant **chaque** vérification, rejeu compris : workers de test zombies, serveurs de dev restés ouverts — la cause connue des FAUX ROUGES. Le préflight annonce désormais qu'elle n'est **pas** déclarée : l'avertissement existait, mais dans un commentaire de `project.sh`, là où on ne le relit plus une fois la campagne lancée — quatre arrêts injustifiés. Le crochet reste du ressort du projet : le moteur ne sait pas distinguer un lanceur de tests d'un serveur d'analyse d'IDE, et un filtre trop large ferait plus de dégâts que les zombies. |
+| ENGINE.manifest → `source` | Le préflight compare la version INSTALLÉE à celle de la source quand ce chemin est joignable, et annonce le retard (`⚠ moteur 1.11.0 — la source est en 2.3.0`). Avant, la bannière disait « copie conforme de … » sans jamais comparer : on tournait deux versions majeures en arrière sans qu'un mot ne le dise. Source injoignable, il se tait. |
+| `AGENT_PREFLIGHT_CMD`, `REVIEW_PREFLIGHT_CMD` | Commandes propres au projet pour vérifier la disponibilité sans génération ; un code non nul refuse le lancement. |
+| `CODEX_GIT_SAFE_DIRECTORY=on` | Rend git visible à l'agent Codex quand son bac à sable l'exécute sous un autre compte que le propriétaire des fichiers. `off` le désactive ; un `shell_environment_policy` explicite dans `CODEX_EXTRA_ARGS` reste prioritaire. |
+| `CLAUDE_STRICT_MCP=auto` | Refuser l'USAGE d'un serveur MCP ne l'empêche pas d'être CHARGÉ : mesuré, dix serveurs montés et maintenus pendant les 780 s d'un tour, tous refusés nommément par `DISALLOWED`, dont un exposant près de 90 outils — payés en contexte à chaque tour **et** à chaque examen. `auto` ajoute `--strict-mcp-config` à l'invocation Claude dès que `DISALLOWED` refuse un outil `mcp__*` : le projet a déjà dit qu'il n'en voulait pas. `on` / `off` tranchent à la main, et `off` est annoncé au préflight. C'est la seule prise côté Claude — le CLI n'a pas d'équivalent par serveur du `-c mcp_servers.X.enabled=false` de Codex. |
+
+Le contrôle d'authentification utilise `codex login status` ou `claude auth status`,
+sans imprimer les données du compte. Il ne garantit **pas** un solde de jetons,
+ni la disponibilité future du service. Les quotas épuisés restent traités par
+les reprises bornées. Un reviewer dont l'authentification échoue bloque avant
+le premier tour ; aucun changement silencieux de fournisseur n'est effectué.
+
+Les arguments natifs se configurent dans `project.sh` sous forme de tableaux
+Bash, jamais sous forme d'une chaîne à découper :
+
+```bash
+CODEX_EXTRA_ARGS=(-c 'model_reasoning_effort="high"')
+CODEX_REVIEW_EXTRA_ARGS=(-c 'model_reasoning_effort="medium"')
+CODEX_WRITABLE_DIRS=('../assets partagés')
+CODEX_DISABLED_MCP_SERVERS=(serveur_optionnel)
+CLAUDE_EXTRA_ARGS=()
+CLAUDE_REVIEW_EXTRA_ARGS=()
+```
+
+`AGENT_BIN` et `REVIEW_AGENT_BIN` restent uniquement des chemins d'exécutables.
+Les tableaux sont appliqués au rôle correspondant ; les configurations Codex
+sont conservées lors d'une reprise. Les racines supplémentaires utilisent la
+configuration `sandbox_workspace_write.writable_roots`, compatible avec
+`exec resume`, et ne sont jamais ajoutées au reviewer en lecture seule.
+Les options passées doivent être acceptées par la version du CLI installée.
+
+`--pause` finit le tour courant, vérifie et sauvegarde le travail vérifiable,
+puis s'arrête sans nouveau tour. Le monitor affiche `pausing`. `--stop-now`
+interrompt le processus d'agent de cette boucle et la boucle ; le travail reste
+dans l'arbre et peut être repris par `--rescue`. `--stop` conserve l'arrêt sur
+signal (code 130) et le nettoyage d'un verrou orphelin. `--help` fonctionne
+sans `project.sh`, sans journal et sans verrou.
+
+Le serveur se lance par `python harness/monitor-server.py` (adapter le nom du
+dossier). Il réserve un port libre par le système, affiche l'URL et écrit
+`logs/monitor.state`. Le moteur reprend ce port dans `runtime.state` à sa
+prochaine publication. `--port N` impose un port, sans tenter de le voler s'il
+est occupé. Les accès ordinaires et les 404 attendus ne remplissent plus les logs.
+Le monitor affiche les statistiques de la session courante par défaut et propose
+« toute la campagne ». Les alertes actives restent celles de la session courante.
+Les fichiers optionnels absents sont réessayés avec un délai allant jusqu'à 60 s.
+
+Codes supplémentaires : **15** infrastructure Git/commit refusée ou répétée ;
+**16** contexte obligatoire hors budget en mode bloquant.
+

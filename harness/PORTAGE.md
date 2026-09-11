@@ -9,9 +9,19 @@
 > aucune preuve. N'invente aucune valeur. Aux étapes 7, arrête-toi et demande —
 > les réponses ne sont pas dans le code.
 
+<!-- # lint-ignore-begin : la règle 4 DOIT nommer le dépôt du moteur — c'est son adresse de remontée, pas une dépendance au projet hôte. -->
 Le moteur est générique et portable (les deux règles absolues, cf. `README.md`).
 Ce qui n'est pas générique vit dans **un seul fichier** : `harness/project.sh`.
 L'essentiel de ce portage consiste à le remplir juste, et à le prouver.
+
+Et il s'améliore par ce que tu vas trouver ici : **règle 4 — tout défaut,
+échec ou comportement inattendu DU MOTEUR (pas de ton projet) ouvre une issue
+GitHub sur MicheHak/skill_agent_harness-**, tout de suite, avant même d'essayer de le
+contourner. Le corriger sur place serait perdu au prochain portage (règle 3).
+Un portage réel est le meilleur banc du moteur : c'est là qu'on découvre ce
+qu'aucun test ne montre. Ce que tu remontes est corrigé à la source et revient
+dans ton projet à la mise à jour suivante.
+<!-- # lint-ignore-end -->
 
 ---
 

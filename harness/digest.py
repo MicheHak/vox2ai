@@ -24,6 +24,7 @@ retouches y devient un paragraphe illisible, et c'est cette liste que le tour
 suivant doit corriger.
 """
 import json
+import re
 import sys
 from collections import Counter
 
@@ -77,10 +78,119 @@ def final_text(path):
     return last
 
 
+def infrastructure_signature(path, err_path=None):
+    """Lire les erreurs d'outils, pas les consignes ni les messages de l'agent."""
+    errors = []
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        for raw in stream:
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            item = event.get("item", {}) or {}
+            if event.get("type") == "item.completed" and item.get("type") == "command_execution":
+                if item.get("status") == "failed" or item.get("exit_code") not in (None, 0):
+                    errors.append(str(item.get("aggregated_output", "")))
+            if event.get("type") == "user":
+                for block in (event.get("message", {}) or {}).get("content", []) or []:
+                    if block.get("type") == "tool_result" and block.get("is_error"):
+                        errors.append(str(block.get("content", "")))
+    if err_path:
+        try:
+            with open(err_path, encoding="utf-8", errors="replace") as stream:
+                errors.append(stream.read())
+        except OSError:
+            pass
+    for error in errors:
+        if re.search(r"index\.lock[^\n]*(?:permission denied|access is denied|accès refusé)", error, re.I):
+            return "git_index_write_denied"
+    return ""
+
+
+VERDICT_LINE = re.compile(r"^AUDIT_VERDICT: (CLEAN|RETOUCHES [1-9][0-9]*)$")
+
+
+def normalize_verdict_line(line):
+    """Une ligne de verdict, débarrassée de ce que les modèles y ajoutent.
+
+    Mesuré sur la fonction précédente : le gras, les backticks, un point final
+    ou un second espace suffisaient à rendre un examen « indisponible ». On
+    retire les enveloppes markdown et la ponctuation finale, on replie les
+    espaces ; le CONTENU, lui, doit rester exactement CLEAN ou RETOUCHES n.
+    """
+    text = line.strip()
+    text = re.sub(r"^[`*_>#\s-]+", "", text)
+    text = re.sub(r"[`*_\s.!;:]+$", "", text)
+    text = re.sub(r"\s+", " ", text)
+    return re.sub(r"AUDIT_VERDICT\s*:\s*", "AUDIT_VERDICT: ", text)
+
+
+def audit_verdict(path):
+    """Only a successful terminal response can certify a review.
+
+    Le texte examiné est la réponse terminale : la ligne `result` (Claude), ou
+    le DERNIER message de l'agent du dernier tour (Codex) — jamais un message
+    antérieur, qu'une rétractation sans marqueur aurait pu annuler, jamais une
+    sortie d'outil. Dans ce texte, toute ligne qui commence par AUDIT_VERDICT
+    (après normalisation) est candidate ; il en faut exactement UNE, canonique.
+    Deux candidates — même l'une décorée — sont une contradiction, refusée.
+    """
+    terminal = None
+    last = ""
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        for raw in stream:
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            kind = event.get("type")
+            if kind == "turn.started":
+                terminal, last = None, ""
+            elif kind == "item.completed":
+                item = event.get("item") or {}
+                if item.get("type") == "agent_message":
+                    last = item.get("text") or ""
+            elif kind in ("result", "turn.completed", "turn.failed"):
+                terminal = event
+    if not terminal:
+        return ""
+    if terminal["type"] == "result":
+        if terminal.get("subtype") != "success" or terminal.get("is_error") is not False:
+            return ""
+        last = terminal.get("result") or ""
+    elif terminal["type"] != "turn.completed":
+        return ""
+    candidates = [normalize_verdict_line(line) for line in last.splitlines()]
+    candidates = [line for line in candidates if line.startswith("AUDIT_VERDICT")]
+    if len(candidates) != 1:
+        return ""
+    match = VERDICT_LINE.match(candidates[0])
+    return match.group(0) if match else ""
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: digest.py <turn-N.jsonl> [turn-N.err]", file=sys.stderr)
         return 2
+    if sys.argv[1] == "--audit-verdict":
+        if len(sys.argv) != 3:
+            return 2
+        try:
+            verdict = audit_verdict(sys.argv[2])
+        except (OSError, TypeError, AttributeError):
+            return 1
+        if not verdict:
+            return 1
+        print(verdict)
+        return 0
+    if sys.argv[1] == "--infra":
+        if len(sys.argv) < 3:
+            return 2
+        try:
+            print(infrastructure_signature(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))
+        except OSError:
+            return 1
+        return 0
     if sys.argv[1] == "--reponse":
         if len(sys.argv) < 3:
             print("usage: digest.py --reponse <turn-N.jsonl>", file=sys.stderr)

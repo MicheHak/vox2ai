@@ -19,7 +19,13 @@
 
 name: harness
 
-on: [push, pull_request]
+# `workflow_dispatch` rend le banc rejouable À LA DEMANDE
+# (`gh workflow run harness.yml`), sans fabriquer un commit pour ça : sans lui,
+# on ne distingue pas un cas instable d'une régression.
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
 
 jobs:
   banc:

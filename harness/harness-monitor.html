@@ -37,9 +37,9 @@
   DÉMARRAGE
   ---------
       cd <projet>/harness
-      python3 -m http.server 8080 --bind 127.0.0.1
-      # puis http://127.0.0.1:8080/harness-monitor.html
-      # à distance :  ssh -L 8080:localhost:8080 user@machine
+      python3 monitor-server.py
+      # ouvrir l'URL imprimée (port libre réservé par le serveur)
+      # à distance : ssh -L <port-local>:localhost:<port-imprimé> user@machine
 
   ⚠️  http.server sert TOUT le dossier courant, y compris `project.sh` (qui peut
       contenir des chemins de la machine) et les journaux de campagne. Bind sur
@@ -449,6 +449,7 @@
 
 <main>
   <nav class="tabs">
+    <label>Statistiques <select id="history-scope" class="ghost"><option value="session">session courante</option><option value="campaign">toute la campagne</option></select></label>
     <button class="tab on" data-tab="tasks"   type="button">tâches</button>
     <button class="tab"    data-tab="board"   type="button">lots · todo</button>
     <button class="tab"    data-tab="review"  type="button">revue humaine</button>
@@ -563,12 +564,13 @@ const CONFIG = {
 const S = {
   status: '', todo: '', todoArchive: '', turnsRaw: '', bugs: '', progress: '', loop: '',
   runtimeRaw: '', heartbeatRaw: '',
+  scope: 'session', missing: {}, pausing: false, ticking: false, liveExitCode: null,
   locked: null,            // true/false/null — une boucle tourne-t-elle vraiment ?
   err: '',                 // stderr du tour en cours : une panne dure y atterrit
                            // AVANT que le .jsonl ait pu écrire sa ligne `result`
   mtimes: {},              // fichier → Last-Modified (pour If-Modified-Since)
   base: null,              // nom du .jsonl du tour en cours, sans extension
-  offset: 0, tail: '',     // lecture incrémentale du .jsonl (header Range)
+  offset: 0, tail: '', decoder: null, // lecture incrémentale UTF-8
   live: [],                // événements stream-json du tour en cours
   turnStart: null,         // Last-Modified de turn-N.prompt.md = début du tour
   lastLineAt: null,        // quand on a vu la dernière ligne arriver
@@ -582,12 +584,20 @@ const S = {
    conditionalGet : renvoie null si le serveur répond 304 (fichier inchangé).
    C'est ce qui rend un poll à 3 s indolore, même sur un TODO.md de 42 Ko.
 --------------------------------------------------------------------------- */
-async function conditionalGet(path){
+async function conditionalGet(path, optional = false){
+  if (optional && S.missing[path] && Date.now() < S.missing[path].until) return null;
   const h = {};
   if (S.mtimes[path]) h['If-Modified-Since'] = S.mtimes[path];
   const r = await fetch(path, {headers: h, cache: 'no-store'});
   if (r.status === 304) return null;
+  if (optional && r.status === 404){
+    const delay = Math.min(60000, ((S.missing[path] || {}).delay || 5000) * 2);
+    S.missing[path] = {delay, until:Date.now() + delay};
+    delete S.mtimes[path];
+    return '';
+  }
   if (!r.ok) throw new Error(path + ' → ' + r.status);
+  delete S.missing[path];
   const lm = r.headers.get('Last-Modified');
   if (lm) S.mtimes[path] = lm;
   // Un checkout Windows (autocrlf) livre TODO.md et consorts en CRLF ; or les
@@ -615,13 +625,15 @@ async function headMtime(path){
    Limite connue : à cheval sur un changement d'année (1231 → 0101) l'ordre
    lexicographique se trompe. Dans ce cas, renseigne CONFIG.forceTurnBase.
    ========================================================================= */
-function currentActivityBase(html){
-  const found = [...html.matchAll(/(turn|audit)-(\d+)-(\d{4}-\d{4})\.jsonl/g)]
-    .map(m => ({kind:m[1], n:+m[2], tag:m[3], base:`${m[1]}-${m[2]}-${m[3]}`}));
+function currentActivityBase(html, preferredProvider = ''){
+  const found = [...html.matchAll(/(turn|audit)-(\d+)-(\d{4}-\d{4})(?:-(claude|codex))?(?:-r(\d+))?\.jsonl/g)]
+    .map(m => ({kind:m[1], n:+m[2], tag:m[3], provider:m[4] || '', attempt:+m[5] || 1, base:m[0].replace(/\.jsonl$/, '')}));
   if (!found.length) return null;
   const tag = found.map(f => f.tag).sort().pop();
   const inTag = found.filter(f => f.tag === tag).sort((a,b) =>
-    a.n - b.n || (a.kind === b.kind ? 0 : a.kind === 'audit' ? 1 : -1));
+    a.n - b.n || (a.kind === b.kind
+      ? a.attempt - b.attempt || Number(a.provider === preferredProvider) - Number(b.provider === preferredProvider)
+      : a.kind === 'audit' ? 1 : -1));
   return inTag[inTag.length - 1].base;
 }
 
@@ -630,7 +642,7 @@ async function findCurrentTurn(){
   const r = await fetch(CONFIG.logsDir, {cache: 'no-store'});
   if (!r.ok) return null;
   const html = await r.text();
-  return currentActivityBase(html);
+  return currentActivityBase(html, parseRuntime(S.runtimeRaw).provider);
 }
 
 /* ============================================================================
@@ -644,7 +656,8 @@ async function pollLive(){
 
   // Changement de tour : on repart de zéro et on relit l'heure de début.
   if (base !== S.base){
-    S.base = base; S.offset = 0; S.tail = ''; S.live = [];
+    S.base = base; S.offset = 0; S.tail = ''; S.live = []; S.err = ''; S.liveExitCode = null;
+    S.decoder = new TextDecoder();
     S.turnStart = await headMtime(CONFIG.logsDir + base + '.prompt.md');
     S.lastLineAt = Date.now();
   }
@@ -654,22 +667,34 @@ async function pollLive(){
     headers: S.offset ? {'Range': `bytes=${S.offset}-`} : {},
     cache: 'no-store'
   });
-  if (r.status === 416){ S.offset = 0; S.tail = ''; S.live = []; return true; }
-  if (!r.ok && r.status !== 206) return false;
 
-  // stderr du tour : vide en fonctionnement normal. Non vide = le CLI est mort
-  // sans écrire sa ligne `result` (529 dur, auth, réseau) et le .jsonl s'arrête
-  // net sans rien expliquer. C'est le seul endroit où la raison est écrite.
+  // stderr contient aussi des avertissements non fatals. Le rendu les classe
+  // séparément ; conserver le texte brut pour le diagnostic.
   try {
     const e = await fetch(CONFIG.logsDir + base + '.err', {cache: 'no-store'});
     S.err = e.ok ? (await e.text()).trim() : '';
   } catch { S.err = ''; }
+  const exitCode = await conditionalGet(CONFIG.logsDir + base + '.exit-code', true).catch(() => null);
+  if (exitCode != null) S.liveExitCode = /^\d+\s*$/.test(exitCode) ? +exitCode : null;
 
-  const chunk = await r.text();
-  // Serveur qui ignore Range (200 au lieu de 206) : on rejoue tout proprement.
-  if (S.offset && r.status === 200){ S.offset = 0; S.tail = ''; S.live = []; }
+  if (r.status === 416){
+    const length = +(String(r.headers.get('Content-Range') || '').match(/\/(\d+)$/) || [])[1];
+    if (Number.isFinite(length) && length < S.offset){ S.offset = 0; S.tail = ''; S.live = []; S.decoder = new TextDecoder(); }
+    return false;
+  }
+  if (!r.ok && r.status !== 206) return false;
+
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  let fresh = bytes;
+  // Un serveur sans Range renvoie aussi les anciens octets. Ils ne sont pas
+  // une nouvelle activité et ne doivent pas réinitialiser la timeline.
+  if (S.offset && r.status === 200){
+    if (bytes.length >= S.offset) fresh = bytes.slice(S.offset);
+    else { S.offset = 0; S.tail = ''; S.live = []; S.decoder = new TextDecoder(); }
+  }
+  const chunk = (S.decoder || (S.decoder = new TextDecoder())).decode(fresh, {stream:true});
+  S.offset += fresh.length;
   if (!chunk) return false;
-  S.offset += new TextEncoder().encode(chunk).length;
 
   // La dernière ligne peut être tronquée (l'agent écrivait pendant qu'on lisait) :
   // on la garde pour la recoller au tour suivant.
@@ -843,7 +868,7 @@ function parseTodo(raw){
       //   « **[T1]** texte »    gabarit générique de templates/TODO.md
       //   « [T1] texte »        même chose, sans gras — suffixe toléré ([B02-env])
       let id = '', text = body, m2;
-      if ((m2 = body.match(/^\*{0,2}\[([A-Za-z]{1,3}\d+[A-Za-z0-9-]*)\]\*{0,2}\s*[—–:-]?\s*(.*)$/))){
+      if ((m2 = body.match(/^\*{0,2}\[([A-Za-z]{1,3}\d+[A-Za-z0-9.-]*)\]\*{0,2}\s*[—–:-]?\s*(.*)$/))){
         id = m2[1]; text = m2[2];
       } else if ((m2 = body.match(/^\*{0,2}([A-Z]{1,3}\d+[a-z]?)\*{0,2}\s*[—–-]\s*(.*)$/))){
         id = m2[1]; text = m2[2];
@@ -1064,7 +1089,7 @@ function parseBugs(raw){
 function parseProgress(raw){
   const map = new Map();
   for (const line of (raw || '').split('\n')){
-    const m = line.match(/^\s*-\s+\*{0,2}\[([A-Za-z]{1,3}\d+[A-Za-z0-9-]*)\]\*{0,2}\s*(.*\S)\s*$/);
+    const m = line.match(/^\s*-\s+\*{0,2}\[([A-Za-z]{1,3}\d+[A-Za-z0-9.-]*)\]\*{0,2}\s*(.*\S)\s*$/);
     if (m) map.set(m[1], m[2]);
   }
   return map;
@@ -1080,13 +1105,13 @@ function parseProgress(raw){
    l'histoire, et le tableau de bord parle du présent.
    Le glyphe de tête suffit à classer (loop.sh est discipliné là-dessus).
 --------------------------------------------------------------------------- */
-function parseLoopLog(raw){
+function parseLoopLog(raw, history = false){
   const all = (raw || '').split('\n');
   let start = 0, session = '';
   all.forEach((l, i) => { if (l.startsWith('═══ session')) { start = i + 1; session = l.replace(/═/g,'').trim(); } });
   const rows = [];
   let cap = null, planned = null, costCap = null;
-  for (const line of all.slice(start)){
+  for (const line of all.slice(history ? 0 : start)){
     const m = line.match(/^(\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\t(.*)$/);
     if (!m) continue;
     const msg = m[3];
@@ -1258,12 +1283,27 @@ function sniffVerdict(text){
   return null;
 }
 
+function stderrNotice(raw, result, exitCode = null){
+  const lines = raw.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/).filter(s => s.trim());
+  const failed = (exitCode != null && exitCode !== 0) || (result && result.is_error);
+  if (failed) return {kind:'err', category:'failure', text:lines.join('\n') || `code de sortie : ${exitCode == null ? 'événement terminal en erreur' : exitCode}`, label:'Échec du tour — diagnostic'};
+  if (!result && exitCode === 0) return {kind:'warn', category:'missing_result', text:lines.join('\n'), label:'CLI terminé sans événement JSON final — résultat non confirmé'};
+  if (!lines.length) return null;
+  // Seul cet avertissement précis est purement informatif. Les autres
+  // diagnostics (ACL, authentification, réseau...) restent visibles.
+  const actionable = lines.filter(s => !/\bWARN\s+codex_core::shell_snapshot: Failed to create shell snapshot for powershell: Shell snapshot not supported yet for PowerShell\s*$/i.test(s));
+  if (!actionable.length) return {kind:'info', category:'warning_non_fatal', text:lines.join('\n'), label:'Avertissement PowerShell non bloquant'};
+  return {kind:'warn', category:'warning_non_fatal', text:actionable.join('\n'),
+    label:result ? 'Tour terminé — diagnostic stderr' : 'Diagnostic stderr — ne prouve pas un arrêt du tour'};
+}
+
 function readLive(events){
   const rows = [], tools = new Map();
   let result = null, rateLimit = 0, apiErr = null, assistantMsgs = 0;
   let ctxTokens = 0, model = '', provider = '', session = '';
   let thinkTokens = 0, thinkBlocks = 0, thinkVisible = 0, verdict = null;
   const pending = new Map();   // tool_use_id → nom de l'outil, pour rattacher le résultat
+  const codexItems = new Set();
 
   for (const e of events){
     const ts = e.timestamp ? Date.parse(e.timestamp) : null;
@@ -1277,20 +1317,30 @@ function readLive(events){
 
     if (/^item\.(started|updated|completed)$/.test(type)){
       const item = e.item || {};
+      provider = 'openai';
+      if (item.type === 'command_execution' || item.type === 'file_change' || item.type === 'mcp_tool_call'){
+        const name = item.type === 'command_execution' ? 'command' : item.type === 'mcp_tool_call' ? (item.tool || 'mcp') : 'file_change';
+        const id = item.id;
+        if (!id || !codexItems.has(id)){
+          if (id) codexItems.add(id);
+          tools.set(name, (tools.get(name) || 0) + 1);
+          const arg = item.command || (item.changes || []).map(c => c.path).join(', ') || item.tool || '';
+          rows.push({g:'→', kind:'tool', ts, name, id, arg:String(arg).replace(/\s+/g,' ').slice(0,120)});
+        }
+        if (type === 'item.completed'){
+          const body = item.aggregated_output || item.output || '';
+          const v = item.type === 'command_execution' ? sniffVerdict(body) : null;
+          if (v) verdict = v;
+          rows.push({g:'←', kind:'res', ts, id, from:name, verdict:v,
+            ko:item.status === 'failed' || (typeof item.exit_code === 'number' && item.exit_code !== 0),
+            arg:String(body).replace(/\s+/g,' ').slice(0,110)});
+        }
+        continue;
+      }
       if (type !== 'item.completed') continue;
       if (item.type === 'agent_message' && (item.text || '').trim()){
         assistantMsgs++;
         rows.push({g:'“', kind:'say', ts, arg:String(item.text).replace(/\s+/g,' ').slice(0,600)});
-      } else if (item.type === 'command_execution'){
-        tools.set('command', (tools.get('command') || 0) + 1);
-        const body = item.aggregated_output || item.output || '';
-        const v = sniffVerdict(body); if (v) verdict = v;
-        rows.push({g:'→', kind:'tool', ts, name:'command', arg:String(item.command||'').replace(/\s+/g,' ').slice(0,120)});
-        if (body) rows.push({g:'←', kind:'res', ts, ko:item.status === 'failed', from:'command', verdict:v,
-                             arg:String(body).replace(/\s+/g,' ').slice(0,110)});
-      } else if (item.type === 'file_change'){
-        tools.set('file_change', (tools.get('file_change') || 0) + 1);
-        rows.push({g:'→', kind:'tool', ts, name:'file_change', arg:String(item.changes||'fichier modifié').replace(/\s+/g,' ').slice(0,120)});
       } else if (item.type && item.type !== 'reasoning'){
         rows.push({g:'·', kind:'sys', ts, arg:String(item.type)});
       }
@@ -1300,6 +1350,7 @@ function readLive(events){
     if (type === 'turn.completed'){
       const u = e.usage || {};
       provider = 'openai';
+      apiErr = null;
       result = {subtype:'success', is_error:false, session_id:session,
                 usage:u, total_tokens:(u.total_tokens || (u.input_tokens||0) + (u.output_tokens||0))};
       rows.push({g:'✓', kind:'sys', ts, arg:'fin de tour Codex'});
@@ -1370,7 +1421,7 @@ function readLive(events){
         // les lectures de fichiers (sinon les numéros de ligne « 1/2 » matchent).
         let v = null;
         if (/bash|powershell|shell/i.test(from)) { v = sniffVerdict(body); if (v) verdict = v; }
-        rows.push({g:'←', kind:'res', ts, ko, from, verdict: v,
+        rows.push({g:'←', kind:'res', ts, ko, from, verdict: v, id:b.tool_use_id,
                    arg: String(body).replace(/\s+/g,' ').slice(0,110)});
       }
       continue;
@@ -1400,6 +1451,7 @@ function readLive(events){
 
     if (type === 'result'){
       result = e;
+      if (!e.is_error) apiErr = null;
       if (e.api_error_status) apiErr = e.api_error_status;
       const v = sniffVerdict(e.result || ''); if (v) verdict = v;
       rows.push({g:'✓', kind: e.is_error ? 'ko' : 'sys', ts,
@@ -1438,9 +1490,18 @@ const ago = t => { const s = Math.round((Date.now()-t)/1000);
   return s < 60 ? s+'s' : s < 3600 ? Math.round(s/60)+'min' : Math.round(s/3600)+'h'; };
 const med = a => { if (!a.length) return null; const b=[...a].sort((x,y)=>x-y); return b[Math.floor(b.length/2)]; };
 
+function scopedTurns(raw, loop, scope){
+  const records = parseTurns(raw);
+  if (scope === 'campaign') return records;
+  const headers = [...loop.matchAll(/^═══ session\s+\S+.*?·\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s*═══/gm)];
+  const start = headers.length ? headers[headers.length - 1][1] : '';
+  return start ? records.filter(r => r.ts >= start) : records;
+}
+
 function render(){
-  const turns = parseTurns(S.turnsRaw).filter(r => r.kind === 'turn');
-  const notes = parseTurns(S.turnsRaw).filter(r => r.kind === 'note');
+  const records = scopedTurns(S.turnsRaw, S.loop, S.scope);
+  const turns = records.filter(r => r.kind === 'turn');
+  const notes = records.filter(r => r.kind === 'note');
   const todo  = parseTodo(S.todo);
   const arch  = parseTodo(S.todoArchive);
   const L     = readLive(S.live);
@@ -1448,6 +1509,7 @@ function render(){
   const SIG   = loopSignals(LL.rows);
   const done  = S.status.trim().toUpperCase().startsWith('COMPLETE');
   const R     = parseRuntime(S.runtimeRaw);
+  if (S.pausing && !/^(completed|failed|stopped)$/.test(R.state || '')) R.state = 'pausing';
   const HEALTH= runtimeHealth(R, S.heartbeatRaw, S.locked, Math.floor(Date.now()/1000), CONFIG.heartbeatStaleSec);
   // status.txt est une revendication de l'agent. Avec un moteur récent, seul
   // l'état terminal `completed` prouve que la boucle l'a certifiée.
@@ -1461,10 +1523,11 @@ function render(){
   const maxTurns = turns.filter(t => t.subtype === 'error_max_turns').length;
   const liveSec  = S.turnStart ? Math.round((Date.now() - S.turnStart)/1000) : null;
   const turnNo   = S.base ? +(S.base.match(/^(?:turn|audit)-(\d+)/)||[])[1] : (turns.length ? turns[turns.length-1].turn : null);
-  const finished = !!L.result;
+  const finished = !!L.result || S.liveExitCode != null;
   const turnTokens = turns.reduce((n,t) => n + t.totalTokens, 0);
   const liveTokens = L.result && L.result.total_tokens ? +L.result.total_tokens : 0;
-  const totalTokens = R.tokens != null && R.tokens !== '' ? +R.tokens : turnTokens + liveTokens;
+  const liveCounted = L.result && turns.some(t => t.session === L.result.session_id);
+  const totalTokens = S.scope === 'session' && R.tokens != null && R.tokens !== '' ? +R.tokens : turnTokens + (liveCounted ? 0 : liveTokens);
 
   /* Les lots archivés viennent EN TÊTE : on n'archive que du entièrement coché,
      donc ils précèdent dans l'ordre de la campagne. Tout ce qui se COMPTE les
@@ -1484,7 +1547,8 @@ function render(){
   else if (HEALTH.interrupted){ cls='bad'; label='interrompu'; }
   else if (R.state === 'failed'){ cls='bad'; label='échec'; }
   else if (certifiedDone){ cls='done'; label='terminé'; }
-  else if (S.locked === false){ cls=''; label='arrêtée'; }
+  else if (R.state === 'pausing'){ cls='stall'; label='pause demandée · vérification avant arrêt'; }
+  else if (S.locked === false && !HEALTH.active){ cls=''; label='arrêtée'; }
   else if (S.lastLineAt && (Date.now()-S.lastLineAt)/60000 > CONFIG.stallMin && !finished){ cls='stall'; label='silencieux'; }
   else if (finished){ cls='stall'; label='entre deux tours'; }
   // Le verrou conditionne toute animation « ça travaille » : lui seul distingue
@@ -1527,6 +1591,16 @@ function render(){
   kpi('turn',  turnNo ? 'T' + turnNo + (LL.cap ? ' / ' + LL.cap : '') : null);
   kpi('spent', spent ? spent.toFixed(2) + ' $' : null);
   kpi('tokens', totalTokens ? (totalTokens < 1000 ? String(totalTokens) : (totalTokens/1000).toLocaleString('fr-FR',{maximumFractionDigits:1}) + 'k') : null);
+  /* Cumul INCOMPLET : des appels coupés ou en échec n'ont publié aucune mesure.
+     Le moteur les compte (tokens_unmeasured) et ne les efface jamais dans la
+     session ; on affiche « +N? » — combien d'appels, jamais combien de jetons. */
+  const unmeasured = S.scope === 'session' ? +(R.tokens_unmeasured || 0) : 0;
+  if (unmeasured > 0){
+    const k = $('k-tokens');
+    k.textContent = (k.textContent === '—' ? '?' : k.textContent) + ' +' + unmeasured + '?';
+    k.title = unmeasured + ' appel(s) sans mesure de jetons : cumul incomplet';
+    $('w-tokens').hidden = false;
+  }
   kpi('live',  finished ? 'fini' : (liveSec != null ? secs(liveSec) : null));
 
   /* Contexte de l'agent sur SON tour — pas celui de cette page. Un tour qui
@@ -1549,7 +1623,7 @@ function render(){
 
   /* --- bandeaux : uniquement ce qui demande une action ------------------- */
   const B = [];
-  if (!S.ok) B.push(['err', 'Fichiers injoignables. Vérifie que <code>http.server</code> tourne depuis le dossier <code>harness/</code> et que le tunnel SSH est ouvert.']);
+  if (!S.ok) B.push(['err', 'Fichiers injoignables. Vérifie que <code>monitor-server.py</code> tourne depuis le dossier du harness et que le tunnel SSH est ouvert si nécessaire.']);
   // Les garde-fous désactivés passent AVANT tout le reste, coût compris : une
   // campagne peut se dérouler « parfaitement » avec l'anti-triche inerte, et
   // c'est précisément ce que personne ne remarque.
@@ -1573,9 +1647,9 @@ function render(){
     B.push(['warn', `Chantier laissé <b>rouge</b> et non commité (${SIG.redLeft}/2). Le tour suivant tentera de le reprendre.`]);
   if (L.rateLimit) B.push(['warn', `Limite de débit API atteinte ${L.rateLimit} fois pendant ce tour.`]);
   if (L.apiErr) B.push(['err', 'Erreur API rapportée par le tour : <code>' + esc(L.apiErr) + '</code>']);
-  // Panne dure : le CLI meurt sans écrire sa ligne `result`, le flux s'arrête
-  // sans rien dire. Le .err est le seul endroit où la cause est écrite.
-  if (S.err) B.push(['err', 'Le tour a écrit sur <code>stderr</code> — le flux s\'est peut-être arrêté sans ligne <code>result</code> :<br><code>' + esc(S.err.slice(0,300)) + '</code>']);
+  // Un diagnostic peut accompagner une réussite ou un tour encore actif.
+  const diagnostic = stderrNotice(S.err, L.result, S.liveExitCode);
+  if (diagnostic) B.push([diagnostic.kind, esc(diagnostic.label) + ' :<br><code>' + esc(diagnostic.text.slice(0,300)) + '</code>']);
   if (HEALTH.interrupted)
     B.push(['err', `<b>Exécution interrompue.</b> Le verrou existe encore, mais le heartbeat n'a plus été rafraîchi depuis plus de ${CONFIG.heartbeatStaleSec}s. Le processus a probablement été tué brutalement.${R.reason ? ' Dernier état : ' + esc(R.reason) + '.' : ''}`]);
   if (R.state === 'failed' && R.reason)
@@ -1765,11 +1839,12 @@ function render(){
   --------------------------------------------------------------------- */
   const lbox = $('looplog');
   const lAtBottom = lbox.scrollHeight - lbox.scrollTop - lbox.clientHeight < 60;
-  $('looplog').innerHTML = LL.rows.slice(-120).map(r =>
+  const displayedLog = parseLoopLog(S.loop, S.scope === 'campaign');
+  $('looplog').innerHTML = displayedLog.rows.slice(-120).map(r =>
     `<div class="ev ${r.kind}"><span class="g">·</span><span class="d">${esc(r.msg)}</span><span class="r">${esc(r.at)}</span></div>`
   ).join('') || '<p class="pmeta" style="padding:9px 12px">Pas encore de <code>logs/loop.log</code> — moteur d\'avant le 30/07, ou boucle jamais lancée depuis.</p>';
   if (lAtBottom) lbox.scrollTop = lbox.scrollHeight;
-  $('loop-meta').textContent = LL.rows.length ? `${LL.rows.length} ligne(s) · ${LL.session}` : '—';
+  $('loop-meta').textContent = displayedLog.rows.length ? `${displayedLog.rows.length} ligne(s) · ${S.scope === 'campaign' ? 'toute la campagne' : LL.session}` : '—';
 
   /* --- verdict build / tests ---------------------------------------------
      Deux sources, et l'ordre compte. `loop.log` fait FOI : c'est la suite que
@@ -1806,7 +1881,7 @@ function render(){
   for (const r of L.rows){
     if (r.kind === 'tool') steps.push({label: r.name + ' ' + r.arg, ts: r.ts, k: '', id: r.id});
     else if (r.kind === 'res'){
-      const last = steps.length ? steps[steps.length - 1] : null;
+      const last = r.id ? steps.find(s => s.id === r.id) : steps[steps.length - 1];
       if (last){ if (r.ko) last.k = 'ko'; if (r.verdict) last.label += ' → ' + r.verdict.label; }
     }
     else if (r.kind === 'say')   steps.push({label: r.arg.slice(0,90), ts: r.ts, k: 'say'});
@@ -1919,32 +1994,45 @@ function render(){
    ressemblent exactement. 404 = pas de verrou, pas d'erreur. */
 async function pollLock(){
   try {
-    const r = await fetch(CONFIG.lockPath, {cache: 'no-store'});
-    S.locked = r.ok;
+    const state = await conditionalGet('monitor-state.json', true);
+    if (state){
+      const parsed = JSON.parse(state);
+      S.locked = parsed.locked; S.pausing = parsed.pausing;
+      return;
+    }
+    const lock = await conditionalGet(CONFIG.lockPath, true);
+    if (lock != null) S.locked = lock !== '';
+    const pause = await conditionalGet('.lock/pause', true);
+    if (pause != null) S.pausing = pause !== '';
   } catch { S.locked = null; }
 }
 
 async function tick(){
+  if (S.ticking) return;
+  S.ticking = true;
+  try {
   const r = await Promise.allSettled([
     conditionalGet(CONFIG.statusFile).then(v => { if (v != null) S.status = v; }),
     conditionalGet(CONFIG.todoFile).then(v   => { if (v != null) S.todo = v; }),
-    conditionalGet(CONFIG.todoArchiveFile).then(v => { if (v != null) S.todoArchive = v; }).catch(()=>{}),
-    conditionalGet(CONFIG.turnsFile).then(v  => { if (v != null) S.turnsRaw = v; }),
-    conditionalGet(CONFIG.bugsFile).then(v   => { if (v != null) S.bugs = v; }).catch(()=>{}),
-    conditionalGet(CONFIG.progressFile).then(v => { if (v != null) S.progress = v; }).catch(()=>{}),
-    conditionalGet(CONFIG.loopLog).then(v    => { if (v != null) S.loop = v; }).catch(()=>{}),
-    conditionalGet(CONFIG.runtimeFile).then(v => { if (v != null) S.runtimeRaw = v; }).catch(()=>{}),
-    conditionalGet(CONFIG.heartbeatFile).then(v => { if (v != null) S.heartbeatRaw = v; }).catch(()=>{}),
+    conditionalGet(CONFIG.todoArchiveFile, true).then(v => { if (v != null) S.todoArchive = v; }),
+    conditionalGet(CONFIG.turnsFile, true).then(v  => { if (v != null) S.turnsRaw = v; }),
+    conditionalGet(CONFIG.bugsFile, true).then(v   => { if (v != null) S.bugs = v; }),
+    conditionalGet(CONFIG.progressFile, true).then(v => { if (v != null) S.progress = v; }),
+    conditionalGet(CONFIG.loopLog, true).then(v    => { if (v != null) S.loop = v; }),
+    conditionalGet(CONFIG.runtimeFile, true).then(v => { if (v != null) S.runtimeRaw = v; }),
+    conditionalGet(CONFIG.heartbeatFile, true).then(v => { if (v != null) S.heartbeatRaw = v; }),
     pollLock(),
     pollLive(),
   ]);
-  S.ok = r.some(x => x.status === 'fulfilled');
+  S.ok = r[0].status === 'fulfilled' && r[1].status === 'fulfilled';
   render();
+  } finally { S.ticking = false; }
 }
 
 /* Onglets. Le choix ne passe PAS par render() : un poll toutes les 3 s qui
    remettrait l'onglet par défaut rendrait le tableau de bord inutilisable dès
    qu'on lit autre chose que les lots. Il survit aussi au rechargement. */
+$('history-scope').addEventListener('change', e => { S.scope = e.target.value; render(); });
 /* ── carte de survol de la grille ─────────────────────────────────────────
    UNE carte pour toute la grille, déplacée à la souris et bornée à la fenêtre.
    Soixante cartes en absolu, une par case, se feraient rogner par le premier

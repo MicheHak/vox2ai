@@ -1,8 +1,8 @@
 ---
-description: Arrête proprement la boucle du harness en cours (processus + verrou), en ne perdant au pire que le tour en cours
+description: Arrête la boucle du harness selon le besoin — --pause (finir et vérifier le tour), --stop (laisser l'agent finir, sans vérifier), --stop-now (interrompre l'agent) — puis sauve le travail
 ---
 
-Tu arrêtes la boucle autonome du harness. Au pire, le tour en cours est perdu — jamais un tour déjà commité.
+Tu arrêtes la boucle autonome du harness. Trois commandes, trois sens fixés (moteur ≥ 2.0.0) : par défaut `--pause` (le tour finit, est vérifié et sauvegardé) ; `--stop` si l'utilisateur veut juste que ça s'arrête après l'agent en cours, sans vérification ; `--stop-now` s'il veut interrompre l'agent tout de suite.
 
 ## 1. Constater
 
@@ -12,8 +12,11 @@ Tu arrêtes la boucle autonome du harness. Au pire, le tour en cours est perdu �
 
 ## 2. Arrêter
 
-- `./@@HARNESS@@/loop.sh --stop` (outil Bash — c'est un script shell). Il lit le PID du verrou et envoie TERM : la boucle sort en 130 dès que l'agent en cours a rendu la main (bash diffère le trap jusque-là), rend le verrou, et consigne dans `@@HARNESS@@/BUGS.md` un examen resté en attente. Si le PID est mort (verrou orphelin, après un `kill -9` ou un redémarrage), `--stop` le dit et lève le verrou lui-même.
-- Si l'utilisateur ne veut pas attendre la fin du tour en cours (jusqu'à `TURN_TIMEOUT`, 30 min par défaut) : tuer aussi le processus agent **enfant du PID du verrou**, identifié par son parent et sa ligne de commande (`claude …` ou `codex exec …`), jamais par le seul nom du binaire. Ne touche jamais à une session interactive distincte.
+- `./@@HARNESS@@/loop.sh --pause` : la boucle finit le tour, le vérifie, le sauvegarde si vert, puis sort en code 0 sans nouveau tour. Le monitor montre `pausing`. C'est le défaut.
+- `./@@HARNESS@@/loop.sh --stop` : la boucle laisse l'agent en cours finir, puis sort en code 130 SANS vérifier ce tour ; c'est une demande par fichier (`.lock/stop`), lue à ses points de contrôle, jamais un signal. Le travail restant se sauve à l'étape 3.
+- `./@@HARNESS@@/loop.sh --stop-now` : interruption immédiate de l'agent de cette boucle (par son PID, jamais par le nom du CLI), verrou rendu, code 130. Le travail interrompu se sauve à l'étape 3.
+- Si la boucle sort en **18**, ou si `@@HARNESS@@/logs/stop-unconfirmed` existe : l'arrêt d'un processus n'a pas pu être confirmé (Windows sans `taskkill`, ou trop lent). Lis les PID du marqueur, vérifie qu'ils sont éteints (`tasklist //FI "PID eq <winpid>"`, ou `kill -0`), arrête-les s'il le faut, puis `./@@HARNESS@@/loop.sh --confirm-stopped`. Tant que le marqueur existe, ni `--rescue` ni relance.
+- Si le PID est mort (verrou orphelin), `./@@HARNESS@@/loop.sh --stop` le dit et lève le verrou.
 - Vérifier après coup que `@@HARNESS@@/.lock` a disparu. S'il reste alors que le PID est mort : `./@@HARNESS@@/loop.sh --stop` une seconde fois le lève.
 
 ## 3. Récupérer le travail du tour interrompu

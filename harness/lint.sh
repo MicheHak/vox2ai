@@ -126,7 +126,22 @@ for n in $names; do
   # du moteur un nom de dossier plausible : ces fichiers sont scannés aussi —
   # ce correctif a dû être réécrit deux fois pour cette raison précise.)
   esc="$(printf '%s' "$n" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
-  found="$(scan -ril -E "(^|[^A-Za-z0-9-])$esc([^A-Za-z0-9-]|\$)" $(all_files))"
+  # Les RÉGIONS NEUTRALISÉES valent ici aussi, et pas seulement dans les
+  # scripts : la règle 4 doit nommer le dépôt du moteur pour être applicable,
+  # et ce dépôt porte forcément un nom de projet. Sans cette exception, le
+  # moteur ne pourrait pas écrire sa propre adresse de remontée. L'exception
+  # reste visible dans le fichier, à la ligne près, et tout le reste du fichier
+  # continue d'être vérifié.
+  found=""
+  for f in $(all_files); do
+    h="$(strip_ignored "$f" | grep -E "(^|[^A-Za-z0-9-])$esc([^A-Za-z0-9-]|\$)")"; rc=$?
+    if [ "$rc" -ge 2 ]; then
+      bad "le contrôle n'a pas pu s'exécuter sur $f (grep code $rc) — il ne peut PAS être considéré comme vert"
+      continue
+    fi
+    [ -n "$h" ] && found="$found$f
+"
+  done
   if [ -n "$found" ]; then
     bad "le nom du projet « $n » apparaît dans le moteur ou les gabarits :"
     hits "$found"
@@ -180,6 +195,11 @@ check 'head -n -'                       'head -n -N : GNU uniquement → sed'
 check 'cp --|mv --|rm --[a-z]'          'options longues GNU sur cp/mv/rm : absentes de BSD'
 check 'mktemp -p'                       'mktemp -p : GNU uniquement → TMPDIR'
 check '\btac\b'                         'tac : GNU uniquement → sed -n 1!G;h;$p'
+# Les intervalles {n,m} sont de l'ERE POSIX, mais awk BSD < 2019 (macOS ≤ 10.15)
+# et mawk < 2020 (Ubuntu ≤ 22.04) les prennent À LA LETTRE : le motif ne matche
+# plus rien et le garde-fou qui s'en sert devient muet sans le dire (vécu :
+# todo_ids). grep -E les supporte partout ; dans un regex awk, on écrit x? x?.
+check '(match\(|~ */)[^#]*\{[0-9]+,[0-9]*\}' 'intervalle {n,m} dans un regex awk : awk BSD < 2019 et mawk < 2020 le prennent à la lettre → [a-z][a-z]?[a-z]?'
 # `sha256sum` en position de COMMANDE (pas dans un `command -v`, qui est le test
 # de disponibilité légitime) : il faut passer par la fonction sha256() et son
 # repli `shasum`, sinon le harness ne tourne pas sur un Mac.

@@ -33,8 +33,7 @@ Avant de lancer (sauf en mode `--check`), rappelle ces points et demande une con
   `AGENT_BIN=claude AGENT_PROVIDER=claude COLLAB_MODE=cross-review CODEX_BIN=codex MAX_TURNS=… MAX_TOKENS=… MAX_WALL_MINUTES=… MODEL=… ./harness/loop.sh`
   Remplace `cross-review` seulement si `$ARGUMENTS` demande `solo` ou `dual-review`.
 - **Puis lance le tableau de bord**, toujours en arrière-plan, et donne l'URL :
-  `python -m http.server 8080 --bind 127.0.0.1 --directory harness` → http://127.0.0.1:8080/harness-monitor.html
-  (si le port est pris, c'est probablement le serveur d'une session précédente : vérifie l'URL avant d'en choisir un autre). C'est la seule visibilité continue dont dispose l'utilisateur — un processus détaché n'émet rien et tu ne parles que sur invocation.
+  `python harness/monitor-server.py` — le serveur réserve atomiquement un port libre, imprime l'URL et l'enregistre dans `harness/logs/monitor.state`. Les accès de polling restent silencieux. Utilise l'URL réellement imprimée, jamais un port supposé. C'est la visibilité continue de la campagne.
 - Dis que la boucle tourne en tâche de fond et qu'il sera prévenu à la fin. Entre-temps, s'il demande où ça en est : lis `harness/logs/loop.log` (ce que la BOUCLE a décidé : sauvetages, verdict de la suite après chaque tour, rejeux d'API, motif d'arrêt), `harness/PROGRESS.md` et `git log --oneline` — ne relance jamais une deuxième boucle.
 - Pour relever un plafond sans arrêter : écrire la nouvelle valeur dans `harness/logs/MAX_COST`, `MAX_TOKENS`, `MAX_WALL_MINUTES` ou `MAX_TURNS`. La boucle la lit en tête du tour suivant puis consomme le fichier.
 
@@ -56,9 +55,13 @@ Interprète le code de sortie de `loop.sh` :
 | 10 | plafond de coût atteint (`MAX_COST`) | arrêt propre en fin de tour, rien de perdu — relancer, ou relever le plafond (la prochaine fois, à chaud : `echo N > harness/logs/MAX_COST`) |
 | 11 | **deux** tours de suite laissent la suite de tests rouge | une régression a été commitée et le tour suivant n'a pas su la réparer : jouer les tests à la main, corriger, puis relancer |
 | 12 | la branche a changé sous la boucle | une autre session travaille dans ce répertoire (ou l'agent a basculé) : rien n'a été commité ailleurs par la boucle ; revenir sur la branche de la campagne, et donner à chaque campagne son `git worktree` |
-| 13 | plafond de jetons atteint, ou mesure demandée indisponible | relancer avec un plafond ajusté ; ne jamais remplacer une mesure absente par zéro |
+| 13 | plafond de jetons atteint, ou un appel ABOUTI n'a publié aucune mesure (plafond inerte) | relancer avec un plafond ajusté ; un appel coupé ou en échec sans mesure ne vaut pas 13 : il est compté « non mesuré » et affiché (« cumul incomplet ») |
 | 14 | durée maximale de session atteinte | arrêt propre en fin de tour ; relancer pour continuer |
-| 130 | arrêt sur signal (`--stop`, Ctrl-C) | normal ; `--rescue` sauve le travail du tour interrompu s'il y en a |
+| 15 | Git non inscriptible, commit parent refusé, ou panne d'infrastructure répétée (`index.lock` refusé) | vérifier les ACL/worktree et les hooks ; le travail est conservé dans l'arbre |
+| 16 | contexte obligatoire hors budget (`CONTEXT_POLICY=fail`) | résumer les journaux, `--archive-done`, ou relever `CONTEXT_BUDGET` |
+| 17 | l'examinateur a modifié Git ou créé des fichiers | inspecter `git status` et `harness/logs/review-integrity.block`, résoudre, retirer le marqueur |
+| 18 | arrêt d'un processus NON CONFIRMÉ (délai ou `taskkill` refusé) | lire `harness/logs/stop-unconfirmed`, éteindre les PID, puis `./harness/loop.sh --confirm-stopped` ; ni `--rescue` ni relance avant |
+| 130 | arrêt : `--stop` (l'agent a fini, rien n'a été vérifié), ou `--stop-now`, Ctrl-C, TERM (agent interrompu) | normal ; `--rescue` sauve le travail du tour s'il y en a |
 
 Puis rends le bilan : commits produits (`git log --oneline` depuis le sha de départ), tâches cochées avant/après, dernières lignes de `PROGRESS.md`, contenu nouveau de `BUGS.md`. Rappelle `FINISH_HINT` de `project.sh` s'il est renseigné, et la relecture des commits tâche par tâche.
 

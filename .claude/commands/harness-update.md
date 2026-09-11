@@ -91,10 +91,16 @@ laisser le harness à moitié à jour, sans que rien ne le signale :
 
 - **Les commandes.** Les gabarits à jour arrivent bien dans
   `harness/templates/commands/`, mais `.claude/commands/` n'est pas touché.
-  `./harness/init.sh` (nu, jamais `--force`) y installe celles qui MANQUENT
-  — c'est ainsi qu'une commande nouvelle apparaît. Pour rafraîchir une commande
-  qui existe déjà, supprime-la d'abord, puis relance : `init.sh` conserve
-  toujours un fichier présent.
+  Une seule commande les remet toutes à jour — celles qui manquent ET celles qui
+  existent déjà :
+
+  ```bash
+  ./harness/init.sh --commands-only
+  ```
+
+  Elle ne lit ni n'écrit aucun fichier de campagne. Ne supprime PAS les fichiers
+  pour forcer leur réinstallation : `init.sh` nu peut refuser de démarrer, et
+  ils resteraient supprimés.
 - **`prompt.md`.** C'est un fichier de campagne, donc conservé — mais c'est lui
   qui dicte la procédure du tour, et une version de moteur peut en attendre une
   autre. Compare `harness/prompt.md` au gabarit neuf
