@@ -140,6 +140,14 @@ Posé le 11/09/2026, avant le premier tour. Référence : `docs/PLAN-AUDIT-ASTRA
       reconstituer hors ligne : c'est une décision produit (migration explicite, ou
       nettoyage proposé à l'utilisateur), pas un effet de bord de F2.
 
+- [ ] **Trois numéros d'Annexe D sont pris deux fois** (docs/SPEC.md, Annexe D : 61, 121
+      et 130) — relevé en [Z2], hors tâche, non corrigé. Antérieur à cette campagne : les
+      six lignes sont déjà dans le commit de base `48d2aeb` (entrées du 28/07). Conséquence :
+      une citation « Annexe D 121 » est ambiguë, et le dépôt en fait beaucoup (CLAUDE.md,
+      commentaires de code). Renuméroter casserait les renvois déjà écrits : c'est une
+      décision humaine (suffixer `121bis`, ou fusionner les paires). Les entrées de la
+      campagne — 180 à 184 — sont uniques et suivent bien 179 : le critère 5 tient.
+
 - [ ] **Examen non concluant sur G3** (tour 11, examen indisponible après correction) : 1 examen(s), retouches 1.
       Dernier rapport, à trancher à la main — corriger, ou décider que ce ne
       sont pas des retouches :
