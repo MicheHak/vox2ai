@@ -198,6 +198,22 @@ public sealed class AppearanceSettings
     /// on peut vouloir le matériau sans la couleur. Décocher rétablit exactement
     /// l'apparence 1.1.0.</summary>
     public bool Aura { get; set; } = true;
+
+    /// <summary>
+    /// §18.4 (plan 31) — la langue de l'INTERFACE : <c>"fr"</c> ou <c>"en"</c>. Elle
+    /// change les libellés, jamais la transcription (le moteur détecte sa langue tout
+    /// seul, §2.2). Écrite par l'écran ① du parcours de premier lancement (§17.4) et
+    /// modifiable dans Paramètres › Apparence, dans les deux cas par un chemin qui rend
+    /// un <c>PersistResult</c> (§9.7).
+    ///
+    /// <para>Le défaut est la chaîne VIDE et non « fr » : « vide » veut dire « pas
+    /// encore choisie », et c'est <c>Sanitize</c> qui la ramène au défaut du poste — la
+    /// culture de Windows si c'est du français, sinon l'anglais (§10.1 point 3). Poser
+    /// ici une valeur dépendante de la machine ferait dépendre chaque
+    /// <c>new AppearanceSettings()</c> de la culture du thread courant, y compris au
+    /// milieu d'une désérialisation.</para>
+    /// </summary>
+    public string Language { get; set; } = "";
 }
 
 /// <summary>

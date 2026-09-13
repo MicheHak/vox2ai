@@ -288,6 +288,15 @@ public sealed class SettingsService
         s.Badge.TextSize ??= "Normal";
         s.Appearance.GlassEffects ??= "Auto";
         s.Appearance.Theme ??= "Auto";
+
+        // §18.4 / §10.1 point 3 — la langue de l'interface. Nulle, vide ou inconnue,
+        // elle est ramenée au DÉFAUT DU POSTE (culture de Windows si c'est du français,
+        // sinon l'anglais) par la fonction pure du catalogue, jamais par une remise à
+        // zéro du nœud `appearance`. `InstalledUICulture` et non `CurrentUICulture` :
+        // celle de Windows, pas celle que VoxLocal vient peut-être de se poser à
+        // lui-même au démarrage précédent — sinon la réparation se mordrait la queue.
+        s.Appearance.Language = Resources.LocalizationCatalog.BornerLangue(
+            s.Appearance.Language, System.Globalization.CultureInfo.InstalledUICulture);
         s.Hotkey.Display ??= "";
         s.Transcription.ContinuousHotkey.Display ??= "";
         s.SelectionRewrite.Hotkey.Display ??= "";

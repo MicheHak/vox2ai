@@ -138,6 +138,15 @@ public partial class App : Application
         _settings = new SettingsService(_log);
         _settings.Load();
 
+        // §18.3 : la langue de l'interface est posée UNE fois, ici, avant la
+        // construction de la première fenêtre — il n'y a pas de rechargement à chaud,
+        // un changement depuis les Paramètres annonce un redémarrage. `Load()` a déjà
+        // borné la valeur (§10.1 point 3), une langue inconnue retomberait de toute
+        // façon sur la culture neutre (le français).
+        // `Resources` seul désignerait ici le ResourceDictionary d'Application : chemin complet.
+        var langue = VoxLocal.Resources.Loc.Appliquer(_settings.Current.Appearance.Language);
+        _log.Info($"Langue de l'interface : {langue.Name}");
+
         // §7.10.6 : le réglage utilisateur arbitre avec les réglages Windows. Posé
         // après le chargement des paramètres, il réémet les jetons de couleur.
         UI.Glass.GlassEnvironment.SetMode(

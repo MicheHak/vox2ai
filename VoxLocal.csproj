@@ -27,6 +27,12 @@
     <!-- Icône de l'application (barre des tâches, explorateur, installeur).
          PLACEHOLDER temporaire (logo filigrané) — à remplacer par le logo définitif. -->
     <ApplicationIcon>Assets\VoxLocal.ico</ApplicationIcon>
+    <!-- §18.1 (plan 31) : la culture NEUTRE de l'assembly est le FRANÇAIS. C'est ce
+         qui fait que Resources\Strings.resx (sans suffixe de culture) EST le catalogue
+         français et qu'une clé absente de l'anglais y retombe, au lieu de rendre une
+         chaîne vide. Sans cet attribut, « fr » irait chercher un satellite qui n'existe
+         pas et le repli serait moins direct. -->
+    <NeutralLanguage>fr</NeutralLanguage>
   </PropertyGroup>
 
   <!-- §12.5 (audit Astra, AST-13) : adresse et canal du flux de mises à jour, fixés AU

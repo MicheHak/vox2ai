@@ -10,3 +10,4 @@
 
 <!-- Format : - **[T1]** description — tests : n/n verts — note éventuelle -->
 - **[S1]** §17 (parcours, 9 sous-§) et §18 (langues) neufs ; exception bornée au §7.10.1 ; reprise `Range` au §3.4 ; nœud `onboarding` + `appearance.language` au §10.1 ; routage §3.4/§13 désambiguïsé — tests : 1087/1087 verts (aucun code) — Annexe D **185** consommée.
+- **[L1]** Infra localisation (§18) : `Resources/Strings[.en].resx` (neutre = fr), `Loc.T` / `{loc:T Cle}`, `LocalizationCatalog` pur, `appearance.language` borné par `Sanitize`, culture posée dans `OnStartup`. Garde de parité vérifiée discriminante — tests : 1124/1124 verts (base 1087).

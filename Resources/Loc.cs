@@ -1,0 +1,126 @@
+// Loc.cs — l'accès aux chaînes visibles (§18.3).
+//
+// Deux points d'entrée, et deux seulement :
+//   • `Loc.T("Cle")` côté C# ;
+//   • `{loc:T Cle}` côté XAML (TExtension.cs).
+//
+// Pas de rechargement à chaud (§18.3) : la culture est posée UNE fois au
+// démarrage, avant la première fenêtre, et un changement depuis les Paramètres
+// annonce un redémarrage. Le seul moment où la langue change réellement est
+// l'écran ① du parcours, avant qu'aucune autre fenêtre n'existe — payer une
+// infrastructure de notification sur toutes les liaisons pour un cas qui
+// n'arrive jamais serait du coût sans usage.
+//
+// Robustesse, contractuelle (§18.3) : `T` d'une clé inexistante ne jette
+// JAMAIS — elle rend la clé telle quelle, voyante à l'œil en recette et
+// inoffensive en production. Un écran amputé d'un libellé reste utilisable ;
+// un écran qui lève une exception au premier rendu, non.
+
+using System.Globalization;
+using System.Resources;
+
+namespace VoxLocal.Resources;
+
+/// <summary>
+/// Accès statique aux chaînes visibles de l'interface (§18). Les journaux, les
+/// commentaires, les messages de commit, les noms de tests et les rapports
+/// d'auto-test NE passent pas par ici : ils restent en français (§18.2).
+/// </summary>
+public static class Loc
+{
+    // Nom de base du catalogue : `Resources/Strings.resx` sous le RootNamespace
+    // `VoxLocal`. Le satellite `en` porte le même nom dans son propre assembly.
+    private const string NomDeBase = "VoxLocal.Resources.Strings";
+
+    private static readonly ResourceManager Catalogue =
+        new(NomDeBase, typeof(Loc).Assembly);
+
+    private static CultureInfo _culture = LocalizationCatalog.ResoudreCulture(LocalizationCatalog.Neutre);
+
+    /// <summary>La culture d'interface en vigueur. Posée par <see cref="Appliquer"/>.</summary>
+    public static CultureInfo Culture => _culture;
+
+    /// <summary>
+    /// Applique la langue de <c>appearance.language</c> (§18.4) — à appeler AU
+    /// DÉMARRAGE, avant la construction de la première fenêtre (§18.3). Une langue
+    /// inconnue retombe sur la neutre sans rien casser. Rend la culture retenue,
+    /// pour le journal.
+    /// </summary>
+    public static CultureInfo Appliquer(string? langue)
+    {
+        _culture = LocalizationCatalog.ResoudreCulture(langue);
+
+        // Les deux sont nécessaires : `DefaultThreadCurrentUICulture` pour les
+        // threads à venir (audio, décodage, dispatcher), `CurrentUICulture` pour
+        // le thread d'interface, déjà démarré quand on arrive ici.
+        CultureInfo.DefaultThreadCurrentUICulture = _culture;
+        CultureInfo.CurrentUICulture = _culture;
+        return _culture;
+    }
+
+    /// <summary>La chaîne visible de <paramref name="cle"/> dans la culture en vigueur.</summary>
+    public static string T(string cle) => TDans(cle, _culture);
+
+    /// <summary>
+    /// La chaîne visible de <paramref name="cle"/> dans une culture DONNÉE — réservée
+    /// aux tests et aux rares rendus hors culture courante : elle évite de muter la
+    /// culture du processus pour lire un libellé.
+    ///
+    /// <para>Nom distinct plutôt que surcharge de <see cref="T(string)"/> : un couple
+    /// d'overloads « avec / sans CultureInfo » déclenche CA1304 sur CHAQUE appel de la
+    /// forme courte, or dépendre de la culture en vigueur est exactement le contrat de
+    /// <c>T</c>. Renommer retire le faux signal sans désarmer l'analyseur.</para>
+    /// </summary>
+    public static string TDans(string cle, CultureInfo culture)
+    {
+        if (string.IsNullOrEmpty(cle)) return "";
+
+        try
+        {
+            // GetString rend NUL (il ne jette pas) quand la clé est absente ; il ne
+            // jette que si le catalogue lui-même est introuvable — cas traité juste
+            // en dessous.
+            return Catalogue.GetString(cle, culture) ?? cle;
+        }
+        catch (MissingManifestResourceException)
+        {
+            return cle;
+        }
+        catch (MissingSatelliteAssemblyException)
+        {
+            return cle;
+        }
+    }
+
+    /// <summary>
+    /// Les couples clé/valeur DÉFINIS par une culture, sans repli sur la neutre —
+    /// c'est la matière du test de parité du §18.5. <c>tryParents: false</c> est le
+    /// point : avec un repli, l'anglais paraîtrait complet en héritant du français,
+    /// et la garde ne garderait plus rien. Rend un dictionnaire vide si la culture
+    /// n'a aucun catalogue propre.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string?> Instantane(CultureInfo culture)
+    {
+        var lu = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        ResourceSet? jeu;
+        try
+        {
+            jeu = Catalogue.GetResourceSet(culture, createIfNotExists: true, tryParents: false);
+        }
+        catch (MissingManifestResourceException)
+        {
+            return lu;
+        }
+
+        if (jeu is null) return lu;
+
+        foreach (System.Collections.DictionaryEntry entree in jeu)
+        {
+            if (entree.Key is string cle)
+                lu[cle] = entree.Value as string;
+        }
+
+        return lu;
+    }
+}

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!--
+    Strings.resx — catalogue NEUTRE de l'interface (§18.1 de docs/SPEC.md).
+
+    La culture neutre est le FRANÇAIS : une clé absente de l'anglais retombe
+    donc sur du français lisible plutôt que sur une chaîne vide (§18.1). C'est
+    `<NeutralLanguage>fr</NeutralLanguage>` du csproj qui le déclare à
+    l'assembly.
+
+    Ne vivent ICI que les chaînes VISIBLES. Les journaux (§10.3), les
+    commentaires, les messages de commit, les noms de tests et les rapports
+    d'auto-test restent en français dans le code : les traduire serait une
+    régression, pas un oubli (§18.2).
+
+    Lot [L1] : infrastructure seule — ces quatre clés sont des TÉMOINS, elles
+    ne remplacent encore aucun littéral existant. La migration des 207 littéraux
+    XAML et des ~500 chaînes C# est le travail des lots [L2*] et [L3*] (§18.6).
+  -->
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Commun_Annuler" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="Commun_Continuer" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="Commun_Fermer" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="Commun_Reessayer" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
+</root>
