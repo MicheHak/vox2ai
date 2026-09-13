@@ -8,6 +8,7 @@
 using System.Windows;
 using VoxLocal.Native;
 using VoxLocal.Services;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Core;
 
@@ -211,7 +212,7 @@ public sealed class TextInjector
         => RunExclusiveAsync(
             () => InjectCore(text, targetWindow, preserveClipboard, policy, ct),
             new InjectionReport(InjectionOutcome.ClipboardUnavailable,
-                "Presse-papiers inaccessible — texte conservé dans l'historique"),
+                Loc.T("Injection_PressePapiersInaccessible")),
             new InjectionReport(InjectionOutcome.Canceled, null),
             report => _log.Info($"Injection : {report.Outcome}"),
             ct);
@@ -297,7 +298,7 @@ public sealed class TextInjector
         {
             _platform.SetTranscribedText(text);
             return new InjectionReport(InjectionOutcome.TargetLost,
-                "Fenêtre cible fermée — texte copié dans le presse-papiers");
+                Loc.T("Injection_CibleFermee"));
         }
 
         if (_platform.GetForegroundWindow() != targetWindow)
@@ -307,7 +308,7 @@ public sealed class TextInjector
             {
                 _platform.SetTranscribedText(text);
                 return new InjectionReport(InjectionOutcome.TargetLost,
-                    "Fenêtre cible perdue — texte copié dans le presse-papiers");
+                    Loc.T("Injection_CiblePerdue"));
             }
 
             // §8.6 (révisé après test terrain) : si la cible existe encore mais n'est plus
@@ -318,7 +319,7 @@ public sealed class TextInjector
             {
                 _platform.SetTranscribedText(text);
                 return new InjectionReport(InjectionOutcome.TargetLost,
-                    "Fenêtre cible perdue — texte copié dans le presse-papiers");
+                    Loc.T("Injection_CiblePerdue"));
             }
             _log.Info("Fenêtre cible réactivée avant injection.");
         }
@@ -326,7 +327,7 @@ public sealed class TextInjector
         // 1. Mémoriser le contenu actuel (§8.2, §8.4)
         if (_platform.ReadClipboard() is not { } before)
             return new InjectionReport(InjectionOutcome.ClipboardUnavailable,
-                "Presse-papiers inaccessible — texte conservé dans l'historique");
+                Loc.T("Injection_PressePapiersInaccessible"));
 
         // §8.4 (révisé après test terrain) : l'injection a TOUJOURS lieu — la fonction
         // principale ne doit jamais sembler en panne. Le contenu non textuel, non
@@ -339,7 +340,7 @@ public sealed class TextInjector
         // 2. Placer le texte transcrit
         if (!_platform.SetTranscribedText(text))
             return new InjectionReport(InjectionOutcome.ClipboardUnavailable,
-                "Presse-papiers inaccessible — texte conservé dans l'historique");
+                Loc.T("Injection_PressePapiersInaccessible"));
 
         // 3. Propagation du presse-papiers (§8.2)
         _platform.Pause(40);
@@ -352,7 +353,7 @@ public sealed class TextInjector
         // texte est déjà dans le presse-papiers : le repli « texte copié » reste honnête.
         if (_platform.GetForegroundWindow() != targetWindow)
             return new InjectionReport(InjectionOutcome.TargetLost,
-                "Fenêtre cible perdue — texte copié dans le presse-papiers");
+                Loc.T("Injection_CiblePerdue"));
 
         // 4. Ctrl+V — après relâchement des modificateurs encore enfoncés (§8.5)
         _platform.SendPaste();
@@ -366,7 +367,7 @@ public sealed class TextInjector
 
         return new InjectionReport(InjectionOutcome.Injected,
             before.HadNonText && preserveClipboard
-                ? "Le contenu non textuel du presse-papiers n'a pas pu être préservé."
+                ? Loc.T("Selection_NonTextuelNonPreserve")
                 : null);
     }
 }

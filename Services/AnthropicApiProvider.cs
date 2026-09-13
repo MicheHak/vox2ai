@@ -16,6 +16,7 @@ using System.Text.Json;
 using Anthropic;
 using Anthropic.Exceptions;
 using Anthropic.Models.Messages;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -161,15 +162,15 @@ public sealed class AnthropicApiProvider : IAiProvider
     public async Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
     {
         if (!_settings.Current.Ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_RetoucheDesactivee"));
         if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à retoucher.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RienARetoucher"));
         if (string.IsNullOrWhiteSpace(instruction))
-            return new(AiRewriteStatus.Failed, Message: "Aucune instruction n'a été comprise.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneInstruction"));
 
         var apiKey = _credentials.Load();
         if (apiKey is null)
-            return new(AiRewriteStatus.NoKey, Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
+            return new(AiRewriteStatus.NoKey, Message: Loc.T("Ia_AucuneCle"));
 
         var model = _settings.Current.Ai.Model;
         // §7.16 : le CRAN de puissance, déduit de la paire (modèle, effort) — jamais
@@ -247,14 +248,14 @@ public sealed class AnthropicApiProvider : IAiProvider
             {
                 _log.Info($"Retouche IA refusée par le modèle ({elapsed:F1} s).");
                 return new(AiRewriteStatus.Refused,
-                    Message: "Le modèle a refusé cette demande.");
+                    Message: Loc.T("Ia_Refus"));
             }
 
             var raw = ExtractText(response);
             if (string.IsNullOrWhiteSpace(raw))
             {
                 _log.Warn($"Retouche IA : réponse vide (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse vide du modèle.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseVide"));
             }
 
             // Troncature : mieux vaut le dire que livrer une phrase coupée en deux.
@@ -273,14 +274,14 @@ public sealed class AnthropicApiProvider : IAiProvider
                           $"plafond {AiPower.MaxTokensFor(effort)}).");
                 return new(AiRewriteStatus.Failed,
                     Message: niveau >= 4
-                        ? "Texte trop long à ce niveau de puissance — redescendez d'un cran à la molette."
-                        : "Le texte est trop long pour être retouché d'un coup.");
+                        ? Loc.T("Ia_TropLongPuissance")
+                        : Loc.T("Ia_TropLongRetouche"));
             }
 
             if (!AiRewriteService.TryReadOutput(raw, out var rewritten, out var kind))
             {
                 _log.Warn("Retouche IA : réponse illisible (schéma non respecté).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
             }
 
             var usage = response.Usage;
@@ -317,13 +318,13 @@ public sealed class AnthropicApiProvider : IAiProvider
     public async Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
     {
         if (!_settings.Current.Ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_RetoucheDesactivee"));
         if (string.IsNullOrWhiteSpace(question))
-            return new(AiRewriteStatus.Failed, Message: "Aucune question n'a été comprise.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneQuestion"));
 
         var apiKey = _credentials.Load();
         if (apiKey is null)
-            return new(AiRewriteStatus.NoKey, Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
+            return new(AiRewriteStatus.NoKey, Message: Loc.T("Ia_AucuneCle"));
 
         var model = _settings.Current.Ai.Model;
         var niveau = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
@@ -384,14 +385,14 @@ public sealed class AnthropicApiProvider : IAiProvider
             if (response.StopReason == "refusal")
             {
                 _log.Info($"Question IA refusée par le modèle ({elapsed:F1} s).");
-                return new(AiRewriteStatus.Refused, Message: "Le modèle a refusé cette demande.");
+                return new(AiRewriteStatus.Refused, Message: Loc.T("Ia_Refus"));
             }
 
             var raw = ExtractText(response);
             if (string.IsNullOrWhiteSpace(raw))
             {
                 _log.Warn($"Question IA : réponse vide (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse vide du modèle.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseVide"));
             }
 
             // Annexe D 124 : la troncature se teste AVANT la lecture du schéma — un JSON
@@ -402,14 +403,14 @@ public sealed class AnthropicApiProvider : IAiProvider
                 _log.Warn($"Question IA : sortie tronquée (max_tokens au cran {niveau}, " +
                           $"plafond {AiPower.MaxTokensFor(effort)}).");
                 return new(AiRewriteStatus.Failed,
-                    Message: "La réponse était trop longue pour être rendue d'un coup.");
+                    Message: Loc.T("Ia_ReponseTropLongue"));
             }
 
             // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
             if (!AiRewriteService.TryReadOutput(raw, out var answer, out _))
             {
                 _log.Warn("Question IA : réponse illisible (schéma non respecté).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
             }
 
             var usage = response.Usage;
@@ -465,7 +466,7 @@ public sealed class AnthropicApiProvider : IAiProvider
     public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
-            return new(AiRewriteStatus.NoKey, Message: "Saisissez d'abord une clé API.");
+            return new(AiRewriteStatus.NoKey, Message: Loc.T("Ia_SaisirCle"));
 
         // §7.15.6, piège 9 — le plus insidieux des trois points d'appel : avec Haiku
         // sélectionné, « Tester la clé » renvoyait 400 et annonçait donc une CLÉ INVALIDE
@@ -516,14 +517,14 @@ public sealed class AnthropicApiProvider : IAiProvider
     {
         var ai = _settings.Current.Ai;
         if (!ai.Enabled || !ai.AutoCorrect)
-            return new(AiRewriteStatus.Disabled, Message: "La correction automatique est désactivée.");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_CorrectionDesactivee"));
         if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RienACorriger"));
 
         var apiKey = _credentials.Load();
         if (apiKey is null)
             return new(AiRewriteStatus.NoKey,
-                Message: "Aucune clé API — renseignez-la dans Paramètres → IA.");
+                Message: Loc.T("Ia_AucuneCle"));
 
         var model = ai.AutoCorrectModel;
         int timeout = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
@@ -572,12 +573,12 @@ public sealed class AnthropicApiProvider : IAiProvider
             if (response.StopReason == "refusal")
             {
                 _log.Info($"Correction IA refusée par le modèle ({ms:F0} ms).");
-                return new(AiRewriteStatus.Refused, Message: "Le modèle a refusé cette correction.");
+                return new(AiRewriteStatus.Refused, Message: Loc.T("Ia_RefusCorrection"));
             }
             if (response.StopReason == "max_tokens")
             {
                 _log.Warn("Correction IA : sortie tronquée (max_tokens atteint).");
-                return new(AiRewriteStatus.Failed, Message: "Texte trop long pour être corrigé.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_TropLongCorrection"));
             }
 
             var raw = ExtractText(response);
@@ -586,7 +587,7 @@ public sealed class AnthropicApiProvider : IAiProvider
             if (string.IsNullOrWhiteSpace(raw) || !AiRewriteService.TryReadOutput(raw, out var corrected, out _))
             {
                 _log.Warn($"Correction IA : réponse illisible (stop_reason={response.StopReason}).");
-                return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
             }
 
             if (!AiRewriteService.IsPlausibleCorrection(text, corrected))
@@ -595,7 +596,7 @@ public sealed class AnthropicApiProvider : IAiProvider
                 // quand même. Fail-open : le texte brut de l'utilisateur poursuit sa route.
                 _log.Warn($"Correction IA écartée : {text.Length} → {corrected.Length} caractères, " +
                           "ce n'est plus une correction (§7.15.3).");
-                return new(AiRewriteStatus.Failed, Message: "Correction écartée (texte trop différent).");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_CorrectionEcartee"));
             }
 
             var usage = response.Usage;
@@ -617,7 +618,7 @@ public sealed class AnthropicApiProvider : IAiProvider
             // NOTRE délai (§7.15.5). Silencieux côté utilisateur : au-delà, un texte brut
             // immédiat vaut mieux qu'un texte parfait en retard.
             _log.Info($"Correction IA : délai de {timeout} s dépassé — texte brut conservé.");
-            return new(AiRewriteStatus.TimedOut, Message: "Correction trop lente — texte brut conservé.");
+            return new(AiRewriteStatus.TimedOut, Message: Loc.T("Ia_CorrectionLente"));
         }
         catch (Exception ex)
         {
@@ -635,47 +636,47 @@ public sealed class AnthropicApiProvider : IAiProvider
             case AnthropicUnauthorizedException:
                 _log.Warn($"{what} : clé API refusée (401).");
                 return new(AiRewriteStatus.NoKey,
-                    Message: "Clé API refusée — vérifiez-la dans Paramètres → IA.");
+                    Message: Loc.T("Ia_CleRefusee"));
 
             case AnthropicForbiddenException:
                 _log.Warn($"{what} : accès refusé (403).");
                 return new(AiRewriteStatus.NoKey,
-                    Message: "Cette clé n'a pas accès à ce modèle.");
+                    Message: Loc.T("Ia_CleSansAcces"));
 
             case AnthropicRateLimitException:
                 _log.Warn($"{what} : limite d'appels atteinte (429).");
                 return new(AiRewriteStatus.RateLimited,
-                    Message: "Limite d'appels atteinte — réessayez dans un instant.");
+                    Message: Loc.T("Ia_LimiteAppels"));
 
             case AnthropicNotFoundException:
                 _log.Warn($"{what} : modèle introuvable (404).");
                 return new(AiRewriteStatus.Failed,
-                    Message: "Modèle indisponible — changez-le dans Paramètres → IA.");
+                    Message: Loc.T("Ia_ModeleIndisponible"));
 
             case Anthropic5xxException:
                 _log.Warn($"{what} : service indisponible (5xx).");
                 return new(AiRewriteStatus.Failed,
-                    Message: "Service Claude momentanément indisponible.");
+                    Message: Loc.T("Ia_ServiceClaudeIndisponible"));
 
             case AnthropicIOException:
             case HttpRequestException:
                 _log.Warn($"{what} : réseau injoignable.");
                 return new(AiRewriteStatus.Offline,
-                    Message: "Pas de connexion — la retouche IA nécessite Internet.");
+                    Message: Loc.T("Ia_PasDeConnexion"));
 
             case TaskCanceledException:
             case TimeoutException:
                 _log.Warn($"{what} : délai dépassé.");
                 return new(AiRewriteStatus.TimedOut,
-                    Message: "La retouche a pris trop de temps — annulée.");
+                    Message: Loc.T("Ia_RetoucheTropLente"));
 
             case AnthropicApiException api:
                 _log.Warn($"{what} : erreur API ({api.GetType().Name}).");
-                return new(AiRewriteStatus.Failed, Message: "Retouche impossible (erreur du service).");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RetoucheImpossibleService"));
 
             default:
                 _log.Error($"{what} : échec inattendu", ex);
-                return new(AiRewriteStatus.Failed, Message: "Retouche impossible.");
+                return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RetoucheImpossible"));
         }
     }
 

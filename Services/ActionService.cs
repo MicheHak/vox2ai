@@ -3,6 +3,7 @@
 using System.Text;
 using System.Text.Json;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -165,9 +166,7 @@ public sealed class ActionService
     /// Le nom d'outil est une donnée technique publique, déjà montrée dans les Paramètres :
     /// il ne révèle ni texte dicté ni argument (§13).</summary>
     internal static string WriteUnavailableMessage(string tool)
-        => $"« {ShortName(tool)} » modifierait des données chez un service tiers, et c'est "
-         + "désormais indisponible : VoxLocal ne peut pas garantir que l'opération exécutée "
-         + "serait exactement celle que vous auriez confirmée. La lecture reste entière.";
+        => Loc.F("Actions_EcritureIndisponible_Format", ShortName(tool));
 
     /// <summary>§7.14.5, RÉVISION AST-02 — la décision de refus d'une PROPOSITION, fonction
     /// pure. Rend <c>null</c> quand la proposition ne nomme aucun outil : c'est une simple
@@ -179,7 +178,7 @@ public sealed class ActionService
 
         var message = access == McpToolAccess.Write
             ? WriteUnavailableMessage(tool)
-            : $"Cette action utiliserait « {ShortName(tool)} », que vous n'avez pas autorisé.";
+            : Loc.F("Actions_OutilNonAutorise_Format", ShortName(tool));
 
         return new ActionProposalResult(AgentStatus.Ok, new ActionProposal(summary, null, null), message);
     }
@@ -206,11 +205,11 @@ public sealed class ActionService
     /// n'est cassé, l'opération a été REFUSÉE avant tout départ.</summary>
     internal static AgentRunResult DenyExecution(string? tool, McpToolAccess access)
         => tool is null
-            ? AgentRunResult.Fail(AgentStatus.Failed, "Rien à exécuter.")
+            ? AgentRunResult.Fail(AgentStatus.Failed, Loc.T("Actions_RienAExecuter"))
             : AgentRunResult.Fail(AgentStatus.Blocked,
                 access == McpToolAccess.Write
                     ? WriteUnavailableMessage(tool)
-                    : $"Cette action utiliserait « {ShortName(tool)} », que vous n'avez pas autorisé.");
+                    : Loc.F("Actions_OutilNonAutorise_Format", ShortName(tool)));
 
     /// <summary>Tout le cache de découverte, tous serveurs confondus. Ce qui n'est pas
     /// autorisé au tour en cours est refusé nommément — c'est ce qui ferme la barrière
@@ -390,7 +389,7 @@ public sealed class ActionService
         {
             _log.Warn($"Actions : découverte illisible pour « {server} ».");
             return (AgentStatus.Unreadable, new List<McpKnownTool>(),
-                "Réponse inattendue — impossible de lister les outils.");
+                Loc.T("Actions_DecouverteIllisible"));
         }
 
         var prefix = ClaudeCodeAgent.ToolPrefix(server);
@@ -484,7 +483,7 @@ public sealed class ActionService
             _log.Warn("Actions : proposition non structurée — rendue comme simple réponse.");
             return run.Text.Length > 0
                 ? new ActionProposalResult(AgentStatus.Ok, new ActionProposal(run.Text, null, null), null)
-                : new ActionProposalResult(AgentStatus.Unreadable, null, "Réponse inattendue de l'agent.");
+                : new ActionProposalResult(AgentStatus.Unreadable, null, Loc.T("Actions_ReponseInattendue"));
         }
 
         var summary = Str(root, "resume") ?? "";
@@ -508,7 +507,7 @@ public sealed class ActionService
             _log.Warn("Actions : outil proposé absent du cache de découverte — proposition ramenée à une réponse.");
             return new ActionProposalResult(AgentStatus.Ok,
                 new ActionProposal(summary, null, null),
-                "L'agent a nommé un outil qui n'existe pas. Relancez une découverte des outils dans les paramètres.");
+                Loc.T("Actions_OutilInexistant"));
         }
 
         // §7.14.5, RÉVISION AST-02 — une proposition n'ouvre aucun droit, et l'écriture
@@ -524,7 +523,7 @@ public sealed class ActionService
         }
 
         if (summary.Length == 0 && tool is null)
-            return new ActionProposalResult(AgentStatus.Unreadable, null, "Réponse inattendue de l'agent.");
+            return new ActionProposalResult(AgentStatus.Unreadable, null, Loc.T("Actions_ReponseInattendue"));
 
         return new ActionProposalResult(AgentStatus.Ok,
             new ActionProposal(summary, tool, target, tool is null ? null : arguments), null);
@@ -656,9 +655,8 @@ public sealed class ActionService
     internal static AgentRunResult OutcomeUnknown(AgentRunResult run) => run with
     {
         Status = AgentStatus.ToolUnknown,
-        Message = "Issue indéterminée : l'agent a été lancé et n'a pas rendu son verdict"
-                  + (string.IsNullOrWhiteSpace(run.Message) ? "" : $" ({run.Message})")
-                  + ". Vérifiez avant de recommencer.",
+        Message = Loc.F("Actions_IssueIndeterminee_Lancement_Format",
+                          string.IsNullOrWhiteSpace(run.Message) ? "" : $" ({run.Message})"),
     };
 
     /// <summary>§7.14.9, contrat 5 — le verdict rendu à la bulle après l'appel 2.
@@ -699,10 +697,9 @@ public sealed class ActionService
             ? verdict.Status switch
             {
                 AgentStatus.ToolUnknown =>
-                    "Issue indéterminée : l'outil a été appelé, mais son résultat n'a pas été reçu. "
-                    + "Vérifiez avant de recommencer.",
-                AgentStatus.ToolFailed => "L'action n'a PAS été exécutée.",
-                _ => "L'action a été exécutée ; l'agent n'en a rendu aucun compte rendu.",
+                    Loc.T("Actions_IssueIndeterminee_Outil"),
+                AgentStatus.ToolFailed => Loc.T("Actions_NonExecutee"),
+                _ => Loc.T("Actions_ExecuteeSansCompteRendu"),
             }
             : verdict.Message;
 
@@ -750,7 +747,7 @@ public sealed class ActionService
             return run with
             {
                 Status = AgentStatus.ToolFailed,
-                Message = $"L'action n'a PAS été exécutée : l'agent n'a jamais appelé « {ShortName(proposal.Tool!)} ».",
+                Message = Loc.F("Actions_NonExecutee_JamaisAppele_Format", ShortName(proposal.Tool!)),
             };
         }
 
@@ -760,7 +757,7 @@ public sealed class ActionService
             return run with
             {
                 Status = AgentStatus.ToolFailed,
-                Message = $"L'action n'a PAS été exécutée : « {ShortName(proposal.Tool!)} » a rendu une erreur.",
+                Message = Loc.F("Actions_NonExecutee_Erreur_Format", ShortName(proposal.Tool!)),
             };
         }
 
@@ -778,8 +775,7 @@ public sealed class ActionService
             return run with
             {
                 Status = AgentStatus.ToolUnknown,
-                Message = $"Issue indéterminée : « {ShortName(proposal.Tool!)} » a été appelé, " +
-                          "mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.",
+                Message = Loc.F("Actions_IssueIndeterminee_Appel_Format", ShortName(proposal.Tool!)),
             };
         }
 
@@ -813,7 +809,7 @@ public sealed class ActionService
     {
         var parties = new List<string>(3)
         {
-            "L'action a bien été exécutée ; l'agent s'est terminé anormalement ensuite — ne la relancez pas.",
+            Loc.T("Actions_EffetAcquis"),
         };
         if (!string.IsNullOrWhiteSpace(terminal)) parties.Add(terminal);
         if (!string.IsNullOrWhiteSpace(divergence)) parties.Add(divergence);
@@ -850,7 +846,7 @@ public sealed class ActionService
         _log.Warn($"Actions : arguments divergents sur {champs.Count} champ(s) — {liste}.");
         return run with
         {
-            Message = $"Attention : l'agent n'a pas envoyé ce que vous aviez confirmé pour : {liste}.",
+            Message = Loc.F("Actions_Divergence_Format", liste),
         };
     }
 

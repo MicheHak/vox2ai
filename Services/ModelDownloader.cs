@@ -29,6 +29,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using ICSharpCode.SharpZipLib.BZip2;
 using VoxLocal.Core;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -454,17 +455,17 @@ public sealed class ModelDownloader
     /// distincts : c'est ce qui permet à l'utilisateur de savoir quoi faire.</summary>
     public static string Describe(ModelInstallIssue issue) => issue switch
     {
-        ModelInstallIssue.None => "Modèle installé et validé.",
-        ModelInstallIssue.Canceled => "Téléchargement annulé.",
-        ModelInstallIssue.TimedOut => "Délai dépassé : le téléchargement ne progresse plus. Réessayez plus tard.",
-        ModelInstallIssue.DiskFull => "Espace disque insuffisant. Libérez de la place, puis réessayez.",
-        ModelInstallIssue.InvalidArchive => "L'archive reçue est illisible ou incomplète. Réessayez : elle sera retéléchargée.",
-        ModelInstallIssue.Network => "Échec du téléchargement. Vérifiez votre connexion Internet, puis réessayez.",
-        ModelInstallIssue.Incomplete => "Le modèle installé est incomplet. Réessayez.",
-        ModelInstallIssue.TooLarge => "Le téléchargement ne correspond pas au modèle attendu (taille hors limites). Réessayez plus tard.",
-        ModelInstallIssue.IntegrityFailed => "Le modèle reçu ne correspond pas à son empreinte de référence. Réessayez.",
-        ModelInstallIssue.AlreadyRunning => "Une installation du modèle est déjà en cours.",
-        _ => "Échec inattendu de l'installation du modèle. Réessayez.",
+        ModelInstallIssue.None => Loc.T("Modele_Cause_None"),
+        ModelInstallIssue.Canceled => Loc.T("Modele_Cause_Canceled"),
+        ModelInstallIssue.TimedOut => Loc.T("Modele_Cause_TimedOut"),
+        ModelInstallIssue.DiskFull => Loc.T("Modele_Cause_DiskFull"),
+        ModelInstallIssue.InvalidArchive => Loc.T("Modele_Cause_InvalidArchive"),
+        ModelInstallIssue.Network => Loc.T("Modele_Cause_Network"),
+        ModelInstallIssue.Incomplete => Loc.T("Modele_Cause_Incomplete"),
+        ModelInstallIssue.TooLarge => Loc.T("Modele_Cause_TooLarge"),
+        ModelInstallIssue.IntegrityFailed => Loc.T("Modele_Cause_IntegrityFailed"),
+        ModelInstallIssue.AlreadyRunning => Loc.T("Modele_Cause_AlreadyRunning"),
+        _ => Loc.T("Modele_Cause_Inattendu"),
     };
 
     /// <summary>Classement de l'échec (fonction PURE, §3.4, AST-09a). L'annulation
@@ -581,14 +582,14 @@ public sealed class ModelDownloader
         http.Timeout = Timeout.InfiniteTimeSpan;
 
         // 1. VAD (~640 Ko) — dans le MÊME ensemble candidat que Parakeet (AST-09b)
-        progressText.Report("Téléchargement du détecteur de parole…");
+        progressText.Report(Loc.T("Modele_Progres_Vad"));
         progressPercent.Report(-1);
         long vad = await DownloadToFileAsync(http, $"{BaseUrl}/{SileroFile}",
             Path.Combine(staging, SileroFile), _limits.MaxDownloadBytes, null, deadline);
         _log.Info($"silero_vad.onnx téléchargé ({vad / 1024} Ko).");
 
         // 2. Archive Parakeet (~460 Mo), en flux avec progression
-        progressText.Report("Téléchargement du modèle Parakeet (~650 Mo)…");
+        progressText.Report(Loc.T("Modele_Progres_Parakeet"));
         var tmpArchive = Path.Combine(staging, ParakeetArchive + ".download");
         try
         {
@@ -597,7 +598,7 @@ public sealed class ModelDownloader
             _log.Info("Archive Parakeet téléchargée.");
 
             // 3. Décompression bz2 + tar (plusieurs minutes : 650 Mo décompressés)
-            progressText.Report("Décompression du modèle (plusieurs minutes)…");
+            progressText.Report(Loc.T("Modele_Progres_Decompression"));
             progressPercent.Report(-1);
             await Task.Run(() => ExtractArchive(tmpArchive, staging, _limits, deadline), deadline);
             _log.Info("Modèle décompressé.");

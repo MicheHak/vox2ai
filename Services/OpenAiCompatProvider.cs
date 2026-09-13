@@ -19,6 +19,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -502,22 +503,22 @@ public sealed class OpenAiCompatProvider : IAiProvider
         => (int)code switch
         {
             401 => (AiRewriteStatus.NoKey,
-                "Clé API refusée — vérifiez-la dans Paramètres → IA."),
+                Loc.T("Ia_CleRefusee")),
             403 => (AiRewriteStatus.NoKey,
-                "Cette clé n'a pas accès à ce modèle."),
+                Loc.T("Ia_CleSansAcces")),
             429 => (AiRewriteStatus.RateLimited,
-                "Limite d'appels atteinte — réessayez dans un instant."),
+                Loc.T("Ia_LimiteAppels")),
             404 => (AiRewriteStatus.Failed,
-                "Modèle indisponible — vérifiez le modèle et l'adresse du service dans Paramètres → IA."),
+                Loc.T("Ia_Compat_ModeleIndisponible")),
             // §7.18.4.1 (AST-11) : une redirection n'est JAMAIS suivie — clé et corps ne
             // repartent pas vers une autre origine. Un 3xx est donc une erreur de
             // configuration, pas un détour transparent.
             >= 300 and <= 399 => (AiRewriteStatus.Failed,
-                "Le service renvoie vers une autre adresse — redirection refusée ; vérifiez l'adresse dans Paramètres → IA."),
+                Loc.T("Ia_Compat_Redirection")),
             >= 500 and <= 599 => (AiRewriteStatus.Failed,
-                "Service momentanément indisponible."),
+                Loc.T("Ia_Compat_ServiceIndisponible")),
             _ => (AiRewriteStatus.Failed,
-                "Demande refusée par le service — vérifiez le modèle et l'adresse dans Paramètres → IA."),
+                Loc.T("Ia_Compat_DemandeRefusee")),
         };
 
     /// <summary>
@@ -532,7 +533,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     internal static (AiRewriteStatus Status, string Message)? MapFinishReason(string finishReason)
         => string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
             ? (AiRewriteStatus.Failed,
-                "Réponse incomplète — la sortie a été tronquée ; raccourcissez le texte.")
+                Loc.T("Ia_Compat_ReponseIncomplete"))
             : null;
 
     // ─── Les quatre appels (§7.18.4) ─────────────────────────────────────────
@@ -543,11 +544,11 @@ public sealed class OpenAiCompatProvider : IAiProvider
     {
         var ai = _settings.Current.Ai;
         if (!ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_RetoucheDesactivee"));
         if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à retoucher.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RienARetoucher"));
         if (string.IsNullOrWhiteSpace(instruction))
-            return new(AiRewriteStatus.Failed, Message: "Aucune instruction n'a été comprise.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneInstruction"));
 
         var modele = ai.Compat.Model;
         var effort = EffortFor(ai.Compat);
@@ -571,7 +572,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (!TryReadStructured(reponse.Text ?? "", out var retouche, out var nature))
         {
             _log.Warn("Retouche IA : réponse illisible (aucun objet JSON conforme).");
-            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
         }
 
         _log.Info($"Retouche IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
@@ -586,9 +587,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
     {
         var ai = _settings.Current.Ai;
         if (!ai.Enabled)
-            return new(AiRewriteStatus.Disabled, Message: "La retouche IA est désactivée (Paramètres → IA).");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_RetoucheDesactivee"));
         if (string.IsNullOrWhiteSpace(question))
-            return new(AiRewriteStatus.Failed, Message: "Aucune question n'a été comprise.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneQuestion"));
 
         var modele = ai.Compat.Model;
         var effort = EffortFor(ai.Compat);
@@ -613,7 +614,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (!TryReadStructured(reponse.Text ?? "", out var texte, out _))
         {
             _log.Warn("Question IA : réponse illisible (aucun objet JSON conforme).");
-            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
         }
 
         _log.Info($"Question IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
@@ -633,9 +634,9 @@ public sealed class OpenAiCompatProvider : IAiProvider
     {
         var ai = _settings.Current.Ai;
         if (!ai.Enabled || !ai.AutoCorrect)
-            return new(AiRewriteStatus.Disabled, Message: "La correction automatique est désactivée.");
+            return new(AiRewriteStatus.Disabled, Message: Loc.T("Ia_CorrectionDesactivee"));
         if (string.IsNullOrWhiteSpace(text))
-            return new(AiRewriteStatus.Failed, Message: "Rien à corriger.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RienACorriger"));
 
         var modele = ModelForCorrection(ai.Compat);
         var effort = CorrectionEffortFor(ai.Compat);
@@ -657,7 +658,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (!TryReadStructured(reponse.Text ?? "", out var corrige, out _))
         {
             _log.Warn("Correction IA : réponse illisible (aucun objet JSON conforme).");
-            return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
         }
 
         // §7.15.3 — le dernier filet, et il compte DOUBLE ici : sans sortie structurée
@@ -666,7 +667,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         {
             _log.Warn($"Correction IA écartée : {text.Length} → {corrige.Length} caractères, " +
                       "ce n'est plus une correction (§7.15.3).");
-            return new(AiRewriteStatus.Failed, Message: "Correction écartée (texte trop différent).");
+            return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_CorrectionEcartee"));
         }
 
         _log.Info($"Correction IA : {text.Length} → {corrige.Length} caractères en " +
@@ -718,7 +719,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         {
             _log.Warn($"{quoi} : aucune adresse de service configurée.");
             return new(AiRewriteStatus.Failed,
-                Message: "Adresse du service absente — renseignez-la dans Paramètres → IA.");
+                Message: Loc.T("Ia_Compat_AdresseAbsente"));
         }
         // §7.18.4.1 (AST-11) : TROISIÈME et dernier point de contrôle, immédiatement avant
         // l'envoi — le SEUL qui protège d'un objet de réglages muté en mémoire après le
@@ -729,8 +730,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         {
             _log.Warn($"{quoi} : adresse du service refusée (§7.18.4.1) — HTTPS exigé hors boucle locale.");
             return new(AiRewriteStatus.Failed,
-                Message: "Adresse du service refusée — HTTPS est exigé (HTTP seulement pour un service local). "
-                       + "Corrigez-la dans Paramètres → IA.");
+                Message: Loc.T("Ia_Compat_AdresseRefusee"));
         }
         var adresse = BuildEndpoint(appel.BaseUrl);
         if (string.IsNullOrWhiteSpace(model))
@@ -738,7 +738,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // §7.18.6 : aucun défaut inventé. Sans modèle saisi, on ne tente rien.
             _log.Warn($"{quoi} : aucun modèle saisi.");
             return new(AiRewriteStatus.Failed,
-                Message: "Aucun modèle saisi — renseignez-le dans Paramètres → IA.");
+                Message: Loc.T("Ia_Compat_AucunModele"));
         }
 
         // Le délai de CET appel, lié à l'annulation de l'appelant (Échap) : les deux
@@ -785,7 +785,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
                     if (!lu)
                     {
                         _log.Warn($"{quoi} : réponse vide ou inattendue du service.");
-                        return new(AiRewriteStatus.Failed, Message: "Réponse inattendue du modèle.");
+                        return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
                     }
 
                     return AiRewriteResult.Ok(texte);
@@ -826,7 +826,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             _log.Warn($"{quoi} : réponse du service au-delà du plafond de " +
                       $"{MaxReponseOctets / (1024 * 1024)} Mio (§7.18.4.2).");
             return new(AiRewriteStatus.Failed,
-                Message: "Réponse du service trop volumineuse — elle a été ignorée.");
+                Message: Loc.T("Ia_Compat_ReponseVolumineuse"));
         }
         catch (HttpRequestException ex)
         {
@@ -834,7 +834,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // n'est pas lancé. Le message de l'exception n'est PAS montré (il porte l'URL).
             _log.Warn($"{quoi} : service injoignable.", ex);
             return new(AiRewriteStatus.Offline,
-                Message: "Service injoignable — vérifiez votre connexion et l'adresse du service.");
+                Message: Loc.T("Ia_Compat_ServiceInjoignable"));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -845,7 +845,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
         {
             // NOTRE délai, pas celui de l'appelant.
             _log.Info($"{quoi} : délai de {timeoutSeconds} s dépassé.");
-            return new(AiRewriteStatus.TimedOut, Message: "Le service a mis trop de temps à répondre.");
+            return new(AiRewriteStatus.TimedOut, Message: Loc.T("Ia_Compat_ServiceLent"));
         }
     }
 

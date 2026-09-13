@@ -1,4 +1,4 @@
-// AST-01 / §5.6.1 — la fin d'une dictée HUMAINE ne doit jamais être capturée par le
+﻿// AST-01 / §5.6.1 — la fin d'une dictée HUMAINE ne doit jamais être capturée par le
 // courtier MCP. Le défaut : `DictateAsync` s'abonnait à `SessionEnded` AVANT d'attendre
 // son tour sur le dispatcher, donc à tous les SessionEnded ; la dictée humaine qui
 // finissait entre-temps remplissait le TCS de la demande MCP, et son texte partait chez
@@ -400,7 +400,7 @@ public class DictationBrokerRaceTests
 
         /// <summary>Annulation directe (Échap) : comme la vraie session, elle publie un
         /// résultat annulé — sans quoi l'attente du courtier irait au bout de son délai.</summary>
-        public void Cancel(string? notice = "Dictée annulée")
+        public void Cancel(string? notice = "")
         {
             if (!_active) return;
             Annulations++;
@@ -408,7 +408,7 @@ public class DictationBrokerRaceTests
             Publier(new SessionResult("", 0, true, notice, SessionId: CurrentSessionId));
         }
 
-        public void CancelSession(long sessionId, string? notice = "Dictée annulée")
+        public void CancelSession(long sessionId, string? notice = "")
         {
             if (CurrentSessionId != sessionId)
             {

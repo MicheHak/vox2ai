@@ -6,6 +6,7 @@ using System.Diagnostics;
 using SherpaOnnx;
 using VoxLocal.Models;
 using VoxLocal.Services;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Core;
 
@@ -253,14 +254,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         if (error is not null) return false;
         if (!_engine.IsLoaded)
         {
-            error = _engine.LoadFailureMessage ?? "Le moteur de reconnaissance n'est pas encore chargé.";
+            error = _engine.LoadFailureMessage ?? Loc.T("Dictee_MoteurNonCharge");
             return false;
         }
 
         var resolution = _devices.Resolve(_settings.Current.Audio);   // §5.1.3
         if (resolution.Device is null)
         {
-            error = "Aucun micro détecté.";
+            error = Loc.T("Dictee_AucunMicro");
             _state.TryTransition(AppState.Error, "aucun micro");
             return false;
         }
@@ -276,7 +277,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
 
         if (!_state.TryTransition(AppState.Listening, "début de session"))
         {
-            error = $"État courant incompatible ({_state.State}).";
+            error = Loc.F("Dictee_EtatIncompatible_Format", _state.State);
             return false;
         }
 
@@ -345,7 +346,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // §13 (audit 29/07, S3) : libellé français fixe à l'écran — le champ `Error`
             // de fin de session n'embarque plus `ex.Message` (notification + toasts de
             // bulle en dérivent) ; le détail part au journal ci-dessus, filtré par S2 (§10.3).
-            error = "Impossible d'ouvrir le micro.";
+            error = Loc.T("Dictee_MicroImpossible");
             return false;
         }
 
@@ -493,8 +494,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// un délai d'attente n'annule pas une opération native (invariant §C1).
     /// </summary>
     internal static string? RefuseNewSession(bool sessionActive, bool previousWorkersInFlight)
-        => sessionActive ? "Une session est déjà en cours."
-         : previousWorkersInFlight ? "Le moteur termine la dictée précédente."
+        => sessionActive ? Loc.T("Dictee_SessionEnCours")
+         : previousWorkersInFlight ? Loc.T("Dictee_MoteurOccupe")
          : null;
 
     /// <summary>
@@ -510,7 +511,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// Le silence serait un mensonge par omission : le texte a l'air complet (fonction PURE).</summary>
     internal static string? PartialRecoveryNotice(string? current, bool partial)
         => partial
-            ? WithNotice(current, "Transcription partielle : un décodage n'est pas revenu à temps.")
+            ? WithNotice(current, Loc.T("Dictee_TranscriptionPartielle"))
             : current;
 
     /// <summary>§5.6 — le texte part-il à l'historique et à l'injection ? Une session annulée
@@ -580,14 +581,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     public void RequestStop()
     {
         if (!IsActive) return;
-        EndSession(_speechSeen ? null : "Aucune parole détectée", decode: _speechSeen, "arrêt demandé");
+        EndSession(_speechSeen ? null : Loc.T("Dictee_AucuneParole"), decode: _speechSeen, "arrêt demandé");
     }
 
     /// <summary>Annulation (Échap au lot 12) : audio et accumulateur jetés, rien n'est
     /// restitué (§5.6). notice null = annulation SILENCIEUSE — désarmement de la dictée
     /// continue depuis la veille (§7.19.2) : aucun avis à montrer, l'utilisateur vient
     /// d'éteindre le mode lui-même.</summary>
-    public void Cancel(string? notice = "Dictée annulée")
+    public void Cancel(string? notice = "")
     {
         if (!IsActive) return;
         // §5.6.1 : l'annulation est portée par le CONTEXTE de la session visée — un champ
@@ -598,8 +599,15 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
         // pendant Processing doit rendre la main tout de suite, pas au bout du délai.
         // Le catch couvre la course avec la libération du jeton en fin de session.
         try { _sessionCts?.Cancel(); } catch (ObjectDisposedException) { }
-        EndSession(notice, decode: false, "annulation");
+        EndSession(AvisAnnulation(notice), decode: false, "annulation");
     }
+
+    /// <summary>§18.3 — un paramètre par défaut est une CONSTANTE de compilation : le
+    /// libellé d'annulation ne peut donc plus y figurer. La chaîne VIDE est la sentinelle
+    /// « avis standard du catalogue » ; <c>null</c> reste l'annulation SILENCIEUSE
+    /// (§7.19.2), et tout autre texte passe tel quel. Fonction PURE.</summary>
+    internal static string? AvisAnnulation(string? notice)
+        => notice is { Length: 0 } ? Loc.T("Dictee_Annulee") : notice;
 
     /// <summary>
     /// §5.6.1, contrat 3 — annulation CIBLÉE : n'annule que si la session en cours est
@@ -609,7 +617,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     /// soit finie et qu'une AUTRE ait démarré. Sans cette garde, l'annulation d'une demande
     /// abandonnée coupait la dictée suivante, celle d'un humain qui n'a rien demandé.
     /// </summary>
-    public void CancelSession(long sessionId, string? notice = "Dictée annulée")
+    public void CancelSession(long sessionId, string? notice = "")
     {
         if (CurrentSessionId != sessionId)
         {
@@ -821,7 +829,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             // §7.19.4 : en veille continue, aucun délai initial — on attend la parole.
             if (IsContinuous) return;
             if (elapsedMs >= _initialSilenceMs)
-                EndSession("Aucune parole détectée", decode: false,
+                EndSession(Loc.T("Dictee_AucuneParole"), decode: false,
                     $"silence initial ({_initialSilenceMs / 1000} s)");
             return;
         }
@@ -834,7 +842,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             : elapsedMs;
         if (cappedMs >= MaxSessionMs)
         {
-            EndSession("Dictée trop longue", decode: true, "durée maximale de session (55 s)");
+            EndSession(Loc.T("Dictee_TropLongue"), decode: true, "durée maximale de session (55 s)");
             return;
         }
 
@@ -856,7 +864,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
     {
         // §5.1.5 : périphérique retiré pendant la dictée → arrêt propre,
         // transcription de l'audio déjà capturé.
-        EndSession("Micro déconnecté — transcription de l'audio capturé",
+        EndSession(Loc.T("Dictee_MicroDeconnecte"),
             decode: _speechSeen, "périphérique perdu");
     }
 
@@ -1042,7 +1050,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
                     // ou fenêtre sans champ de saisie focalisé (§7.9.2).
                     await _injector.CopyToClipboardAsync(text).ConfigureAwait(false);
                     delivery = TextDelivery.NoTarget;
-                    var notice = "Texte copié dans le presse-papiers (aucune fenêtre cible).";
+                    var notice = Loc.T("Dictee_TexteCopieSansCible");
                     _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";
                 }
             }
@@ -1162,7 +1170,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession
             if (result.Status == AiRewriteStatus.NoKey && !_keyNoticeShown)
             {
                 _keyNoticeShown = true;
-                var notice = result.Message ?? "Correction IA impossible — vérifiez la clé API.";
+                var notice = result.Message ?? Loc.T("Dictee_CorrectionImpossible");
                 _endNotice = _endNotice is null ? notice : $"{_endNotice} — {notice}";
             }
             return text;

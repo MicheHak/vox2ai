@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VoxLocal.Native;
 using VoxLocal.Services;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Core;
 
@@ -90,11 +91,11 @@ public static class SelectionCapture
         {
             log.Info("§7.13.2 : fenêtre console au premier plan — capture refusée.");
             return new(SelectionCaptureStatus.ConsoleRefused,
-                Message: "Retouche de sélection indisponible dans un terminal : Ctrl+C y interrompt le programme en cours.");
+                Message: Loc.T("Selection_ConsoleRefusee"));
         }
 
         SelectionCaptureResult result = new(SelectionCaptureStatus.ClipboardUnavailable,
-            Message: "Presse-papiers inaccessible — la sélection n'a pas pu être lue.");
+            Message: Loc.T("Selection_PressePapiersInaccessible"));
         var thread = new Thread(() =>
         {
             try
@@ -148,7 +149,7 @@ public static class SelectionCapture
         });
         if (!inspected)
             return new(SelectionCaptureStatus.ClipboardUnavailable,
-                Message: "Presse-papiers inaccessible — la sélection n'a pas pu être lue.");
+                Message: Loc.T("Selection_PressePapiersInaccessible"));
 
         // 2. §7.13.3 : ATTENDRE LE RELÂCHEMENT DES MODIFICATEURS avant d'envoyer la
         //    frappe. Le raccourci se déclenche sur l'appui : avec le défaut
@@ -182,7 +183,7 @@ public static class SelectionCapture
                     sequenceBefore, Win32.GetClipboardSequenceNumber, () => OuvrirImage(log))
                 : null;
             return new(SelectionCaptureStatus.NothingSelected,
-                Message: "Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.")
+                Message: Loc.T("Selection_AucunTexte"))
             {
                 Image = image,
             };
@@ -213,17 +214,16 @@ public static class SelectionCapture
             // autre chose (un fichier dans l'Explorateur, une image). Rien à retoucher.
             log.Info("§7.13.3 : copie non textuelle — la sélection existe mais n'est pas du texte.");
             return new(SelectionCaptureStatus.NonTextual,
-                Message: "La sélection ne contient pas de texte.");
+                Message: Loc.T("Selection_NonTextuelle"));
         }
 
         if (copied.Length > maxCharacters)
             return new(SelectionCaptureStatus.TooLong,
-                Message: $"Sélection trop longue ({copied.Length} caractères, maximum {maxCharacters}) — " +
-                         "sélectionnez un passage plus court.");
+                Message: Loc.F("Selection_TropLongue_Format", copied.Length, maxCharacters));
 
         return new(SelectionCaptureStatus.Ok, Text: copied,
             Message: hadNonText && preserveClipboard
-                ? "Le contenu non textuel du presse-papiers n'a pas pu être préservé."
+                ? Loc.T("Selection_NonTextuelNonPreserve")
                 : null);
     }
 

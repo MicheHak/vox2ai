@@ -69,6 +69,51 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="Actions_DecouverteIllisible" xml:space="preserve">
+    <value>Réponse inattendue — impossible de lister les outils.</value>
+  </data>
+  <data name="Actions_Divergence_Format" xml:space="preserve">
+    <value>Attention : l'agent n'a pas envoyé ce que vous aviez confirmé pour : {0}.</value>
+  </data>
+  <data name="Actions_EcritureIndisponible_Format" xml:space="preserve">
+    <value>« {0} » modifierait des données chez un service tiers, et c'est désormais indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
+  </data>
+  <data name="Actions_EffetAcquis" xml:space="preserve">
+    <value>L'action a bien été exécutée ; l'agent s'est terminé anormalement ensuite — ne la relancez pas.</value>
+  </data>
+  <data name="Actions_ExecuteeSansCompteRendu" xml:space="preserve">
+    <value>L'action a été exécutée ; l'agent n'en a rendu aucun compte rendu.</value>
+  </data>
+  <data name="Actions_IssueIndeterminee_Appel_Format" xml:space="preserve">
+    <value>Issue indéterminée : « {0} » a été appelé, mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.</value>
+  </data>
+  <data name="Actions_IssueIndeterminee_Lancement_Format" xml:space="preserve">
+    <value>Issue indéterminée : l'agent a été lancé et n'a pas rendu son verdict{0}. Vérifiez avant de recommencer.</value>
+  </data>
+  <data name="Actions_IssueIndeterminee_Outil" xml:space="preserve">
+    <value>Issue indéterminée : l'outil a été appelé, mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.</value>
+  </data>
+  <data name="Actions_NonExecutee" xml:space="preserve">
+    <value>L'action n'a PAS été exécutée.</value>
+  </data>
+  <data name="Actions_NonExecutee_Erreur_Format" xml:space="preserve">
+    <value>L'action n'a PAS été exécutée : « {0} » a rendu une erreur.</value>
+  </data>
+  <data name="Actions_NonExecutee_JamaisAppele_Format" xml:space="preserve">
+    <value>L'action n'a PAS été exécutée : l'agent n'a jamais appelé « {0} ».</value>
+  </data>
+  <data name="Actions_OutilInexistant" xml:space="preserve">
+    <value>L'agent a nommé un outil qui n'existe pas. Relancez une découverte des outils dans les paramètres.</value>
+  </data>
+  <data name="Actions_OutilNonAutorise_Format" xml:space="preserve">
+    <value>Cette action utiliserait « {0} », que vous n'avez pas autorisé.</value>
+  </data>
+  <data name="Actions_ReponseInattendue" xml:space="preserve">
+    <value>Réponse inattendue de l'agent.</value>
+  </data>
+  <data name="Actions_RienAExecuter" xml:space="preserve">
+    <value>Rien à exécuter.</value>
+  </data>
   <data name="App_APropos_Corps" xml:space="preserve">
     <value>VoxLocal — dictée vocale 100 % locale.
 Parakeet TDT v3 via sherpa-onnx.
@@ -240,6 +285,45 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
   <data name="Commun_Reessayer" xml:space="preserve">
     <value>Try again</value>
   </data>
+  <data name="Dictee_Annulee" xml:space="preserve">
+    <value>Dictée annulée</value>
+  </data>
+  <data name="Dictee_AucunMicro" xml:space="preserve">
+    <value>Aucun micro détecté.</value>
+  </data>
+  <data name="Dictee_AucuneParole" xml:space="preserve">
+    <value>Aucune parole détectée</value>
+  </data>
+  <data name="Dictee_CorrectionImpossible" xml:space="preserve">
+    <value>Correction IA impossible — vérifiez la clé API.</value>
+  </data>
+  <data name="Dictee_EtatIncompatible_Format" xml:space="preserve">
+    <value>État courant incompatible ({0}).</value>
+  </data>
+  <data name="Dictee_MicroDeconnecte" xml:space="preserve">
+    <value>Micro déconnecté — transcription de l'audio capturé</value>
+  </data>
+  <data name="Dictee_MicroImpossible" xml:space="preserve">
+    <value>Impossible d'ouvrir le micro.</value>
+  </data>
+  <data name="Dictee_MoteurNonCharge" xml:space="preserve">
+    <value>Le moteur de reconnaissance n'est pas encore chargé.</value>
+  </data>
+  <data name="Dictee_MoteurOccupe" xml:space="preserve">
+    <value>Le moteur termine la dictée précédente.</value>
+  </data>
+  <data name="Dictee_SessionEnCours" xml:space="preserve">
+    <value>Une session est déjà en cours.</value>
+  </data>
+  <data name="Dictee_TexteCopieSansCible" xml:space="preserve">
+    <value>Texte copié dans le presse-papiers (aucune fenêtre cible).</value>
+  </data>
+  <data name="Dictee_TranscriptionPartielle" xml:space="preserve">
+    <value>Transcription partielle : un décodage n'est pas revenu à temps.</value>
+  </data>
+  <data name="Dictee_TropLongue" xml:space="preserve">
+    <value>Dictée trop longue</value>
+  </data>
   <data name="Favoris_Aide_Pied" xml:space="preserve">
     <value>Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer</value>
   </data>
@@ -365,11 +449,185 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
 
 Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à droite — ou utilisez le bouton ★ d'une bulle de note. Le double-appui sur Ctrl vous rendra ensuite ce texte depuis n'importe quelle application.</value>
   </data>
+  <data name="Ia_AucuneCle" xml:space="preserve">
+    <value>Aucune clé API — renseignez-la dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_AucuneInstruction" xml:space="preserve">
+    <value>Aucune instruction n'a été comprise.</value>
+  </data>
+  <data name="Ia_AucuneQuestion" xml:space="preserve">
+    <value>Aucune question n'a été comprise.</value>
+  </data>
+  <data name="Ia_CleRefusee" xml:space="preserve">
+    <value>Clé API refusée — vérifiez-la dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_CleSansAcces" xml:space="preserve">
+    <value>Cette clé n'a pas accès à ce modèle.</value>
+  </data>
+  <data name="Ia_Compat_AdresseAbsente" xml:space="preserve">
+    <value>Adresse du service absente — renseignez-la dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_AdresseRefusee" xml:space="preserve">
+    <value>Adresse du service refusée — HTTPS est exigé (HTTP seulement pour un service local). Corrigez-la dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_AucunModele" xml:space="preserve">
+    <value>Aucun modèle saisi — renseignez-le dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_DemandeRefusee" xml:space="preserve">
+    <value>Demande refusée par le service — vérifiez le modèle et l'adresse dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_ModeleIndisponible" xml:space="preserve">
+    <value>Modèle indisponible — vérifiez le modèle et l'adresse du service dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_Redirection" xml:space="preserve">
+    <value>Le service renvoie vers une autre adresse — redirection refusée ; vérifiez l'adresse dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_Compat_ReponseIncomplete" xml:space="preserve">
+    <value>Réponse incomplète — la sortie a été tronquée ; raccourcissez le texte.</value>
+  </data>
+  <data name="Ia_Compat_ReponseVolumineuse" xml:space="preserve">
+    <value>Réponse du service trop volumineuse — elle a été ignorée.</value>
+  </data>
+  <data name="Ia_Compat_ServiceIndisponible" xml:space="preserve">
+    <value>Service momentanément indisponible.</value>
+  </data>
+  <data name="Ia_Compat_ServiceInjoignable" xml:space="preserve">
+    <value>Service injoignable — vérifiez votre connexion et l'adresse du service.</value>
+  </data>
+  <data name="Ia_Compat_ServiceLent" xml:space="preserve">
+    <value>Le service a mis trop de temps à répondre.</value>
+  </data>
+  <data name="Ia_CorrectionDesactivee" xml:space="preserve">
+    <value>La correction automatique est désactivée.</value>
+  </data>
+  <data name="Ia_CorrectionEcartee" xml:space="preserve">
+    <value>Correction écartée (texte trop différent).</value>
+  </data>
+  <data name="Ia_CorrectionLente" xml:space="preserve">
+    <value>Correction trop lente — texte brut conservé.</value>
+  </data>
+  <data name="Ia_LimiteAppels" xml:space="preserve">
+    <value>Limite d'appels atteinte — réessayez dans un instant.</value>
+  </data>
+  <data name="Ia_ModeleIndisponible" xml:space="preserve">
+    <value>Modèle indisponible — changez-le dans Paramètres → IA.</value>
+  </data>
+  <data name="Ia_PasDeConnexion" xml:space="preserve">
+    <value>Pas de connexion — la retouche IA nécessite Internet.</value>
+  </data>
+  <data name="Ia_Refus" xml:space="preserve">
+    <value>Le modèle a refusé cette demande.</value>
+  </data>
+  <data name="Ia_RefusCorrection" xml:space="preserve">
+    <value>Le modèle a refusé cette correction.</value>
+  </data>
+  <data name="Ia_ReponseInattendue" xml:space="preserve">
+    <value>Réponse inattendue du modèle.</value>
+  </data>
+  <data name="Ia_ReponseTropLongue" xml:space="preserve">
+    <value>La réponse était trop longue pour être rendue d'un coup.</value>
+  </data>
+  <data name="Ia_ReponseVide" xml:space="preserve">
+    <value>Réponse vide du modèle.</value>
+  </data>
+  <data name="Ia_RetoucheDesactivee" xml:space="preserve">
+    <value>La retouche IA est désactivée (Paramètres → IA).</value>
+  </data>
+  <data name="Ia_RetoucheImpossible" xml:space="preserve">
+    <value>Retouche impossible.</value>
+  </data>
+  <data name="Ia_RetoucheImpossibleService" xml:space="preserve">
+    <value>Retouche impossible (erreur du service).</value>
+  </data>
+  <data name="Ia_RetoucheTropLente" xml:space="preserve">
+    <value>La retouche a pris trop de temps — annulée.</value>
+  </data>
+  <data name="Ia_RienACorriger" xml:space="preserve">
+    <value>Rien à corriger.</value>
+  </data>
+  <data name="Ia_RienARetoucher" xml:space="preserve">
+    <value>Rien à retoucher.</value>
+  </data>
+  <data name="Ia_SaisirCle" xml:space="preserve">
+    <value>Saisissez d'abord une clé API.</value>
+  </data>
+  <data name="Ia_ServiceClaudeIndisponible" xml:space="preserve">
+    <value>Service Claude momentanément indisponible.</value>
+  </data>
+  <data name="Ia_TropLongCorrection" xml:space="preserve">
+    <value>Texte trop long pour être corrigé.</value>
+  </data>
+  <data name="Ia_TropLongPuissance" xml:space="preserve">
+    <value>Texte trop long à ce niveau de puissance — redescendez d'un cran à la molette.</value>
+  </data>
+  <data name="Ia_TropLongRetouche" xml:space="preserve">
+    <value>Le texte est trop long pour être retouché d'un coup.</value>
+  </data>
+  <data name="Image_Demesuree_Format" xml:space="preserve">
+    <value>Image trop grande pour être jointe ({0} × {1} pixels) — la question part sans elle.</value>
+  </data>
+  <data name="Image_Illisible" xml:space="preserve">
+    <value>Le presse-papiers n'a pas pu être lu — la question part sans image.</value>
+  </data>
+  <data name="Image_IllisibleApresCalcul" xml:space="preserve">
+    <value>L'image du presse-papiers est illisible — la question part sans elle.</value>
+  </data>
+  <data name="Image_Instable" xml:space="preserve">
+    <value>Le presse-papiers a changé pendant la lecture — l'image n'a pas été jointe.</value>
+  </data>
+  <data name="Image_NonPreparee" xml:space="preserve">
+    <value>L'image du presse-papiers n'a pas pu être préparée — la question part sans elle.</value>
+  </data>
+  <data name="Image_TropLourde" xml:space="preserve">
+    <value>Image trop lourde pour être jointe — la question part sans elle.</value>
+  </data>
+  <data name="Injection_CibleFermee" xml:space="preserve">
+    <value>Fenêtre cible fermée — texte copié dans le presse-papiers</value>
+  </data>
+  <data name="Injection_CiblePerdue" xml:space="preserve">
+    <value>Fenêtre cible perdue — texte copié dans le presse-papiers</value>
+  </data>
+  <data name="Injection_PressePapiersInaccessible" xml:space="preserve">
+    <value>Presse-papiers inaccessible — texte conservé dans l'historique</value>
+  </data>
   <data name="Modele_Annuler_Bouton" xml:space="preserve">
     <value>Annuler</value>
   </data>
   <data name="Modele_Bienvenue" xml:space="preserve">
     <value>Bienvenue dans VoxLocal</value>
+  </data>
+  <data name="Modele_Cause_AlreadyRunning" xml:space="preserve">
+    <value>Une installation du modèle est déjà en cours.</value>
+  </data>
+  <data name="Modele_Cause_Canceled" xml:space="preserve">
+    <value>Téléchargement annulé.</value>
+  </data>
+  <data name="Modele_Cause_DiskFull" xml:space="preserve">
+    <value>Espace disque insuffisant. Libérez de la place, puis réessayez.</value>
+  </data>
+  <data name="Modele_Cause_Inattendu" xml:space="preserve">
+    <value>Échec inattendu de l'installation du modèle. Réessayez.</value>
+  </data>
+  <data name="Modele_Cause_Incomplete" xml:space="preserve">
+    <value>Le modèle installé est incomplet. Réessayez.</value>
+  </data>
+  <data name="Modele_Cause_IntegrityFailed" xml:space="preserve">
+    <value>Le modèle reçu ne correspond pas à son empreinte de référence. Réessayez.</value>
+  </data>
+  <data name="Modele_Cause_InvalidArchive" xml:space="preserve">
+    <value>L'archive reçue est illisible ou incomplète. Réessayez : elle sera retéléchargée.</value>
+  </data>
+  <data name="Modele_Cause_Network" xml:space="preserve">
+    <value>Échec du téléchargement. Vérifiez votre connexion Internet, puis réessayez.</value>
+  </data>
+  <data name="Modele_Cause_None" xml:space="preserve">
+    <value>Modèle installé et validé.</value>
+  </data>
+  <data name="Modele_Cause_TimedOut" xml:space="preserve">
+    <value>Délai dépassé : le téléchargement ne progresse plus. Réessayez plus tard.</value>
+  </data>
+  <data name="Modele_Cause_TooLarge" xml:space="preserve">
+    <value>Le téléchargement ne correspond pas au modèle attendu (taille hors limites). Réessayez plus tard.</value>
   </data>
   <data name="Modele_Etat_Preparation" xml:space="preserve">
     <value>Préparation…</value>
@@ -379,6 +637,15 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Modele_Fermer_Bouton" xml:space="preserve">
     <value>Fermer</value>
+  </data>
+  <data name="Modele_Progres_Decompression" xml:space="preserve">
+    <value>Décompression du modèle (plusieurs minutes)…</value>
+  </data>
+  <data name="Modele_Progres_Parakeet" xml:space="preserve">
+    <value>Téléchargement du modèle Parakeet (~650 Mo)…</value>
+  </data>
+  <data name="Modele_Progres_Vad" xml:space="preserve">
+    <value>Téléchargement du détecteur de parole…</value>
   </data>
   <data name="Modele_Reessayer_Bouton" xml:space="preserve">
     <value>Réessayer</value>
@@ -1372,5 +1639,23 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Puissance_Titre" xml:space="preserve">
     <value>VoxLocal Puissance</value>
+  </data>
+  <data name="Selection_AucunTexte" xml:space="preserve">
+    <value>Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.</value>
+  </data>
+  <data name="Selection_ConsoleRefusee" xml:space="preserve">
+    <value>Retouche de sélection indisponible dans un terminal : Ctrl+C y interrompt le programme en cours.</value>
+  </data>
+  <data name="Selection_NonTextuelNonPreserve" xml:space="preserve">
+    <value>Le contenu non textuel du presse-papiers n'a pas pu être préservé.</value>
+  </data>
+  <data name="Selection_NonTextuelle" xml:space="preserve">
+    <value>La sélection ne contient pas de texte.</value>
+  </data>
+  <data name="Selection_PressePapiersInaccessible" xml:space="preserve">
+    <value>Presse-papiers inaccessible — la sélection n'a pas pu être lue.</value>
+  </data>
+  <data name="Selection_TropLongue_Format" xml:space="preserve">
+    <value>Sélection trop longue ({0} caractères, maximum {1}) — sélectionnez un passage plus court.</value>
   </data>
 </root>

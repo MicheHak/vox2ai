@@ -9,6 +9,8 @@
 // le réseau (poids du corps de requête) et de ce que l'application alloue en
 // mémoire doit être testable sans machine graphique et sans presse-papiers
 // (doctrine `BuildInvocation`, Annexe D 92-93).
+using VoxLocal.Resources;
+
 namespace VoxLocal.Core;
 
 /// <summary>
@@ -285,7 +287,7 @@ internal static class ClipboardImageReader
         if (!probe.Readable)
             return new ClipboardImageAttachment(
                 ClipboardImageStatus.Illisible,
-                Message: "Le presse-papiers n'a pas pu être lu — la question part sans image.");
+                Message: Loc.T("Image_Illisible"));
 
         // Silence complet : c'est le cas le plus fréquent (on dicte une question
         // sans avoir rien copié), et l'annoncer serait du bruit à chaque geste.
@@ -303,13 +305,12 @@ internal static class ClipboardImageReader
                 ClipboardImageStatus.Demesuree,
                 Width: source.PixelWidth,
                 Height: source.PixelHeight,
-                Message: $"Image trop grande pour être jointe ({source.PixelWidth} × {source.PixelHeight} pixels) — " +
-                         "la question part sans elle.");
+                Message: Loc.F("Image_Demesuree_Format", source.PixelWidth, source.PixelHeight));
 
         if (!cible.IsUsable)
             return new ClipboardImageAttachment(
                 ClipboardImageStatus.Illisible,
-                Message: "L'image du presse-papiers est illisible — la question part sans elle.");
+                Message: Loc.T("Image_IllisibleApresCalcul"));
 
         var jpeg = source.EncodeJpeg(cible.Width, cible.Height);
 
@@ -325,14 +326,14 @@ internal static class ClipboardImageReader
         if (jpeg is not { Length: > 0 })
             return new ClipboardImageAttachment(
                 ClipboardImageStatus.Illisible,
-                Message: "L'image du presse-papiers n'a pas pu être préparée — la question part sans elle.");
+                Message: Loc.T("Image_NonPreparee"));
 
         if (jpeg.Length > maxBytes)
             return new ClipboardImageAttachment(
                 ClipboardImageStatus.TropLourde,
                 Width: cible.Width,
                 Height: cible.Height,
-                Message: "Image trop lourde pour être jointe — la question part sans elle.");
+                Message: Loc.T("Image_TropLourde"));
 
         return new ClipboardImageAttachment(
             ClipboardImageStatus.Jointe, jpeg, cible.Width, cible.Height);
@@ -340,7 +341,7 @@ internal static class ClipboardImageReader
 
     private static ClipboardImageAttachment Instable() => new(
         ClipboardImageStatus.Instable,
-        Message: "Le presse-papiers a changé pendant la lecture — l'image n'a pas été jointe.");
+        Message: Loc.T("Image_Instable"));
 }
 
 /// <summary>

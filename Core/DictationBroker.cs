@@ -1,4 +1,4 @@
-// Core/DictationBroker.cs — dictée déclenchée par un tiers (lot 14, serveur MCP).
+﻿// Core/DictationBroker.cs — dictée déclenchée par un tiers (lot 14, serveur MCP).
 // Transforme l'API événementielle de TranscriptionSession en une API async, et
 // sérialise les demandes : une seule session MCP à la fois, la dictée MANUELLE
 // de l'utilisateur reste prioritaire (si l'humain dicte déjà → « busy »).
@@ -52,11 +52,11 @@ public interface IDictationSession
                   VoxLocal.Models.TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null,
                   bool addToHistory = true, bool continuous = false);
 
-    void Cancel(string? notice = "Dictée annulée");
+    void Cancel(string? notice = "");
 
     /// <summary>§5.6.1, contrat 3 — annulation CIBLÉE : sans effet si la session en cours
     /// n'est plus celle-là. Tout ce que le courtier poste en différé passe par ici.</summary>
-    void CancelSession(long sessionId, string? notice = "Dictée annulée");
+    void CancelSession(long sessionId, string? notice = "");
 }
 
 /// <summary>
