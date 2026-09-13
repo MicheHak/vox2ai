@@ -149,3 +149,10 @@ ils sont signalés comme tels aux tâches concernées.
 ## Défauts découverts hors tâche
 
 <!-- Format : - [ ] **titre** (fichier:ligne) — ce qui cloche, ce qu'on attendait -->
+- [ ] **`NoteBubbleRestTests` clignote en entier, pas seulement sur les deux tests connus**
+      (Tests/NoteBubbleRestTests.cs) — au tour [O4], c'est
+      `UneBulleNonRecenteGeleSesHorlogesAuReposEtLesReprendAuSurvol` qui a échoué au
+      premier passage, puis `LaBullePlusRecenteNEstJamaisGelee` au suivant, les deux verts
+      en rejouant la classe seule. Le clignotement est donc celui de la CLASSE (horloges
+      WPF au premier rendu après compilation), pas de deux tests nommés. Hors campagne :
+      rien de la bulle n'a été touché ici.

@@ -1682,6 +1682,36 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Micro_SousTitre" xml:space="preserve">
     <value>On vérifie votre micro. Le niveau se règle tout seul.</value>
   </data>
+  <data name="Parcours_Micro_Peripherique" xml:space="preserve">
+    <value>Micro utilisé</value>
+  </data>
+  <data name="Parcours_Micro_AucunMicro" xml:space="preserve">
+    <value>Aucun micro détecté.</value>
+  </data>
+  <data name="Parcours_Micro_Echec" xml:space="preserve">
+    <value>Le micro n'a pas pu être ouvert.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_Silencieux" xml:space="preserve">
+    <value>On n'entend rien pour l'instant.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_TropFaible" xml:space="preserve">
+    <value>C'est très faible — parlez un peu plus fort.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_Entendu" xml:space="preserve">
+    <value>On vous entend.</value>
+  </data>
+  <data name="Parcours_Micro_Panne_Titre" xml:space="preserve">
+    <value>On ne vous entend pas</value>
+  </data>
+  <data name="Parcours_Micro_Panne_SousTitre" xml:space="preserve">
+    <value>Le plus souvent, c'est Windows qui bloque l'accès au microphone — sans jamais le dire.</value>
+  </data>
+  <data name="Parcours_Micro_Confidentialite" xml:space="preserve">
+    <value>Ouvrir les réglages de Windows</value>
+  </data>
+  <data name="Parcours_Micro_ContinuerSansTester" xml:space="preserve">
+    <value>Continuer sans tester</value>
+  </data>
   <data name="Parcours_Touche_Titre" xml:space="preserve">
     <value>Votre touche pour dicter</value>
   </data>

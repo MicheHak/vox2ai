@@ -1691,6 +1691,36 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Micro_SousTitre" xml:space="preserve">
     <value>We are checking your microphone. The level adjusts itself.</value>
   </data>
+  <data name="Parcours_Micro_Peripherique" xml:space="preserve">
+    <value>Microphone in use</value>
+  </data>
+  <data name="Parcours_Micro_AucunMicro" xml:space="preserve">
+    <value>No microphone detected.</value>
+  </data>
+  <data name="Parcours_Micro_Echec" xml:space="preserve">
+    <value>The microphone could not be opened.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_Silencieux" xml:space="preserve">
+    <value>Nothing is coming through yet.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_TropFaible" xml:space="preserve">
+    <value>That is very faint — speak a little louder.</value>
+  </data>
+  <data name="Parcours_Micro_Verdict_Entendu" xml:space="preserve">
+    <value>We can hear you.</value>
+  </data>
+  <data name="Parcours_Micro_Panne_Titre" xml:space="preserve">
+    <value>We cannot hear you</value>
+  </data>
+  <data name="Parcours_Micro_Panne_SousTitre" xml:space="preserve">
+    <value>Most of the time it is Windows blocking access to the microphone — without ever saying so.</value>
+  </data>
+  <data name="Parcours_Micro_Confidentialite" xml:space="preserve">
+    <value>Open Windows settings</value>
+  </data>
+  <data name="Parcours_Micro_ContinuerSansTester" xml:space="preserve">
+    <value>Continue without testing</value>
+  </data>
   <data name="Parcours_Touche_Titre" xml:space="preserve">
     <value>Your dictation key</value>
   </data>

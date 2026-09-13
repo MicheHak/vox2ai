@@ -14,10 +14,12 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Resources;
 using VoxLocal.Services;
+using VoxLocal.UI.Controls;
 
 namespace VoxLocal.UI;
 
@@ -28,8 +30,16 @@ namespace VoxLocal.UI;
 public partial class OnboardingWindow : Window
 {
     private readonly List<Rectangle> _points = new();
+    private readonly DispatcherTimer _horlogeMicro;
     private OnboardingScreen _ecran;
     private TextBlock? _alerte;
+
+    // ② Micro (§17.4, ②) : les éléments que la boucle de mesure met à jour, et l'état de
+    // l'écran de panne — reconstruit seulement quand il BASCULE, jamais à chaque tick.
+    private LevelMeter? _vumetre;
+    private TextBlock? _verdictTexte;
+    private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
+    private bool _panneMicro;
 
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
@@ -39,6 +49,16 @@ public partial class OnboardingWindow : Window
     public OnboardingWindow(int etapeDeReprise)
     {
         InitializeComponent();
+
+        // §7.5 : le RMS ne se lit pas plus de 15 fois par seconde, ici comme au test du
+        // micro des paramètres (§5.1.7). L'horloge est créée AVANT le premier `Afficher` :
+        // c'est lui qui l'arme quand l'écran de reprise est déjà l'écran ②.
+        _horlogeMicro = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(1000.0 / OnboardingMicro.MesuresParSeconde),
+        };
+        _horlogeMicro.Tick += OnMesureDuMicro;
+
         ConstruireLesPoints();
         AnimerLAura();
         Afficher(OnboardingFlow.Reprendre(etapeDeReprise));
@@ -74,6 +94,21 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal OnboardingWelcome? Accueil { get; set; }
 
+    /// <summary>
+    /// L'écran ② (§17.4, ②) : le verdict du micro et l'écran de panne. Comme pour l'écran ①,
+    /// la coquille tolère son absence — sans lui, le bouton reste simplement disponible et
+    /// aucune capture n'est ouverte.
+    /// </summary>
+    internal OnboardingMicro? Micro { get; set; }
+
+    /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
+    /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
+    internal AudioDeviceManager? Appareils { get; set; }
+
+    /// <summary>La capture WASAPI (§5.2). L'écran ② n'en lit que le RMS déjà calculé sur le
+    /// thread audio : aucun octet audio ne quitte la mémoire (§13).</summary>
+    internal AudioCapture? Capture { get; set; }
+
     // --------------------------------------------------------------------- le gabarit
 
     /// <summary>Pose un écran dans le gabarit commun (§17.2) : seuls les textes, le
@@ -93,7 +128,19 @@ public partial class OnboardingWindow : Window
         PasserBouton.Content = Loc.T("Parcours_Passer");
 
         // Le contenu du gabarit (§17.2) — l'emplacement que chaque écran remplit.
-        Contenu.Content = ecran == OnboardingScreen.Bonjour ? ConstruireLeChoixDeLangue() : null;
+        Contenu.Content = ecran switch
+        {
+            OnboardingScreen.Bonjour => ConstruireLeChoixDeLangue(),
+            OnboardingScreen.Micro => ConstruireLEcranDuMicro(),
+            _ => null,
+        };
+
+        // Le bouton se réarme à chaque écran : seul l'écran ② le désarme, et seulement
+        // tant qu'on n'a pas été entendu (§17.4, ②).
+        BoutonPrincipal.IsEnabled = true;
+
+        if (ecran == OnboardingScreen.Micro) EcouterLeMicro();
+        else ArreterDEcouter();
 
         // §17.6 : « Passer » sur tous les écrans SAUF le dernier. Retiré, pas grisé.
         PasserBouton.Visibility = OnboardingFlow.PasserDisponible(ecran)
@@ -141,6 +188,251 @@ public partial class OnboardingWindow : Window
     private void Quitter(OnboardingScreen ecran)
     {
         if (ecran == OnboardingScreen.Bonjour) Accueil?.Quitter();
+    }
+
+    // ------------------------------------------------------------------ ② le micro
+
+    /// <summary>
+    /// Ouvre la capture et arme la boucle de mesure (§17.4, ②). Rien de neuf côté audio :
+    /// `AudioDeviceManager`, `AudioCapture` et `LevelMeter` sont ceux du test du micro des
+    /// paramètres (§5.1.7) — et aucun octet audio ne touche le disque (§13).
+    /// </summary>
+    private void EcouterLeMicro()
+    {
+        if (Micro is null) return;
+
+        OuvrirLaCapture(_microChoisi);
+        _horlogeMicro.Start();
+        AppliquerLEtatDuMicro(reconstruire: true);
+    }
+
+    /// <summary>Referme ce que l'écran ② avait ouvert : l'horloge, puis la capture.</summary>
+    private void ArreterDEcouter()
+    {
+        _horlogeMicro.Stop();
+        if (_vumetre is not null) _vumetre.Level = 0;
+
+        // À l'écran ②, aucune dictée n'a encore eu lieu : la capture ouverte est la nôtre,
+        // et elle se referme avec l'écran — jamais celle d'une session en cours (§5.1.7).
+        if (Capture is { IsCapturing: true }) Capture.Stop();
+    }
+
+    /// <summary>
+    /// Ouvre la capture sur le périphérique choisi, ou sur le défaut de Windows quand aucun
+    /// ne l'est (rôle <c>Console</c>, §5.1.4). Un échec n'est pas une exception qui remonte :
+    /// c'est l'écran de panne du §17.5 point 1, et le détail va au journal (§13).
+    /// </summary>
+    private void OuvrirLaCapture(string? identifiant)
+    {
+        if (Micro is null || Capture is null || Appareils is null) return;
+
+        try
+        {
+            var peripherique = identifiant is null
+                ? Appareils.GetDefaultCaptureDevice()
+                : Appareils.GetDeviceById(identifiant);
+
+            if (peripherique is null)
+            {
+                Micro.OuvertureRatee();
+                return;
+            }
+
+            // La capture PREND POSSESSION du wrapper COM (plan 25 §3.1) : ne plus le toucher.
+            Capture.Start(peripherique);
+            Micro.OuvertureReussie();
+        }
+        catch (Exception ex)
+        {
+            Micro.OuvertureRatee(ex);
+        }
+    }
+
+    /// <summary>Une mesure de RMS, quinze fois par seconde (§7.5) — un nombre, jamais un
+    /// échantillon : il n'y a rien à écrire, et c'est l'intention (§13).</summary>
+    private void OnMesureDuMicro(object? sender, EventArgs e)
+    {
+        if (Micro is null || Capture is null) return;
+
+        var rms = Capture.RmsLevel;
+        Micro.Mesurer(rms);
+
+        // Même échelle qu'au test du micro des paramètres (§5.1.7) : le vumètre montre,
+        // il ne décide pas — la décision est celle de `MicCheck.Verdict`.
+        if (_vumetre is not null) _vumetre.Level = Math.Min(1.0, rms * 3.0);
+
+        AppliquerLEtatDuMicro(reconstruire: false);
+    }
+
+    /// <summary>
+    /// Répercute le verdict à l'écran (§17.4, ②) : le bouton s'arme quand on a été entendu,
+    /// et l'écran de panne prend la place du contenu quand il n'y a rien à entendre (§17.5
+    /// point 1). Le contenu n'est reconstruit que lorsque la panne BASCULE — reconstruire à
+    /// chaque tick coûterait un arbre visuel quinze fois par seconde.
+    /// </summary>
+    private void AppliquerLEtatDuMicro(bool reconstruire)
+    {
+        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+
+        BoutonPrincipal.IsEnabled = Micro.PeutContinuer;
+
+        var panne = Micro.EcranDePanne;
+        if (reconstruire || panne != _panneMicro)
+        {
+            _panneMicro = panne;
+            TitreTexte.Text = Loc.T(panne ? "Parcours_Micro_Panne_Titre" : "Parcours_Micro_Titre");
+            SousTitreTexte.Text = Loc.T(panne ? "Parcours_Micro_Panne_SousTitre" : "Parcours_Micro_SousTitre");
+            Contenu.Content = panne ? ConstruireLaPanneMicro() : ConstruireLEcranDuMicro();
+        }
+
+        if (!panne && _verdictTexte is not null)
+            _verdictTexte.Text = Loc.T(CleDuVerdict(Micro.Verdict));
+    }
+
+    /// <summary>La clé du catalogue (§18.1) qui dit un verdict — jamais un texte en dur.</summary>
+    private static string CleDuVerdict(MicVerdict verdict) => verdict switch
+    {
+        MicVerdict.Entendu => "Parcours_Micro_Verdict_Entendu",
+        MicVerdict.TropFaible => "Parcours_Micro_Verdict_TropFaible",
+        _ => "Parcours_Micro_Verdict_Silencieux",
+    };
+
+    /// <summary>Le contenu nominal de l'écran ② : l'onde en direct, ce qu'on en comprend,
+    /// et le seul réglage visible de l'écran (maquette `Micro.dc.html`).</summary>
+    private StackPanel ConstruireLEcranDuMicro()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        _vumetre = new LevelMeter
+        {
+            Width = 420,
+            Height = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        panneau.Children.Add(_vumetre);
+
+        _verdictTexte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = Loc.T(CleDuVerdict(Micro?.Verdict ?? MicVerdict.Silencieux)),
+        };
+        panneau.Children.Add(_verdictTexte);
+        panneau.Children.Add(ConstruireLeSelecteurDeMicro());
+        return panneau;
+    }
+
+    /// <summary>
+    /// L'écran de panne « On ne vous entend pas » (§17.5 point 1) : il dit la vérité et il
+    /// donne la sortie — un autre micro, les réglages de Windows, ou passer outre.
+    /// </summary>
+    private StackPanel ConstruireLaPanneMicro()
+    {
+        // Les éléments de la vue nominale n'existent plus : ne pas les mettre à jour.
+        _vumetre = null;
+        _verdictTexte = null;
+
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        if (Micro is { CaptureOuverte: false })
+        {
+            panneau.Children.Add(new TextBlock
+            {
+                Style = (Style)FindResource("Parcours.Alerte"),
+                Text = Loc.T("Parcours_Micro_Echec"),
+            });
+        }
+
+        panneau.Children.Add(ConstruireLeSelecteurDeMicro());
+
+        var confidentialite = new Button
+        {
+            Style = (Style)FindResource("Parcours.Secondaire"),
+            Content = Loc.T("Parcours_Micro_Confidentialite"),
+        };
+        confidentialite.Click += OnConfidentialiteClick;
+        panneau.Children.Add(confidentialite);
+
+        var quandMeme = new Button
+        {
+            Style = (Style)FindResource("Parcours.Lien"),
+            Content = Loc.T("Parcours_Micro_ContinuerSansTester"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 16, 0, 0),
+        };
+        quandMeme.Click += OnContinuerSansTesterClick;
+        panneau.Children.Add(quandMeme);
+        return panneau;
+    }
+
+    /// <summary>Le sélecteur de périphérique (§17.5 point 1), alimenté par l'énumération du
+    /// §5.1.2 — jamais par une liste écrite dans la vue.</summary>
+    private FrameworkElement ConstruireLeSelecteurDeMicro()
+    {
+        var peripheriques = Appareils?.EnumerateCaptureDevices() ?? new List<AudioDeviceInfo>();
+
+        if (peripheriques.Count == 0)
+        {
+            return new TextBlock
+            {
+                Style = (Style)FindResource("Parcours.Indication"),
+                Text = Loc.T("Parcours_Micro_AucunMicro"),
+            };
+        }
+
+        var liste = new ComboBox
+        {
+            Width = 300,
+            Margin = new Thickness(0, 18, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ToolTip = Loc.T("Parcours_Micro_Peripherique"),
+        };
+
+        foreach (var peripherique in peripheriques)
+        {
+            var ligne = new ComboBoxItem { Content = peripherique.FriendlyName, Tag = peripherique };
+            liste.Items.Add(ligne);
+
+            var retenu = _microChoisi is null ? peripherique.IsDefault : peripherique.Id == _microChoisi;
+            if (retenu) liste.SelectedItem = ligne;
+        }
+
+        // Abonné APRÈS la sélection initiale : poser le périphérique courant n'est pas un
+        // changement de périphérique, et ne doit pas rouvrir la capture.
+        liste.SelectionChanged += OnMicroChoisi;
+        return liste;
+    }
+
+    private void OnMicroChoisi(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox liste) return;
+        if ((liste.SelectedItem as ComboBoxItem)?.Tag is not AudioDeviceInfo peripherique) return;
+        if (string.Equals(peripherique.Id, _microChoisi, StringComparison.Ordinal)) return;
+
+        _microChoisi = peripherique.Id;
+        if (Capture is { IsCapturing: true }) Capture.Stop();
+        OuvrirLaCapture(_microChoisi);
+
+        // La fenêtre de mesures est repartie de zéro (`OuvertureReussie`) : la vue suit.
+        AppliquerLEtatDuMicro(reconstruire: true);
+    }
+
+    private void OnConfidentialiteClick(object sender, RoutedEventArgs e)
+        => Micro?.OuvrirLesReglagesDeConfidentialite();
+
+    /// <summary>« Continuer quand même » (§17.5 point 1) : on n'enferme personne dont le
+    /// micro ne répond pas — le reste du parcours se configure.</summary>
+    private void OnContinuerSansTesterClick(object sender, RoutedEventArgs e)
+    {
+        Micro?.ContinuerQuandMeme();
+        OnSuivantClick(sender, e);
+    }
+
+    /// <summary>La capture ne survit pas à la fenêtre : fermer le parcours referme le
+    /// micro, même au beau milieu de l'écran ② (§5.1.7).</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        ArreterDEcouter();
+        base.OnClosed(e);
     }
 
     // ------------------------------------------------------- ① le choix de la langue

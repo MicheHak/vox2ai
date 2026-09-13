@@ -118,6 +118,48 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="#FFB4A8" />
         </Style>
+
+        <!-- Ce qu'un écran dit de l'état de la machine — le verdict du micro (§17.4, ②),
+             l'absence de périphérique. Une indication, pas une alarme : elle informe pendant
+             que l'écran travaille, et elle change au fil des mesures. -->
+        <Style x:Key="Parcours.Indication" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="0,14,0,0" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="#9EF7F9FC" />
+        </Style>
+
+        <!-- Une sortie d'écran de panne (§17.5) : elle existe, elle se voit, mais elle ne
+             rivalise pas avec le bouton du gabarit — d'où la pilule creuse. Coins CONTINUS
+             (règle cardinale n° 2) : `SquircleBorder`, jamais `Border.CornerRadius`. -->
+        <Style x:Key="Parcours.Secondaire" TargetType="Button">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="22,0" />
+            <Setter Property="Margin" Value="0,18,0,0" />
+            <Setter Property="Foreground" Value="#D6F7F9FC" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <glass:SquircleBorder x:Name="Fond" CornerRadius="20"
+                                              Background="#0FFFFFFF"
+                                              BorderBrush="#29FFFFFF"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="#1FFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" ClipToBounds="True">
