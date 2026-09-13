@@ -216,6 +216,80 @@ public class LocalisationTests
         Assert.Equal("", Loc.TDans("", Neutre));
     }
 
+    // ------------------------------------------- traduction anglaise réelle ([L4])
+
+    /// <summary>Les SEULES clés dont la valeur anglaise a le droit d'être identique au
+    /// mot pour mot français, parce que ce sont des noms propres du produit ou un terme
+    /// technique qui ne se traduit pas (§18.1). La liste est NOMMÉE ici, jamais
+    /// déduite : sans elle, une valeur laissée en français passerait pour une
+    /// traduction. Toute entrée neuve exige une justification écrite dans ce
+    /// commentaire.</summary>
+    private static readonly Dictionary<string, string> NomsPropresNonTraduits = new(StringComparer.Ordinal)
+    {
+        ["Badge_Titre"] = "titre de fenêtre — nom du produit",
+        ["Note_Titre"] = "titre de fenêtre — nom du produit",
+        ["Param_Actions_ClaudeCode_Titre"] = "nom du produit d'Anthropic",
+        ["Param_Ia_BaseUrl_Titre"] = "terme technique anglais, déjà anglais en français",
+        ["Param_Onglet_Actions"] = "le mot s'écrit pareil dans les deux langues",
+        ["Param_Onglet_Transcription"] = "le mot s'écrit pareil dans les deux langues",
+    };
+
+    [Fact]
+    public void L_anglais_n_est_jamais_le_francais_hors_liste_blanche_nommee()
+    {
+        var neutre = Loc.Instantane(Neutre);
+        var anglais = Loc.Instantane(Anglais);
+
+        var restees = neutre
+            .Where(e => anglais.TryGetValue(e.Key, out var trad)
+                        && string.Equals(e.Value, trad, StringComparison.Ordinal)
+                        && !NomsPropresNonTraduits.ContainsKey(e.Key))
+            .Select(e => e.Key)
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(restees.Length == 0,
+            "Valeurs restées en français dans Strings.en.resx : " + string.Join(", ", restees));
+    }
+
+    [Fact]
+    public void La_liste_blanche_ne_nomme_que_des_cles_reellement_identiques()
+    {
+        // Une entrée devenue inutile doit SORTIR de la liste, sinon celle-ci grossit en
+        // silence et finit par couvrir une vraie traduction oubliée.
+        var neutre = Loc.Instantane(Neutre);
+        var anglais = Loc.Instantane(Anglais);
+
+        foreach (var (cle, justification) in NomsPropresNonTraduits)
+        {
+            Assert.True(neutre.ContainsKey(cle), $"Clé inconnue dans la liste blanche : {cle}.");
+            Assert.False(string.IsNullOrWhiteSpace(justification));
+            Assert.True(string.Equals(neutre[cle], anglais[cle], StringComparison.Ordinal),
+                $"« {cle} » est désormais traduite : retirez-la de la liste blanche.");
+        }
+    }
+
+    [Fact]
+    public void Les_trous_de_format_survivent_a_la_traduction()
+    {
+        // Un « {0} » perdu en route, c'est une FormatException au premier affichage.
+        var neutre = Loc.Instantane(Neutre);
+        var anglais = Loc.Instantane(Anglais);
+
+        static SortedSet<string> Trous(string? valeur) => new(
+            System.Text.RegularExpressions.Regex.Matches(valeur ?? "", @"\{(\d+)")
+                .Select(m => m.Groups[1].Value),
+            StringComparer.Ordinal);
+
+        var ecarts = neutre
+            .Where(e => !Trous(e.Value).SetEquals(Trous(anglais[e.Key])))
+            .Select(e => e.Key)
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(ecarts.Length == 0, "Trous de format divergents : " + string.Join(", ", ecarts));
+    }
+
 }
 
 /// <summary>Collection « WPF » : ces deux-là construisent un visuel réel sur un thread

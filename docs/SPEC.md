@@ -7075,7 +7075,7 @@ l'écran ① du parcours (§17.4) et reste modifiable dans Paramètres › Appar
 cas par un chemin qui rend un `PersistResult` (§9.7). Une valeur inconnue est **réparée par
 sa fabrique**, jamais par une remise à zéro globale (§10.1).
 
-### 18.5 Les deux tests-gardes — c'est eux qui font la valeur
+### 18.5 Les tests-gardes — c'est eux qui font la valeur
 
 1. **Parité du catalogue** : toute clé présente dans une culture l'est dans l'autre, aucune
    valeur vide, aucune clé orpheline.
@@ -7087,6 +7087,22 @@ sa fabrique**, jamais par une remise à zéro globale (§10.1).
 Sans le second, la localisation se défait toute seule au premier lot suivant : c'est le seul
 mécanisme qui empêche la dette de revenir sans que personne ne la voie.
 
+> **Révision (plan 31, 13/09/2026) — un troisième garde, ajouté avec la traduction.**
+> Les deux premiers laissaient passer le cas le plus probable d'un catalogue traduit à la
+> main : une valeur **recopiée du français**. Elle est présente, non vide, à parité — donc
+> verte —, et pourtant l'écran reste en français. D'où le garde 3.
+>
+> 3. **Aucune valeur anglaise identique au français**, hors une **liste blanche NOMMÉE** de
+>    noms propres du produit et de termes qui ne se traduisent pas. La liste est écrite
+>    clé par clé dans le test, avec sa justification ; elle n'est jamais déduite d'un motif,
+>    sinon elle couvrirait précisément ce qu'elle doit dénoncer. Un second test refuse toute
+>    entrée de cette liste qui ne serait plus réellement identique : une liste blanche qui
+>    grossit en silence finit par absorber une vraie traduction oubliée. S'y ajoute la
+>    **parité des trous de format** (`{0}`, `{1}`…) entre les deux cultures — un trou perdu
+>    à la traduction est une `FormatException` au premier affichage, pas une faute de style.
+>
+> Ce qu'aucun des trois ne garantit reste inchangé : la **justesse** de l'anglais (§18.6).
+
 ### 18.6 La surface, mesurée le 13/09/2026
 
 **207 littéraux uniques** dans les `UI/*.xaml`, et de l'ordre de **500 chaînes visibles**
@@ -7096,7 +7112,9 @@ redécouvre au milieu du gué : ce n'est pas « pas beaucoup de texte », c'est 
 entière.
 
 La **qualité** de la traduction anglaise est une relecture humaine : les tests du §18.5
-garantissent la parité et l'absence de valeur vide, pas la justesse de l'anglais.
+garantissent la parité, l'absence de valeur vide, l'absence de valeur restée en français et
+la survie des trous de format — pas la justesse de l'anglais. Une phrase anglaise fausse ou
+maladroite passe les trois gardes ; les ~528 chaînes restent à relire par un humain.
 
 ---
 

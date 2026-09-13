@@ -70,205 +70,205 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Actions_DecouverteIllisible" xml:space="preserve">
-    <value>Réponse inattendue — impossible de lister les outils.</value>
+    <value>Unexpected response — the tools could not be listed.</value>
   </data>
   <data name="Actions_Divergence_Format" xml:space="preserve">
-    <value>Attention : l'agent n'a pas envoyé ce que vous aviez confirmé pour : {0}.</value>
+    <value>Warning: the agent did not send what you had confirmed for: {0}.</value>
   </data>
   <data name="Actions_EcritureIndisponible_Format" xml:space="preserve">
-    <value>« {0} » modifierait des données chez un service tiers, et c'est désormais indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
+    <value>“{0}” would modify data in a third-party service, and that is now unavailable: VoxLocal cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
   </data>
   <data name="Actions_EffetAcquis" xml:space="preserve">
-    <value>L'action a bien été exécutée ; l'agent s'est terminé anormalement ensuite — ne la relancez pas.</value>
+    <value>The action was carried out; the agent then terminated abnormally — do not run it again.</value>
   </data>
   <data name="Actions_ExecuteeSansCompteRendu" xml:space="preserve">
-    <value>L'action a été exécutée ; l'agent n'en a rendu aucun compte rendu.</value>
+    <value>The action was carried out; the agent gave no report of it.</value>
   </data>
   <data name="Actions_IssueIndeterminee_Appel_Format" xml:space="preserve">
-    <value>Issue indéterminée : « {0} » a été appelé, mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.</value>
+    <value>Undetermined outcome: “{0}” was called, but its result was not received. Check before trying again.</value>
   </data>
   <data name="Actions_IssueIndeterminee_Lancement_Format" xml:space="preserve">
-    <value>Issue indéterminée : l'agent a été lancé et n'a pas rendu son verdict{0}. Vérifiez avant de recommencer.</value>
+    <value>Undetermined outcome: the agent was started and did not return its verdict{0}. Check before trying again.</value>
   </data>
   <data name="Actions_IssueIndeterminee_Outil" xml:space="preserve">
-    <value>Issue indéterminée : l'outil a été appelé, mais son résultat n'a pas été reçu. Vérifiez avant de recommencer.</value>
+    <value>Undetermined outcome: the tool was called, but its result was not received. Check before trying again.</value>
   </data>
   <data name="Actions_NonExecutee" xml:space="preserve">
-    <value>L'action n'a PAS été exécutée.</value>
+    <value>The action was NOT carried out.</value>
   </data>
   <data name="Actions_NonExecutee_Erreur_Format" xml:space="preserve">
-    <value>L'action n'a PAS été exécutée : « {0} » a rendu une erreur.</value>
+    <value>The action was NOT carried out: “{0}” returned an error.</value>
   </data>
   <data name="Actions_NonExecutee_JamaisAppele_Format" xml:space="preserve">
-    <value>L'action n'a PAS été exécutée : l'agent n'a jamais appelé « {0} ».</value>
+    <value>The action was NOT carried out: the agent never called “{0}”.</value>
   </data>
   <data name="Actions_OutilInexistant" xml:space="preserve">
-    <value>L'agent a nommé un outil qui n'existe pas. Relancez une découverte des outils dans les paramètres.</value>
+    <value>The agent named a tool that does not exist. Run a tool discovery again in the settings.</value>
   </data>
   <data name="Actions_OutilNonAutorise_Format" xml:space="preserve">
-    <value>Cette action utiliserait « {0} », que vous n'avez pas autorisé.</value>
+    <value>This action would use “{0}”, which you have not authorized.</value>
   </data>
   <data name="Actions_ReponseInattendue" xml:space="preserve">
-    <value>Réponse inattendue de l'agent.</value>
+    <value>Unexpected response from the agent.</value>
   </data>
   <data name="Actions_RienAExecuter" xml:space="preserve">
-    <value>Rien à exécuter.</value>
+    <value>Nothing to carry out.</value>
   </data>
   <data name="App_APropos_Corps" xml:space="preserve">
-    <value>VoxLocal — dictée vocale 100 % locale.
+    <value>VoxLocal — 100 % local voice dictation.
 Parakeet TDT v3 via sherpa-onnx.
 
-En cours de développement — lots 1-3 : socle, périphériques, capture.</value>
+Under development — batches 1-3: foundation, devices, capture.</value>
   </data>
   <data name="App_APropos_Titre" xml:space="preserve">
-    <value>À propos de VoxLocal</value>
+    <value>About VoxLocal</value>
   </data>
   <data name="App_Badge_AucunTexteSelectionne" xml:space="preserve">
-    <value>Aucun texte sélectionné</value>
+    <value>No text selected</value>
   </data>
   <data name="App_Badge_Lecture" xml:space="preserve">
-    <value>Lecture… (Échap pour arrêter)</value>
+    <value>Reading aloud… (Esc to stop)</value>
   </data>
   <data name="App_Badge_Question" xml:space="preserve">
-    <value>Question…</value>
+    <value>Asking…</value>
   </data>
   <data name="App_Badge_Retouche" xml:space="preserve">
-    <value>Retouche…</value>
+    <value>Rewriting…</value>
   </data>
   <data name="App_Badge_SelectionNonTextuelle" xml:space="preserve">
-    <value>Sélection non textuelle</value>
+    <value>Non-text selection</value>
   </data>
   <data name="App_Menu_APropos" xml:space="preserve">
-    <value>À propos</value>
+    <value>About</value>
   </data>
   <data name="App_Menu_Dicter" xml:space="preserve">
-    <value>Démarrer / arrêter la dictée</value>
+    <value>Start / stop dictation</value>
   </data>
   <data name="App_Menu_Favoris" xml:space="preserve">
-    <value>Favoris…</value>
+    <value>Favorites…</value>
   </data>
   <data name="App_Menu_Historique" xml:space="preserve">
-    <value>Historique récent</value>
+    <value>Recent history</value>
   </data>
   <data name="App_Menu_Historique_Infobulle_Format" xml:space="preserve">
-    <value>{0:HH:mm} — {1:F0} s — cliquer pour copier</value>
+    <value>{0:HH:mm} — {1:F0} s — click to copy</value>
   </data>
   <data name="App_Menu_Parametres" xml:space="preserve">
-    <value>Paramètres…</value>
+    <value>Settings…</value>
   </data>
   <data name="App_Menu_Quitter" xml:space="preserve">
-    <value>Quitter</value>
+    <value>Quit</value>
   </data>
   <data name="App_Menu_Vide" xml:space="preserve">
-    <value>(vide)</value>
+    <value>(empty)</value>
   </data>
   <data name="App_Notif_AucunTexte" xml:space="preserve">
-    <value>Aucun texte n'a été transcrit.</value>
+    <value>No text was transcribed.</value>
   </data>
   <data name="App_Notif_AucuneAppActive" xml:space="preserve">
-    <value>Aucune application active — sélectionnez du texte avant d'utiliser ce raccourci.</value>
+    <value>No active application — select some text before using this shortcut.</value>
   </data>
   <data name="App_Notif_AucuneInstruction" xml:space="preserve">
-    <value>Aucune instruction entendue — retouche abandonnée.</value>
+    <value>No instruction heard — rewrite abandoned.</value>
   </data>
   <data name="App_Notif_AucuneQuestion" xml:space="preserve">
-    <value>Aucune question entendue — abandon.</value>
+    <value>No question heard — abandoned.</value>
   </data>
   <data name="App_Notif_AutreDictee" xml:space="preserve">
-    <value>Une autre dictée est en cours.</value>
+    <value>Another dictation is in progress.</value>
   </data>
   <data name="App_Notif_ContinueInterrompue_Format" xml:space="preserve">
-    <value>Dictée continue interrompue — {0}</value>
+    <value>Continuous dictation interrupted — {0}</value>
   </data>
   <data name="App_Notif_ContinueInterrompue_Session" xml:space="preserve">
-    <value>Dictée continue interrompue — la session précédente ne s'est pas terminée.</value>
+    <value>Continuous dictation interrupted — the previous session did not finish.</value>
   </data>
   <data name="App_Notif_DicteeContinue_Format" xml:space="preserve">
-    <value>Dictée continue : {0}</value>
+    <value>Continuous dictation: {0}</value>
   </data>
   <data name="App_Notif_DicteeEnCours" xml:space="preserve">
-    <value>Une dictée est en cours — terminez-la d'abord.</value>
+    <value>A dictation is in progress — finish it first.</value>
   </data>
   <data name="App_Notif_DicteeImpossible" xml:space="preserve">
-    <value>Dictée impossible.</value>
+    <value>Dictation not possible.</value>
   </data>
   <data name="App_Notif_IaIndisponible" xml:space="preserve">
-    <value>Activez la retouche IA et enregistrez une clé API (Paramètres → IA).</value>
+    <value>Enable AI rewriting and save an API key (Settings → AI).</value>
   </data>
   <data name="App_Notif_MajPrete" xml:space="preserve">
-    <value>Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.</value>
+    <value>A VoxLocal update is ready: it will install when you close the app.</value>
   </data>
   <data name="App_Notif_ModeleCharge" xml:space="preserve">
-    <value>Le modèle se charge encore — réessayez dans quelques secondes.</value>
+    <value>The model is still loading — try again in a few seconds.</value>
   </data>
   <data name="App_Notif_ModeleIntrouvable" xml:space="preserve">
-    <value>Modèle introuvable.</value>
+    <value>Model not found.</value>
   </data>
   <data name="App_Notif_ModeleNonTelecharge" xml:space="preserve">
-    <value>Le modèle n'a pas été téléchargé. Ouvrez les Paramètres pour réessayer.</value>
+    <value>The model has not been downloaded. Open the Settings to try again.</value>
   </data>
   <data name="App_Notif_QuestionImpossible" xml:space="preserve">
-    <value>Question impossible.</value>
+    <value>Question not possible.</value>
   </data>
   <data name="App_Notif_RedigeCopie" xml:space="preserve">
-    <value>Texte rédigé copié dans le presse-papiers.</value>
+    <value>Drafted text copied to the clipboard.</value>
   </data>
   <data name="App_Notif_RelanceImpossible" xml:space="preserve">
-    <value>relance impossible.</value>
+    <value>cannot be restarted.</value>
   </data>
   <data name="App_Notif_RetoucheCopie" xml:space="preserve">
-    <value>Texte retouché copié dans le presse-papiers.</value>
+    <value>Rewritten text copied to the clipboard.</value>
   </data>
   <data name="App_Notif_RetoucheEnCours" xml:space="preserve">
-    <value>Une retouche de sélection est déjà en cours.</value>
+    <value>A selection rewrite is already in progress.</value>
   </data>
   <data name="App_Notif_RetoucheImpossible" xml:space="preserve">
-    <value>Retouche impossible.</value>
+    <value>Rewrite not possible.</value>
   </data>
   <data name="App_Notif_RetoucheNonRemise" xml:space="preserve">
-    <value>Texte retouché : impossible de le remettre (presse-papiers occupé).</value>
+    <value>Text rewritten: it could not be put back (clipboard busy).</value>
   </data>
   <data name="App_Notif_RetoucheSelection_Format" xml:space="preserve">
-    <value>Retouche de la sélection : {0}</value>
+    <value>Rewriting the selection: {0}</value>
   </data>
   <data name="App_Notif_TexteCopie" xml:space="preserve">
-    <value>Texte copié dans le presse-papiers.</value>
+    <value>Text copied to the clipboard.</value>
   </data>
   <data name="App_Tray_Chargement" xml:space="preserve">
-    <value>VoxLocal — Chargement du modèle…</value>
+    <value>VoxLocal — Loading the model…</value>
   </data>
   <data name="App_Tray_Demarrage" xml:space="preserve">
-    <value>VoxLocal — Chargement…</value>
+    <value>VoxLocal — Loading…</value>
   </data>
   <data name="App_Tray_Ecoute" xml:space="preserve">
-    <value>VoxLocal — À l'écoute…</value>
+    <value>VoxLocal — Listening…</value>
   </data>
   <data name="App_Tray_Erreur" xml:space="preserve">
-    <value>VoxLocal — Erreur</value>
+    <value>VoxLocal — Error</value>
   </data>
   <data name="App_Tray_Insertion" xml:space="preserve">
-    <value>VoxLocal — Insertion du texte</value>
+    <value>VoxLocal — Inserting the text</value>
   </data>
   <data name="App_Tray_Parole" xml:space="preserve">
-    <value>VoxLocal — Parole détectée</value>
+    <value>VoxLocal — Speech detected</value>
   </data>
   <data name="App_Tray_Repos" xml:space="preserve">
-    <value>VoxLocal — Au repos</value>
+    <value>VoxLocal — Idle</value>
   </data>
   <data name="App_Tray_Transcription" xml:space="preserve">
-    <value>VoxLocal — Transcription…</value>
+    <value>VoxLocal — Transcribing…</value>
   </data>
   <data name="Badge_Continue_Arreter_Infobulle" xml:space="preserve">
-    <value>Arrêter la dictée continue</value>
+    <value>Stop continuous dictation</value>
   </data>
   <data name="Badge_Image_Joindre_Bouton" xml:space="preserve">
-    <value>Joindre</value>
+    <value>Attach</value>
   </data>
   <data name="Badge_Image_Joindre_Infobulle" xml:space="preserve">
-    <value>Joindre cette image à la question</value>
+    <value>Attach this image to the question</value>
   </data>
   <data name="Badge_Image_Retirer_Infobulle" xml:space="preserve">
-    <value>Retirer l'image — la question partira seule</value>
+    <value>Remove the image — the question will be sent on its own</value>
   </data>
   <data name="Badge_Titre" xml:space="preserve">
     <value>VoxLocal Badge</value>
@@ -283,1379 +283,1394 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
     <value>Close</value>
   </data>
   <data name="Commun_Reessayer" xml:space="preserve">
-    <value>Try again</value>
+    <value>Retry</value>
   </data>
   <data name="Dictee_Annulee" xml:space="preserve">
-    <value>Dictée annulée</value>
+    <value>Dictation cancelled</value>
   </data>
   <data name="Dictee_AucunMicro" xml:space="preserve">
-    <value>Aucun micro détecté.</value>
+    <value>No microphone detected.</value>
   </data>
   <data name="Dictee_AucuneParole" xml:space="preserve">
-    <value>Aucune parole détectée</value>
+    <value>No speech detected</value>
   </data>
   <data name="Dictee_CorrectionImpossible" xml:space="preserve">
-    <value>Correction IA impossible — vérifiez la clé API.</value>
+    <value>AI correction not possible — check the API key.</value>
   </data>
   <data name="Dictee_EtatIncompatible_Format" xml:space="preserve">
-    <value>État courant incompatible ({0}).</value>
+    <value>The current state is incompatible ({0}).</value>
   </data>
   <data name="Dictee_MicroDeconnecte" xml:space="preserve">
-    <value>Micro déconnecté — transcription de l'audio capturé</value>
+    <value>Microphone disconnected — transcribing the captured audio</value>
   </data>
   <data name="Dictee_MicroImpossible" xml:space="preserve">
-    <value>Impossible d'ouvrir le micro.</value>
+    <value>The microphone could not be opened.</value>
   </data>
   <data name="Dictee_MoteurNonCharge" xml:space="preserve">
-    <value>Le moteur de reconnaissance n'est pas encore chargé.</value>
+    <value>The recognition engine is not loaded yet.</value>
   </data>
   <data name="Dictee_MoteurOccupe" xml:space="preserve">
-    <value>Le moteur termine la dictée précédente.</value>
+    <value>The engine is finishing the previous dictation.</value>
   </data>
   <data name="Dictee_SessionEnCours" xml:space="preserve">
-    <value>Une session est déjà en cours.</value>
+    <value>A session is already in progress.</value>
   </data>
   <data name="Dictee_TexteCopieSansCible" xml:space="preserve">
-    <value>Texte copié dans le presse-papiers (aucune fenêtre cible).</value>
+    <value>Text copied to the clipboard (no target window).</value>
   </data>
   <data name="Dictee_TranscriptionPartielle" xml:space="preserve">
-    <value>Transcription partielle : un décodage n'est pas revenu à temps.</value>
+    <value>Partial transcription: one decoding pass did not come back in time.</value>
   </data>
   <data name="Dictee_TropLongue" xml:space="preserve">
-    <value>Dictée trop longue</value>
+    <value>Dictation too long</value>
   </data>
   <data name="Favoris_Aide_Pied" xml:space="preserve">
-    <value>Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer</value>
+    <value>Click: insert  ·  Drag a card: file it elsewhere  ·  Esc: close</value>
   </data>
   <data name="Favoris_Carte_Copier_Infobulle" xml:space="preserve">
-    <value>Copier dans le presse-papiers</value>
+    <value>Copy to the clipboard</value>
   </data>
   <data name="Favoris_Carte_Retirer_Infobulle" xml:space="preserve">
-    <value>Retirer des favoris</value>
+    <value>Remove from the favorites</value>
   </data>
   <data name="Favoris_Compte_AucunResultat" xml:space="preserve">
-    <value>aucun résultat</value>
+    <value>no results</value>
   </data>
   <data name="Favoris_Compte_Favoris_Format" xml:space="preserve">
-    <value>{0} favoris</value>
+    <value>{0} favorites</value>
   </data>
   <data name="Favoris_Compte_Resultats_Format" xml:space="preserve">
-    <value>{0} résultats</value>
+    <value>{0} results</value>
   </data>
   <data name="Favoris_Compte_UnFavori" xml:space="preserve">
-    <value>1 favori</value>
+    <value>1 favorite</value>
   </data>
   <data name="Favoris_Compte_UnResultat" xml:space="preserve">
-    <value>1 résultat</value>
+    <value>1 result</value>
   </data>
   <data name="Favoris_Couloir1_Indice" xml:space="preserve">
-    <value>Rédaction, ton, reformulation</value>
+    <value>Drafting, tone, rephrasing</value>
   </data>
   <data name="Favoris_Couloir1_Nom" xml:space="preserve">
-    <value>Écriture</value>
+    <value>Writing</value>
   </data>
   <data name="Favoris_Couloir2_Indice" xml:space="preserve">
-    <value>Revue, refacto, debug</value>
+    <value>Review, refactoring, debugging</value>
   </data>
   <data name="Favoris_Couloir2_Nom" xml:space="preserve">
-    <value>Développement</value>
+    <value>Development</value>
   </data>
   <data name="Favoris_Couloir3_Indice" xml:space="preserve">
-    <value>Comptes rendus et suivis</value>
+    <value>Minutes and follow-ups</value>
   </data>
   <data name="Favoris_Couloir3_Nom" xml:space="preserve">
-    <value>Réunions</value>
+    <value>Meetings</value>
   </data>
   <data name="Favoris_Couloir4_Indice" xml:space="preserve">
-    <value>Usage quotidien</value>
+    <value>Everyday use</value>
   </data>
   <data name="Favoris_Couloir4_Nom" xml:space="preserve">
-    <value>Perso</value>
+    <value>Personal</value>
   </data>
   <data name="Favoris_Couloir5_Indice" xml:space="preserve">
-    <value>Non classés, en cours</value>
+    <value>Unfiled, in progress</value>
   </data>
   <data name="Favoris_Couloir5_Nom" xml:space="preserve">
-    <value>Brouillons</value>
+    <value>Drafts</value>
   </data>
   <data name="Favoris_Couloir_Rangee_Format" xml:space="preserve">
-    <value>Rangée {0}</value>
+    <value>Row {0}</value>
   </data>
   <data name="Favoris_Depot_Invite" xml:space="preserve">
-    <value>Déposer ici</value>
+    <value>Drop here</value>
   </data>
   <data name="Favoris_EpinglerPressePapiers_Bouton" xml:space="preserve">
-    <value>★  Épingler le presse-papiers</value>
+    <value>★  Pin the clipboard</value>
   </data>
   <data name="Favoris_EpinglerPressePapiers_Infobulle" xml:space="preserve">
-    <value>Ajouter le texte actuellement copié à vos favoris</value>
+    <value>Add the text currently copied to your favorites</value>
   </data>
   <data name="Favoris_Fermer_Bouton" xml:space="preserve">
-    <value>Fermer</value>
+    <value>Close</value>
   </data>
   <data name="Favoris_Fermer_Infobulle" xml:space="preserve">
-    <value>Échap</value>
+    <value>Esc</value>
   </data>
   <data name="Favoris_GrandTitre" xml:space="preserve">
-    <value>Bibliothèque de favoris</value>
+    <value>Favorites library</value>
   </data>
   <data name="Favoris_Recherche_Effacer_Infobulle" xml:space="preserve">
-    <value>Effacer la recherche</value>
+    <value>Clear the search</value>
   </data>
   <data name="Favoris_Recherche_Invite" xml:space="preserve">
-    <value>Rechercher un favori…</value>
+    <value>Search for a favorite…</value>
   </data>
   <data name="Favoris_Surtitre" xml:space="preserve">
-    <value>BUREAU · VOXLOCAL</value>
+    <value>DESKTOP · VOXLOCAL</value>
   </data>
   <data name="Favoris_Titre" xml:space="preserve">
-    <value>VoxLocal — Favoris</value>
+    <value>VoxLocal — Favorites</value>
   </data>
   <data name="Favoris_Toast_AucuneCible" xml:space="preserve">
-    <value>Aucune fenêtre cible — texte copié dans le presse-papiers.</value>
+    <value>No target window — text copied to the clipboard.</value>
   </data>
   <data name="Favoris_Toast_Conserve_Format" xml:space="preserve">
-    <value>Favori conservé — non enregistré ({0}).</value>
+    <value>Favorite kept — not saved ({0}).</value>
   </data>
   <data name="Favoris_Toast_DejaEpingle" xml:space="preserve">
-    <value>Ce texte est déjà dans vos favoris.</value>
+    <value>This text is already in your favorites.</value>
   </data>
   <data name="Favoris_Toast_Disparu" xml:space="preserve">
-    <value>Ce favori n'existe plus.</value>
+    <value>This favorite no longer exists.</value>
   </data>
   <data name="Favoris_Toast_Epingle" xml:space="preserve">
-    <value>Épinglé.</value>
+    <value>Pinned.</value>
   </data>
   <data name="Favoris_Toast_EpingleSession_Format" xml:space="preserve">
-    <value>Épinglé pour cette session — non enregistré ({0}).</value>
+    <value>Pinned for this session — not saved ({0}).</value>
   </data>
   <data name="Favoris_Toast_Pleins_Format" xml:space="preserve">
-    <value>Favoris pleins ({0}) — retirez-en un.</value>
+    <value>The favorites are full ({0}) — remove one.</value>
   </data>
   <data name="Favoris_Toast_PressePapiersInaccessible" xml:space="preserve">
-    <value>Presse-papiers inaccessible — réessayez.</value>
+    <value>Clipboard unavailable — try again.</value>
   </data>
   <data name="Favoris_Toast_Retire" xml:space="preserve">
-    <value>Favori retiré.</value>
+    <value>Favorite removed.</value>
   </data>
   <data name="Favoris_Toast_RienACopier" xml:space="preserve">
-    <value>Le presse-papiers ne contient aucun texte.</value>
+    <value>The clipboard does not contain any text.</value>
   </data>
   <data name="Favoris_Toast_TexteCopie" xml:space="preserve">
-    <value>Texte copié dans le presse-papiers.</value>
+    <value>Text copied to the clipboard.</value>
   </data>
   <data name="Favoris_Vide_Message" xml:space="preserve">
-    <value>Aucun favori pour l'instant.
+    <value>No favorites yet.
 
-Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à droite — ou utilisez le bouton ★ d'une bulle de note. Le double-appui sur Ctrl vous rendra ensuite ce texte depuis n'importe quelle application.</value>
+Copy some text then click “★ Pin the clipboard” at the bottom right — or use the ★ button of a note bubble. Double-tapping Ctrl will then hand that text back to you from any application.</value>
   </data>
   <data name="Ia_AucuneCle" xml:space="preserve">
-    <value>Aucune clé API — renseignez-la dans Paramètres → IA.</value>
+    <value>No API key — enter one in Settings → AI.</value>
   </data>
   <data name="Ia_AucuneInstruction" xml:space="preserve">
-    <value>Aucune instruction n'a été comprise.</value>
+    <value>No instruction was understood.</value>
   </data>
   <data name="Ia_AucuneQuestion" xml:space="preserve">
-    <value>Aucune question n'a été comprise.</value>
+    <value>No question was understood.</value>
   </data>
   <data name="Ia_CleRefusee" xml:space="preserve">
-    <value>Clé API refusée — vérifiez-la dans Paramètres → IA.</value>
+    <value>API key refused — check it in Settings → AI.</value>
   </data>
   <data name="Ia_CleSansAcces" xml:space="preserve">
-    <value>Cette clé n'a pas accès à ce modèle.</value>
+    <value>This key does not have access to this model.</value>
   </data>
   <data name="Ia_Compat_AdresseAbsente" xml:space="preserve">
-    <value>Adresse du service absente — renseignez-la dans Paramètres → IA.</value>
+    <value>Service address missing — enter it in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_AdresseRefusee" xml:space="preserve">
-    <value>Adresse du service refusée — HTTPS est exigé (HTTP seulement pour un service local). Corrigez-la dans Paramètres → IA.</value>
+    <value>Service address refused — HTTPS is required (HTTP only for a local service). Correct it in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_AucunModele" xml:space="preserve">
-    <value>Aucun modèle saisi — renseignez-le dans Paramètres → IA.</value>
+    <value>No model entered — enter one in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_DemandeRefusee" xml:space="preserve">
-    <value>Demande refusée par le service — vérifiez le modèle et l'adresse dans Paramètres → IA.</value>
+    <value>Request refused by the service — check the model and the address in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_ModeleIndisponible" xml:space="preserve">
-    <value>Modèle indisponible — vérifiez le modèle et l'adresse du service dans Paramètres → IA.</value>
+    <value>Model unavailable — check the model and the service address in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_Redirection" xml:space="preserve">
-    <value>Le service renvoie vers une autre adresse — redirection refusée ; vérifiez l'adresse dans Paramètres → IA.</value>
+    <value>The service points to another address — redirection refused; check the address in Settings → AI.</value>
   </data>
   <data name="Ia_Compat_ReponseIncomplete" xml:space="preserve">
-    <value>Réponse incomplète — la sortie a été tronquée ; raccourcissez le texte.</value>
+    <value>Incomplete response — the output was truncated; shorten the text.</value>
   </data>
   <data name="Ia_Compat_ReponseVolumineuse" xml:space="preserve">
-    <value>Réponse du service trop volumineuse — elle a été ignorée.</value>
+    <value>The service response was too large — it was ignored.</value>
   </data>
   <data name="Ia_Compat_ServiceIndisponible" xml:space="preserve">
-    <value>Service momentanément indisponible.</value>
+    <value>Service temporarily unavailable.</value>
   </data>
   <data name="Ia_Compat_ServiceInjoignable" xml:space="preserve">
-    <value>Service injoignable — vérifiez votre connexion et l'adresse du service.</value>
+    <value>Service unreachable — check your connection and the service address.</value>
   </data>
   <data name="Ia_Compat_ServiceLent" xml:space="preserve">
-    <value>Le service a mis trop de temps à répondre.</value>
+    <value>The service took too long to answer.</value>
   </data>
   <data name="Ia_CorrectionDesactivee" xml:space="preserve">
-    <value>La correction automatique est désactivée.</value>
+    <value>Automatic correction is disabled.</value>
   </data>
   <data name="Ia_CorrectionEcartee" xml:space="preserve">
-    <value>Correction écartée (texte trop différent).</value>
+    <value>Correction discarded (text too different).</value>
   </data>
   <data name="Ia_CorrectionLente" xml:space="preserve">
-    <value>Correction trop lente — texte brut conservé.</value>
+    <value>Correction too slow — raw text kept.</value>
   </data>
   <data name="Ia_LimiteAppels" xml:space="preserve">
-    <value>Limite d'appels atteinte — réessayez dans un instant.</value>
+    <value>Call limit reached — try again in a moment.</value>
   </data>
   <data name="Ia_ModeleIndisponible" xml:space="preserve">
-    <value>Modèle indisponible — changez-le dans Paramètres → IA.</value>
+    <value>Model unavailable — change it in Settings → AI.</value>
   </data>
   <data name="Ia_PasDeConnexion" xml:space="preserve">
-    <value>Pas de connexion — la retouche IA nécessite Internet.</value>
+    <value>No connection — AI rewriting needs the Internet.</value>
   </data>
   <data name="Ia_Refus" xml:space="preserve">
-    <value>Le modèle a refusé cette demande.</value>
+    <value>The model refused this request.</value>
   </data>
   <data name="Ia_RefusCorrection" xml:space="preserve">
-    <value>Le modèle a refusé cette correction.</value>
+    <value>The model refused this correction.</value>
   </data>
   <data name="Ia_ReponseInattendue" xml:space="preserve">
-    <value>Réponse inattendue du modèle.</value>
+    <value>Unexpected response from the model.</value>
   </data>
   <data name="Ia_ReponseTropLongue" xml:space="preserve">
-    <value>La réponse était trop longue pour être rendue d'un coup.</value>
+    <value>The answer was too long to be returned in one go.</value>
   </data>
   <data name="Ia_ReponseVide" xml:space="preserve">
-    <value>Réponse vide du modèle.</value>
+    <value>Empty response from the model.</value>
   </data>
   <data name="Ia_RetoucheDesactivee" xml:space="preserve">
-    <value>La retouche IA est désactivée (Paramètres → IA).</value>
+    <value>AI rewriting is disabled (Settings → AI).</value>
   </data>
   <data name="Ia_RetoucheImpossible" xml:space="preserve">
-    <value>Retouche impossible.</value>
+    <value>Rewrite not possible.</value>
   </data>
   <data name="Ia_RetoucheImpossibleService" xml:space="preserve">
-    <value>Retouche impossible (erreur du service).</value>
+    <value>Rewrite not possible (service error).</value>
   </data>
   <data name="Ia_RetoucheTropLente" xml:space="preserve">
-    <value>La retouche a pris trop de temps — annulée.</value>
+    <value>The rewrite took too long — cancelled.</value>
   </data>
   <data name="Ia_RienACorriger" xml:space="preserve">
-    <value>Rien à corriger.</value>
+    <value>Nothing to correct.</value>
   </data>
   <data name="Ia_RienARetoucher" xml:space="preserve">
-    <value>Rien à retoucher.</value>
+    <value>Nothing to rewrite.</value>
   </data>
   <data name="Ia_SaisirCle" xml:space="preserve">
-    <value>Saisissez d'abord une clé API.</value>
+    <value>Enter an API key first.</value>
   </data>
   <data name="Ia_ServiceClaudeIndisponible" xml:space="preserve">
-    <value>Service Claude momentanément indisponible.</value>
+    <value>Claude service temporarily unavailable.</value>
   </data>
   <data name="Ia_TropLongCorrection" xml:space="preserve">
-    <value>Texte trop long pour être corrigé.</value>
+    <value>Text too long to be corrected.</value>
   </data>
   <data name="Ia_TropLongPuissance" xml:space="preserve">
-    <value>Texte trop long à ce niveau de puissance — redescendez d'un cran à la molette.</value>
+    <value>Text too long at this power level — go down one notch with the wheel.</value>
   </data>
   <data name="Ia_TropLongRetouche" xml:space="preserve">
-    <value>Le texte est trop long pour être retouché d'un coup.</value>
+    <value>The text is too long to be rewritten in one go.</value>
   </data>
   <data name="Image_Demesuree_Format" xml:space="preserve">
-    <value>Image trop grande pour être jointe ({0} × {1} pixels) — la question part sans elle.</value>
+    <value>Image too large to be attached ({0} × {1} pixels) — the question will go without it.</value>
   </data>
   <data name="Image_Illisible" xml:space="preserve">
-    <value>Le presse-papiers n'a pas pu être lu — la question part sans image.</value>
+    <value>The clipboard could not be read — the question will go without an image.</value>
   </data>
   <data name="Image_IllisibleApresCalcul" xml:space="preserve">
-    <value>L'image du presse-papiers est illisible — la question part sans elle.</value>
+    <value>The clipboard image is unreadable — the question will go without it.</value>
   </data>
   <data name="Image_Instable" xml:space="preserve">
-    <value>Le presse-papiers a changé pendant la lecture — l'image n'a pas été jointe.</value>
+    <value>The clipboard changed while it was being read — the image was not attached.</value>
   </data>
   <data name="Image_NonPreparee" xml:space="preserve">
-    <value>L'image du presse-papiers n'a pas pu être préparée — la question part sans elle.</value>
+    <value>The clipboard image could not be prepared — the question will go without it.</value>
   </data>
   <data name="Image_TropLourde" xml:space="preserve">
-    <value>Image trop lourde pour être jointe — la question part sans elle.</value>
+    <value>Image too heavy to be attached — the question will go without it.</value>
   </data>
   <data name="Injection_CibleFermee" xml:space="preserve">
-    <value>Fenêtre cible fermée — texte copié dans le presse-papiers</value>
+    <value>Target window closed — text copied to the clipboard</value>
   </data>
   <data name="Injection_CiblePerdue" xml:space="preserve">
-    <value>Fenêtre cible perdue — texte copié dans le presse-papiers</value>
+    <value>Target window lost — text copied to the clipboard</value>
   </data>
   <data name="Injection_PressePapiersInaccessible" xml:space="preserve">
-    <value>Presse-papiers inaccessible — texte conservé dans l'historique</value>
+    <value>Clipboard unavailable — text kept in the history</value>
   </data>
   <data name="Modele_Annuler_Bouton" xml:space="preserve">
-    <value>Annuler</value>
+    <value>Cancel</value>
   </data>
   <data name="Modele_Bienvenue" xml:space="preserve">
-    <value>Bienvenue dans VoxLocal</value>
+    <value>Welcome to VoxLocal</value>
   </data>
   <data name="Modele_Cause_AlreadyRunning" xml:space="preserve">
-    <value>Une installation du modèle est déjà en cours.</value>
+    <value>A model installation is already in progress.</value>
   </data>
   <data name="Modele_Cause_Canceled" xml:space="preserve">
-    <value>Téléchargement annulé.</value>
+    <value>Download cancelled.</value>
   </data>
   <data name="Modele_Cause_DiskFull" xml:space="preserve">
-    <value>Espace disque insuffisant. Libérez de la place, puis réessayez.</value>
+    <value>Not enough disk space. Free some up, then try again.</value>
   </data>
   <data name="Modele_Cause_Inattendu" xml:space="preserve">
-    <value>Échec inattendu de l'installation du modèle. Réessayez.</value>
+    <value>Unexpected failure while installing the model. Try again.</value>
   </data>
   <data name="Modele_Cause_Incomplete" xml:space="preserve">
-    <value>Le modèle installé est incomplet. Réessayez.</value>
+    <value>The installed model is incomplete. Try again.</value>
   </data>
   <data name="Modele_Cause_IntegrityFailed" xml:space="preserve">
-    <value>Le modèle reçu ne correspond pas à son empreinte de référence. Réessayez.</value>
+    <value>The model received does not match its reference fingerprint. Try again.</value>
   </data>
   <data name="Modele_Cause_InvalidArchive" xml:space="preserve">
-    <value>L'archive reçue est illisible ou incomplète. Réessayez : elle sera retéléchargée.</value>
+    <value>The archive received is unreadable or incomplete. Try again: it will be downloaded afresh.</value>
   </data>
   <data name="Modele_Cause_Network" xml:space="preserve">
-    <value>Échec du téléchargement. Vérifiez votre connexion Internet, puis réessayez.</value>
+    <value>Download failed. Check your Internet connection, then try again.</value>
   </data>
   <data name="Modele_Cause_None" xml:space="preserve">
-    <value>Modèle installé et validé.</value>
+    <value>Model installed and validated.</value>
   </data>
   <data name="Modele_Cause_TimedOut" xml:space="preserve">
-    <value>Délai dépassé : le téléchargement ne progresse plus. Réessayez plus tard.</value>
+    <value>Timed out: the download is no longer progressing. Try again later.</value>
   </data>
   <data name="Modele_Cause_TooLarge" xml:space="preserve">
-    <value>Le téléchargement ne correspond pas au modèle attendu (taille hors limites). Réessayez plus tard.</value>
+    <value>The download does not match the expected model (size out of bounds). Try again later.</value>
   </data>
   <data name="Modele_Etat_Preparation" xml:space="preserve">
-    <value>Préparation…</value>
+    <value>Preparing…</value>
   </data>
   <data name="Modele_Explication" xml:space="preserve">
-    <value>Téléchargement du modèle de reconnaissance vocale (~460 Mo). Cette opération n'a lieu qu'une seule fois ; le modèle est ensuite conservé sur votre ordinateur. Aucune donnée n'est envoyée : seul le modèle public est téléchargé.</value>
+    <value>Downloading the speech recognition model (~460 MB). This happens only once; the model is then kept on your computer. No data is sent: only the public model is downloaded.</value>
   </data>
   <data name="Modele_Fermer_Bouton" xml:space="preserve">
-    <value>Fermer</value>
+    <value>Close</value>
   </data>
   <data name="Modele_Progres_Decompression" xml:space="preserve">
-    <value>Décompression du modèle (plusieurs minutes)…</value>
+    <value>Extracting the model (several minutes)…</value>
   </data>
   <data name="Modele_Progres_Parakeet" xml:space="preserve">
-    <value>Téléchargement du modèle Parakeet (~650 Mo)…</value>
+    <value>Downloading the Parakeet model (~650 MB)…</value>
   </data>
   <data name="Modele_Progres_Vad" xml:space="preserve">
-    <value>Téléchargement du détecteur de parole…</value>
+    <value>Downloading the speech detector…</value>
   </data>
   <data name="Modele_Reessayer_Bouton" xml:space="preserve">
-    <value>Réessayer</value>
+    <value>Retry</value>
   </data>
   <data name="Modele_Titre" xml:space="preserve">
-    <value>VoxLocal — Installation du modèle</value>
+    <value>VoxLocal — Model installation</value>
   </data>
   <data name="Note_Action_AConfirmer" xml:space="preserve">
-    <value>⏸ RIEN N'EST ENCORE FAIT — à confirmer :</value>
+    <value>⏸ NOTHING HAS BEEN DONE YET — to be confirmed:</value>
   </data>
   <data name="Note_Activite_Confirmation" xml:space="preserve">
-    <value>En attente de confirmation</value>
+    <value>Waiting for confirmation</value>
   </data>
   <data name="Note_Activite_Execution" xml:space="preserve">
-    <value>Exécution de l'action…</value>
+    <value>Carrying out the action…</value>
   </data>
   <data name="Note_Activite_Preparation" xml:space="preserve">
-    <value>Préparation de l'action…</value>
+    <value>Preparing the action…</value>
   </data>
   <data name="Note_Agir_Bouton" xml:space="preserve">
-    <value>⚡ Agir</value>
+    <value>⚡ Act</value>
   </data>
   <data name="Note_Agir_Infobulle" xml:space="preserve">
-    <value>Dicter une action à exécuter dans vos services</value>
+    <value>Dictate an action to carry out in your services</value>
   </data>
   <data name="Note_AnnulerRetouche_Bouton" xml:space="preserve">
-    <value>Annuler</value>
+    <value>Undo</value>
   </data>
   <data name="Note_AnnulerRetouche_Infobulle" xml:space="preserve">
-    <value>Annuler la retouche — revenir au texte dicté d'origine</value>
+    <value>Undo the rewrite — go back to the original dictated text</value>
   </data>
   <data name="Note_Bandeau_Executee" xml:space="preserve">
-    <value>ACTION EXÉCUTÉE</value>
+    <value>ACTION CARRIED OUT</value>
   </data>
   <data name="Note_Bandeau_Indeterminee" xml:space="preserve">
-    <value>ISSUE INDÉTERMINÉE</value>
+    <value>UNDETERMINED OUTCOME</value>
   </data>
   <data name="Note_Bandeau_NonExecutee" xml:space="preserve">
-    <value>ACTION NON EXÉCUTÉE</value>
+    <value>ACTION NOT CARRIED OUT</value>
   </data>
   <data name="Note_Bandeau_Pret" xml:space="preserve">
-    <value>TRANSCRIPTION PRÊTE</value>
+    <value>TRANSCRIPTION READY</value>
   </data>
   <data name="Note_Bandeau_Reponse" xml:space="preserve">
-    <value>RÉPONSE</value>
+    <value>ANSWER</value>
   </data>
   <data name="Note_Bandeau_Retouche" xml:space="preserve">
-    <value>RETOUCHÉ PAR IA</value>
+    <value>REWRITTEN BY AI</value>
   </data>
   <data name="Note_Copier_Bouton" xml:space="preserve">
-    <value>Copier</value>
+    <value>Copy</value>
   </data>
   <data name="Note_Copier_Infobulle" xml:space="preserve">
-    <value>Copier dans le presse-papiers</value>
+    <value>Copy to the clipboard</value>
   </data>
   <data name="Note_Deplacer_Infobulle" xml:space="preserve">
-    <value>Glisser n'importe où sur la carte pour la déplacer</value>
+    <value>Drag anywhere on the card to move it</value>
   </data>
   <data name="Note_Epingler_Infobulle" xml:space="preserve">
-    <value>Épingler dans les favoris (double-appui sur Ctrl pour les rouvrir)</value>
+    <value>Pin to the favorites (double-tap Ctrl to open them again)</value>
   </data>
   <data name="Note_Etape_Confirmer_Format" xml:space="preserve">
-    <value>CONFIRMER · {0}</value>
+    <value>CONFIRM · {0}</value>
   </data>
   <data name="Note_Etape_DitesAction" xml:space="preserve">
-    <value>DITES L'ACTION…</value>
+    <value>SAY THE ACTION…</value>
   </data>
   <data name="Note_Etape_DitesModification" xml:space="preserve">
-    <value>DITES LA MODIFICATION…</value>
+    <value>SAY THE CHANGE…</value>
   </data>
   <data name="Note_Etape_Execution" xml:space="preserve">
-    <value>EXÉCUTION…</value>
+    <value>CARRYING OUT…</value>
   </data>
   <data name="Note_Etape_Modification" xml:space="preserve">
-    <value>MODIFICATION — ÉCHAP POUR ANNULER</value>
+    <value>CHANGE — ESC TO CANCEL</value>
   </data>
   <data name="Note_Etape_Preparation" xml:space="preserve">
-    <value>PRÉPARATION…</value>
+    <value>PREPARING…</value>
   </data>
   <data name="Note_Etape_RetoucheEnCours" xml:space="preserve">
-    <value>RETOUCHE EN COURS…</value>
+    <value>REWRITING…</value>
   </data>
   <data name="Note_Executer_Bouton" xml:space="preserve">
-    <value>Exécuter maintenant</value>
+    <value>Run it now</value>
   </data>
   <data name="Note_Executer_Infobulle" xml:space="preserve">
-    <value>Exécuter l'action proposée</value>
+    <value>Carry out the proposed action</value>
   </data>
   <data name="Note_Fermer_Infobulle" xml:space="preserve">
-    <value>Fermer — le texte reste dans l'historique</value>
+    <value>Close — the text stays in the history</value>
   </data>
   <data name="Note_Ia_Bouton" xml:space="preserve">
-    <value>✨ IA</value>
+    <value>✨ AI</value>
   </data>
   <data name="Note_Ia_Infobulle" xml:space="preserve">
-    <value>Dicter une modification à appliquer à ce texte</value>
+    <value>Dictate a change to apply to this text</value>
   </data>
   <data name="Note_Inserer_Bouton" xml:space="preserve">
-    <value>Insérer</value>
+    <value>Insert</value>
   </data>
   <data name="Note_Inserer_Infobulle" xml:space="preserve">
-    <value>Coller dans la fenêtre active</value>
+    <value>Paste into the active window</value>
   </data>
   <data name="Note_Renoncer_Bouton" xml:space="preserve">
-    <value>Renoncer</value>
+    <value>Give up</value>
   </data>
   <data name="Note_Renoncer_Infobulle" xml:space="preserve">
-    <value>Renoncer — rien ne sera exécuté</value>
+    <value>Give up — nothing will be carried out</value>
   </data>
   <data name="Note_Statut_ActionAbandonnee" xml:space="preserve">
-    <value>Action abandonnée — rien n'a été exécuté.</value>
+    <value>Action abandoned — nothing was carried out.</value>
   </data>
   <data name="Note_Statut_ActionImpossible" xml:space="preserve">
-    <value>Action impossible.</value>
+    <value>Action not possible.</value>
   </data>
   <data name="Note_Statut_AucuneCible" xml:space="preserve">
-    <value>Aucune fenêtre cible — texte copié.</value>
+    <value>No target window — text copied.</value>
   </data>
   <data name="Note_Statut_AucuneInstruction" xml:space="preserve">
-    <value>Aucune instruction entendue.</value>
+    <value>No instruction heard.</value>
   </data>
   <data name="Note_Statut_AutreDictee" xml:space="preserve">
-    <value>Une autre dictée est en cours.</value>
+    <value>Another dictation is in progress.</value>
   </data>
   <data name="Note_Statut_DicteeImpossible" xml:space="preserve">
-    <value>Dictée impossible.</value>
+    <value>Dictation not possible.</value>
   </data>
   <data name="Note_Statut_Epingle" xml:space="preserve">
-    <value>Épinglé — double-appui sur Ctrl pour le retrouver.</value>
+    <value>Pinned — double-tap Ctrl to find it again.</value>
   </data>
   <data name="Note_Statut_ExecutionImpossible" xml:space="preserve">
-    <value>Exécution impossible.</value>
+    <value>It could not be carried out.</value>
   </data>
   <data name="Note_Statut_InsertionImpossible" xml:space="preserve">
-    <value>Insertion impossible — texte copié.</value>
+    <value>Insertion not possible — text copied.</value>
   </data>
   <data name="Note_Statut_ModificationAnnulee" xml:space="preserve">
-    <value>Modification annulée.</value>
+    <value>Change cancelled.</value>
   </data>
   <data name="Note_Statut_ModificationEnregistree" xml:space="preserve">
-    <value>Modification enregistrée.</value>
+    <value>Change saved.</value>
   </data>
   <data name="Note_Statut_OperationEnCours" xml:space="preserve">
-    <value>Opération en cours — puissance inchangée.</value>
+    <value>Operation in progress — power unchanged.</value>
   </data>
   <data name="Note_Statut_PressePapiersInaccessible" xml:space="preserve">
-    <value>Presse-papiers inaccessible.</value>
+    <value>Clipboard unavailable.</value>
   </data>
   <data name="Note_Statut_RetoucheAnnulee" xml:space="preserve">
-    <value>Retouche annulée.</value>
+    <value>Rewrite cancelled.</value>
   </data>
   <data name="Note_Statut_RetoucheImpossible" xml:space="preserve">
-    <value>Retouche impossible.</value>
+    <value>Rewrite not possible.</value>
   </data>
   <data name="Note_Statut_RienAEpingler" xml:space="preserve">
-    <value>Rien à épingler.</value>
+    <value>Nothing to pin.</value>
   </data>
   <data name="Note_Statut_TexteCopie" xml:space="preserve">
-    <value>Texte copié dans le presse-papiers.</value>
+    <value>Text copied to the clipboard.</value>
   </data>
   <data name="Note_Statut_TexteInsere" xml:space="preserve">
-    <value>Texte inséré.</value>
+    <value>Text inserted.</value>
   </data>
   <data name="Note_Titre" xml:space="preserve">
     <value>VoxLocal Note</value>
   </data>
   <data name="Param_Actions_Activer" xml:space="preserve">
-    <value>Activer les actions</value>
+    <value>Enable the actions</value>
   </data>
   <data name="Param_Actions_Activer_Aide" xml:space="preserve">
-    <value>Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible.</value>
+    <value>When disabled, no “Act” button appears and no request is possible.</value>
   </data>
   <data name="Param_Actions_Aide" xml:space="preserve">
-    <value>Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service. VoxLocal s'appuie sur Claude Code, déjà installé sur ce poste, et donc sur les connecteurs que vous y avez autorisés — il ne vous demande aucun jeton et n'en conserve aucun. Quatre choses à savoir avant d'activer : ce que le service renvoie transite par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; ce trafic n'est pas couvert par la rétention zéro ; et un processus Claude Code est lancé sur cette machine, bridé aux seuls outils que vous autorisez ci-dessous. Rien ne s'exécute sans votre confirmation, à chaque fois.</value>
+    <value>Until now, VoxLocal's AI transformed text. Here it acts: “create a ticket for that” really carries the operation out in your service. VoxLocal relies on Claude Code, already installed on this computer, and therefore on the connectors you have authorized there — it asks you for no token and keeps none. Four things to know before enabling it: what the service returns passes through Anthropic; an operation once carried out cannot be undone from VoxLocal; this traffic is not covered by zero retention; and a Claude Code process is started on this machine, restricted to the tools you authorize below. Nothing runs without your confirmation, every single time.</value>
   </data>
   <data name="Param_Actions_Bouton_Decouvrir" xml:space="preserve">
-    <value>Découvrir les outils</value>
+    <value>Discover the tools</value>
   </data>
   <data name="Param_Actions_Bouton_Redecouvrir" xml:space="preserve">
-    <value>Redécouvrir les outils</value>
+    <value>Discover the tools again</value>
   </data>
   <data name="Param_Actions_ClaudeCode_Actualiser" xml:space="preserve">
-    <value>Actualiser</value>
+    <value>Refresh</value>
   </data>
   <data name="Param_Actions_ClaudeCode_Detection" xml:space="preserve">
-    <value>Détection en cours…</value>
+    <value>Detection in progress…</value>
   </data>
   <data name="Param_Actions_ClaudeCode_Titre" xml:space="preserve">
     <value>Claude Code</value>
   </data>
   <data name="Param_Actions_ClaudeDetecte" xml:space="preserve">
-    <value>Claude Code est détecté sur ce poste. VoxLocal l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA.</value>
+    <value>Claude Code is detected on this computer. VoxLocal uses it with the connectors you have already authorized there — it stores no token and does not use the API key from the AI tab.</value>
   </data>
   <data name="Param_Actions_ClaudeIntrouvable" xml:space="preserve">
-    <value>Claude Code est introuvable sur ce poste. Les actions en dépendent : installez-le, puis cliquez sur « Actualiser ».</value>
+    <value>Claude Code cannot be found on this computer. The actions depend on it: install it, then click “Refresh”.</value>
   </data>
   <data name="Param_Actions_Connecteurs_Aide" xml:space="preserve">
-    <value>Ce sont les serveurs que voit Claude Code sur ce poste. Ils s'ajoutent et s'authentifient dans Claude Code, pas ici — un connecteur visible sur claude.ai n'est pas forcément visible ici.</value>
+    <value>These are the servers that Claude Code sees on this computer. They are added and authenticated in Claude Code, not here — a connector visible on claude.ai is not necessarily visible here.</value>
   </data>
   <data name="Param_Actions_Connecteurs_Aucun" xml:space="preserve">
-    <value>Aucun connecteur détecté — cliquez sur « Actualiser », ou ajoutez-en un dans Claude Code.</value>
+    <value>No connector detected — click “Refresh”, or add one in Claude Code.</value>
   </data>
   <data name="Param_Actions_Connecteurs_ClaudeAbsent" xml:space="preserve">
-    <value>Claude Code n'étant pas détecté, aucun connecteur n'est listé.</value>
+    <value>Since Claude Code is not detected, no connector is listed.</value>
   </data>
   <data name="Param_Actions_Connecteurs_Titre" xml:space="preserve">
-    <value>Connecteurs</value>
+    <value>Connectors</value>
   </data>
   <data name="Param_Actions_Connecteurs_Vide" xml:space="preserve">
-    <value>Aucun connecteur détecté pour l'instant.</value>
+    <value>No connector detected yet.</value>
   </data>
   <data name="Param_Actions_EtatServeur_AApprouver" xml:space="preserve">
-    <value>à approuver</value>
+    <value>to be approved</value>
   </data>
   <data name="Param_Actions_EtatServeur_AAuthentifier" xml:space="preserve">
-    <value>à authentifier</value>
+    <value>to be authenticated</value>
   </data>
   <data name="Param_Actions_EtatServeur_HorsService" xml:space="preserve">
-    <value>hors service</value>
+    <value>out of service</value>
   </data>
   <data name="Param_Actions_Etat_Actif" xml:space="preserve">
-    <value>Dictez une demande depuis une bulle, confirmez, VoxLocal exécute.</value>
+    <value>Dictate a request from a bubble, confirm, and VoxLocal carries it out.</value>
   </data>
   <data name="Param_Actions_Etat_AucunOutilAutorise" xml:space="preserve">
-    <value>Autorisez d'abord au moins un outil ci-dessous : sans lui, il n'y a rien à activer.</value>
+    <value>Authorize at least one tool below first: without one, there is nothing to enable.</value>
   </data>
   <data name="Param_Actions_Etat_BullesRequises" xml:space="preserve">
-    <value>Les actions nécessitent les bulles de notes : c'est là que se confirme une opération. Réactivez-les dans Apparence.</value>
+    <value>The actions need the note bubbles: that is where an operation is confirmed. Turn them back on under Appearance.</value>
   </data>
   <data name="Param_Actions_Etat_ClaudeRequis" xml:space="preserve">
-    <value>Claude Code doit être installé sur ce poste : c'est lui qui porte vos connecteurs.</value>
+    <value>Claude Code must be installed on this computer: it is what carries your connectors.</value>
   </data>
   <data name="Param_Actions_Etat_Desactive" xml:space="preserve">
-    <value>Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible.</value>
+    <value>When disabled, no “Act” button appears and no request is possible.</value>
   </data>
   <data name="Param_Actions_Mode_Aucun" xml:space="preserve">
-    <value>Aucun</value>
+    <value>None</value>
   </data>
   <data name="Param_Actions_Mode_Ecriture" xml:space="preserve">
-    <value>Écriture</value>
+    <value>Write</value>
   </data>
   <data name="Param_Actions_Mode_EcritureIndispo" xml:space="preserve">
-    <value>Indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
+    <value>Unavailable: VoxLocal cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
   </data>
   <data name="Param_Actions_Mode_Lecture" xml:space="preserve">
-    <value>Lecture</value>
+    <value>Read</value>
   </data>
   <data name="Param_Actions_Outils_Aide" xml:space="preserve">
-    <value>Les outils d'un connecteur ne sont pas listés par Claude Code : « Découvrir les outils » les demande une fois, puis la liste est conservée. Un outil laissé sur « Aucun » n'est appelable dans aucun cas. Les outils de lecture servent à comprendre votre demande ; ceux d'écriture ne deviennent proposables qu'ensuite — et un seul, celui que vous confirmez, est réellement autorisé au moment d'agir.</value>
+    <value>A connector's tools are not listed by Claude Code: “Discover the tools” asks for them once, then the list is kept. A tool left on “None” cannot be called under any circumstances. Read tools serve to understand your request; write tools only become proposable afterwards — and a single one, the one you confirm, is really authorized at the moment of acting.</value>
   </data>
   <data name="Param_Actions_Outils_AucunConnu" xml:space="preserve">
-    <value>Aucun outil connu pour ce connecteur. « Découvrir les outils » interroge Claude Code une fois pour établir la liste.</value>
+    <value>No tool known for this connector. “Discover the tools” queries Claude Code once to establish the list.</value>
   </data>
   <data name="Param_Actions_Outils_Decouvrir" xml:space="preserve">
-    <value>Découvrir les outils</value>
+    <value>Discover the tools</value>
   </data>
   <data name="Param_Actions_Outils_Inutilisable" xml:space="preserve">
-    <value>Ce connecteur n'est pas utilisable en l'état : ses outils ne peuvent pas être découverts.</value>
+    <value>This connector cannot be used as it stands: its tools cannot be discovered.</value>
   </data>
   <data name="Param_Actions_Outils_Titre" xml:space="preserve">
-    <value>Outils autorisés</value>
+    <value>Authorized tools</value>
   </data>
   <data name="Param_Actions_Outils_ToutRetirer" xml:space="preserve">
-    <value>Tout retirer</value>
+    <value>Remove them all</value>
   </data>
   <data name="Param_Actions_Serveur_Etat" xml:space="preserve">
-    <value>État : {0}.</value>
+    <value>State: {0}.</value>
   </data>
   <data name="Param_Actions_Serveur_EtatIndice" xml:space="preserve">
-    <value>État : {0}.&#10;{1}</value>
+    <value>State: {0}.
+{1}</value>
   </data>
   <data name="Param_Actions_Statut_AucunConnecteurConfigure" xml:space="preserve">
-    <value>Aucun connecteur n'est configuré dans Claude Code.</value>
+    <value>No connector is configured in Claude Code.</value>
   </data>
   <data name="Param_Actions_Statut_AucunOutilVisible" xml:space="preserve">
-    <value>Aucun outil visible pour « {0} ».</value>
+    <value>No tool visible for “{0}”.</value>
   </data>
   <data name="Param_Actions_Statut_ClaudeIntrouvable" xml:space="preserve">
-    <value>Claude Code est introuvable sur ce poste.</value>
+    <value>Claude Code cannot be found on this computer.</value>
   </data>
   <data name="Param_Actions_Statut_Connecteurs" xml:space="preserve">
-    <value>{0} connecteur(s) vu(s), {1} utilisable(s).</value>
+    <value>{0} connector(s) seen, {1} usable.</value>
   </data>
   <data name="Param_Actions_Statut_Decouverte" xml:space="preserve">
-    <value>Découverte des outils de « {0} »…</value>
+    <value>Discovering the tools of “{0}”…</value>
   </data>
   <data name="Param_Actions_Statut_DecouverteImpossible" xml:space="preserve">
-    <value>Découverte impossible.</value>
+    <value>Discovery not possible.</value>
   </data>
   <data name="Param_Actions_Statut_DecouverteImpossibleJournal" xml:space="preserve">
-    <value>Découverte impossible — voir le journal.</value>
+    <value>Discovery not possible — see the log.</value>
   </data>
   <data name="Param_Actions_Statut_DroitsRetires" xml:space="preserve">
-    <value>Outils et droits retirés pour « {0} ».</value>
+    <value>Tools and rights removed for “{0}”.</value>
   </data>
   <data name="Param_Actions_Statut_OutilsTrouves" xml:space="preserve">
-    <value>{0} outil(s) trouvé(s). Choisissez ceux que vous autorisez.</value>
+    <value>{0} tool(s) found. Choose the ones you authorize.</value>
   </data>
   <data name="Param_Actions_Titre" xml:space="preserve">
-    <value>Agir dans vos services</value>
+    <value>Act in your services</value>
   </data>
   <data name="Param_Apparence_Apercu_Ecoute" xml:space="preserve">
-    <value>À l'écoute…</value>
+    <value>Listening…</value>
   </data>
   <data name="Param_Apparence_Aura_Aide" xml:space="preserve">
-    <value>Le halo respire au rythme de votre voix pendant la dictée, puis passe au cycle complet pendant le décodage. Il s'éteint dès que VoxLocal ne fait rien — aucune animation au repos.</value>
+    <value>The halo breathes to the rhythm of your voice while you dictate, then switches to its full cycle while decoding. It goes out as soon as VoxLocal is doing nothing — no animation at rest.</value>
   </data>
   <data name="Param_Apparence_Aura_Case" xml:space="preserve">
-    <value>Halo coloré autour du badge et des bulles</value>
+    <value>Colored halo around the badge and the bubbles</value>
   </data>
   <data name="Param_Apparence_Aura_Titre" xml:space="preserve">
-    <value>Aura d'énergie</value>
+    <value>Energy aura</value>
   </data>
   <data name="Param_Apparence_Badge_Afficher" xml:space="preserve">
-    <value>Afficher le badge pendant la dictée</value>
+    <value>Show the badge while dictating</value>
   </data>
   <data name="Param_Apparence_Badge_Aide" xml:space="preserve">
-    <value>Le badge revient en haut au centre.</value>
+    <value>The badge goes back to the top center.</value>
   </data>
   <data name="Param_Apparence_Badge_Reinitialiser" xml:space="preserve">
-    <value>Réinitialiser la position du badge</value>
+    <value>Reset the badge position</value>
   </data>
   <data name="Param_Apparence_Bulles_Afficher" xml:space="preserve">
-    <value>Afficher une bulle quand aucun champ de saisie n'a le focus</value>
+    <value>Show a bubble when no input field has the focus</value>
   </data>
   <data name="Param_Apparence_Bulles_Afficher_Aide" xml:space="preserve">
-    <value>Le texte reste à l'écran : glissez-le dans un champ, ou cliquez « Insérer » pour le coller dans la fenêtre active.</value>
+    <value>The text stays on screen: drag it into a field, or click “Insert” to paste it into the active window.</value>
   </data>
   <data name="Param_Apparence_Bulles_Fermer" xml:space="preserve">
-    <value>Fermer la bulle après insertion ou dépôt</value>
+    <value>Close the bubble after insertion or drop</value>
   </data>
   <data name="Param_Apparence_Bulles_Fermer_Aide" xml:space="preserve">
-    <value>Sinon elle reste jusqu'à ce que vous la fermiez.</value>
+    <value>Otherwise it stays until you close it.</value>
   </data>
   <data name="Param_Apparence_Bulles_Nombre_Titre" xml:space="preserve">
-    <value>Nombre maximum de bulles affichées</value>
+    <value>Maximum number of bubbles shown</value>
   </data>
   <data name="Param_Apparence_Bulles_Titre" xml:space="preserve">
-    <value>Bulles de notes</value>
+    <value>Note bubbles</value>
   </data>
   <data name="Param_Apparence_ContrasteEleve_Aide" xml:space="preserve">
-    <value>Le contraste élevé de Windows rend toujours les surfaces opaques, quels que soient les réglages ci-dessus.</value>
+    <value>Windows high contrast always renders surfaces opaque, whatever the settings above.</value>
   </data>
   <data name="Param_Apparence_Opacite_Aide" xml:space="preserve">
-    <value>S'applique au badge et aux bulles de notes. Plus la valeur est basse, plus le verre laisse voir ce qu'il y a derrière ; à 100 % la surface devient dépolie et opaque.</value>
+    <value>Applies to the badge and to the note bubbles. The lower the value, the more the glass lets you see what is behind it; at 100 % the surface becomes frosted and opaque.</value>
   </data>
   <data name="Param_Apparence_Opacite_Titre" xml:space="preserve">
-    <value>Opacité du matériau</value>
+    <value>Material opacity</value>
   </data>
   <data name="Param_Apparence_TailleTexte_Grande" xml:space="preserve">
-    <value>Grande</value>
+    <value>Large</value>
   </data>
   <data name="Param_Apparence_TailleTexte_Normale" xml:space="preserve">
-    <value>Normale</value>
+    <value>Normal</value>
   </data>
   <data name="Param_Apparence_TailleTexte_Petite" xml:space="preserve">
-    <value>Petite</value>
+    <value>Small</value>
   </data>
   <data name="Param_Apparence_TailleTexte_Titre" xml:space="preserve">
-    <value>Taille du texte</value>
+    <value>Text size</value>
   </data>
   <data name="Param_Apparence_Theme_Aide" xml:space="preserve">
-    <value>Ne concerne que les fenêtres de VoxLocal.</value>
+    <value>Only affects VoxLocal's own windows.</value>
   </data>
   <data name="Param_Apparence_Theme_Clair" xml:space="preserve">
-    <value>Clair</value>
+    <value>Light</value>
   </data>
   <data name="Param_Apparence_Theme_Sombre" xml:space="preserve">
-    <value>Sombre</value>
+    <value>Dark</value>
   </data>
   <data name="Param_Apparence_Theme_Systeme" xml:space="preserve">
-    <value>Système</value>
+    <value>System</value>
   </data>
   <data name="Param_Apparence_Theme_Titre" xml:space="preserve">
-    <value>Thème</value>
+    <value>Theme</value>
   </data>
   <data name="Param_Apparence_Verre_Actif" xml:space="preserve">
-    <value>Verre actif — le badge et les bulles laissent voir le fond, flouté.</value>
+    <value>Glass active — the badge and the bubbles let the background show through, blurred.</value>
   </data>
   <data name="Param_Apparence_Verre_Auto" xml:space="preserve">
-    <value>Automatique — suivre les réglages de Windows</value>
+    <value>Automatic — follow the Windows settings</value>
   </data>
   <data name="Param_Apparence_Verre_ContrasteEleve" xml:space="preserve">
-    <value>Contraste élevé actif : les surfaces restent opaques (accessibilité).</value>
+    <value>High contrast is on: surfaces stay opaque (accessibility).</value>
   </data>
   <data name="Param_Apparence_Verre_Desactives" xml:space="preserve">
-    <value>Désactivés — surfaces opaques</value>
+    <value>Disabled — opaque surfaces</value>
   </data>
   <data name="Param_Apparence_Verre_Inactif" xml:space="preserve">
-    <value>Verre inactif — les effets de transparence sont désactivés dans Windows (Paramètres → Personnalisation → Couleurs). Choisissez « Toujours activés » pour les conserver dans VoxLocal uniquement.</value>
+    <value>Glass inactive — transparency effects are turned off in Windows (Settings → Personalization → Colors). Choose “Always on” to keep them in VoxLocal only.</value>
   </data>
   <data name="Param_Apparence_Verre_Titre" xml:space="preserve">
-    <value>Effets de verre</value>
+    <value>Glass effects</value>
   </data>
   <data name="Param_Apparence_Verre_Toujours" xml:space="preserve">
-    <value>Toujours activés — malgré les réglages de Windows</value>
+    <value>Always on — despite the Windows settings</value>
   </data>
   <data name="Param_Avance_DossierModele_Ouvrir" xml:space="preserve">
-    <value>Ouvrir</value>
+    <value>Open</value>
   </data>
   <data name="Param_Avance_DossierModele_Titre" xml:space="preserve">
-    <value>Dossier du modèle</value>
+    <value>Model folder</value>
   </data>
   <data name="Param_Avance_Favoris_Aide" xml:space="preserve">
-    <value>Deux appuis brefs sur Contrôle affichent vos messages épinglés ; un clic les insère dans la fenêtre précédente. Aucune frappe n'est interceptée — Ctrl continue de fonctionner partout.</value>
+    <value>Two short presses on Control show your pinned messages; a click inserts them into the previous window. No keystroke is intercepted — Ctrl keeps working everywhere.</value>
   </data>
   <data name="Param_Avance_Favoris_DoubleCtrl" xml:space="preserve">
-    <value>Ouvrir les favoris par un double-appui sur Ctrl</value>
+    <value>Open the favorites with a double tap on Ctrl</value>
   </data>
   <data name="Param_Avance_Favoris_Titre" xml:space="preserve">
-    <value>Favoris</value>
+    <value>Favorites</value>
   </data>
   <data name="Param_Avance_Historique_Effacer" xml:space="preserve">
-    <value>Effacer l'historique</value>
+    <value>Clear the history</value>
   </data>
   <data name="Param_Avance_Historique_Entrees" xml:space="preserve">
-    <value>Entrées conservées</value>
+    <value>Entries kept</value>
   </data>
   <data name="Param_Avance_Historique_Titre" xml:space="preserve">
-    <value>Historique</value>
+    <value>History</value>
   </data>
   <data name="Param_Avance_Modele_Annuler" xml:space="preserve">
-    <value>Annuler</value>
+    <value>Cancel</value>
   </data>
   <data name="Param_Avance_Modele_Retelecharger" xml:space="preserve">
-    <value>Retélécharger le modèle…</value>
+    <value>Download the model again…</value>
   </data>
   <data name="Param_Avance_Modele_Titre" xml:space="preserve">
-    <value>Modèle de reconnaissance</value>
+    <value>Recognition model</value>
   </data>
   <data name="Param_Avance_OuvrirJournaux" xml:space="preserve">
-    <value>Ouvrir le dossier des journaux</value>
+    <value>Open the logs folder</value>
   </data>
   <data name="Param_Avance_PressePapiers_Aide" xml:space="preserve">
-    <value>Le contenu texte d'avant la dictée est restauré une fois le collage effectué.</value>
+    <value>The text content from before the dictation is restored once the paste has been done.</value>
   </data>
   <data name="Param_Avance_PressePapiers_Titre" xml:space="preserve">
-    <value>Préserver le presse-papiers après l'injection</value>
+    <value>Preserve the clipboard after injection</value>
   </data>
   <data name="Param_Epingles_Aucun" xml:space="preserve">
-    <value>Aucun message épinglé pour l'instant — le bouton ★ d'une bulle de note en ajoute un.</value>
+    <value>No pinned message yet — the ★ button of a note bubble adds one.</value>
   </data>
   <data name="Param_Epingles_Plusieurs" xml:space="preserve">
-    <value>{0} messages épinglés.</value>
+    <value>{0} pinned messages.</value>
   </data>
   <data name="Param_Epingles_Un" xml:space="preserve">
-    <value>1 message épinglé.</value>
+    <value>1 pinned message.</value>
   </data>
   <data name="Param_EtatEnregistre" xml:space="preserve">
-    <value>Modifications enregistrées</value>
+    <value>Changes saved</value>
   </data>
   <data name="Param_Etat_Chargement" xml:space="preserve">
-    <value>Chargement du modèle…</value>
+    <value>Loading the model…</value>
   </data>
   <data name="Param_Etat_Decodage" xml:space="preserve">
-    <value>Décodage en cours…</value>
+    <value>Decoding…</value>
   </data>
   <data name="Param_Etat_Dictee" xml:space="preserve">
-    <value>Dictée en cours</value>
+    <value>Dictation in progress</value>
   </data>
   <data name="Param_Etat_Ecoute" xml:space="preserve">
-    <value>À l'écoute — micro ouvert</value>
+    <value>Listening — microphone open</value>
   </data>
   <data name="Param_Etat_Erreur" xml:space="preserve">
-    <value>Erreur — voir le journal</value>
+    <value>Error — see the log</value>
   </data>
   <data name="Param_Etat_Insertion" xml:space="preserve">
-    <value>Insertion du texte…</value>
+    <value>Inserting the text…</value>
   </data>
   <data name="Param_Etat_ModeleCharge" xml:space="preserve">
-    <value>Modèle chargé — tout est traité localement</value>
+    <value>Model loaded — everything is processed locally</value>
   </data>
   <data name="Param_Etat_ModeleNonCharge" xml:space="preserve">
-    <value>Modèle non chargé</value>
+    <value>Model not loaded</value>
   </data>
   <data name="Param_General_DemarrageWindows" xml:space="preserve">
-    <value>Démarrer avec Windows</value>
+    <value>Start with Windows</value>
   </data>
   <data name="Param_General_Peripherique_Actualiser" xml:space="preserve">
-    <value>Actualiser</value>
+    <value>Refresh</value>
   </data>
   <data name="Param_General_Peripherique_DefautWindows" xml:space="preserve">
-    <value>Périphérique par défaut de Windows</value>
+    <value>Windows default device</value>
   </data>
   <data name="Param_General_Peripherique_Occupe" xml:space="preserve">
-    <value>Terminez la dictée en cours pour changer de micro</value>
+    <value>Finish the current dictation to change microphone</value>
   </data>
   <data name="Param_General_Peripherique_Suffixe_Defaut" xml:space="preserve">
-    <value>{0}  (défaut)</value>
+    <value>{0}  (default)</value>
   </data>
   <data name="Param_General_Peripherique_Titre" xml:space="preserve">
-    <value>Périphérique d'entrée</value>
+    <value>Input device</value>
   </data>
   <data name="Param_General_Raccourci_Actif" xml:space="preserve">
-    <value>Raccourci actif dans toutes les applications : {0}</value>
+    <value>Shortcut active in every application: {0}</value>
   </data>
   <data name="Param_General_Raccourci_Aide" xml:space="preserve">
-    <value>Cliquez dans le champ puis appuyez sur la combinaison voulue.</value>
+    <value>Click in the field then press the combination you want.</value>
   </data>
   <data name="Param_General_Raccourci_Portee" xml:space="preserve">
-    <value>Actif dans toutes les applications.</value>
+    <value>Active in every application.</value>
   </data>
   <data name="Param_General_Raccourci_Titre" xml:space="preserve">
-    <value>Raccourci d'activation</value>
+    <value>Activation shortcut</value>
   </data>
   <data name="Param_General_Sons" xml:space="preserve">
-    <value>Sons de début et de fin de dictée</value>
+    <value>Dictation start and end sounds</value>
   </data>
   <data name="Param_General_TestMicro_Bouton" xml:space="preserve">
-    <value>Tester (5 s)</value>
+    <value>Test (5 s)</value>
   </data>
   <data name="Param_General_TestMicro_Titre" xml:space="preserve">
-    <value>Tester le micro</value>
+    <value>Test the microphone</value>
   </data>
   <data name="Param_General_VerifierMaj" xml:space="preserve">
-    <value>Vérifier les mises à jour au démarrage</value>
+    <value>Check for updates at startup</value>
   </data>
   <data name="Param_Historique_Effacer_Question" xml:space="preserve">
-    <value>Effacer tout l'historique des transcriptions ?</value>
+    <value>Clear the whole transcription history?</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Actif" xml:space="preserve">
-    <value>Actif : chaque dictée part chez {0} avant d'être insérée, y compris dans une bulle de note.</value>
+    <value>On: every dictation goes to {0} before being inserted, including inside a note bubble.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Actif_Compat" xml:space="preserve">
-    <value> Le modèle employé est le « modèle rapide » du prestataire, à défaut son modèle principal.</value>
+    <value> The model used is the provider's “fast model”, failing that its main model.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_ActiverDabord" xml:space="preserve">
-    <value>Activez d'abord la retouche IA en haut de cet onglet : c'est le même service, la même clé et la même facture.</value>
+    <value>Enable AI rewriting at the top of this tab first: it is the same service, the same key and the same bill.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_CleRequise" xml:space="preserve">
-    <value>Renseignez d'abord une clé API : sans elle, aucune correction n'est possible.</value>
+    <value>Enter an API key first: without one, no correction is possible.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_CompletezPrestataire" xml:space="preserve">
-    <value>Complétez d'abord le prestataire en haut de cet onglet : sans base URL ni modèle, aucune correction n'est possible.</value>
+    <value>Complete the provider at the top of this tab first: with no base URL and no model, no correction is possible.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — correction automatique</value>
+    <value>VoxLocal — automatic correction</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Inactif" xml:space="preserve">
-    <value>Décoché, rien ne change : vos dictées restent exactement telles que le moteur local les produit.</value>
+    <value>Unticked, nothing changes: your dictations stay exactly as the local engine produces them.</value>
   </data>
   <data name="Param_Ia_Avance_Bascule" xml:space="preserve">
-    <value>Avancé : modèles ▸</value>
+    <value>Advanced: models ▸</value>
   </data>
   <data name="Param_Ia_Avance_Ferme" xml:space="preserve">
-    <value>Avancé : modèles ▸</value>
+    <value>Advanced: models ▸</value>
   </data>
   <data name="Param_Ia_Avance_Ouvert" xml:space="preserve">
-    <value>Avancé : modèles ▾</value>
+    <value>Advanced: models ▾</value>
   </data>
   <data name="Param_Ia_BaseUrl_Titre" xml:space="preserve">
     <value>Base URL</value>
   </data>
   <data name="Param_Ia_Bouton_Absent_Cle" xml:space="preserve">
-    <value>Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.</value>
+    <value>Enter an API key so that the AI button appears in the bubbles.</value>
   </data>
   <data name="Param_Ia_Bouton_Absent_Compat" xml:space="preserve">
-    <value>Complétez le prestataire ci-dessus (base URL, modèle, clé) pour que le bouton IA apparaisse dans les bulles.</value>
+    <value>Complete the provider above (base URL, model, key) so that the AI button appears in the bubbles.</value>
   </data>
   <data name="Param_Ia_ClePlaceholder_Compat" xml:space="preserve">
-    <value>clé du fournisseur (facultative en local)</value>
+    <value>provider key (optional for a local service)</value>
   </data>
   <data name="Param_Ia_CleTitre_Anthropic" xml:space="preserve">
-    <value>Clé API Anthropic</value>
+    <value>Anthropic API key</value>
   </data>
   <data name="Param_Ia_CleTitre_Compat" xml:space="preserve">
-    <value>Clé API du prestataire</value>
+    <value>Provider API key</value>
   </data>
   <data name="Param_Ia_Cle_Aide" xml:space="preserve">
-    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
+    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to VoxLocal. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Anthropic" xml:space="preserve">
-    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
+    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to VoxLocal. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Compat" xml:space="preserve">
-    <value>À créer chez le fournisseur choisi ci-dessus. Elle est FACULTATIVE pour un service tournant sur cette machine (Ollama) : sans clé, aucun en-tête d'autorisation n'est envoyé. Elle est chiffrée sur ce poste, pour votre compte Windows uniquement, dans un fichier distinct de celle d'Anthropic — changer de prestataire n'efface ni ne dévoile l'autre.</value>
+    <value>To be created with the provider chosen above. It is OPTIONAL for a service running on this machine (Ollama): with no key, no authorization header is sent. It is encrypted on this computer, for your Windows account only, in a file separate from the Anthropic one — changing provider neither erases nor reveals the other.</value>
   </data>
   <data name="Param_Ia_Cle_Bouton_Enregistrer" xml:space="preserve">
-    <value>Enregistrer</value>
+    <value>Save</value>
   </data>
   <data name="Param_Ia_Cle_Bouton_Modifier" xml:space="preserve">
-    <value>Modifier</value>
+    <value>Change</value>
   </data>
   <data name="Param_Ia_Cle_Collez" xml:space="preserve">
-    <value>Collez d'abord votre clé API.</value>
+    <value>Paste your API key first.</value>
   </data>
   <data name="Param_Ia_Cle_EchecEnregistrement" xml:space="preserve">
-    <value>Impossible d'enregistrer la clé (voir le journal).</value>
+    <value>The key could not be saved (see the log).</value>
   </data>
   <data name="Param_Ia_Cle_Effacee" xml:space="preserve">
-    <value>Clé effacée. La retouche IA est inutilisable tant qu'aucune clé n'est renseignée.</value>
+    <value>Key erased. AI rewriting cannot be used until a key is entered.</value>
   </data>
   <data name="Param_Ia_Cle_Effacer" xml:space="preserve">
-    <value>Effacer la clé</value>
+    <value>Erase the key</value>
   </data>
   <data name="Param_Ia_Cle_Enregistree_Activez" xml:space="preserve">
-    <value>Clé enregistrée. Activez la retouche IA ci-dessus pour vous en servir.</value>
+    <value>Key saved. Enable AI rewriting above to make use of it.</value>
   </data>
   <data name="Param_Ia_Cle_Enregistree_Testez" xml:space="preserve">
-    <value>Clé enregistrée et chiffrée. Testez-la pour vérifier qu'elle fonctionne.</value>
+    <value>Key saved and encrypted. Test it to check that it works.</value>
   </data>
   <data name="Param_Ia_Cle_Enregistrer" xml:space="preserve">
-    <value>Enregistrer</value>
+    <value>Save</value>
   </data>
   <data name="Param_Ia_Cle_Illisible" xml:space="preserve">
-    <value>La clé enregistrée n'est pas lisible sous cette session Windows — saisissez-la de nouveau.</value>
+    <value>The saved key is not readable under this Windows session — enter it again.</value>
   </data>
   <data name="Param_Ia_Cle_Tester" xml:space="preserve">
-    <value>Tester la clé</value>
+    <value>Test the key</value>
   </data>
   <data name="Param_Ia_Cle_Titre" xml:space="preserve">
-    <value>Clé API Anthropic</value>
+    <value>Anthropic API key</value>
   </data>
   <data name="Param_Ia_Compat_AdresseRefusee" xml:space="preserve">
-    <value>Adresse refusée : une adresse en HTTPS est exigée. HTTP n'est admis que pour un service local (localhost, 127.0.0.1). Une adresse ne doit porter aucun identifiant.</value>
+    <value>Address refused: an HTTPS address is required. HTTP is only allowed for a local service (localhost, 127.0.0.1). An address must not carry any credentials.</value>
   </data>
   <data name="Param_Ia_Compat_BaseUrlManquante" xml:space="preserve">
-    <value>Renseignez la base URL du service : c'est la racine de son API, elle finit en général par /v1.</value>
+    <value>Enter the service base URL: it is the root of its API, usually ending in /v1.</value>
   </data>
   <data name="Param_Ia_Compat_CleManquante" xml:space="preserve">
-    <value>Renseignez une clé API : elle n'est facultative que pour un service tournant sur cette machine.</value>
+    <value>Enter an API key: it is optional only for a service running on this machine.</value>
   </data>
   <data name="Param_Ia_Compat_Configure" xml:space="preserve">
-    <value>Prestataire configuré. « Tester la clé » vérifie d'un coup la base URL, le modèle et la clé, avant le premier usage réel.</value>
+    <value>Provider configured. “Test the key” checks the base URL, the model and the key in one go, before the first real use.</value>
   </data>
   <data name="Param_Ia_Compat_Local" xml:space="preserve">
-    <value>Service local : aucune clé n'est nécessaire, et rien ne quitte cette machine.</value>
+    <value>Local service: no key is needed, and nothing leaves this machine.</value>
   </data>
   <data name="Param_Ia_Compat_ModeleManquant" xml:space="preserve">
-    <value>Renseignez un modèle dans « Avancé » : ce préréglage n'en propose pas par défaut, et sans lui le bouton IA n'apparaît dans aucune bulle.</value>
+    <value>Enter a model under “Advanced”: this preset offers none by default, and without one the AI button appears in no bubble.</value>
   </data>
   <data name="Param_Ia_Compat_RessembleCle" xml:space="preserve">
-    <value>Ceci ressemble à une clé API : elle se colle dans le champ « Clé API » plus bas, jamais ici. Un modèle est un nom court, par exemple gpt-5.6-terra.</value>
+    <value>This looks like an API key: it is pasted into the “API key” field further down, never here. A model is a short name, for example gpt-5.6-terra.</value>
   </data>
   <data name="Param_Ia_Consentement_Correction" xml:space="preserve">
-    <value>Activer la correction automatique ?&#10;&#10;Tant que ce réglage est activé, CHAQUE dictée sera envoyée à {0} pour être corrigée, sans autre confirmation et sans que vous ayez rien à cliquer.&#10;&#10;La transcription elle-même reste entièrement sur cette machine : c'est le texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.</value>
+    <value>Enable automatic correction?
+
+As long as this setting is on, EVERY dictation will be sent to {0} to be corrected, without any further confirmation and without you having to click anything.
+
+The transcription itself stays entirely on this machine: it is the already transcribed text that is proofread. The calls are billed to your API key.</value>
   </data>
   <data name="Param_Ia_Consentement_Images" xml:space="preserve">
-    <value>Joindre une image de votre presse-papiers à vos questions ?&#10;&#10;Jusqu'ici, seul du texte déjà transcrit quittait cette machine. Une fois ce réglage activé, quand vous poserez une question sans rien avoir sélectionné, l'image présente dans votre presse-papiers — une capture d'écran, une figure, une photo — sera envoyée à {0} avec votre question : ce sont des PIXELS qui partent, et plus seulement du texte.&#10;&#10;Une image copiée depuis moins d'une minute est jointe d'office — un aperçu vous la montre pendant que vous dictez, et une croix la retire ; plus ancienne, elle attend un clic. VoxLocal ne l'écrit jamais sur le disque, ni dans son historique, ni dans son journal. Vos dictées ordinaires et la correction automatique n'y touchent jamais. Les appels sont facturés sur votre clé API.</value>
+    <value>Attach an image from your clipboard to your questions?
+
+Until now, only already transcribed text left this machine. Once this setting is on, when you ask a question without having selected anything, the image sitting in your clipboard — a screenshot, a figure, a photo — will be sent to {0} with your question: what leaves are PIXELS, and no longer text alone.
+
+An image copied less than a minute ago is attached as a matter of course — a preview shows it to you while you dictate, and a cross removes it; older than that, it waits for a click. VoxLocal never writes it to the disk, nor to its history, nor to its log. Your ordinary dictations and the automatic correction never touch it. The calls are billed to your API key.</value>
   </data>
   <data name="Param_Ia_Consentement_Retouche" xml:space="preserve">
-    <value>Activer la retouche IA ?&#10;&#10;Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle (ou lancerez une retouche de la sélection), le texte concerné et l'instruction que vous dictez seront envoyés à {0} pour être retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.&#10;&#10;La transcription elle-même reste entièrement sur cette machine : c'est le texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.</value>
+    <value>Enable AI rewriting?
+
+Once rewriting is enabled, when you click the AI button of a bubble (or start a rewrite of the selection), the text concerned and the instruction you dictate will be sent to {0} to be rewritten. Nothing goes automatically: you have to click, every single time.
+
+The transcription itself stays entirely on this machine: it is the already transcribed text that is proofread. The calls are billed to your API key.</value>
   </data>
   <data name="Param_Ia_Correction_Activer" xml:space="preserve">
-    <value>Corriger chaque dictée par l'IA</value>
+    <value>Correct every dictation with the AI</value>
   </data>
   <data name="Param_Ia_Correction_Aide" xml:space="preserve">
-    <value>La reconnaissance vocale entend parfois « voit sur » pour « vois-tu », ou se trompe de temps et de pronom. Activé, ce mode fait relire chaque dictée par Claude juste avant qu'elle ne soit insérée : orthographe, homophones, accords, ponctuation et noms propres sont corrigés, sans rien reformuler. C'est la seule fonctionnalité de VoxLocal qui envoie du texte sans que vous ayez rien à cliquer — tant qu'elle est active, TOUT ce que vous dictez part chez Anthropic.</value>
+    <value>Speech recognition sometimes hears “their” for “there”, or gets the tense and the pronoun wrong. When enabled, this mode has Claude proofread every dictation just before it is inserted: spelling, homophones, agreement, punctuation and proper nouns are corrected, without rephrasing anything. It is the only VoxLocal feature that sends text without you having to click anything — as long as it is on, EVERYTHING you dictate goes to Anthropic.</value>
   </data>
   <data name="Param_Ia_Correction_Delai_Aide" xml:space="preserve">
-    <value>Passé ce délai — ou sans connexion, ou en cas d'erreur — votre texte est inséré tel que le moteur local l'a produit, sans message et sans perte. Ici vous attendez votre texte au curseur : un texte brut tout de suite vaut mieux qu'un texte parfait en retard.</value>
+    <value>Past that delay — or with no connection, or in case of an error — your text is inserted just as the local engine produced it, with no message and no loss. Here you are waiting for your text at the cursor: raw text right away is worth more than perfect text late.</value>
   </data>
   <data name="Param_Ia_Correction_Delai_Titre" xml:space="preserve">
-    <value>Abandonner la correction au bout de</value>
+    <value>Give up on the correction after</value>
   </data>
   <data name="Param_Ia_Correction_Modele_Aide" xml:space="preserve">
-    <value>Réglage distinct de celui de la retouche, et pour une bonne raison : corriger est mécanique, alors qu'une retouche demande du jugement. Ici la latence se paie à chaque dictée — Haiku répond en une à deux secondes pour une fraction de centime, et c'est le défaut.</value>
+    <value>A setting separate from the rewriting one, and for good reason: correcting is mechanical, whereas a rewrite calls for judgement. Here the latency is paid on every dictation — Haiku answers in one to two seconds for a fraction of a cent, and that is the default.</value>
   </data>
   <data name="Param_Ia_Correction_Modele_Titre" xml:space="preserve">
-    <value>Modèle de correction</value>
+    <value>Correction model</value>
   </data>
   <data name="Param_Ia_Correction_Titre" xml:space="preserve">
-    <value>Corriger automatiquement chaque dictée</value>
+    <value>Automatically correct every dictation</value>
   </data>
   <data name="Param_Ia_Dialogue_Titre_Retouche" xml:space="preserve">
-    <value>VoxLocal — retouche IA</value>
+    <value>VoxLocal — AI rewriting</value>
   </data>
   <data name="Param_Ia_Echelle_Claude" xml:space="preserve">
-    <value>Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente.</value>
+    <value>Five notches, from the fastest to the most careful: Haiku 4.5 (mechanical corrections only, no rewriting) · Sonnet 5 at low effort, then medium — this is the default setting and the best compromise · Opus 5 at medium effort, then high, the most capable on a rephrasing or a translation, but also the slowest and the most expensive. Rewriting a sentence costs a fraction of a cent at the low notches; raising the power raises the bill and the wait.</value>
   </data>
   <data name="Param_Ia_Echelle_OpenAi" xml:space="preserve">
-    <value>Cinq crans, du plus rapide au plus soigné : GPT-5.6 Luna en effort faible (corrections mécaniques) puis moyen · GPT-5.6 Terra en effort moyen — c'est le réglage par défaut · GPT-5.6 Sol en effort moyen, puis élevé, le plus capable mais le plus cher (4 $ / 20 $ le million de jetons, contre 0,20 $ / 1,20 $ pour Luna). Noms et tarifs vérifiés sur la documentation d'OpenAI le 28/08/2026 ; le modèle du panneau « Avancé » suit la molette.</value>
+    <value>Five notches, from the fastest to the most careful: GPT-5.6 Luna at low effort (mechanical corrections) then medium · GPT-5.6 Terra at medium effort — this is the default setting · GPT-5.6 Sol at medium effort, then high, the most capable but the most expensive ($4 / $20 per million tokens, against $0.20 / $1.20 for Luna). Names and prices checked against OpenAI's documentation on 28/08/2026; the model in the “Advanced” panel follows the wheel.</value>
   </data>
   <data name="Param_Ia_Image_Actif" xml:space="preserve">
-    <value>Une image présente dans le presse-papiers vous sera proposée à chaque question ; sans image, rien ne change et rien ne s'affiche.</value>
+    <value>An image sitting in the clipboard will be offered to you with every question; with no image, nothing changes and nothing is shown.</value>
   </data>
   <data name="Param_Ia_Image_Attestation" xml:space="preserve">
-    <value>Mon modèle accepte les images</value>
+    <value>My model accepts images</value>
   </data>
   <data name="Param_Ia_Image_Attestation_Aide" xml:space="preserve">
-    <value>VoxLocal ne peut pas le vérifier pour ce prestataire : aucune documentation de fournisseur n'a été confrontée ici. Ne cochez que si vous savez le modèle configuré capable de lire une image — sinon l'appel échouera, et VoxLocal le refera une fois sans l'image. Cette attestation est effacée dès que vous changez de préréglage ou de modèle.</value>
+    <value>VoxLocal cannot check this for this provider: no provider documentation has been consulted here. Only tick this if you know the configured model is able to read an image — otherwise the call will fail, and VoxLocal will make it once more without the image. This attestation is erased as soon as you change preset or model.</value>
   </data>
   <data name="Param_Ia_Image_CochezDabord" xml:space="preserve">
-    <value>Cochez d'abord « Sans sélection, poser une question à l'IA » ci-dessus : c'est la seule chose à laquelle une image se joint.</value>
+    <value>Tick “With no selection, ask the AI a question” above first: that is the only thing an image attaches to.</value>
   </data>
   <data name="Param_Ia_Image_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — image jointe aux questions</value>
+    <value>VoxLocal — image attached to questions</value>
   </data>
   <data name="Param_Ia_Image_Inactif" xml:space="preserve">
-    <value>Décoché, vos questions restent strictement textuelles : aucun pixel ne quitte cette machine.</value>
+    <value>Unticked, your questions stay strictly textual: no pixel leaves this machine.</value>
   </data>
   <data name="Param_Ia_Image_Titre" xml:space="preserve">
-    <value>Joindre une image du presse-papiers à la question</value>
+    <value>Attach an image from the clipboard to the question</value>
   </data>
   <data name="Param_Ia_Legende_Images" xml:space="preserve">
-    <value>Coché, l'image de votre presse-papiers part avec la question chez {0} — ce que vous avez sous les yeux, sans avoir à le décrire. Copiée depuis moins d'une minute : jointe d'office, avec un aperçu et une croix pour la retirer ; plus ancienne ou d'âge inconnu, l'aperçu reste grisé tant que vous ne cliquez pas « Joindre ». L'image n'est écrite ni sur le disque, ni dans l'historique de VoxLocal, ni dans le journal — mais elle est déjà dans l'historique du presse-papiers de Windows (Win+V), où VoxLocal ne l'a pas mise et ne peut pas l'en retirer.</value>
+    <value>Ticked, the image from your clipboard goes with the question to {0} — what you have in front of you, without having to describe it. Copied less than a minute ago: attached as a matter of course, with a preview and a cross to remove it; older or of unknown age, the preview stays greyed out until you click “Attach”. The image is written neither to the disk, nor to VoxLocal's history, nor to the log — but it is already in the Windows clipboard history (Win+V), where VoxLocal did not put it and cannot remove it.</value>
   </data>
   <data name="Param_Ia_Legende_Retouche" xml:space="preserve">
-    <value>La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à {0} pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.</value>
+    <value>Transcription stays 100 % offline, as always. This feature is the only exception: when you ask for a rewrite from a note bubble, the text of the bubble and the instruction you dictate are sent to {0} to be processed. Nothing else ever leaves, and nothing goes until you click the AI button of a bubble.</value>
   </data>
   <data name="Param_Ia_ModeleRapide_Aide" xml:space="preserve">
-    <value>Le modèle de la correction automatique des dictées, qui tourne à chaque phrase : un modèle plus petit y gagne en latence et en facture. Laissé vide, la correction emploie le modèle ci-dessus.</value>
+    <value>The model for the automatic correction of dictations, which runs on every sentence: a smaller model gains on latency and on the bill. Left empty, the correction uses the model above.</value>
   </data>
   <data name="Param_Ia_ModeleRapide_Titre" xml:space="preserve">
-    <value>Modèle rapide (facultatif)</value>
+    <value>Fast model (optional)</value>
   </data>
   <data name="Param_Ia_Modele_Aide" xml:space="preserve">
-    <value>Pré-rempli d'après le préréglage (vérifié sur la documentation du fournisseur). Sur OpenAI, c'est l'échelle de puissance ci-dessous — ou Ctrl + Alt + molette — qui le choisit. Ne le modifiez que si votre fournisseur nomme ses modèles autrement. Jamais une clé ici : la clé va dans le champ « Clé API » plus bas.</value>
+    <value>Pre-filled from the preset (checked against the provider's documentation). On OpenAI, it is the power scale below — or Ctrl + Alt + wheel — that chooses it. Only change it if your provider names its models differently. Never a key here: the key goes into the “API key” field further down.</value>
   </data>
   <data name="Param_Ia_Modele_Titre" xml:space="preserve">
-    <value>Modèle</value>
+    <value>Model</value>
   </data>
   <data name="Param_Ia_Molette_Aide" xml:space="preserve">
-    <value>Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif VoxLocal se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge.</value>
+    <value>Turn the wheel while holding Ctrl + Alt in any application: a small bubble shows the notch reached, then disappears. Ctrl + Alt rather than Ctrl alone because Ctrl + wheel is zoom in most software — this combination is almost never used, but as long as the setting is on VoxLocal reserves it for itself. Unticked, the gesture only counts while hovering over a note bubble or the badge.</value>
   </data>
   <data name="Param_Ia_Molette_Titre" xml:space="preserve">
-    <value>Régler la puissance à Ctrl + Alt + molette, partout</value>
+    <value>Set the power with Ctrl + Alt + wheel, everywhere</value>
   </data>
   <data name="Param_Ia_Prereglage_Aide" xml:space="preserve">
-    <value>Un préréglage remplit la base URL et pré-remplit les modèles ; il ne reste qu'à coller la clé plus bas. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste.</value>
+    <value>A preset fills in the base URL and pre-fills the models; all that is left is to paste the key further down. Choose “Custom” to enter the address of a service that is not in the list.</value>
   </data>
   <data name="Param_Ia_Prereglage_Titre" xml:space="preserve">
-    <value>Préréglage</value>
+    <value>Preset</value>
   </data>
   <data name="Param_Ia_Prestataire_Aide" xml:space="preserve">
-    <value>Qui traite vos retouches. Claude (Anthropic) par défaut. « Compatible OpenAI » parle à tout service exposant /chat/completions — OpenAI, Mistral, Groq, OpenRouter, ou un Ollama installé sur cette machine. Chaque prestataire a sa PROPRE clé : passer de l'un à l'autre n'efface ni ne dévoile celle de l'autre.</value>
+    <value>Who processes your rewrites. Claude (Anthropic) by default. “OpenAI-compatible” talks to any service exposing /chat/completions — OpenAI, Mistral, Groq, OpenRouter, or an Ollama installed on this machine. Each provider has its OWN key: moving from one to the other neither erases nor reveals the other's.</value>
   </data>
   <data name="Param_Ia_Prestataire_Titre" xml:space="preserve">
-    <value>Prestataire</value>
+    <value>Provider</value>
   </data>
   <data name="Param_Ia_Puissance_Aide" xml:space="preserve">
-    <value>Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente.</value>
+    <value>Five notches, from the fastest to the most careful: Haiku 4.5 (mechanical corrections only, no rewriting) · Sonnet 5 at low effort, then medium — this is the default setting and the best compromise · Opus 5 at medium effort, then high, the most capable on a rephrasing or a translation, but also the slowest and the most expensive. Rewriting a sentence costs a fraction of a cent at the low notches; raising the power raises the bill and the wait.</value>
   </data>
   <data name="Param_Ia_Puissance_EffortAucun" xml:space="preserve">
-    <value>aucun</value>
+    <value>none</value>
   </data>
   <data name="Param_Ia_Puissance_Infobulle" xml:space="preserve">
-    <value>Puissance de l'IA : {0}/{1} — {2}, effort {3}. Ctrl + Alt + molette pour changer.</value>
+    <value>AI power: {0}/{1} — {2}, effort {3}. Ctrl + Alt + wheel to change it.</value>
   </data>
   <data name="Param_Ia_Puissance_Portee" xml:space="preserve">
-    <value>Ce cran vaut pour les trois usages ci-dessous — le bouton IA d'une bulle, la retouche de la sélection au raccourci, et le test de la clé. Il ne vaut PAS pour la correction automatique des dictées, qui garde son propre modèle plus bas.</value>
+    <value>This notch applies to the three uses below — the AI button of a bubble, the rewrite of the selection with the shortcut, and the key test. It does NOT apply to the automatic correction of dictations, which keeps its own model further down.</value>
   </data>
   <data name="Param_Ia_Puissance_Titre" xml:space="preserve">
-    <value>Puissance de l'IA</value>
+    <value>AI power</value>
   </data>
   <data name="Param_Ia_Question_Actif" xml:space="preserve">
-    <value>Sans sélection, {0} ouvre le micro : dictez votre question.</value>
+    <value>With no selection, {0} opens the microphone: dictate your question.</value>
   </data>
   <data name="Param_Ia_Question_Aide" xml:space="preserve">
-    <value>Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là.</value>
+    <value>Unticked, the same shortcut pressed without having selected anything shows “No text selected” and stops there.</value>
   </data>
   <data name="Param_Ia_Question_Aide_Detail" xml:space="preserve">
-    <value>Coché, le raccourci pressé sans sélection ouvre le micro et envoie votre question chez Anthropic : la réponse arrive dans une bulle, d'où vous l'insérez ou la copiez — elle ne remplace jamais ce que vous étiez en train d'écrire. Décoché par défaut : un appui par mégarde ne doit pas déclencher un envoi.</value>
+    <value>Ticked, the shortcut pressed with no selection opens the microphone and sends your question to Anthropic: the answer arrives in a bubble, from which you insert or copy it — it never replaces what you were in the middle of writing. Unticked by default: an accidental press must not trigger a send.</value>
   </data>
   <data name="Param_Ia_Question_Decoche" xml:space="preserve">
-    <value>Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là.</value>
+    <value>Unticked, the same shortcut pressed without having selected anything shows “No text selected” and stops there.</value>
   </data>
   <data name="Param_Ia_Question_Titre" xml:space="preserve">
-    <value>Sans sélection, poser une question à l'IA</value>
+    <value>With no selection, ask the AI a question</value>
   </data>
   <data name="Param_Ia_Retouche_Activer" xml:space="preserve">
-    <value>Activer la retouche IA</value>
+    <value>Enable AI rewriting</value>
   </data>
   <data name="Param_Ia_Retouche_Activer_Aide" xml:space="preserve">
-    <value>Désactivé, le bouton IA n'apparaît pas dans les bulles et aucune requête n'est possible.</value>
+    <value>When disabled, the AI button does not appear in the bubbles and no request is possible.</value>
   </data>
   <data name="Param_Ia_Retouche_Aide" xml:space="preserve">
-    <value>La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.</value>
+    <value>Transcription stays 100 % offline, as always. This feature is the only exception: when you ask for a rewrite from a note bubble, the text of the bubble and the instruction you dictate are sent to Anthropic to be processed. Nothing else ever leaves, and nothing goes until you click the AI button of a bubble.</value>
   </data>
   <data name="Param_Ia_Retouche_ModeEmploi" xml:space="preserve">
-    <value>Comment s'en servir : dictez sans champ de saisie actif pour obtenir une bulle de note, puis cliquez son bouton IA et dites ce qu'il faut changer (« corrige les fautes », « mets ça au passé », « traduis en anglais »). Le texte de la bulle est remplacé, et un bouton permet d'annuler la retouche.</value>
+    <value>How to use it: dictate with no input field active to get a note bubble, then click its AI button and say what needs changing (“fix the mistakes”, “put that in the past tense”, “translate into English”). The text of the bubble is replaced, and a button lets you undo the rewrite.</value>
   </data>
   <data name="Param_Ia_Retouche_Titre" xml:space="preserve">
-    <value>Retouche d'une note par Claude</value>
+    <value>Rewriting a note with Claude</value>
   </data>
   <data name="Param_Ia_Selection_Actif" xml:space="preserve">
-    <value>Sélectionnez du texte, pressez le raccourci, dictez la modification.</value>
+    <value>Select some text, press the shortcut, dictate the change.</value>
   </data>
   <data name="Param_Ia_Selection_Activer" xml:space="preserve">
-    <value>Activer la retouche de la sélection</value>
+    <value>Enable rewriting of the selection</value>
   </data>
   <data name="Param_Ia_Selection_Activer_Aide" xml:space="preserve">
-    <value>Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
+    <value>Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
   </data>
   <data name="Param_Ia_Selection_Aide" xml:space="preserve">
-    <value>Sélectionnez du texte dans n'importe quelle application, pressez ce raccourci, puis dites ce qu'il faut en faire (« traduis en anglais », « mets ça au passé ») : la sélection est remplacée par sa version retouchée. Le texte sélectionné et votre instruction partent chez Anthropic, exactement comme pour la retouche d'une bulle.</value>
+    <value>Select some text in any application, press this shortcut, then say what to do with it (“translate into English”, “put that in the past tense”): the selection is replaced by its rewritten version. The selected text and your instruction go to Anthropic, exactly as for the rewrite of a bubble.</value>
   </data>
   <data name="Param_Ia_Selection_CleRequise" xml:space="preserve">
-    <value>Activez la retouche IA ci-dessus et enregistrez une clé API : sans elles, ce raccourci ne peut rien faire.</value>
+    <value>Enable AI rewriting above and save an API key: without them, this shortcut can do nothing.</value>
   </data>
   <data name="Param_Ia_Selection_Decoche" xml:space="preserve">
-    <value>Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
+    <value>Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Aide" xml:space="preserve">
-    <value>Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection.</value>
+    <value>Beyond that, the rewrite is refused with a message rather than truncated: replacing an email with its rewritten half would be worse than doing nothing. This shortcut does not work in a terminal — Ctrl+C interrupts the running program there, so VoxLocal refuses to capture the selection.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Titre" xml:space="preserve">
-    <value>Longueur maximale de la sélection</value>
+    <value>Maximum length of the selection</value>
   </data>
   <data name="Param_Ia_Selection_Raccourci_Actif" xml:space="preserve">
-    <value>Actif dans toutes les applications : {0}</value>
+    <value>Active in every application: {0}</value>
   </data>
   <data name="Param_Ia_Selection_Raccourci_Inactif" xml:space="preserve">
-    <value>Raccourci inactif.</value>
+    <value>Shortcut inactive.</value>
   </data>
   <data name="Param_Ia_Selection_Titre" xml:space="preserve">
-    <value>Retoucher la sélection au raccourci</value>
+    <value>Rewrite the selection with a shortcut</value>
   </data>
   <data name="Param_Ia_Test_AucuneCle" xml:space="preserve">
-    <value>Aucune clé à tester.</value>
+    <value>No key to test.</value>
   </data>
   <data name="Param_Ia_Test_Echoue" xml:space="preserve">
-    <value>Test échoué.</value>
+    <value>Test failed.</value>
   </data>
   <data name="Param_Ia_Test_EnCours" xml:space="preserve">
-    <value>Test en cours…</value>
+    <value>Test in progress…</value>
   </data>
   <data name="Param_Ia_Test_Joignable" xml:space="preserve">
-    <value>Prestataire joignable — {0} a répondu.</value>
+    <value>Provider reachable — {0} answered.</value>
   </data>
   <data name="Param_Ia_Titre_Claude" xml:space="preserve">
-    <value>Retouche d'une note par Claude</value>
+    <value>Rewriting a note with Claude</value>
   </data>
   <data name="Param_Ia_Titre_Compat" xml:space="preserve">
-    <value>Retouche d'une note par l'IA</value>
+    <value>Rewriting a note with the AI</value>
   </data>
   <data name="Param_Ia_Voix_Aide" xml:space="preserve">
-    <value>Quand vous posez une question sans rien avoir sélectionné, la réponse est LUE à voix haute en plus de s'afficher dans la bulle. Le texte de la réponse repart chez OpenAI pour y être synthétisé — même clé, même compte, aucun nouveau destinataire ; votre voix, elle, ne sort toujours jamais de cette machine. La lecture s'arrête net dès que vous rouvrez le micro, et rien n'est jamais lu d'une retouche, d'une correction ou d'une dictée.</value>
+    <value>When you ask a question without having selected anything, the answer is READ aloud as well as being shown in the bubble. The text of the answer goes back to OpenAI to be synthesized — same key, same account, no new recipient; your voice, for its part, still never leaves this machine. The reading stops dead as soon as you open the microphone again, and nothing is ever read aloud from a rewrite, a correction or a dictation.</value>
   </data>
   <data name="Param_Ia_Voix_Titre" xml:space="preserve">
-    <value>Lire la réponse à voix haute</value>
+    <value>Read the answer aloud</value>
   </data>
   <data name="Param_Modele_Absent" xml:space="preserve">
-    <value>Modèle absent — utilisez « Retélécharger le modèle… ».</value>
+    <value>Model missing — use “Download the model again…”.</value>
   </data>
   <data name="Param_Modele_Details" xml:space="preserve">
-    <value>Parakeet TDT 0.6B v3 int8 · sherpa-onnx · {0} Mo · installé le {1}</value>
+    <value>Parakeet TDT 0.6B v3 int8 · sherpa-onnx · {0} MB · installed on {1}</value>
   </data>
   <data name="Param_Modele_Indisponible" xml:space="preserve">
-    <value>Modèle indisponible.</value>
+    <value>Model unavailable.</value>
   </data>
   <data name="Param_Modele_Pret" xml:space="preserve">
-    <value>Modèle prêt.</value>
+    <value>Model ready.</value>
   </data>
   <data name="Param_Modele_RechargementMoteur" xml:space="preserve">
-    <value>  Rechargement du moteur…</value>
+    <value>  Reloading the engine…</value>
   </data>
   <data name="Param_Modele_Retelecharger_Question" xml:space="preserve">
-    <value>Retélécharger le modèle (~650 Mo) ?&#10;&#10;Le moteur sera indisponible pendant l'opération, puis rechargé.</value>
+    <value>Download the model again (~650 MB)?
+
+The engine will be unavailable during the operation, then reloaded.</value>
   </data>
   <data name="Param_Onglet_Actions" xml:space="preserve">
     <value>Actions</value>
   </data>
   <data name="Param_Onglet_Apparence" xml:space="preserve">
-    <value>Apparence</value>
+    <value>Appearance</value>
   </data>
   <data name="Param_Onglet_Avance" xml:space="preserve">
-    <value>Avancé</value>
+    <value>Advanced</value>
   </data>
   <data name="Param_Onglet_General" xml:space="preserve">
-    <value>Général</value>
+    <value>General</value>
   </data>
   <data name="Param_Onglet_Ia" xml:space="preserve">
-    <value>IA</value>
+    <value>AI</value>
   </data>
   <data name="Param_Onglet_Transcription" xml:space="preserve">
     <value>Transcription</value>
   </data>
   <data name="Param_Onglet_Vocabulaire" xml:space="preserve">
-    <value>Vocabulaire</value>
+    <value>Vocabulary</value>
   </data>
   <data name="Param_TestMicro_Arreter" xml:space="preserve">
-    <value>Arrêter</value>
+    <value>Stop</value>
   </data>
   <data name="Param_TestMicro_AucunMicro" xml:space="preserve">
-    <value>Aucun micro détecté.</value>
+    <value>No microphone detected.</value>
   </data>
   <data name="Param_TestMicro_Echec" xml:space="preserve">
-    <value>Échec du test micro.</value>
+    <value>The microphone test failed.</value>
   </data>
   <data name="Param_TestMicro_Parlez" xml:space="preserve">
-    <value>Parlez — {0}</value>
+    <value>Speak — {0}</value>
   </data>
   <data name="Param_Titre" xml:space="preserve">
-    <value>VoxLocal — Paramètres</value>
+    <value>VoxLocal — Settings</value>
   </data>
   <data name="Param_Transcription_AfficherApercus" xml:space="preserve">
-    <value>Afficher le texte provisoire pendant la dictée</value>
+    <value>Show the provisional text while dictating</value>
   </data>
   <data name="Param_Transcription_ArretAuto" xml:space="preserve">
-    <value>Arrêt automatique après silence (mains libres)</value>
+    <value>Automatic stop after silence (hands free)</value>
   </data>
   <data name="Param_Transcription_DicteeContinue" xml:space="preserve">
-    <value>Dictée continue</value>
+    <value>Continuous dictation</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Aide" xml:space="preserve">
-    <value>Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — dans la fenêtre active au moment où vous parlez, avec un son au début et à la fin de chaque phrase. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. La durée de silence ci-dessus délimite les phrases, même si l'arrêt automatique est décoché. Le micro reste ouvert tant que l'écoute est armée. Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
+    <value>Once armed, VoxLocal writes each sentence as soon as you pause, then goes back to listening — into the window that was active when you spoke, with a sound at the start and at the end of each sentence. The same shortcut, the dictation one, the rewriting one or Esc stop the listening. The silence duration above delimits the sentences, even if the automatic stop is unticked. The microphone stays open as long as the listening is armed. Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Libelle" xml:space="preserve">
-    <value>Dictée continue — {0} arme et désarme l'écoute</value>
+    <value>Continuous dictation — {0} arms and disarms the listening</value>
   </data>
   <data name="Param_Transcription_IntervalleApercus_Aide" xml:space="preserve">
-    <value>Fréquence de rafraîchissement du texte provisoire pendant que vous parlez.</value>
+    <value>How often the provisional text is refreshed while you speak.</value>
   </data>
   <data name="Param_Transcription_IntervalleApercus_Titre" xml:space="preserve">
-    <value>Intervalle des aperçus</value>
+    <value>Preview interval</value>
   </data>
   <data name="Param_Transcription_MemoireReduite_Aide" xml:space="preserve">
-    <value>Une seule instance du moteur, pas d'aperçus. Prend effet au prochain démarrage.</value>
+    <value>A single engine instance, no previews. Takes effect at the next startup.</value>
   </data>
   <data name="Param_Transcription_MemoireReduite_Titre" xml:space="preserve">
-    <value>Mode mémoire réduite</value>
+    <value>Reduced memory mode</value>
   </data>
   <data name="Param_Transcription_SilenceArret_Aide" xml:space="preserve">
-    <value>Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement.</value>
+    <value>Stay silent for that long and the dictation ends on its own. The shortcut can still be used to end it immediately.</value>
   </data>
   <data name="Param_Transcription_SilenceArret_Titre" xml:space="preserve">
-    <value>Durée de silence avant arrêt automatique</value>
+    <value>Silence duration before automatic stop</value>
   </data>
   <data name="Param_Transcription_SilenceSegment_Aide" xml:space="preserve">
-    <value>Une pause de cette durée termine une phrase, sans arrêter la dictée.</value>
+    <value>A pause of that length ends a sentence, without stopping the dictation.</value>
   </data>
   <data name="Param_Transcription_SilenceSegment_Titre" xml:space="preserve">
-    <value>Durée de silence avant fin de segment</value>
+    <value>Silence duration before end of segment</value>
   </data>
   <data name="Param_Transcription_Threads_Aide" xml:space="preserve">
-    <value>Prend effet au prochain démarrage de l'application.</value>
+    <value>Takes effect the next time the application starts.</value>
   </data>
   <data name="Param_Transcription_Threads_Titre" xml:space="preserve">
-    <value>Threads du décodage final</value>
+    <value>Final decoding threads</value>
   </data>
   <data name="Param_Vocabulaire_Hesitations_Aide" xml:space="preserve">
-    <value>Mode Prompt uniquement. Retire les « euh » isolés, jamais « euphorie » ni « heureux ».</value>
+    <value>Prompt mode only. Removes isolated French fillers (“euh”), never “euphorie” or “heureux”.</value>
   </data>
   <data name="Param_Vocabulaire_Hesitations_Titre" xml:space="preserve">
-    <value>Retirer les hésitations (« euh », « heu », « hum »)</value>
+    <value>Remove the hesitations (“euh”, “heu”, “hum”)</value>
   </data>
   <data name="Param_Vocabulaire_Mode_Aide" xml:space="preserve">
-    <value>En mode Littéral, seules les corrections exactes ci-dessous s'appliquent : ni correction approximative, ni retrait d'hésitations (utile pour dicter des identifiants comme useState ou git).</value>
+    <value>In Literal mode, only the exact corrections below apply: no fuzzy correction, and no removal of hesitations (handy for dictating identifiers such as useState or git).</value>
   </data>
   <data name="Param_Vocabulaire_Mode_Litteral" xml:space="preserve">
-    <value>Littéral — code</value>
+    <value>Literal — code</value>
   </data>
   <data name="Param_Vocabulaire_Mode_Prompt" xml:space="preserve">
-    <value>Prompt — prose et agents</value>
+    <value>Prompt — prose and agents</value>
   </data>
   <data name="Param_Vocabulaire_Mode_Titre" xml:space="preserve">
-    <value>Mode de post-traitement par défaut</value>
+    <value>Default post-processing mode</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_Aide" xml:space="preserve">
-    <value>Appliqués au texte final, juste avant l'insertion — typiquement les mots anglais francisés de travers (« marge » → « merge ») ou vos noms propres. Mots entiers, sans distinction de casse. Actifs dans les deux modes.</value>
+    <value>Applied to the final text, just before insertion — typically English words badly Frenchified (“marge” → “merge”) or your own proper nouns. Whole words, case-insensitive. Active in both modes.</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_Ajouter" xml:space="preserve">
-    <value>Ajouter</value>
+    <value>Add</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_EnteteDicte" xml:space="preserve">
-    <value>DICTÉ</value>
+    <value>DICTATED</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_EnteteInsere" xml:space="preserve">
-    <value>INSÉRÉ</value>
+    <value>INSERTED</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_InviteCible" xml:space="preserve">
-    <value>Ce que vous vouliez dire (ex. : merge)</value>
+    <value>What you meant to say (e.g. merge)</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_InviteSource" xml:space="preserve">
-    <value>Ce que le modèle écrit (ex. : marge)</value>
+    <value>What the model writes (e.g. marge)</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_Supprimer_Infobulle" xml:space="preserve">
-    <value>Supprimer cette correction</value>
+    <value>Delete this correction</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_Titre" xml:space="preserve">
-    <value>Remplacements automatiques</value>
+    <value>Automatic replacements</value>
   </data>
   <data name="Param_Vocabulaire_Remplacements_Vide" xml:space="preserve">
-    <value>Aucune correction pour l'instant.</value>
+    <value>No correction yet.</value>
   </data>
   <data name="Param_Vocabulaire_Termes_Aide" xml:space="preserve">
-    <value>Forme canonique d'un mot technique. En mode Prompt, un mot proche (≥ 4 lettres) est corrigé vers cette forme (« rebaze » → « rebase »). Seuils volontairement stricts : jamais un mot français correct. Évitez les termes proches d'un mot français (await ≈ avait, code ≈ coder).</value>
+    <value>The canonical form of a technical word. In Prompt mode, a close word (4 letters or more) is corrected towards this form (“rebaze” → “rebase”). The thresholds are deliberately strict: never a correct French word. Avoid terms close to a French word (await ≈ avait, code ≈ coder).</value>
   </data>
   <data name="Param_Vocabulaire_Termes_Ajouter" xml:space="preserve">
-    <value>Ajouter</value>
+    <value>Add</value>
   </data>
   <data name="Param_Vocabulaire_Termes_Invite" xml:space="preserve">
-    <value>Ajouter un terme…</value>
+    <value>Add a term…</value>
   </data>
   <data name="Param_Vocabulaire_Termes_Titre" xml:space="preserve">
-    <value>Mots et noms propres</value>
+    <value>Words and proper nouns</value>
   </data>
   <data name="Param_Vocabulaire_Termes_Vide" xml:space="preserve">
-    <value>Aucun terme technique. La correction approximative est inactive.</value>
+    <value>No technical term. Fuzzy correction is inactive.</value>
   </data>
   <data name="Puissance_Titre" xml:space="preserve">
-    <value>VoxLocal Puissance</value>
+    <value>VoxLocal Power</value>
   </data>
   <data name="Selection_AucunTexte" xml:space="preserve">
-    <value>Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.</value>
+    <value>No text selected — select some text before using this shortcut.</value>
   </data>
   <data name="Selection_ConsoleRefusee" xml:space="preserve">
-    <value>Retouche de sélection indisponible dans un terminal : Ctrl+C y interrompt le programme en cours.</value>
+    <value>Rewriting a selection is unavailable in a terminal: Ctrl+C interrupts the running program there.</value>
   </data>
   <data name="Selection_NonTextuelNonPreserve" xml:space="preserve">
-    <value>Le contenu non textuel du presse-papiers n'a pas pu être préservé.</value>
+    <value>The non-text content of the clipboard could not be preserved.</value>
   </data>
   <data name="Selection_NonTextuelle" xml:space="preserve">
-    <value>La sélection ne contient pas de texte.</value>
+    <value>The selection does not contain any text.</value>
   </data>
   <data name="Selection_PressePapiersInaccessible" xml:space="preserve">
-    <value>Presse-papiers inaccessible — la sélection n'a pas pu être lue.</value>
+    <value>Clipboard unavailable — the selection could not be read.</value>
   </data>
   <data name="Selection_TropLongue_Format" xml:space="preserve">
-    <value>Sélection trop longue ({0} caractères, maximum {1}) — sélectionnez un passage plus court.</value>
+    <value>Selection too long ({0} characters, maximum {1}) — select a shorter passage.</value>
   </data>
 </root>

@@ -90,7 +90,14 @@ ils sont signalés comme tels aux tâches concernées.
       cohérent d'un écran à l'autre. Zones à regarder en premier — les messages
       d'erreur des prestataires (§7.12.4), les sept causes de `ModelDownloader.Describe`
       (§3.4) et les bandeaux d'action (§7.14.9) : ce sont les phrases qu'on lit au pire
-      moment.
+      moment. Compte réel après [L4] : **528** chaînes, pas 700.
+      Quatre choix d'adaptation, faits faute de pouvoir demander, à confirmer :
+      `Param_Ia_Correction_Aide` remplace l'exemple d'homophones français
+      (« voit sur » / « vois-tu ») par un exemple anglais (*their* / *there*) ;
+      `Param_Vocabulaire_Hesitations_*` **garde** les hésitations françaises
+      (« euh », « heu », « hum ») puisque c'est ce que le code retire réellement ;
+      `Param_Vocabulaire_Termes_Aide` et `Param_Vocabulaire_Remplacements_Aide` gardent
+      de même leurs exemples français ; et les dates restent au format jj/mm/aaaa.
 - [ ] **Décider du sort du sélecteur de langue dans Paramètres › Apparence** : le
       garder (et assumer le redémarrage annoncé du §18) ou le réserver au premier
       lancement. La campagne livre les deux moitiés ; l'arbitrage est produit.
