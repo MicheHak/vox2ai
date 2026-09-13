@@ -31,6 +31,14 @@ CLAUDE_REVIEW_MODEL="${CLAUDE_REVIEW_MODEL:-}"
 CODEX_REVIEW_MODEL="${CODEX_REVIEW_MODEL:-}"
 AUDIT_MAX_ROUNDS="${AUDIT_MAX_ROUNDS:-3}"
 
+# Budget d'appels d'outils de l'EXAMINATEUR (défaut du moteur : 30). Relevé après
+# l'examen de [L2a] du 13/09/2026, coupé à 31 appels sans avoir rendu de verdict :
+# sur une tâche de MIGRATION, le relecteur compare deux états d'un fichier, rejoue
+# la suite et fait du ménage de build — 30 ne suffit pas, et un examen coupé est
+# un commit non relu qui passe pour relu. Sans effet sur le rédacteur
+# (AGENT_MAX_TURNS, 80).
+AUDIT_MAX_TURNS="${AUDIT_MAX_TURNS:-60}"
+
 # ── Réglages du moteur ≥ 2.0 (portés le 11/09/2026, valeurs = défauts du gabarit) ──
 # Commit par le parent pour Codex, par l'agent pour Claude ; surcharge explicite possible.
 COMMIT_MODE="${COMMIT_MODE:-auto}"
