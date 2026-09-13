@@ -1676,6 +1676,15 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Bonjour_SousTitre" xml:space="preserve">
     <value>Choose your language to get started.</value>
   </data>
+  <data name="Parcours_Langue_fr" xml:space="preserve">
+    <value>Français</value>
+  </data>
+  <data name="Parcours_Langue_en" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Parcours_Bonjour_NonRetenue" xml:space="preserve">
+    <value>Language not saved — try again.</value>
+  </data>
   <data name="Parcours_Micro_Titre" xml:space="preserve">
     <value>Say something</value>
   </data>

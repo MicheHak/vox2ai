@@ -78,6 +78,46 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+
+        <!-- Une ligne de langue de l'écran ① (§17.4, ①), maquette `Main.dc.html` : une
+             rangée basse, discrète, qui s'éclaire quand elle est retenue. L'état retenu est
+             posé par le code-behind sur `Background`/`BorderBrush`/`Foreground` — d'où les
+             `TemplateBinding` : la liste vient de `OnboardingWelcome.LanguesOffertes`, pas
+             d'un balisage qu'il faudrait rouvrir pour ajouter une langue (§18.1). -->
+        <Style x:Key="Parcours.Langue" TargetType="Button">
+            <Setter Property="Height" Value="48" />
+            <Setter Property="Width" Value="300" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Padding" Value="20,0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="#0BFFFFFF" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="#99F7F9FC" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <glass:SquircleBorder CornerRadius="14"
+                                              Background="{TemplateBinding Background}"
+                                              BorderBrush="{TemplateBinding BorderBrush}"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- L'échec d'écriture de l'écran ① (§9.7) : il RESTE affiché, il ne s'efface pas —
+             une panne muette est exactement ce qu'AST-10 a coûté. -->
+        <Style x:Key="Parcours.Alerte" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="#FFB4A8" />
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" ClipToBounds="True">

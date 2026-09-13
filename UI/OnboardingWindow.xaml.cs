@@ -17,6 +17,7 @@ using System.Windows.Shapes;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Resources;
+using VoxLocal.Services;
 
 namespace VoxLocal.UI;
 
@@ -28,6 +29,7 @@ public partial class OnboardingWindow : Window
 {
     private readonly List<Rectangle> _points = new();
     private OnboardingScreen _ecran;
+    private TextBlock? _alerte;
 
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
@@ -64,6 +66,14 @@ public partial class OnboardingWindow : Window
     /// La coquille n'écrit rien elle-même : l'écriture passe par le chemin du §9.7.</summary>
     internal Action<OnboardingScreen>? SurChangementDEcran { get; set; }
 
+    /// <summary>
+    /// L'écran ① (§17.4, ①) : la langue retenue et le départ du téléchargement du modèle.
+    /// Toute la décision est là-bas, la fenêtre ne fait que la dire — et elle tolère son
+    /// absence : la coquille se construit et s'affiche même quand l'appelant ne l'a pas
+    /// encore câblée (§17.1).
+    /// </summary>
+    internal OnboardingWelcome? Accueil { get; set; }
+
     // --------------------------------------------------------------------- le gabarit
 
     /// <summary>Pose un écran dans le gabarit commun (§17.2) : seuls les textes, le
@@ -76,6 +86,14 @@ public partial class OnboardingWindow : Window
         TitreTexte.Text = Composer(titre);
         SousTitreTexte.Text = Composer(sousTitre);
         BoutonPrincipal.Content = Loc.T(bouton);
+
+        // Relu à CHAQUE écran, et pas seulement posé par `{loc:T}` à la construction :
+        // l'écran ① change la langue en cours de route, et c'est le seul moment où elle
+        // change sans redémarrage (§18.3). Le bandeau, lui, porte un nom propre.
+        PasserBouton.Content = Loc.T("Parcours_Passer");
+
+        // Le contenu du gabarit (§17.2) — l'emplacement que chaque écran remplit.
+        Contenu.Content = ecran == OnboardingScreen.Bonjour ? ConstruireLeChoixDeLangue() : null;
 
         // §17.6 : « Passer » sur tous les écrans SAUF le dernier. Retiré, pas grisé.
         PasserBouton.Visibility = OnboardingFlow.PasserDisponible(ecran)
@@ -104,11 +122,101 @@ public partial class OnboardingWindow : Window
             return;
         }
 
+        Quitter(_ecran);
         Afficher(OnboardingFlow.NextStep(_ecran, Etat));
     }
 
     private void OnPasserClick(object sender, RoutedEventArgs e)
-        => Afficher(OnboardingFlow.Passer(_ecran));
+    {
+        Quitter(_ecran);
+        Afficher(OnboardingFlow.Passer(_ecran));
+    }
+
+    /// <summary>
+    /// Ce que la SORTIE d'un écran déclenche. Pour l'écran ① : le départ du téléchargement
+    /// du modèle (§17.4, ①), par « Continuer » comme par « Passer » — « Passer » n'annule
+    /// pas le téléchargement, sans lequel l'application ne transcrirait rien (§17.6).
+    /// <see cref="OnboardingWelcome.Quitter"/> porte le « exactement une fois ».
+    /// </summary>
+    private void Quitter(OnboardingScreen ecran)
+    {
+        if (ecran == OnboardingScreen.Bonjour) Accueil?.Quitter();
+    }
+
+    // ------------------------------------------------------- ① le choix de la langue
+
+    /// <summary>
+    /// Les langues de l'écran ① (§17.4, ①) : la liste vient de
+    /// <see cref="OnboardingWelcome.LanguesOffertes"/>, jamais d'un balisage qu'il faudrait
+    /// rouvrir pour en ajouter une (§18.1). Le nom d'une langue s'écrit dans sa propre
+    /// langue : ces deux clés-là ne se traduisent pas.
+    /// </summary>
+    private StackPanel ConstruireLeChoixDeLangue()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var retenue = Accueil?.LangueRetenue ?? Loc.Culture.TwoLetterISOLanguageName;
+
+        foreach (var langue in OnboardingWelcome.LanguesOffertes)
+        {
+            var ligne = new Button
+            {
+                Style = (Style)FindResource("Parcours.Langue"),
+                Content = Loc.T("Parcours_Langue_" + langue),
+                Tag = langue,
+            };
+            Marquer(ligne, string.Equals(langue, retenue, StringComparison.OrdinalIgnoreCase));
+            ligne.Click += OnLangueClick;
+            panneau.Children.Add(ligne);
+        }
+
+        // L'alerte d'écriture ratée : construite masquée, elle ne s'efface jamais toute
+        // seule une fois montrée (§9.7, `PersistAnnouncement.FadesAway`).
+        _alerte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            Visibility = Visibility.Collapsed,
+        };
+        panneau.Children.Add(_alerte);
+        return panneau;
+    }
+
+    private void OnLangueClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button ligne || ligne.Tag is not string langue) return;
+
+        // Rien ne bascule tant que l'écriture n'a pas réussi : c'est le contrat de
+        // `Choisir` (§9.7), l'écran ne fait que le DIRE. Une écriture ratée n'annonce
+        // jamais la langue comme retenue.
+        var ecriture = Accueil?.Choisir(langue) ?? PersistResult.Ok;
+
+        if (ecriture.Succeeded)
+        {
+            // Tout l'écran est rerendu dans la langue retenue — c'est le seul moment où
+            // la langue change sans redémarrage (§18.3).
+            Afficher(_ecran);
+            return;
+        }
+
+        if (_alerte is null) return;
+        _alerte.Text = Loc.T("Parcours_Bonjour_NonRetenue");
+        _alerte.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>L'état « retenue » d'une ligne de langue (maquette `Main.dc.html`) : posé sur
+    /// l'instance, que le gabarit relaie par `TemplateBinding`.</summary>
+    private static void Marquer(Button ligne, bool retenue)
+    {
+        ligne.Background = new SolidColorBrush(retenue
+            ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)
+            : Color.FromArgb(0x0B, 0xFF, 0xFF, 0xFF));
+        ligne.BorderBrush = new SolidColorBrush(retenue
+            ? Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)
+            : Colors.Transparent);
+        ligne.Foreground = new SolidColorBrush(retenue
+            ? Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)
+            : Color.FromArgb(0x99, 0xF7, 0xF9, 0xFC));
+        ligne.FontWeight = retenue ? FontWeights.SemiBold : FontWeights.Normal;
+    }
 
     // Sans chrome, il n'y a pas de barre de titre à saisir : le fond en tient lieu.
     private void OnFondPresse(object sender, MouseButtonEventArgs e)

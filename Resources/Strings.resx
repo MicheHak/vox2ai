@@ -1667,6 +1667,15 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Bonjour_SousTitre" xml:space="preserve">
     <value>Choisissez votre langue pour commencer.</value>
   </data>
+  <data name="Parcours_Langue_fr" xml:space="preserve">
+    <value>Français</value>
+  </data>
+  <data name="Parcours_Langue_en" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Parcours_Bonjour_NonRetenue" xml:space="preserve">
+    <value>Langue non enregistrée — réessayez.</value>
+  </data>
   <data name="Parcours_Micro_Titre" xml:space="preserve">
     <value>Dites quelque chose</value>
   </data>
