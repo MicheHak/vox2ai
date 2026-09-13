@@ -15,6 +15,7 @@ using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using VoxLocal.Core;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -61,8 +62,8 @@ public partial class SettingsWindow
         bool anyTool = ActionService.HasUsableTools(actions.Servers);
 
         AgentStatusText.Text = installed
-            ? "Claude Code est détecté sur ce poste. VoxLocal l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA."
-            : "Claude Code est introuvable sur ce poste. Les actions en dépendent : installez-le, puis cliquez sur « Actualiser ».";
+            ? Loc.T("Param_Actions_ClaudeDetecte")
+            : Loc.T("Param_Actions_ClaudeIntrouvable");
 
         // §0 du plan, défaut appliqué : la confirmation d'une action n'a AUCUNE autre
         // surface possible qu'une bulle — une fenêtre WS_EX_NOACTIVATE ne prend jamais
@@ -74,14 +75,14 @@ public partial class SettingsWindow
         bool usable = bubbles && installed && anyTool;
         ActionsEnabledBox.IsEnabled = usable;
         ActionsEnabledHint.Text = !bubbles
-            ? "Les actions nécessitent les bulles de notes : c'est là que se confirme une opération. Réactivez-les dans Apparence."
+            ? Loc.T("Param_Actions_Etat_BullesRequises")
             : !installed
-                ? "Claude Code doit être installé sur ce poste : c'est lui qui porte vos connecteurs."
+                ? Loc.T("Param_Actions_Etat_ClaudeRequis")
                 : !anyTool
-                    ? "Autorisez d'abord au moins un outil ci-dessous : sans lui, il n'y a rien à activer."
+                    ? Loc.T("Param_Actions_Etat_AucunOutilAutorise")
                     : !actions.Enabled
-                        ? "Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible."
-                        : "Dictez une demande depuis une bulle, confirmez, VoxLocal exécute.";
+                        ? Loc.T("Param_Actions_Etat_Desactive")
+                        : Loc.T("Param_Actions_Etat_Actif");
 
         RefreshServerSelector();
         RefreshServerEditor();
@@ -94,8 +95,8 @@ public partial class SettingsWindow
         ServerTrack.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         NoServerHint.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
         NoServerHint.Text = _actions.Agent.IsInstalled
-            ? "Aucun connecteur détecté — cliquez sur « Actualiser », ou ajoutez-en un dans Claude Code."
-            : "Claude Code n'étant pas détecté, aucun connecteur n'est listé.";
+            ? Loc.T("Param_Actions_Connecteurs_Aucun")
+            : Loc.T("Param_Actions_Connecteurs_ClaudeAbsent");
 
         foreach (var server in _agentServers)
         {
@@ -133,9 +134,9 @@ public partial class SettingsWindow
 
     private static string ShortState(string state) => state switch
     {
-        "Authentification requise" => "à authentifier",
-        "En attente d'approbation" => "à approuver",
-        "Échec de connexion" => "hors service",
+        "Authentification requise" => Loc.T("Param_Actions_EtatServeur_AAuthentifier"),
+        "En attente d'approbation" => Loc.T("Param_Actions_EtatServeur_AApprouver"),
+        "Échec de connexion" => Loc.T("Param_Actions_EtatServeur_HorsService"),
         _ => state.ToLowerInvariant(),
     };
 
@@ -151,8 +152,8 @@ public partial class SettingsWindow
         ServerEditor.Visibility = Visibility.Visible;
         ServerTitle.Text = status.Name;
         ServerStateText.Text = status.Hint is null
-            ? $"État : {status.State}."
-            : $"État : {status.State}.\n{status.Hint}";
+            ? Loc.F("Param_Actions_Serveur_Etat", status.State)
+            : Loc.F("Param_Actions_Serveur_EtatIndice", status.State, status.Hint);
 
         var permissions = SelectedPermissions();
         int known = permissions?.KnownTools.Count ?? 0;
@@ -162,7 +163,7 @@ public partial class SettingsWindow
         // (Annexe D 81), alors que la manœuvre est ailleurs, dans Claude Code.
         DiscoverToolsButton.Visibility = status.IsUsable ? Visibility.Visible : Visibility.Collapsed;
         DiscoverToolsButton.IsEnabled = status.IsUsable && !_busyWithAgent;
-        DiscoverToolsButton.Content = known > 0 ? "Redécouvrir les outils" : "Découvrir les outils";
+        DiscoverToolsButton.Content = known > 0 ? Loc.T("Param_Actions_Bouton_Redecouvrir") : Loc.T("Param_Actions_Bouton_Decouvrir");
         ClearToolsButton.IsEnabled = known > 0 && !_busyWithAgent;
         ClearToolsButton.Visibility = known > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -184,8 +185,8 @@ public partial class SettingsWindow
                 MaxWidth = 620,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Text = status?.IsUsable == true
-                    ? "Aucun outil connu pour ce connecteur. « Découvrir les outils » interroge Claude Code une fois pour établir la liste."
-                    : "Ce connecteur n'est pas utilisable en l'état : ses outils ne peuvent pas être découverts.",
+                    ? Loc.T("Param_Actions_Outils_AucunConnu")
+                    : Loc.T("Param_Actions_Outils_Inutilisable"),
             });
             return;
         }
@@ -222,7 +223,7 @@ public partial class SettingsWindow
         var track = new Glass.SquircleBorder { Style = (Style)FindResource("Glass.SegmentTrack") };
         var segments = new StackPanel { Orientation = Orientation.Horizontal };
         string group = "McpTool_" + tool.Name;
-        foreach (var (label, mode) in new[] { ("Aucun", 0), ("Lecture", 1), ("Écriture", 2) })
+        foreach (var (label, mode) in new[] { (Loc.T("Param_Actions_Mode_Aucun"), 0), (Loc.T("Param_Actions_Mode_Lecture"), 1), (Loc.T("Param_Actions_Mode_Ecriture"), 2) })
         {
             bool selected = mode switch
             {
@@ -241,7 +242,7 @@ public partial class SettingsWindow
                 // ferait croire qu'il n'a jamais existé —, mais on ne peut plus l'accorder.
                 IsEnabled = mode != 2 || selected,
                 ToolTip = mode == 2
-                    ? "Indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière."
+                    ? Loc.T("Param_Actions_Mode_EcritureIndispo")
                     : null,
             };
             // §9.7, correction n° 72 : un contrôle sans nom UIA est invisible pour
@@ -306,7 +307,7 @@ public partial class SettingsWindow
         {
             _agentServers = Array.Empty<McpServerStatus>();
             _selectedServer = null;
-            if (announce) ActionsStatus.Text = "Claude Code est introuvable sur ce poste.";
+            if (announce) ActionsStatus.Text = Loc.T("Param_Actions_Statut_ClaudeIntrouvable");
             RefreshActionsUi();
             return;
         }
@@ -346,8 +347,8 @@ public partial class SettingsWindow
         {
             int usable = _agentServers.Count(s => s.IsUsable);
             ActionsStatus.Text = _agentServers.Count == 0
-                ? "Aucun connecteur n'est configuré dans Claude Code."
-                : $"{_agentServers.Count} connecteur(s) vu(s), {usable} utilisable(s).";
+                ? Loc.T("Param_Actions_Statut_AucunConnecteurConfigure")
+                : Loc.F("Param_Actions_Statut_Connecteurs", _agentServers.Count, usable);
         }
         RefreshActionsUi();
     }
@@ -366,7 +367,7 @@ public partial class SettingsWindow
         _busyWithAgent = true;
         DiscoverToolsButton.IsEnabled = false;
         ClearToolsButton.IsEnabled = false;
-        ActionsStatus.Text = $"Découverte des outils de « {status.Name} »…";
+        ActionsStatus.Text = Loc.F("Param_Actions_Statut_Decouverte", status.Name);
         try
         {
             using var cts = new CancellationTokenSource(
@@ -375,7 +376,7 @@ public partial class SettingsWindow
 
             if (result != AgentStatus.Ok)
             {
-                ActionsStatus.Text = message ?? "Découverte impossible.";
+                ActionsStatus.Text = message ?? Loc.T("Param_Actions_Statut_DecouverteImpossible");
                 return;
             }
 
@@ -389,14 +390,14 @@ public partial class SettingsWindow
             permissions.WriteTools.RemoveAll(t => !names.Contains(t));
 
             ActionsStatus.Text = tools.Count == 0
-                ? $"Aucun outil visible pour « {status.Name} »."
-                : $"{tools.Count} outil(s) trouvé(s). Choisissez ceux que vous autorisez.";
+                ? Loc.F("Param_Actions_Statut_AucunOutilVisible", status.Name)
+                : Loc.F("Param_Actions_Statut_OutilsTrouves", tools.Count);
             Save();
         }
         catch (Exception ex)
         {
             _log.Error("Actions : échec de la découverte des outils", ex);
-            ActionsStatus.Text = "Découverte impossible — voir le journal.";
+            ActionsStatus.Text = Loc.T("Param_Actions_Statut_DecouverteImpossibleJournal");
         }
         finally
         {
@@ -415,7 +416,7 @@ public partial class SettingsWindow
         // Sanitize ne le fait pas à notre place tant que la fenêtre est ouverte.
         if (!ActionService.HasUsableTools(_settings.Current.Actions.Servers))
             _settings.Current.Actions.Enabled = false;
-        ActionsStatus.Text = $"Outils et droits retirés pour « {permissions.Name} ».";
+        ActionsStatus.Text = Loc.F("Param_Actions_Statut_DroitsRetires", permissions.Name);
         Save();
         ActionsEnabledBox.IsChecked = _settings.Current.Actions.Enabled;
         RefreshActionsUi();

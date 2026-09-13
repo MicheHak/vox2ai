@@ -62,6 +62,20 @@ public static class Loc
     public static string T(string cle) => TDans(cle, _culture);
 
     /// <summary>
+    /// La chaîne visible de <paramref name="cle"/>, composée avec <paramref name="arguments"/>
+    /// — pour les libellés qui portent une valeur (« Périphérique sélectionné : {0} »).
+    ///
+    /// <para>Point du contrat (§18.3) : le texte à trous vit ENTIER dans le catalogue, avec
+    /// ses trous numérotés, pour qu'une traduction puisse en changer l'ordre des mots. Une
+    /// interpolation C# découperait la phrase en morceaux intraduisibles.</para>
+    ///
+    /// <para>La composition est faite dans la culture COURANTE : les nombres et les dates
+    /// s'écrivent comme l'utilisateur les lit (§ CA1305).</para>
+    /// </summary>
+    public static string F(string cle, params object?[] arguments)
+        => string.Format(CultureInfo.CurrentCulture, T(cle), arguments);
+
+    /// <summary>
     /// La chaîne visible de <paramref name="cle"/> dans une culture DONNÉE — réservée
     /// aux tests et aux rares rendus hors culture courante : elle évite de muter la
     /// culture du processus pour lire un libellé.

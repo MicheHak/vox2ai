@@ -35,7 +35,7 @@
 
 - [x] **[L2b]** Migrer les **36** littéraux restants des `UI/*.xaml` (`NoteBubbleWindow`, `FavoritesWindow`, `ModelDownloadWindow`, `BadgeWindow`, `PowerHudWindow`) et **écrire le test-garde (b) du critère 4** : un balayage de `UI/*.xaml` qui ÉCHOUE si un attribut `Text` / `Content` / `Header` / `ToolTip` / `Title` porte encore un littéral visible hors liste blanche (nombres, symboles, noms propres). Preuve : le garde échoue sur un littéral réintroduit volontairement dans une fixture, et passe sur l'arbre migré.
 
-- [ ] **[L3a]** Migrer les chaînes VISIBLES de `UI/SettingsWindow.Ai.cs` (82), `UI/SettingsWindow.xaml.cs` (30) et `UI/SettingsWindow.Actions.cs` (26) vers `Loc.T` (§18). **Ne PAS toucher** : les appels `_log.Info/Warn/Error` (§10.3 — les journaux restent en français), ni les commentaires. Preuve : test de non-régression sur les libellés rendus en `fr`, et un test prouvant qu'aucun message de journal n'a changé de langue.
+- [x] **[L3a]** Migrer les chaînes VISIBLES de `UI/SettingsWindow.Ai.cs` (82), `UI/SettingsWindow.xaml.cs` (30) et `UI/SettingsWindow.Actions.cs` (26) vers `Loc.T` (§18). **Ne PAS toucher** : les appels `_log.Info/Warn/Error` (§10.3 — les journaux restent en français), ni les commentaires. Preuve : test de non-régression sur les libellés rendus en `fr`, et un test prouvant qu'aucun message de journal n'a changé de langue.
 
 - [ ] **[L3b]** Migrer les chaînes VISIBLES de `App.xaml.cs` (59 — notifications de zone de notification, messages d'état) et de `UI/FavoritesWindow.xaml.cs`, `UI/NoteBubbleWindow.xaml.cs`, `UI/NoteBubbleWindow.Actions.cs`, `UI/NoteBubbleWindow.Edit.cs`, `UI/NoteBubbleWindow.Reveal.cs` (§18). Journaux et commentaires exclus. Preuve : test de non-régression sur les libellés rendus en `fr`.
 

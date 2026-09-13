@@ -17,6 +17,7 @@ using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using VoxLocal.Core;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -38,17 +39,11 @@ public partial class SettingsWindow
 
     /// <summary>§7.16.2 — la légende de l'échelle, propre au prestataire affiché : deux
     /// textes pour un même TextBlock, une seule source (même règle que la clé).</summary>
-    private const string LegendeEchelleClaude =
-        "Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · "
-        + "Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort "
-        + "moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. "
-        + "Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente.";
+    private static string LegendeEchelleClaude =>
+        Loc.T("Param_Ia_Echelle_Claude");
 
-    private const string LegendeEchelleOpenAi =
-        "Cinq crans, du plus rapide au plus soigné : GPT-5.6 Luna en effort faible (corrections mécaniques) puis moyen · "
-        + "GPT-5.6 Terra en effort moyen — c'est le réglage par défaut · GPT-5.6 Sol en effort moyen, puis élevé, le plus "
-        + "capable mais le plus cher (4 $ / 20 $ le million de jetons, contre 0,20 $ / 1,20 $ pour Luna). Noms et tarifs "
-        + "vérifiés sur la documentation d'OpenAI le 28/08/2026 ; le modèle du panneau « Avancé » suit la molette.";
+    private static string LegendeEchelleOpenAi =>
+        Loc.T("Param_Ia_Echelle_OpenAi");
 
     // ─── Prestataire d'IA (§7.18, §9.8 — plan 27) ────────────────────────
 
@@ -73,17 +68,11 @@ public partial class SettingsWindow
 
     /// <summary>§9.8 — la légende de la clé, propre au prestataire. Elle vit ici et non
     /// dans le XAML : deux textes pour un même TextBlock, une seule source.</summary>
-    private const string LegendeCleAnthropic =
-        "À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, "
-        + "pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : "
-        + "elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.";
+    private static string LegendeCleAnthropic =>
+        Loc.T("Param_Ia_Cle_Aide_Anthropic");
 
-    private const string LegendeCleCompat =
-        "À créer chez le fournisseur choisi ci-dessus. Elle est FACULTATIVE pour un service "
-        + "tournant sur cette machine (Ollama) : sans clé, aucun en-tête d'autorisation n'est "
-        + "envoyé. Elle est chiffrée sur ce poste, pour votre compte Windows uniquement, dans un "
-        + "fichier distinct de celle d'Anthropic — changer de prestataire n'efface ni ne dévoile "
-        + "l'autre.";
+    private static string LegendeCleCompat =>
+        Loc.T("Param_Ia_Cle_Aide_Compat");
 
     // ─── §7.18.8 : les libellés qui NOMMENT le destinataire ──────────────────
     //
@@ -100,32 +89,17 @@ public partial class SettingsWindow
 
     /// <summary>§7.12 — la légende de la carte « retouche », qui dit ce qui sort et quand.</summary>
     internal static string LegendeRetouche(string? providerId) =>
-        "La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la "
-        + "seule exception : quand vous demandez une retouche depuis une bulle de note, le texte "
-        + "de la bulle et l'instruction que vous dictez sont envoyés à "
-        + AiRewriteService.DisplayNameOf(providerId) + " pour être traités. Rien d'autre ne sort "
-        + "jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.";
+        Loc.F("Param_Ia_Legende_Retouche", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.12.4 — le consentement du tout premier envoi : ce qui sort, vers qui,
     /// et qu'il faut cliquer à chaque fois.</summary>
     internal static string TexteConsentementRetouche(string? providerId) =>
-        "Activer la retouche IA ?\n\n"
-        + "Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle "
-        + "(ou lancerez une retouche de la sélection), le texte concerné et l'instruction "
-        + "que vous dictez seront envoyés à " + AiRewriteService.DisplayNameOf(providerId)
-        + " pour être retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.\n\n"
-        + "La transcription elle-même reste entièrement sur cette machine : c'est le texte "
-        + "déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.";
+        Loc.F("Param_Ia_Consentement_Retouche", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.15.4 — le consentement de l'envoi AUTOMATIQUE, distinct du précédent :
     /// il porte sur une promesse différente, il se demande donc à part.</summary>
     internal static string TexteConsentementCorrection(string? providerId) =>
-        "Activer la correction automatique ?\n\n"
-        + "Tant que ce réglage est activé, CHAQUE dictée sera envoyée à "
-        + AiRewriteService.DisplayNameOf(providerId) + " pour être corrigée, sans autre "
-        + "confirmation et sans que vous ayez rien à cliquer.\n\n"
-        + "La transcription elle-même reste entièrement sur cette machine : c'est le texte "
-        + "déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.";
+        Loc.F("Param_Ia_Consentement_Correction", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>
     /// §7.18.4, §9.8 — le prestataire commande l'onglet : le panneau « compatible »
@@ -144,12 +118,12 @@ public partial class SettingsWindow
         AiPowerSection.Visibility = AiPower.HasScaleFor(_settings.Current.Ai)
             ? Visibility.Visible : Visibility.Collapsed;
 
-        AiRewriteTitle.Text = compat ? "Retouche d'une note par l'IA" : "Retouche d'une note par Claude";
+        AiRewriteTitle.Text = compat ? Loc.T("Param_Ia_Titre_Compat") : Loc.T("Param_Ia_Titre_Claude");
         // §7.18.8 : la légende nomme le destinataire réel, pas celui d'origine.
         AiRewriteCaption.Text = LegendeRetouche(AiProviderId);
-        AiKeyTitle.Text = compat ? "Clé API du prestataire" : "Clé API Anthropic";
+        AiKeyTitle.Text = compat ? Loc.T("Param_Ia_CleTitre_Compat") : Loc.T("Param_Ia_CleTitre_Anthropic");
         AiKeyCaption.Text = compat ? LegendeCleCompat : LegendeCleAnthropic;
-        AiKeyPlaceholder.Text = compat ? "clé du fournisseur (facultative en local)" : "sk-ant-…";
+        AiKeyPlaceholder.Text = compat ? Loc.T("Param_Ia_ClePlaceholder_Compat") : "sk-ant-…";
 
         RefreshCompatUi();
         RefreshAiKeyUi();
@@ -210,7 +184,7 @@ public partial class SettingsWindow
         bool sansDefaut = SettingsBounds.CompatPresetDefaultModels(compat.Preset).Model.Length == 0;
         bool ouvert = _compatAdvancedOpen || sansDefaut;
         CompatAdvancedPanel.Visibility = ouvert ? Visibility.Visible : Visibility.Collapsed;
-        CompatAdvancedToggle.Content = ouvert ? "Avancé : modèles ▾" : "Avancé : modèles ▸";
+        CompatAdvancedToggle.Content = ouvert ? Loc.T("Param_Ia_Avance_Ouvert") : Loc.T("Param_Ia_Avance_Ferme");
         CompatAdvancedToggle.IsEnabled = !sansDefaut;
         // Les champs reflètent ce qui est RETENU — la molette a pu déplacer le modèle (§7.16.2).
         CompatModelBox.Text = compat.Model;
@@ -220,14 +194,14 @@ public partial class SettingsWindow
         // incomplet ne fait apparaître le bouton IA d'aucune bulle (§7.12.1), et sans cette
         // phrase l'utilisateur chercherait la panne ailleurs.
         CompatHint.Text = string.IsNullOrWhiteSpace(compat.BaseUrl)
-            ? "Renseignez la base URL du service : c'est la racine de son API, elle finit en général par /v1."
+            ? Loc.T("Param_Ia_Compat_BaseUrlManquante")
             : string.IsNullOrWhiteSpace(compat.Model)
-                ? "Renseignez un modèle dans « Avancé » : ce préréglage n'en propose pas par défaut, et sans lui le bouton IA n'apparaît dans aucune bulle."
+                ? Loc.T("Param_Ia_Compat_ModeleManquant")
                 : _credentials.HasKey(OpenAiCompatProvider.ProviderId)
-                    ? "Prestataire configuré. « Tester la clé » vérifie d'un coup la base URL, le modèle et la clé, avant le premier usage réel."
+                    ? Loc.T("Param_Ia_Compat_Configure")
                     : OpenAiCompatProvider.IsLoopbackBase(compat.BaseUrl)
-                        ? "Service local : aucune clé n'est nécessaire, et rien ne quitte cette machine."
-                        : "Renseignez une clé API : elle n'est facultative que pour un service tournant sur cette machine.";
+                        ? Loc.T("Param_Ia_Compat_Local")
+                        : Loc.T("Param_Ia_Compat_CleManquante");
 
         // §7.20.2 : la voix ne s'affiche qu'au préréglage dont l'API de synthèse a été
         // VÉRIFIÉE (§7.18.6). Ici et non dans `RefreshAiUi` : c'est un réglage du
@@ -326,8 +300,7 @@ public partial class SettingsWindow
         {
             CompatModelBox.Text = compat.Model;
             CompatFastModelBox.Text = compat.FastModel;
-            CompatHint.Text = "Ceci ressemble à une clé API : elle se colle dans le champ « Clé API » plus bas, jamais ici. "
-                            + "Un modèle est un nom court, par exemple gpt-5.6-terra.";
+            CompatHint.Text = Loc.T("Param_Ia_Compat_RessembleCle");
             return;
         }
 
@@ -338,9 +311,7 @@ public partial class SettingsWindow
         if (!CompatBaseUrlBox.IsReadOnly && url.Length > 0 && !SettingsBounds.IsSafeCompatBaseUrl(url))
         {
             CompatBaseUrlBox.Text = compat.BaseUrl;
-            CompatHint.Text = "Adresse refusée : une adresse en HTTPS est exigée. "
-                            + "HTTP n'est admis que pour un service local (localhost, 127.0.0.1). "
-                            + "Une adresse ne doit porter aucun identifiant.";
+            CompatHint.Text = Loc.T("Param_Ia_Compat_AdresseRefusee");
             return;
         }
 
@@ -382,21 +353,21 @@ public partial class SettingsWindow
             var key = _credentials.Load(providerId);
             AiKeyBox.IsReadOnly = true;
             AiKeyBox.Text = key is null ? "" : CredentialStore.Mask(key);
-            AiKeyActionButton.Content = "Modifier";
+            AiKeyActionButton.Content = Loc.T("Param_Ia_Cle_Bouton_Modifier");
             AiClearKeyButton.IsEnabled = true;
             if (key is null)
             {
                 // Fichier présent mais indéchiffrable : profil Windows différent, ou
                 // credentials.dat restauré depuis une autre machine. Le dire, sinon
                 // l'utilisateur voit « clé enregistrée » et des échecs inexpliqués.
-                AiKeyStatus.Text = "La clé enregistrée n'est pas lisible sous cette session Windows — saisissez-la de nouveau.";
+                AiKeyStatus.Text = Loc.T("Param_Ia_Cle_Illisible");
             }
         }
         else
         {
             AiKeyBox.IsReadOnly = false;
             if (!_aiKeyEditing) AiKeyBox.Text = "";
-            AiKeyActionButton.Content = "Enregistrer";
+            AiKeyActionButton.Content = Loc.T("Param_Ia_Cle_Bouton_Enregistrer");
             AiClearKeyButton.IsEnabled = hasKey;
         }
 
@@ -421,7 +392,7 @@ public partial class SettingsWindow
         {
             bool accepte = MessageBox.Show(
                 TexteConsentementRetouche(AiProviderId),
-                "VoxLocal — retouche IA",
+                Loc.T("Param_Ia_Dialogue_Titre_Retouche"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
             if (!accepte)
@@ -445,8 +416,8 @@ public partial class SettingsWindow
 
         if (enabled && !_ai.IsAvailable)
             AiKeyStatus.Text = IsCompatProvider
-                ? "Complétez le prestataire ci-dessus (base URL, modèle, clé) pour que le bouton IA apparaisse dans les bulles."
-                : "Renseignez une clé API pour que le bouton IA apparaisse dans les bulles.";
+                ? Loc.T("Param_Ia_Bouton_Absent_Compat")
+                : Loc.T("Param_Ia_Bouton_Absent_Cle");
 
         RefreshSelectionRewriteUi();   // §7.13 : la légende dépend de l'IA et de la clé
         RefreshAutoCorrectUi();        // §7.15 : idem — même service, même clé
@@ -470,9 +441,8 @@ public partial class SettingsWindow
         AiPowerMeter.Level = niveau;
         AiPowerValue.Text = $"{niveau}/{AiPower.MaxLevel}";
         AiPowerLabel.Text = $"{rung.ShortLabel} — {rung.Label}";
-        AiPowerMeter.ToolTip = $"Puissance de l'IA : {niveau}/{AiPower.MaxLevel} — "
-                             + $"{modele}, effort {effort ?? "aucun"}. "
-                             + "Ctrl + Alt + molette pour changer.";
+        AiPowerMeter.ToolTip = Loc.F("Param_Ia_Puissance_Infobulle", niveau, AiPower.MaxLevel,
+            modele, effort ?? Loc.T("Param_Ia_Puissance_EffortAucun"));
         AiPowerScaleCaption.Text = IsCompatProvider ? LegendeEchelleOpenAi : LegendeEchelleClaude;
         PowerWheelBox.IsChecked = ai.PowerWheelGlobal;
         // La molette a pu déplacer le modèle du compatible : le panneau « Avancé » le suit.
@@ -564,13 +534,13 @@ public partial class SettingsWindow
         var typed = AiKeyBox.Text.Trim();
         if (typed.Length == 0)
         {
-            AiKeyStatus.Text = "Collez d'abord votre clé API.";
+            AiKeyStatus.Text = Loc.T("Param_Ia_Cle_Collez");
             return;
         }
 
         if (!_credentials.Save(providerId, typed))
         {
-            AiKeyStatus.Text = "Impossible d'enregistrer la clé (voir le journal).";
+            AiKeyStatus.Text = Loc.T("Param_Ia_Cle_EchecEnregistrement");
             return;
         }
 
@@ -580,8 +550,8 @@ public partial class SettingsWindow
         RefreshSelectionRewriteUi();
         RefreshAutoCorrectUi();
         AiKeyStatus.Text = _settings.Current.Ai.Enabled
-            ? "Clé enregistrée et chiffrée. Testez-la pour vérifier qu'elle fonctionne."
-            : "Clé enregistrée. Activez la retouche IA ci-dessus pour vous en servir.";
+            ? Loc.T("Param_Ia_Cle_Enregistree_Testez")
+            : Loc.T("Param_Ia_Cle_Enregistree_Activez");
     }
 
     private void OnAiClearKeyClick(object sender, RoutedEventArgs e)
@@ -594,7 +564,7 @@ public partial class SettingsWindow
         RefreshAiKeyUi();
         RefreshSelectionRewriteUi();
         RefreshAutoCorrectUi();
-        AiKeyStatus.Text = "Clé effacée. La retouche IA est inutilisable tant qu'aucune clé n'est renseignée.";
+        AiKeyStatus.Text = Loc.T("Param_Ia_Cle_Effacee");
     }
 
     // ─── Correction automatique des dictées (§7.15, lot 20) ──────────────────
@@ -617,15 +587,15 @@ public partial class SettingsWindow
         AutoCorrectModelCombo.IsEnabled = ready && ai.AutoCorrect && !compat;
 
         AutoCorrectHint.Text = !ai.Enabled
-            ? "Activez d'abord la retouche IA en haut de cet onglet : c'est le même service, la même clé et la même facture."
+            ? Loc.T("Param_Ia_AutoCorrect_ActiverDabord")
             : !ready
                 ? compat
-                    ? "Complétez d'abord le prestataire en haut de cet onglet : sans base URL ni modèle, aucune correction n'est possible."
-                    : "Renseignez d'abord une clé API : sans elle, aucune correction n'est possible."
+                    ? Loc.T("Param_Ia_AutoCorrect_CompletezPrestataire")
+                    : Loc.T("Param_Ia_AutoCorrect_CleRequise")
                 : ai.AutoCorrect
-                    ? $"Actif : chaque dictée part chez {AiRewriteService.DisplayNameOf(AiProviderId)} avant d'être insérée, y compris dans une bulle de note."
-                      + (compat ? " Le modèle employé est le « modèle rapide » du prestataire, à défaut son modèle principal." : "")
-                    : "Décoché, rien ne change : vos dictées restent exactement telles que le moteur local les produit.";
+                    ? Loc.F("Param_Ia_AutoCorrect_Actif", AiRewriteService.DisplayNameOf(AiProviderId))
+                      + (compat ? Loc.T("Param_Ia_AutoCorrect_Actif_Compat") : "")
+                    : Loc.T("Param_Ia_AutoCorrect_Inactif");
     }
 
     private void OnAutoCorrectChanged(object sender, RoutedEventArgs e)
@@ -641,7 +611,7 @@ public partial class SettingsWindow
         {
             bool accepte = MessageBox.Show(
                 TexteConsentementCorrection(AiProviderId),
-                "VoxLocal — correction automatique",
+                Loc.T("Param_Ia_AutoCorrect_Dialogue_Titre"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
             if (!accepte)
@@ -701,12 +671,12 @@ public partial class SettingsWindow
         // (Ollama local) — le refus ne vaut que là où la clé est obligatoire.
         if (string.IsNullOrWhiteSpace(key) && !compat)
         {
-            AiKeyStatus.Text = "Aucune clé à tester.";
+            AiKeyStatus.Text = Loc.T("Param_Ia_Test_AucuneCle");
             return;
         }
 
         AiTestButton.IsEnabled = false;
-        AiKeyStatus.Text = "Test en cours…";
+        AiKeyStatus.Text = Loc.T("Param_Ia_Test_EnCours");
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -715,8 +685,8 @@ public partial class SettingsWindow
             var modele = compat ? _settings.Current.Ai.Compat.Model : _settings.Current.Ai.Model;
             var result = await _ai.TestKeyAsync(key ?? "", modele, cts.Token);
             AiKeyStatus.Text = result.IsOk
-                ? $"Prestataire joignable — {modele} a répondu."
-                : result.Message ?? "Test échoué.";
+                ? Loc.F("Param_Ia_Test_Joignable", modele)
+                : result.Message ?? Loc.T("Param_Ia_Test_Echoue");
         }
         finally
         {
@@ -740,25 +710,25 @@ public partial class SettingsWindow
         bool aiReady = _ai.IsAvailable;
 
         SelectionRewriteHint.Text = !enabled
-            ? "Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications."
+            ? Loc.T("Param_Ia_Selection_Decoche")
             : aiReady
-                ? "Sélectionnez du texte, pressez le raccourci, dictez la modification."
-                : "Activez la retouche IA ci-dessus et enregistrez une clé API : sans elles, ce raccourci ne peut rien faire.";
+                ? Loc.T("Param_Ia_Selection_Actif")
+                : Loc.T("Param_Ia_Selection_CleRequise");
 
         SelectionRecorder.IsEnabled = enabled;
         SelectionHotkeyStatus.Text = enabled
-            ? $"Actif dans toutes les applications : {_settings.Current.SelectionRewrite.Hotkey.Display}"
-            : "Raccourci inactif.";
+            ? Loc.F("Param_Ia_Selection_Raccourci_Actif", _settings.Current.SelectionRewrite.Hotkey.Display)
+            : Loc.T("Param_Ia_Selection_Raccourci_Inactif");
 
         // §7.13.7 : le mode question n'existe que par ce raccourci — il suit donc son
         // interrupteur. Grisé plutôt que masqué : une case qui disparaît laisse croire
         // qu'on l'a rêvée.
         AskWhenNoSelectionBox.IsEnabled = enabled;
         AskWhenNoSelectionHint.Text = !enabled
-            ? "Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là."
+            ? Loc.T("Param_Ia_Question_Decoche")
             : _settings.Current.SelectionRewrite.AskWhenNoSelection
-                ? $"Sans sélection, {_settings.Current.SelectionRewrite.Hotkey.Display} ouvre le micro : dictez votre question."
-                : "Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là.";
+                ? Loc.F("Param_Ia_Question_Actif", _settings.Current.SelectionRewrite.Hotkey.Display)
+                : Loc.T("Param_Ia_Question_Decoche");
 
         // §7.13.9 : la pièce jointe image ne s'applique qu'à cette question — elle suit
         // donc le même rafraîchissement, et un seul (aucun site d'appel à oublier).
@@ -851,31 +821,14 @@ public partial class SettingsWindow
     /// un consentement est une promesse, et une promesse se vérifie sans ouvrir de
     /// fenêtre (§7.18.8).</summary>
     internal static string TexteConsentementImages(string? providerId) =>
-        "Joindre une image de votre presse-papiers à vos questions ?\n\n"
-        + "Jusqu'ici, seul du texte déjà transcrit quittait cette machine. Une fois ce réglage "
-        + "activé, quand vous poserez une question sans rien avoir sélectionné, l'image présente "
-        + "dans votre presse-papiers — une capture d'écran, une figure, une photo — sera envoyée "
-        + "à " + AiRewriteService.DisplayNameOf(providerId) + " avec votre question : ce sont des "
-        + "PIXELS qui partent, et plus seulement du texte.\n\n"
-        + "Une image copiée depuis moins d'une minute est jointe d'office — un aperçu vous la "
-        + "montre pendant que vous dictez, et une croix la retire ; plus ancienne, elle attend un "
-        + "clic. VoxLocal ne l'écrit jamais sur le disque, ni dans son historique, ni dans son "
-        + "journal. Vos dictées ordinaires et la correction automatique n'y touchent jamais. Les "
-        + "appels sont facturés sur votre clé API.";
+        Loc.F("Param_Ia_Consentement_Images", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.13.9 — la légende de la carte « image » : ce qui sort, quand, et où
     /// l'image se trouve DÉJÀ. La promesse s'arrête honnêtement à VoxLocal (décision
     /// §2.5-20 : l'historique `Win+V` de Windows la porte, VoxLocal ne l'y a pas mise et
     /// ne peut pas l'en retirer).</summary>
     internal static string LegendeImages(string? providerId) =>
-        "Coché, l'image de votre presse-papiers part avec la question chez "
-        + AiRewriteService.DisplayNameOf(providerId) + " — ce que vous avez sous les yeux, sans "
-        + "avoir à le décrire. Copiée depuis moins d'une minute : jointe d'office, avec un aperçu "
-        + "et une croix pour la retirer ; plus ancienne ou d'âge inconnu, l'aperçu reste grisé "
-        + "tant que vous ne cliquez pas « Joindre ». L'image n'est écrite ni sur le disque, ni "
-        + "dans l'historique de VoxLocal, ni dans le journal — mais elle est déjà dans "
-        + "l'historique du presse-papiers de Windows (Win+V), où VoxLocal ne l'a pas mise et ne "
-        + "peut pas l'en retirer.";
+        Loc.F("Param_Ia_Legende_Images", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>
     /// §7.20.2 — la case « Lire la réponse à voix haute » n'apparaît QUE là où la capacité
@@ -917,10 +870,10 @@ public partial class SettingsWindow
         AttachImagesBox.IsEnabled = question;
         AttachImagesCaption.Text = LegendeImages(AiProviderId);
         AttachImagesHint.Text = !question
-            ? "Cochez d'abord « Sans sélection, poser une question à l'IA » ci-dessus : c'est la seule chose à laquelle une image se joint."
+            ? Loc.T("Param_Ia_Image_CochezDabord")
             : ai.AttachImages
-                ? "Une image présente dans le presse-papiers vous sera proposée à chaque question ; sans image, rien ne change et rien ne s'affiche."
-                : "Décoché, vos questions restent strictement textuelles : aucun pixel ne quitte cette machine.";
+                ? Loc.T("Param_Ia_Image_Actif")
+                : Loc.T("Param_Ia_Image_Inactif");
 
         ImagesAttestPanel.Visibility = AttestationImagesVisible(AiProviderId, ai.Compat.Preset)
             ? Visibility.Visible : Visibility.Collapsed;
@@ -947,7 +900,7 @@ public partial class SettingsWindow
         {
             bool accepte = MessageBox.Show(
                 TexteConsentementImages(AiProviderId),
-                "VoxLocal — image jointe aux questions",
+                Loc.T("Param_Ia_Image_Dialogue_Titre"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
             if (!accepte)

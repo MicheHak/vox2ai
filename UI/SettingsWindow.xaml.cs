@@ -16,6 +16,7 @@ using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using VoxLocal.Core;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -175,7 +176,7 @@ public partial class SettingsWindow : Window
             // §7.19.2 : le libellé nomme le raccourci réellement configuré (Ctrl + é
             // par défaut — pas d'enregistreur §6.5 sur ce raccourci pour l'instant).
             ContinuousBox.Content =
-                $"Dictée continue — {s.Transcription.ContinuousHotkey.Display} arme et désarme l'écoute";
+                Loc.F("Param_Transcription_DicteeContinue_Libelle", s.Transcription.ContinuousHotkey.Display);
             PartialSlider.Value = s.Transcription.PartialIntervalMs;
             ThreadsSlider.Value = s.Transcription.FinalThreads;
             ShowPartialBox.IsChecked = s.Transcription.ShowPartialText;
@@ -352,7 +353,7 @@ public partial class SettingsWindow : Window
             hotkey.Display = display;
             Save();
             _hotkeyChanged();
-            HotkeyStatus.Text = $"Raccourci actif dans toutes les applications : {display}";
+            HotkeyStatus.Text = Loc.F("Param_General_Raccourci_Actif", display);
         }
         else
         {
@@ -440,7 +441,7 @@ public partial class SettingsWindow : Window
     {
         bool idle = state == AppState.Idle;
         DeviceCombo.IsEnabled = idle;
-        DeviceCombo.ToolTip = idle ? null : "Terminez la dictée en cours pour changer de micro";
+        DeviceCombo.ToolTip = idle ? null : Loc.T("Param_General_Peripherique_Occupe");
         MicTestButton.IsEnabled = idle;
         RedownloadButton.IsEnabled = idle && _downloadCts is null;
     }
@@ -452,15 +453,15 @@ public partial class SettingsWindow : Window
     {
         (string token, string text) = state switch
         {
-            AppState.Loading => ("Glass.State.Processing", "Chargement du modèle…"),
-            AppState.Listening => ("Glass.State.Listening", "À l'écoute — micro ouvert"),
-            AppState.Speaking => ("Glass.State.Speaking", "Dictée en cours"),
-            AppState.Processing => ("Glass.State.Processing", "Décodage en cours…"),
-            AppState.Injecting => ("Glass.State.Success", "Insertion du texte…"),
-            AppState.Error => ("Glass.State.Error", _engine.LoadFailureMessage ?? "Erreur — voir le journal"),
+            AppState.Loading => ("Glass.State.Processing", Loc.T("Param_Etat_Chargement")),
+            AppState.Listening => ("Glass.State.Listening", Loc.T("Param_Etat_Ecoute")),
+            AppState.Speaking => ("Glass.State.Speaking", Loc.T("Param_Etat_Dictee")),
+            AppState.Processing => ("Glass.State.Processing", Loc.T("Param_Etat_Decodage")),
+            AppState.Injecting => ("Glass.State.Success", Loc.T("Param_Etat_Insertion")),
+            AppState.Error => ("Glass.State.Error", _engine.LoadFailureMessage ?? Loc.T("Param_Etat_Erreur")),
             _ => _engine.IsLoaded
-                ? ("Glass.State.Success", "Modèle chargé — tout est traité localement")
-                : ("Glass.State.Idle", "Modèle non chargé"),
+                ? ("Glass.State.Success", Loc.T("Param_Etat_ModeleCharge"))
+                : ("Glass.State.Idle", Loc.T("Param_Etat_ModeleNonCharge")),
         };
         StatusDot.Fill = TryFindResource(token) as Brush;
         StatusText.Text = text;
@@ -473,13 +474,13 @@ public partial class SettingsWindow : Window
         {
             var current = _settings.Current.Audio.DeviceId;
             DeviceCombo.Items.Clear();
-            DeviceCombo.Items.Add(new ComboBoxItem { Content = "Périphérique par défaut de Windows", Tag = null });
+            DeviceCombo.Items.Add(new ComboBoxItem { Content = Loc.T("Param_General_Peripherique_DefautWindows"), Tag = null });
             int selected = 0;
             foreach (var d in _devices.EnumerateCaptureDevices())
             {
                 DeviceCombo.Items.Add(new ComboBoxItem
                 {
-                    Content = d.IsDefault ? $"{d.FriendlyName}  (défaut)" : d.FriendlyName,
+                    Content = d.IsDefault ? Loc.F("Param_General_Peripherique_Suffixe_Defaut", d.FriendlyName) : d.FriendlyName,
                     Tag = d,
                 });
                 if (current is not null && d.Id == current)
@@ -524,7 +525,7 @@ public partial class SettingsWindow : Window
         MMDevice? device = info is null ? _devices.GetDefaultCaptureDevice() : _devices.GetDeviceById(info.Id);
         if (device is null)
         {
-            MicTestStatus.Text = "Aucun micro détecté.";
+            MicTestStatus.Text = Loc.T("Param_TestMicro_AucunMicro");
             return;
         }
 
@@ -533,14 +534,14 @@ public partial class SettingsWindow : Window
             _capture.Start(device);
             _micMeterTimer.Start();
             _micStopTimer.Start();
-            MicTestButton.Content = "Arrêter";
-            MicTestStatus.Text = $"Parlez — {device.FriendlyName}";
+            MicTestButton.Content = Loc.T("Param_TestMicro_Arreter");
+            MicTestStatus.Text = Loc.F("Param_TestMicro_Parlez", device.FriendlyName);
         }
         catch (Exception ex)
         {
             _log.Error("Échec du test micro", ex);
             // §13 (audit 29/07, S3) : libellé fixe à l'écran, détail au journal (filtré S2).
-            MicTestStatus.Text = "Échec du test micro.";
+            MicTestStatus.Text = Loc.T("Param_TestMicro_Echec");
         }
     }
 
@@ -549,7 +550,7 @@ public partial class SettingsWindow : Window
         _micMeterTimer.Stop();
         _micStopTimer.Stop();
         MicMeter.Level = 0;
-        MicTestButton.Content = "Tester (5 s)";
+        MicTestButton.Content = Loc.T("Param_General_TestMicro_Bouton");
         MicTestStatus.Text = "";
         // Ne jamais couper la capture d'une session en cours (§5.1.7)
         if (stopCapture && !_session.IsActive && _capture.IsCapturing)
@@ -641,12 +642,10 @@ public partial class SettingsWindow : Window
     private void UpdateGlassStatus()
     {
         GlassEffectsStatus.Text = GlassEnvironment.HighContrast
-            ? "Contraste élevé actif : les surfaces restent opaques (accessibilité)."
+            ? Loc.T("Param_Apparence_Verre_ContrasteEleve")
             : GlassEnvironment.AllowMaterial
-                ? "Verre actif — le badge et les bulles laissent voir le fond, flouté."
-                : "Verre inactif — les effets de transparence sont désactivés dans Windows " +
-                  "(Paramètres → Personnalisation → Couleurs). Choisissez « Toujours activés » " +
-                  "pour les conserver dans VoxLocal uniquement.";
+                ? Loc.T("Param_Apparence_Verre_Actif")
+                : Loc.T("Param_Apparence_Verre_Inactif");
     }
 
     private void OnBadgeChanged(object sender, RoutedEventArgs e) => SaveBadge();
@@ -875,9 +874,9 @@ public partial class SettingsWindow : Window
         int count = _favorites?.Count ?? 0;
         FavoritesCountText.Text = count switch
         {
-            0 => "Aucun message épinglé pour l'instant — le bouton ★ d'une bulle de note en ajoute un.",
-            1 => "1 message épinglé.",
-            _ => $"{count.ToString(CultureInfo.CurrentCulture)} messages épinglés.",
+            0 => Loc.T("Param_Epingles_Aucun"),
+            1 => Loc.T("Param_Epingles_Un"),
+            _ => Loc.F("Param_Epingles_Plusieurs", count),
         };
     }
 
@@ -891,7 +890,7 @@ public partial class SettingsWindow : Window
 
     private void OnClearHistoryClick(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show("Effacer tout l'historique des transcriptions ?", "VoxLocal",
+        if (MessageBox.Show(Loc.T("Param_Historique_Effacer_Question"), "VoxLocal",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             _history.Clear();
     }
@@ -918,10 +917,10 @@ public partial class SettingsWindow : Window
             {
                 var info = new DirectoryInfo(dir);
                 if (!info.Exists)
-                    return "Modèle absent — utilisez « Retélécharger le modèle… ».";
+                    return Loc.T("Param_Modele_Absent");
                 long bytes = info.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
-                return $"Parakeet TDT 0.6B v3 int8 · sherpa-onnx · {bytes / 1024 / 1024} Mo · " +
-                       $"installé le {info.CreationTime:d MMMM yyyy}";
+                return Loc.F("Param_Modele_Details", bytes / 1024 / 1024,
+                    info.CreationTime.ToString("d MMMM yyyy", CultureInfo.CurrentCulture));
             }
             catch (Exception ex)
             {
@@ -951,7 +950,7 @@ public partial class SettingsWindow : Window
     {
         if (_session.IsActive || _downloadCts is not null) return;
         if (MessageBox.Show(
-                "Retélécharger le modèle (~650 Mo) ?\n\nLe moteur sera indisponible pendant l'opération, puis rechargé.",
+                Loc.T("Param_Modele_Retelecharger_Question"),
                 "VoxLocal", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
@@ -1008,13 +1007,13 @@ public partial class SettingsWindow : Window
         try
         {
             // Recharger le moteur dans tous les cas : le modèle en place peut être valide
-            DownloadStatus.Text += "  Rechargement du moteur…";
+            DownloadStatus.Text += Loc.T("Param_Modele_RechargementMoteur");
             bool loaded = await Task.Run(() => _engine.Load(_settings.Current));
             _state.TryTransition(loaded ? AppState.Idle : AppState.Error,
                 loaded ? "moteur rechargé" : "modèle absent ou invalide");
             DownloadStatus.Text = loaded
-                ? "Modèle prêt."
-                : _engine.LoadFailureMessage ?? "Modèle indisponible.";
+                ? Loc.T("Param_Modele_Pret")
+                : _engine.LoadFailureMessage ?? Loc.T("Param_Modele_Indisponible");
         }
         finally
         {
