@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0A0C12; color: #F7F9FC;
+      font-family: "Segoe UI Variable Text", "Segoe UI", Selawik, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px; -webkit-font-smoothing: antialiased; }
+    a { color: #6EA8FF; text-decoration: none; }
+    a:hover { color: #9CC4FF; text-decoration: underline; }
+    .blob { position: absolute; border-radius: 50%; filter: blur(100px); will-change: transform; }
+    @keyframes d1 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(110px,64px,0) scale(1.16); } }
+    @keyframes d2 { from { transform: translate3d(0,0,0) scale(1.12); } to { transform: translate3d(-88px,50px,0) scale(.94); } }
+    @keyframes d3 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(70px,-56px,0) scale(1.18); } }
+    @keyframes d4 { from { transform: translate3d(0,0,0) scale(1.06); } to { transform: translate3d(-68px,-40px,0) scale(.9); } }
+    @keyframes blink { 0%, 45% { opacity: 1; } 55%, 100% { opacity: 0; } }
+    @keyframes v { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+    .eqb { width: 3px; border-radius: 2px; background: #4B515C; transform-origin: center;
+      animation: v 1s ease-in-out infinite alternate; }
+  </style>
+</helmet>
+
+<div style="width: 760px; height: 720px; position: relative; overflow: hidden; background: #0A0C12;">
+
+  <div style="position: absolute; inset: -16%;">
+    <div class="blob" style="width: 600px; height: 560px; left: -150px; top: -130px; background: #7C5CFF; opacity: .50; animation: d1 21s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 560px; height: 520px; left: 0%; bottom: -260px; background: #2EA6FF; opacity: .52; animation: d3 26s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 580px; height: 540px; right: -150px; top: -120px; background: #F0447A; opacity: .42; animation: d2 24s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 430px; height: 400px; right: -90px; bottom: -220px; background: #FF7A3D; opacity: .30; animation: d4 19s ease-in-out infinite alternate;"></div>
+  </div>
+  <div style="position: absolute; inset: 0; background: radial-gradient(116% 78% at 50% 46%, rgba(10,12,18,.24) 0%, rgba(10,12,18,.78) 62%, rgba(10,12,18,.96) 100%);"></div>
+
+  <div style="position: absolute; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 24px;">
+    <span style="width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg, #7C5CFF, #2EA6FF);"></span>
+    <span style="font-size: 11.5px; font-weight: 600; color: rgba(247,249,252,.52);">VoxLocal</span>
+    <a href="#" style="margin-left: auto; font-size: 11.5px; color: rgba(247,249,252,.38);">Passer</a>
+  </div>
+
+  <div style="position: absolute; left: 24px; top: 58px; width: 30px; height: 30px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.11); display: flex; align-items: center; justify-content: center;">
+    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.60)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.4 4.6 7 10l5.4 5.4"/></svg>
+  </div>
+
+  <!-- Pas de titre ici : le texte dicté EST le titre. C'est le seul écran du
+       parcours où le produit se montre au lieu de se raconter. -->
+  <div style="position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 42px; padding: 0 64px;">
+
+    <p style="font-size: 13.5px; line-height: 1.5; color: rgba(247,249,252,.50); margin: 0;">Ctrl&nbsp;+&nbsp;² pour parler, réappuyez pour arrêter</p>
+
+    <p style="font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-size: 38px; font-weight: 400; letter-spacing: -.015em; line-height: 1.32; color: rgba(247,249,252,.95); margin: 0; text-align: center; text-wrap: pretty;">Bonjour, ceci est ma première dictée<span style="display: inline-block; width: 2px; height: 36px; vertical-align: -6px; margin-left: 5px; background: rgba(247,249,252,.72); animation: blink 1.1s step-end infinite;"></span></p>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 22px;">
+      <div style="position: relative; display: flex;">
+        <div style="position: absolute; inset: -20px -40px; border-radius: 999px; filter: blur(26px); background: linear-gradient(96deg, #7C5CFF 0%, #2EA6FF 36%, #F0447A 74%, #FF7A3D 100%); opacity: .70;"></div>
+        <div style="position: relative; display: inline-flex; align-items: center; gap: 11px; padding: 11px 18px; border-radius: 999px; background: #F4F6FA; color: #15171C; font-size: 13.5px; box-shadow: 0 0 0 1px rgba(255,255,255,.28), 0 14px 38px rgba(0,0,0,.55);">
+          <span style="width: 9px; height: 9px; border-radius: 999px; background: #FF5A5F; flex-shrink: 0;"></span>
+          <span style="display: flex; align-items: center; gap: 3px; height: 16px;">
+            <i class="eqb" style="height: 9px;  animation-duration: 1.10s; animation-delay: -.10s;"></i>
+            <i class="eqb" style="height: 16px; animation-duration: .82s;  animation-delay: -.45s;"></i>
+            <i class="eqb" style="height: 12px; animation-duration: 1.22s; animation-delay: -.70s;"></i>
+            <i class="eqb" style="height: 15px; animation-duration: .94s;  animation-delay: -.26s;"></i>
+          </span>
+          <span style="color: #4B515C;">Écoute en cours…</span>
+        </div>
+      </div>
+      <p style="font-size: 12.5px; line-height: 1.5; color: rgba(247,249,252,.38); margin: 0;">Le texte partira dans l'application où vous étiez.</p>
+    </div>
+
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 24px; display: flex; justify-content: center; align-items: center; gap: 7px;">
+    <span style="width: 4px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);"></span>
+    <span style="width: 4px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);"></span>
+    <span style="width: 4px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);"></span>
+    <span style="width: 18px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.80);"></span>
+    <span style="width: 4px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);"></span>
+    <span style="width: 4px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);"></span>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0A0C12; color: #F7F9FC;
+      font-family: "Segoe UI Variable Text", "Segoe UI", Selawik, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px; -webkit-font-smoothing: antialiased; }
+    a { color: #6EA8FF; text-decoration: none; }
+    a:hover { color: #9CC4FF; text-decoration: underline; }
+    .blob { position: absolute; border-radius: 50%; filter: blur(100px); will-change: transform; }
+    @keyframes d1 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(110px,64px,0) scale(1.16); } }
+    @keyframes d2 { from { transform: translate3d(0,0,0) scale(1.12); } to { transform: translate3d(-88px,50px,0) scale(.94); } }
+    @keyframes d3 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(70px,-56px,0) scale(1.18); } }
+    @keyframes d4 { from { transform: translate3d(0,0,0) scale(1.06); } to { transform: translate3d(-68px,-40px,0) scale(.9); } }
+  </style>
+</helmet>
+
+<div style="width: 760px; height: 720px; position: relative; overflow: hidden; background: #0A0C12;">
+
+  <div style="position: absolute; inset: -16%;">
+    <div class="blob" style="width: 600px; height: 560px; left: -150px; top: -130px; background: #7C5CFF; opacity: .30; animation: d1 21s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 560px; height: 520px; left: 0%; bottom: -260px; background: #2EA6FF; opacity: .32; animation: d3 26s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 580px; height: 540px; right: -150px; top: -120px; background: #F0447A; opacity: .26; animation: d2 24s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 430px; height: 400px; right: -90px; bottom: -220px; background: #FF7A3D; opacity: .20; animation: d4 19s ease-in-out infinite alternate;"></div>
+  </div>
+  <div style="position: absolute; inset: 0; background: radial-gradient(116% 78% at 50% 46%, rgba(10,12,18,.40) 0%, rgba(10,12,18,.84) 62%, rgba(10,12,18,.97) 100%);"></div>
+
+  <div style="position: absolute; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 24px;">
+    <span style="width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg, #7C5CFF, #2EA6FF);"></span>
+    <span style="font-size: 11.5px; font-weight: 600; color: rgba(247,249,252,.52);">VoxLocal</span>
+    <a href="#" style="margin-left: auto; font-size: 11.5px; color: rgba(247,249,252,.38);">Passer</a>
+  </div>
+
+  <div style="position: absolute; left: 24px; top: 58px; width: 30px; height: 30px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.11); display: flex; align-items: center; justify-content: center;">
+    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.60)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.4 4.6 7 10l5.4 5.4"/></svg>
+  </div>
+
+  <div style="position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;">
+
+    <!-- Le ruban de l'écran d'attente, arrêté net à 68 % : la même image, interrompue. -->
+    <div style="position: relative; width: 440px; height: 110px;">
+      <svg width="440" height="110" viewBox="0 0 440 110" fill="none" style="position: absolute; inset: 0;">
+        <path d="M10 55 C 100 6, 160 6, 220 55 S 350 104, 430 55" stroke="rgba(255,255,255,.07)" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M10 55 C 100 104, 160 104, 220 55 S 350 6, 430 55" stroke="rgba(255,255,255,.07)" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M10 55 C 100 6, 160 6, 220 55 S 350 104, 430 55" stroke="rgba(255,122,61,.62)" stroke-width="2.6" stroke-linecap="round"
+              pathLength="100" stroke-dasharray="68 100"/>
+        <path d="M10 55 C 100 104, 160 104, 220 55 S 350 6, 430 55" stroke="rgba(255,122,61,.34)" stroke-width="2.6" stroke-linecap="round"
+              pathLength="100" stroke-dasharray="68 100"/>
+      </svg>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+      <h1 style="font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-weight: 600; letter-spacing: -.025em; line-height: 1.08; font-size: 40px; margin: 0;">Connexion interrompue</h1>
+      <p style="font-size: 14.5px; line-height: 1.55; color: rgba(247,249,252,.54); margin: 0; max-width: 48ch; text-align: center; text-wrap: pretty;">Arrêté à 68&nbsp;%. Le reste se configure sans lui — seule la première dictée vous attendra.</p>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 16px;">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <div style="height: 48px; padding: 0 28px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); color: rgba(247,249,252,.86); font: 500 13.5px/1 inherit; display: inline-flex; align-items: center;">Continuer</div>
+        <div style="height: 48px; padding: 0 32px; border-radius: 999px; background: rgba(255,255,255,.95); color: #12151C; font: 600 14.5px/1 inherit; display: inline-flex; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.35);">Réessayer</div>
+      </div>
+      <!-- Dit franchement : ModelDownloader ne sait pas reprendre un transfert coupé. -->
+      <p style="font-size: 12px; color: rgba(247,249,252,.36); margin: 0;">Un nouvel essai repartira du début — la reprise n'existe pas encore.</p>
+    </div>
+
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

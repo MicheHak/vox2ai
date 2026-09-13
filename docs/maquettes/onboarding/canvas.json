@@ -1,0 +1,192 @@
+{
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Le parcours"
+    },
+    {
+      "id": "page-2",
+      "name": "Détours et pannes"
+    }
+  ],
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "page": "page-1",
+      "x": 0,
+      "y": 0,
+      "w": 760,
+      "h": 720,
+      "title": "① Bonjour — un seul choix à faire"
+    },
+    {
+      "file": "Micro.dc.html",
+      "page": "page-1",
+      "x": 880,
+      "y": 0,
+      "w": 760,
+      "h": 720,
+      "title": "② Micro — vivant et rassurant"
+    },
+    {
+      "file": "Touche.dc.html",
+      "page": "page-1",
+      "x": 1760,
+      "y": 0,
+      "w": 760,
+      "h": 720,
+      "title": "③ Touche — le geste, pas le mode d’emploi"
+    },
+    {
+      "file": "Modele.dc.html",
+      "page": "page-1",
+      "x": 2640,
+      "y": 0,
+      "w": 760,
+      "h": 720,
+      "title": "Attente — conditionnel, jamais un mur"
+    },
+    {
+      "file": "Essai.dc.html",
+      "page": "page-1",
+      "x": 0,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "④ Première dictée — le moment où ça prend"
+    },
+    {
+      "file": "Ia.dc.html",
+      "page": "page-1",
+      "x": 880,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "⑤ IA — facultative, sans jargon"
+    },
+    {
+      "file": "Gestes.dc.html",
+      "page": "page-1",
+      "x": 1760,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "⑥ Gestes — deux, pas quatre"
+    },
+    {
+      "file": "Fin.dc.html",
+      "page": "page-1",
+      "x": 2640,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "⑦ C’est prêt — conclusion confiante"
+    },
+    {
+      "file": "CarteFlux.dc.html",
+      "page": "page-2",
+      "x": 0,
+      "y": 0,
+      "w": 1180,
+      "h": 700,
+      "title": "Carte du parcours"
+    },
+    {
+      "file": "PanneMicro.dc.html",
+      "page": "page-2",
+      "x": 0,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "Panne — on ne vous entend pas"
+    },
+    {
+      "file": "Conflit.dc.html",
+      "page": "page-2",
+      "x": 880,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "Panne — touche déjà prise"
+    },
+    {
+      "file": "PanneReseau.dc.html",
+      "page": "page-2",
+      "x": 1760,
+      "y": 900,
+      "w": 760,
+      "h": 720,
+      "title": "Panne — connexion interrompue"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "la-regle",
+      "page": "page-1",
+      "x": 0,
+      "y": -310,
+      "w": 600,
+      "text": "LA RÈGLE, SUR LES SEPT ÉCRANS\n\nUn sujet par écran, et le même gabarit partout : bandeau d’identité, titre, UNE ligne de sous-titre, le contenu, un bouton, les points. Rien d’autre.\n\nCe qui a été coupé : colonnes de preuves, listes à puces, encadrés explicatifs, chiffres de débit. Ça rassure l’auteur, pas celui qui installe.\n\nLe fond sombre n’est pas un thème : c’est ce qui fait exister l’aura et le badge, toujours clair (§7.10.11)."
+    },
+    {
+      "id": "une-seule-lumiere",
+      "page": "page-1",
+      "x": 960,
+      "y": -310,
+      "w": 560,
+      "text": "UNE SEULE LUMIÈRE, DU DÉBUT À LA FIN\n\nQuatre masses identiques sur les sept écrans, aux mêmes places, poussées AUX BORDS et tenues bas : violet puis bleu à gauche, rose puis orange à droite. On doit la sentir, pas la voir. Passer d’un écran au suivant ne fait pas sauter le fond.\n\nEt tout ce qui brille dessus est ce même dégradé, concentré : le halo du badge, l’onde du micro, le ruban de l’attente, la lueur sous chaque touche.\n\nPalette d’aura du §7.11. Rien d’inventé."
+    },
+    {
+      "id": "ecran-trois",
+      "page": "page-1",
+      "x": 1920,
+      "y": -310,
+      "w": 560,
+      "text": "L’ÉCRAN ③ ÉCLAIRE CHAQUE TOUCHE DE SON CÔTÉ\n\nCtrl prend le froid de la gauche, ² le chaud de la droite. Le halo n’est pas un effet ajouté : c’est le fond de l’écran qui affleure sous la touche. C’est ce détail qui fait passer les deux capuchons d’« illustration » à « objet réel ».\n\nL’appui réel fait avancer, et le bouton Continuer reste là pour ne pas casser le rythme des autres écrans — ni enfermer quelqu’un dont la touche est captée ailleurs."
+    },
+    {
+      "id": "langue-consequence",
+      "page": "page-1",
+      "x": 0,
+      "y": 1720,
+      "w": 560,
+      "text": "L’ÉCRAN ① ENGAGE QUELQUE CHOSE\n\nVoxLocal est aujourd’hui en français, entièrement et par convention de projet — interface, journaux, commentaires. Un sélecteur de langue promet donc une traduction qui n’existe pas.\n\nDeux issues honnêtes : localiser pour de bon (les chaînes de l’UI sont en dur dans les XAML, c’est un chantier), ou faire de cet écran le choix de la langue de DICTÉE — sauf que Parakeet détecte déjà seul parmi 25 langues, et le réglage n’aurait rien à régler.\n\nÀ trancher avant d’écrire la moindre ligne de code."
+    },
+    {
+      "id": "ce-qui-se-perd",
+      "page": "page-1",
+      "x": 700,
+      "y": 1720,
+      "w": 560,
+      "text": "CE QUE LE MINIMALISME COÛTE, ÉCRAN ④\n\nUne version antérieure montrait un bloc-notes bac à sable : on voyait le brouillon vivre dans la capsule ET le texte final atterrir dans une autre fenêtre. C’était la meilleure explication possible du mécanisme.\n\nIci il ne reste que le texte, le badge et une ligne de sept mots. C’est beaucoup plus beau et un peu moins clair. Arbitrage assumé — le seul écran sur lequel je ne parierais pas sans un vrai premier utilisateur."
+    },
+    {
+      "id": "deux-pas-quatre",
+      "page": "page-1",
+      "x": 1400,
+      "y": 1720,
+      "w": 560,
+      "text": "L’ÉCRAN ⑥ NE MONTRE QUE DEUX RACCOURCIS\n\nDicter et Retoucher — ceux qui servent le premier jour. La dictée continue et la palette de favoris sont nommées en une ligne, plus bas, avec l’endroit où les activer.\n\nQuatre lignes à retenir le jour de l’installation, personne ne les retient. Deux, oui. Et rien n’est caché : ce qui attend est dit, avec son adresse.\n\nSi « Plus tard » a été choisi à l’écran ⑤, seul « Dicter » reste — « Retoucher » demande une IA."
+    },
+    {
+      "id": "frontiere-reseau",
+      "page": "page-1",
+      "x": 2100,
+      "y": 1720,
+      "w": 560,
+      "text": "L’ÉCRAN ⑤ EST LE SEUL À ENGAGER LE RÉSEAU\n\nToute la frontière tient en une phrase, posée en bas : « Du texte déjà transcrit peut sortir. Votre voix, jamais. »\n\nLes deux pictogrammes des prestataires sont des placeholders volontaires — des glyphes génériques, pas des marques. Le rendu réel passe par UI/Controls/BrandBadge.cs et ProviderBrand.Of, qui décide sur le COUPLE prestataire + préréglage (Annexe D 167)."
+    },
+    {
+      "id": "restes-a-trancher",
+      "page": "page-2",
+      "x": 1240,
+      "y": 0,
+      "w": 520,
+      "text": "CE QUE CES ÉCRANS SUPPOSENT ET QUE LE CODE NE FAIT PAS\n\n1. La localisation de l’interface — voir la note de l’écran ①.\n\n2. Reprendre un téléchargement coupé — ModelDownloader repart de zéro. L’écran de panne le dit franchement plutôt que de promettre l’inverse.\n\n3. Ouvrir Paramètres › Confidentialité › Microphone — rien ne le fait aujourd’hui. C’est pourtant la panne micro la plus fréquente, et la plus muette : Windows refuse sans message.\n\n4. Reprendre l’installation là où on l’a laissée — aucun état « onboarding en cours » n’est persisté.\n\n5. Une fenêtre sans chrome, fond sombre, sur une app dont toutes les autres fenêtres sont claires : c’est voulu (l’installation est un moment à part), mais ça sort du langage Glass du §7.10 et doit y être documenté."
+    }
+  ],
+  "launch": {
+    "view": "canvas",
+    "page": "page-1"
+  }
+}

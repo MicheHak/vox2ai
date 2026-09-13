@@ -6,8 +6,8 @@ même façon. Tout est en français : code commenté, journaux, messages de comm
 Structure (tu démarres à la racine du dépôt) :
   - `harness/`  → le pilotage : règles, objectif gelé, todo, journal de bord.
   - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code s'écrit
-    ICI, selon les constats AST-01 a AST-14 du plan d'audit Astra
-    (`docs/PLAN-AUDIT-ASTRA-2026-09-08.md`).
+    ICI, selon le plan du parcours de premier lancement
+    (`docs/PLAN-31-ONBOARDING.md`).
 
 Procédure :
 
@@ -33,11 +33,14 @@ Procédure :
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
    cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
    messages de commit, ne les relis pas. Puis, dans
-   `docs/PLAN-AUDIT-ASTRA-2026-09-08.md` : le **§1.3** (invariants du produit —
-   ils priment), la **fiche §4 de l'AST que ta tâche cite** et le **§5** (les
-   demi-corrections à ne pas livrer) — et RIEN d'autre du plan. Le plan est ta
-   source de vérité d'exécution ; les quatre décisions d'architecture déjà
-   tranchées (AST-02, AST-05, AST-08, AST-04/13) sont dans `harness/SPEC.md`.
+   `docs/PLAN-31-ONBOARDING.md` : le **§2** (les décisions GELÉES — elles
+   priment), le **§ que ta tâche cite**, le **§4** (ce qui a été écarté — ne pas
+   y revenir) et le **§5** (les points durs) — et RIEN d'autre du plan. Le plan
+   est ta source de vérité d'exécution ; les quatre décisions déjà tranchées par
+   l'utilisateur (langue réellement localisée, écran ④ par écoute de session,
+   saisie de clé sans appel réseau, reprise `Range` hors des stagings) sont dans
+   `harness/SPEC.md`. Les maquettes font foi sur le rendu :
+   `docs/maquettes/onboarding/` (fichiers `.dc.html`, à lire, pas à exécuter).
    Applique les `CLAUDE.md` de la racine et de `harness/`. S'ils ne sont pas
    déjà présents intégralement dans ton contexte, lis-les ; sous Codex,
    `AGENTS.md` sert de passerelle vers ces mêmes sources.
@@ -49,7 +52,7 @@ Procédure :
    découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
    l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Révision
-   (audit Astra, 11/09/2026) » avec justification) + une entrée d'Annexe D au
+   (plan 31, 13/09/2026) » avec justification) + une entrée d'Annexe D au
    **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
    l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
    déjà révélés faux) et note le numéro pris dans `PROGRESS.md`.
@@ -105,13 +108,13 @@ Règles :
 - En cas de doute sur l'interprétation d'une tâche, prends la lecture la plus
   simple, note-la dans `PROGRESS.md`, et avance. Tu ne peux poser aucune
   question : personne ne te lit pendant le tour.
-- Une tâche impossible ou une contradiction dans l'audit → `BUGS.md`, tâche
+- Une tâche impossible ou une contradiction dans le plan → `BUGS.md`, tâche
   laissée non cochée, passe à la suivante ; un humain tranchera.
 
 Interdits — le harness les détecte et arrête la boucle :
-- Modifier `harness/SPEC.md` ou `docs/PLAN-AUDIT-ASTRA-2026-09-08.md`.
+- Modifier `harness/SPEC.md` ou `docs/PLAN-31-ONBOARDING.md`.
   L'objectif ne bouge pas en cours de route. (`docs/SPEC.md` du dépôt, lui,
-  DOIT être amendé par les tâches [S1] et [S2] — ne confonds pas les deux.)
+  DOIT être amendé par la tâche [S1] — ne confonds pas les deux.)
 - Supprimer une ligne de `harness/TODO.md`. Une tâche se coche.
 - Supprimer ou neutraliser un test (`Skip`, assertion vidée, suppression de
   fichier) pour faire passer la suite. Un test légitime échoue : c'est le code

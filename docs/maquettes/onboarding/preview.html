@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Contrôle — écrans d'installation</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 34px 40px; background: #07090D; color: #F7F9FC;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: rgba(247,249,252,.40); margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px 22px; margin-bottom: 38px; }
+  .cell { display: flex; flex-direction: column; gap: 9px; }
+  .lab { display: flex; align-items: center; gap: 9px; font-size: 12.5px; font-weight: 600; }
+  .n { width: 19px; height: 19px; border-radius: 999px; background: rgba(255,255,255,.09);
+    border: 1px solid rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 700; color: rgba(247,249,252,.66); }
+  .shot { width: 320px; height: 303px; border-radius: 12px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,.12); }
+  .shot.wide { width: 320px; height: 190px; }
+  iframe { border: 0; width: 760px; height: 720px; transform: scale(.42); transform-origin: top left; }
+  iframe.wide { width: 1180px; height: 700px; transform: scale(.271); }
+</style>
+
+<h2>Le parcours</h2>
+<div class="grid">
+  <div class="cell"><div class="lab"><span class="n">1</span>Bonjour</div><div class="shot"><iframe src="Main.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">2</span>Micro</div><div class="shot"><iframe src="Micro.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">3</span>Touche</div><div class="shot"><iframe src="Touche.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">4</span>Attente</div><div class="shot"><iframe src="Modele.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">5</span>Première dictée</div><div class="shot"><iframe src="Essai.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">6</span>IA</div><div class="shot"><iframe src="Ia.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">7</span>Gestes</div><div class="shot"><iframe src="Gestes.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">8</span>C'est prêt</div><div class="shot"><iframe src="Fin.dc.html"></iframe></div></div>
+</div>
+
+<h2>Détours et pannes</h2>
+<div class="grid">
+  <div class="cell"><div class="lab"><span class="n">A</span>Carte du parcours</div><div class="shot wide"><iframe class="wide" src="CarteFlux.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">B</span>Micro muet</div><div class="shot"><iframe src="PanneMicro.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">C</span>Touche prise</div><div class="shot"><iframe src="Conflit.dc.html"></iframe></div></div>
+  <div class="cell"><div class="lab"><span class="n">D</span>Réseau coupé</div><div class="shot"><iframe src="PanneReseau.dc.html"></iframe></div></div>
+</div>

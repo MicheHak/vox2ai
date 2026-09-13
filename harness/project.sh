@@ -22,7 +22,11 @@ CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 CODEX_BIN="${CODEX_BIN:-codex}"
 MODEL="${MODEL:-}"
 AUDIT="${AUDIT:-1}"
-AUDIT_MODEL="${AUDIT_MODEL:-}"
+# Leçon de la campagne « audit Astra » (166,53 $ en 3 sessions) : le rédacteur sur
+# le modèle le plus capable, le RELECTEUR sur un modèle plus léger — relire un diff
+# n'exige pas d'écrire le code, et le défaut du CLI est le modèle le plus cher.
+# Mesuré : le coût de campagne divisé par deux, sans perte de constats.
+AUDIT_MODEL="${AUDIT_MODEL:-sonnet}"
 CLAUDE_REVIEW_MODEL="${CLAUDE_REVIEW_MODEL:-}"
 CODEX_REVIEW_MODEL="${CODEX_REVIEW_MODEL:-}"
 AUDIT_MAX_ROUNDS="${AUDIT_MAX_ROUNDS:-3}"
@@ -36,6 +40,13 @@ INFRA_FAILURE_MAX="${INFRA_FAILURE_MAX:-3}"
 RESCUE_LOG_MODE="${RESCUE_LOG_MODE:-commits}"
 # Durée maximale d'une session (code 14) ; 0 exige ALLOW_UNLIMITED=1.
 MAX_WALL_MINUTES="${MAX_WALL_MINUTES:-120}"
+
+# Filet de sécurité sur la facture d'UNE session (0 = aucun plafond, le défaut du
+# moteur). Vérifié en fin de tour, sur un arbre PROPRE : l'arrêt (code 10) ne perd
+# jamais de travail, la session suivante reprend où elle s'est arrêtée. Repère :
+# la campagne Astra a coûté 95,71 $ puis 61,22 $ puis 9,60 $ par session.
+# Relever ou remettre à 0 librement : MAX_COST=0 ./harness/loop.sh
+MAX_COST="${MAX_COST:-60}"
 ALLOW_UNLIMITED="${ALLOW_UNLIMITED:-0}"
 # Contexte obligatoire hors budget : `warn` prévient, `fail` arrête (code 16).
 CONTEXT_POLICY="${CONTEXT_POLICY:-warn}"
@@ -102,8 +113,22 @@ if [ -z "${PROJECT_NOTES:-}" ]; then
 - Aucune dépendance NuGet nouvelle.
 - Jamais une clé, une URL portant une clé, un texte utilisateur ni des pixels au
   journal (§13) : longueurs, dimensions, poids et durées seulement.
-- Services/McpStdioBridge.cs est GELÉ : la décision 3 de harness/SPEC.md interdit
-  tout changement de protocole du pipe. Le serveur (McpPipeServer), lui, est en jeu.
+- Localisation (§18) : SEULES les chaînes VISIBLES se localisent. Les journaux, les
+  commentaires, les messages de commit, les noms de tests et les rapports d'autotest
+  (CorrectionSelfTest, PowerSelfTest) restent en français — les traduire serait une
+  régression, pas un oubli.
+- ModelSetLayout.RemoveStagings ne se modifie PAS : le partiel de reprise vit dans
+  models/.partial/, hors des stagings, pour que le contrat transactionnel d'AST-09b
+  (§3.4) reste littéralement inchangé. Aucune borne existante ne se relâche.
+- ai.enabled reste FAUX par défaut (§7.12.1) : seule une clé réellement saisie le
+  passe à vrai. Une clé ne va JAMAIS dans settings.json, toujours dans CredentialStore
+  (DPAPI, un fichier par prestataire, §7.18.7).
+- Un écran ne s'annonce jamais « enregistré » sans un PersistResult réussi (§9.7).
+- DEUX TESTS CLIGNOTENT (rouges au 1er passage, verts au 2nd), connus depuis le 28/08 :
+  NoteBubbleRestTests.LaBullePlusRecenteNEstJamaisGelee et
+  NoteBubbleSmokeTests.Le_clic_inserer_ne_gele_pas_la_boucle_de_messages. Ce ne sont
+  PAS des régressions de cette campagne : rejouer la suite avant de conclure, et ne
+  jamais les neutraliser pour verdir.
 - Ne jamais neutraliser un test (Skip, assertion vidée, fichier supprimé) : un test
   légitime qui échoue, c'est le code qu'on corrige. Un état Failed=false ou un
   message de journal ne sont JAMAIS la preuve qu'un effet a eu lieu."
@@ -139,7 +164,7 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-AUDIT-ASTRA-2026-09-08.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-31-ONBOARDING.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui

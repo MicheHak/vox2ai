@@ -1,0 +1,155 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0A0C12; color: #F7F9FC;
+      font-family: "Segoe UI Variable Text", "Segoe UI", Selawik, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px; -webkit-font-smoothing: antialiased; }
+    a { color: #6EA8FF; text-decoration: none; }
+    a:hover { color: #9CC4FF; text-decoration: underline; }
+    .blob { position: absolute; border-radius: 50%; filter: blur(110px); }
+    .node { flex-grow: 1; border-radius: 16px; background: rgba(255,255,255,.05);
+      border: 1px solid rgba(255,255,255,.09); padding: 14px 16px; display: flex; flex-direction: column; gap: 5px; }
+    .num { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: rgba(247,249,252,.32); }
+    .ttl { font-size: 15px; font-weight: 600; }
+    .sm { font-size: 11.5px; font-weight: 400; line-height: 1.45; color: rgba(247,249,252,.46); margin: 0; }
+    .arr { flex-shrink: 0; color: rgba(247,249,252,.24); align-self: center; }
+    .chip { font-size: 11px; font-weight: 600; padding: 5px 11px; border-radius: 999px; white-space: nowrap; }
+    .det { display: flex; align-items: center; gap: 10px; }
+  </style>
+</helmet>
+
+<div style="width: 1180px; height: 700px; position: relative; overflow: hidden; background: #0A0C12;">
+
+  <div style="position: absolute; inset: -12%;">
+    <div class="blob" style="width: 720px; height: 560px; left: -150px; top: -140px; background: #7C5CFF; opacity: .22;"></div>
+    <div class="blob" style="width: 660px; height: 520px; left: 8%; bottom: -250px; background: #2EA6FF; opacity: .24;"></div>
+    <div class="blob" style="width: 680px; height: 540px; right: -150px; top: -120px; background: #F0447A; opacity: .18;"></div>
+    <div class="blob" style="width: 500px; height: 420px; right: -70px; bottom: -210px; background: #FF7A3D; opacity: .14;"></div>
+  </div>
+  <div style="position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 45%, rgba(10,12,18,.52) 0%, rgba(10,12,18,.90) 68%, rgba(10,12,18,.98) 100%);"></div>
+
+  <div style="position: relative; height: 100%; padding: 32px 40px; display: flex; flex-direction: column; gap: 18px;">
+
+    <div>
+      <h1 style="font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-size: 25px; font-weight: 600; letter-spacing: -.02em; margin: 0;">La carte du parcours</h1>
+      <p style="font-size: 13px; line-height: 1.5; color: rgba(247,249,252,.50); margin: 7px 0 0; max-width: 100ch;">Sept écrans, six points. Un sujet par écran, et le seul mur possible — les 460 Mo du modèle — est sorti du chemin&nbsp;: il se télécharge derrière ① à ③ et ne devient un écran que s’il n’a pas fini.</p>
+    </div>
+
+    <div style="border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); padding: 12px 18px; display: flex; align-items: center; gap: 16px;">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.40)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M10 3v9"/><path d="m6.3 8.6 3.7 3.7 3.7-3.7"/><path d="M3.4 15.4h13.2"/></svg>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 6px;">
+        <span style="font-size: 12px; font-weight: 600;">Téléchargement du modèle — démarre à ①, court sous ② et ③, visible comme un cheveu au bas de l’écran</span>
+        <div style="height: 4px; border-radius: 999px; background: linear-gradient(90deg, #7C5CFF 0%, #2EA6FF 62%, rgba(255,255,255,.08) 62%);"></div>
+      </div>
+      <p class="sm" style="width: 286px; flex-shrink: 0;">À 8 Mo/s, il est fini avant le premier appui sur la touche&nbsp;: l’écran d’attente n’apparaît jamais.</p>
+    </div>
+
+    <div style="display: flex; align-items: stretch; gap: 13px;">
+      <div class="node">
+        <span class="num">Écran ①</span>
+        <span class="ttl">Bonjour</span>
+        <p class="sm">Un mot, une langue. Le téléchargement part d’ici.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node">
+        <span class="num">Écran ②</span>
+        <span class="ttl">Micro</span>
+        <p class="sm">Une onde vivante. Le gain se règle seul, on ne le dit même pas.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node">
+        <span class="num">Écran ③</span>
+        <span class="ttl">Touche</span>
+        <p class="sm">Deux touches géantes, chacune éclairée de son côté. L’appui suffit à avancer.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node" style="background: rgba(255,255,255,.03); border-style: dashed;">
+        <span class="num">Conditionnel</span>
+        <span class="ttl">Attente</span>
+        <p class="sm">Un ruban qui respire, un pourcentage. Seulement si le modèle n’est pas prêt.</p>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: stretch; gap: 13px;">
+      <div class="node">
+        <span class="num">Écran ④</span>
+        <span class="ttl">Première dictée</span>
+        <p class="sm">Le texte dicté est l’écran. Le badge dessous, rien autour.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node">
+        <span class="num">Écran ⑤</span>
+        <span class="ttl">IA — facultative</span>
+        <p class="sm">Trois lignes. Celle qu’on choisit s’ouvre sur le seul champ utile.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node">
+        <span class="num">Écran ⑥</span>
+        <span class="ttl">Gestes essentiels</span>
+        <p class="sm">Deux raccourcis, pas quatre. Les deux autres nommés en une ligne.</p>
+      </div>
+      <svg class="arr" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+      <div class="node" style="border-color: rgba(110,168,255,.50); background: rgba(110,168,255,.09);">
+        <span class="num">Écran ⑦</span>
+        <span class="ttl">C’est prêt</span>
+        <p class="sm">Le badge, deux mots, un bouton. Puis la zone de notification.</p>
+      </div>
+    </div>
+
+    <div style="flex-grow: 1; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); padding: 15px 20px; display: flex; flex-direction: column; gap: 12px;">
+      <p style="font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(247,249,252,.32); margin: 0;">Détours, sorties et pannes</p>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 34px;">
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,255,255,.06); color: rgba(247,249,252,.70);">① Passer</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">saute droit à ⑦, le téléchargement continue derrière.</p>
+        </div>
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,255,255,.06); color: rgba(247,249,252,.70);">⑤ Plus tard</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">⑥ ne garde que « Dicter » — « Retoucher » demande une IA.</p>
+        </div>
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,122,61,.16); color: #FFB78C;">② Silence</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">une seule cause montrée, la plus probable, avec son bouton.</p>
+        </div>
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,122,61,.16); color: #FFB78C;">③ Touche prise</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">l’ancienne est restaurée, trois combinaisons libres proposées.</p>
+        </div>
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,122,61,.16); color: #FFB78C;">Réseau coupé</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">le même ruban, arrêté net. ④ est le seul écran qui attend.</p>
+        </div>
+
+        <div class="det">
+          <span class="chip" style="background: rgba(255,255,255,.06); color: rgba(247,249,252,.70);">Fermeture</span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="rgba(247,249,252,.24)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.4 10h13.2"/><path d="m12.4 5.8 4.2 4.2-4.2 4.2"/></svg>
+          <p class="sm">reprise au même écran au lancement suivant, jusqu’à ⑦.</p>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

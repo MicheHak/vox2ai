@@ -1,9 +1,10 @@
-# harness/ — pilotage de la campagne « pièce jointe image » (plan 28, 31/08/2026)
+# harness/ — pilotage de la campagne « onboarding » (plan 31, 13/09/2026)
 
-Ce dossier pilote l'exécution en boucle autonome des lots **S, G, F, I, C, P, R, U, W** de
-`docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` (§2 : décisions GELÉES, qui priment
+Ce dossier pilote l'exécution en boucle autonome des lots **S, L, R, O, Z** de
+`docs/PLAN-31-ONBOARDING.md` (§2 : décisions GELÉES, qui priment
 sur tout ; §4 : ce qui a été ÉCARTÉ, ne pas y revenir ; §5 : points durs ; §7 : ce
-que le plan ne fait pas). Il est
+que le plan ne fait pas). Les maquettes font foi sur le rendu :
+`docs/maquettes/onboarding/`. Il est
 volontairement **hors** de l'arborescence §4.1 de la spec : c'est de
 l'outillage de campagne, pas du produit — à retirer une fois la campagne finie.
 
@@ -111,7 +112,7 @@ Lancer quand on ne dicte pas ; relancer l'app à la fin
 
 ## Invariants tenus par la boucle
 
-- `harness/SPEC.md` et `docs/PLAN-28-PIECE-JOINTE-IMAGE-QUESTION.md` sont immuables (sha).
+- `harness/SPEC.md` et `docs/PLAN-31-ONBOARDING.md` sont immuables (sha).
 - Le nombre de tests découverts ne descend jamais.
 - Le nombre de lignes-cases de `TODO.md` ne descend jamais.
 - BOM UTF-8 intact sur `scripts/*.ps1` et `installer/VoxLocal.iss`.
@@ -157,9 +158,11 @@ du moteur — c'est gratuit et c'est la seule preuve.
 
 ## À la fin de la campagne
 
-1. Relire les commits lot par lot (`git log --oneline`, identifiants `[A2]`…).
-2. Dérouler le reste-à-faire humain listé dans `BUGS.md` (recette réelle sur
-   micro et presse-papiers réels, rendu de l'aperçu à l'œil, préréglages non OpenAI, relecture des
+1. Relire les commits lot par lot (`git log --oneline`, identifiants `[O4]`…).
+2. Dérouler le reste-à-faire humain listé dans `BUGS.md` (relecture de la
+   traduction anglaise, recette du parcours au micro réel, micro refusé par
+   Windows, touche captée ailleurs, coupure de téléchargement et reprise `Range`
+   réelle, rendu des sept écrans à l'œil contre les maquettes, relecture des
    tâches SANS-TEST).
 3. Relancer VoxLocal, dérouler une recette rapide au micro.
 4. Supprimer `harness/` (ou le garder pour une campagne future).

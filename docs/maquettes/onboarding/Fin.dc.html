@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0A0C12; color: #F7F9FC;
+      font-family: "Segoe UI Variable Text", "Segoe UI", Selawik, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px; -webkit-font-smoothing: antialiased; }
+    a { color: #6EA8FF; text-decoration: none; }
+    a:hover { color: #9CC4FF; text-decoration: underline; }
+    .blob { position: absolute; border-radius: 50%; filter: blur(100px); will-change: transform; }
+    @keyframes d1 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(110px,64px,0) scale(1.16); } }
+    @keyframes d2 { from { transform: translate3d(0,0,0) scale(1.12); } to { transform: translate3d(-88px,50px,0) scale(.94); } }
+    @keyframes d3 { from { transform: translate3d(0,0,0) scale(1); }   to { transform: translate3d(70px,-56px,0) scale(1.18); } }
+    @keyframes d4 { from { transform: translate3d(0,0,0) scale(1.06); } to { transform: translate3d(-68px,-40px,0) scale(.9); } }
+    @keyframes breathe { 0%, 100% { opacity: .56; transform: scale(1); } 50% { opacity: .84; transform: scale(1.07); } }
+  </style>
+</helmet>
+
+<div style="width: 760px; height: 720px; position: relative; overflow: hidden; background: #0A0C12;">
+
+  <div style="position: absolute; inset: -16%;">
+    <div class="blob" style="width: 600px; height: 560px; left: -150px; top: -130px; background: #7C5CFF; opacity: .50; animation: d1 21s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 560px; height: 520px; left: 0%; bottom: -260px; background: #2EA6FF; opacity: .52; animation: d3 26s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 580px; height: 540px; right: -150px; top: -120px; background: #F0447A; opacity: .42; animation: d2 24s ease-in-out infinite alternate;"></div>
+    <div class="blob" style="width: 430px; height: 400px; right: -90px; bottom: -220px; background: #FF7A3D; opacity: .30; animation: d4 19s ease-in-out infinite alternate;"></div>
+  </div>
+  <div style="position: absolute; inset: 0; background: radial-gradient(116% 78% at 50% 46%, rgba(10,12,18,.24) 0%, rgba(10,12,18,.78) 62%, rgba(10,12,18,.96) 100%);"></div>
+
+  <!-- Dernier écran : plus de « Passer », il n'y a plus rien à passer. -->
+  <div style="position: absolute; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 24px;">
+    <span style="width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg, #7C5CFF, #2EA6FF);"></span>
+    <span style="font-size: 11.5px; font-weight: 600; color: rgba(247,249,252,.52);">VoxLocal</span>
+  </div>
+
+  <div style="position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;">
+
+    <div style="position: relative; display: flex;">
+      <div style="position: absolute; inset: -24px -46px; border-radius: 999px; filter: blur(30px); background: linear-gradient(96deg, #7C5CFF 0%, #2EA6FF 36%, #F0447A 74%, #FF7A3D 100%); animation: breathe 3.4s ease-in-out infinite;"></div>
+      <div style="position: relative; display: inline-flex; align-items: center; gap: 11px; padding: 11px 18px; border-radius: 999px; background: #F4F6FA; color: #15171C; font-size: 13.5px; box-shadow: 0 0 0 1px rgba(255,255,255,.28), 0 14px 38px rgba(0,0,0,.55);">
+        <span style="width: 9px; height: 9px; border-radius: 999px; background: #30D158;"></span>
+        <span>Prêt à écouter</span>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
+      <h1 style="font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-weight: 600; letter-spacing: -.03em; line-height: 1; font-size: 58px; margin: 0;">C'est prêt</h1>
+      <p style="font-size: 14px; line-height: 1.5; color: rgba(247,249,252,.50); margin: 0;">Ctrl&nbsp;+&nbsp;², depuis n'importe quelle application.</p>
+    </div>
+
+    <!-- La seule décision qui reste. Tout le reste est déjà bon. -->
+    <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 18px; border-radius: 16px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09); width: 340px;">
+      <span style="flex-grow: 1; font-size: 14px; color: rgba(247,249,252,.80);">Démarrer avec Windows</span>
+      <div style="width: 42px; height: 24px; border-radius: 999px; background: linear-gradient(90deg, #6B53F0, #2B8FE6); display: flex; align-items: center; justify-content: flex-end; padding: 0 2px; flex-shrink: 0;">
+        <span style="width: 18px; height: 18px; border-radius: 999px; background: #EEF2F7;"></span>
+      </div>
+    </div>
+
+    <div style="height: 48px; padding: 0 38px; border-radius: 999px; background: rgba(255,255,255,.95); color: #12151C; font: 600 14.5px/1 inherit; display: inline-flex; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.35);">Commencer</div>
+
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>
