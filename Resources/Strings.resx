@@ -1730,6 +1730,24 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Attente_SousTitre" xml:space="preserve">
     <value>On termine l'installation. C'est la seule fois.</value>
   </data>
+  <data name="Parcours_Attente_Pourcent_Format" xml:space="preserve">
+    <value>{0} %</value>
+  </data>
+  <data name="Parcours_Attente_Reessayer" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
+  <data name="Parcours_Attente_Panne_Titre" xml:space="preserve">
+    <value>L'installation s'est interrompue</value>
+  </data>
+  <data name="Parcours_Reseau_Titre" xml:space="preserve">
+    <value>Connexion interrompue</value>
+  </data>
+  <data name="Parcours_Attente_Panne_SousTitre_Format" xml:space="preserve">
+    <value>Arrêté à {0} %. Le reste se configure sans lui — seule la première dictée vous attendra.</value>
+  </data>
+  <data name="Parcours_Attente_Panne_SousTitre" xml:space="preserve">
+    <value>Le reste se configure sans lui — seule la première dictée vous attendra.</value>
+  </data>
   <data name="Parcours_Conflit_Titre" xml:space="preserve">
     <value>Déjà prise</value>
   </data>

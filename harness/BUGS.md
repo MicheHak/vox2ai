@@ -156,3 +156,9 @@ ils sont signalés comme tels aux tâches concernées.
       en rejouant la classe seule. Le clignotement est donc celui de la CLASSE (horloges
       WPF au premier rendu après compilation), pas de deux tests nommés. Hors campagne :
       rien de la bulle n'a été touché ici.
+- [ ] **La maquette de la panne réseau annonce que la reprise n'existe pas**
+      (docs/maquettes/onboarding/PanneReseau.dc.html) — la note « Un nouvel essai repartira
+      du début — la reprise n'existe pas encore » est devenue FAUSSE avec la tâche [R1]
+      (reprise `Range`, §3.4). Elle n'a donc pas été transposée au tour [O6] : afficher une
+      phrase fausse coûterait plus cher que l'absence de note. La maquette est gelée, sa
+      retouche est humaine.

@@ -46,6 +46,14 @@ public partial class OnboardingWindow : Window
     private bool _changerLaTouche;
     private TextBlock? _alerteTouche;
 
+    // ⟳ Attente (§17.4, ⟳) : les éléments que la progression met à jour, et l'état de
+    // l'écran de panne réseau (§17.5 point 3) — reconstruit quand il BASCULE, pas à
+    // chaque octet reçu.
+    private OnboardingDownload? _telechargement;
+    private TextBlock? _pourcentageTexte;
+    private TextBlock? _phaseTexte;
+    private bool _panneReseau;
+
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
@@ -113,6 +121,32 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal OnboardingHotkey? Touche { get; set; }
 
+    /// <summary>
+    /// L'écran d'attente CONDITIONNEL (§17.4, ⟳) et sa panne réseau (§17.5 point 3). La
+    /// fenêtre s'abonne à sa progression et à sa fin — et s'en désabonne : un événement levé
+    /// depuis le fil de l'installation arriverait sinon sur une fenêtre fermée.
+    /// </summary>
+    internal OnboardingDownload? Telechargement
+    {
+        get => _telechargement;
+        set
+        {
+            if (_telechargement is not null)
+            {
+                _telechargement.Avance -= OnTelechargementAvance;
+                _telechargement.Fini -= OnTelechargementFini;
+            }
+
+            _telechargement = value;
+
+            if (value is not null)
+            {
+                value.Avance += OnTelechargementAvance;
+                value.Fini += OnTelechargementFini;
+            }
+        }
+    }
+
     /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
     /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
     internal AudioDeviceManager? Appareils { get; set; }
@@ -146,6 +180,7 @@ public partial class OnboardingWindow : Window
             OnboardingScreen.Micro => ConstruireLEcranDuMicro(),
             OnboardingScreen.Touche => ConstruireLEcranDeLaTouche(),
             OnboardingScreen.ConflitTouche => ConstruireLEcranDeConflit(),
+            OnboardingScreen.Attente => ConstruireLEcranDAttente(),
             _ => null,
         };
 
@@ -155,6 +190,10 @@ public partial class OnboardingWindow : Window
 
         if (ecran == OnboardingScreen.Micro) EcouterLeMicro();
         else ArreterDEcouter();
+
+        // ⟳ : le titre, le sous-titre et le contenu dépendent de l'état de l'installation —
+        // la panne (§17.5 point 3) prend la place du contenu d'attente, jamais l'inverse.
+        if (ecran == OnboardingScreen.Attente) AppliquerLEtatDuTelechargement(reconstruire: true);
 
         // §17.6 : « Passer » sur tous les écrans SAUF le dernier. Retiré, pas grisé.
         PasserBouton.Visibility = OnboardingFlow.PasserDisponible(ecran)
@@ -451,11 +490,157 @@ public partial class OnboardingWindow : Window
     }
 
     /// <summary>La capture ne survit pas à la fenêtre : fermer le parcours referme le
-    /// micro, même au beau milieu de l'écran ② (§5.1.7).</summary>
+    /// micro, même au beau milieu de l'écran ② (§5.1.7). Le téléchargement, lui, n'est pas
+    /// arrêté ici — seul son ABONNEMENT est retiré : ce qu'il advient d'une installation en
+    /// cours quand le parcours se termine appartient à l'appelant (§17.8), pas au gabarit.</summary>
     protected override void OnClosed(EventArgs e)
     {
         ArreterDEcouter();
+        Telechargement = null;
         base.OnClosed(e);
+    }
+
+    // ------------------------------------------------------------- ⟳ l'écran d'attente
+
+    /// <summary>La progression a bougé (§17.4, ⟳). L'événement arrive du fil de
+    /// l'installation : on marshale, comme tout abonné d'interface du dépôt.</summary>
+    private void OnTelechargementAvance(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(() => AppliquerLEtatDuTelechargement(reconstruire: false)));
+
+    private void OnTelechargementFini(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(TraiterLaFinDuTelechargement));
+
+    /// <summary>
+    /// La fin d'une tentative (§17.4, ⟳). Deux effets : le modèle prêt fait SAUTER l'écran
+    /// d'attente pour la suite du parcours (§17.3 point 1) — l'état des sauts conditionnels
+    /// suit la machine, il ne la devine pas —, et l'écran d'attente affiché est quitté à la
+    /// complétion. Un échec, lui, ne quitte rien : il montre sa cause (§17.5 point 3).
+    /// </summary>
+    private void TraiterLaFinDuTelechargement()
+    {
+        if (_telechargement is null) return;
+
+        // Monotone : un modèle installé ne se désinstalle pas au milieu du parcours, et
+        // l'appelant a pu poser l'état avant même la première tentative (§17.8).
+        if (_telechargement.ModelePret) Etat = Etat with { ModelePret = true };
+
+        if (_ecran != OnboardingScreen.Attente) return;
+
+        if (_telechargement.Etat == TelechargementEtat.Reussi) Avancer();
+        else AppliquerLEtatDuTelechargement(reconstruire: true);
+    }
+
+    /// <summary>
+    /// Répercute l'état de l'installation à l'écran (§17.4, ⟳) : la progression réelle tant
+    /// qu'elle court, la cause TELLE QUELLE quand elle a échoué (§17.5 point 3). Le contenu
+    /// n'est reconstruit que lorsque la panne bascule — un arbre visuel neuf à chaque
+    /// rapport de progression coûterait cher pour rien.
+    /// </summary>
+    private void AppliquerLEtatDuTelechargement(bool reconstruire)
+    {
+        if (_ecran != OnboardingScreen.Attente || _telechargement is null) return;
+
+        var panne = _telechargement.EcranDePanne;
+        if (reconstruire || panne != _panneReseau)
+        {
+            _panneReseau = panne;
+
+            // Le titre ne DEVINE pas la cause (§17.5 point 3) : « Connexion interrompue »
+            // ne se dit que si la connexion est bien en cause — la fonction pure tranche.
+            TitreTexte.Text = Loc.T(panne
+                ? OnboardingDownload.CleDuTitre(_telechargement.Cause)
+                : "Parcours_Attente_Titre");
+            SousTitreTexte.Text = panne ? SousTitreDePanne() : Loc.T("Parcours_Attente_SousTitre");
+            Contenu.Content = panne ? ConstruireLaPanneReseau() : ConstruireLEcranDAttente();
+        }
+
+        if (panne) return;
+
+        // §17.4, ⟳ : la progression affichée est celle que `DownloadAndInstallAsync` rend —
+        // jamais une barre décorative qui avancerait pendant qu'il ne se passe rien. Une
+        // progression indéterminée (−1) ne s'affiche pas plutôt que de s'afficher fausse.
+        if (_pourcentageTexte is not null)
+        {
+            var pourcentage = _telechargement.Pourcentage;
+            _pourcentageTexte.Visibility = pourcentage >= 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (pourcentage >= 0)
+                _pourcentageTexte.Text = Loc.F("Parcours_Attente_Pourcent_Format", (int)pourcentage);
+        }
+
+        if (_phaseTexte is not null) _phaseTexte.Text = _telechargement.Phase;
+    }
+
+    /// <summary>Le sous-titre de la panne (§17.5 point 3) : il dit OÙ la tentative s'est
+    /// arrêtée quand on le sait, et se tait sur le chiffre quand on ne le sait pas.</summary>
+    private string SousTitreDePanne()
+    {
+        var pourcentage = _telechargement?.Pourcentage ?? -1;
+        var cle = OnboardingDownload.CleDuSousTitre(pourcentage);
+        return cle.EndsWith("_Format", StringComparison.Ordinal)
+            ? Loc.F(cle, (int)pourcentage)
+            : Loc.T(cle);
+    }
+
+    /// <summary>Le contenu nominal de l'écran ⟳ : le pourcentage et la phase, rien d'autre
+    /// (maquette `Modele.dc.html`). Une attente qui dit où elle en est.</summary>
+    private StackPanel ConstruireLEcranDAttente()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        _pourcentageTexte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Pourcentage"),
+            Visibility = Visibility.Collapsed,
+        };
+        panneau.Children.Add(_pourcentageTexte);
+
+        _phaseTexte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = _telechargement?.Phase ?? "",
+        };
+        panneau.Children.Add(_phaseTexte);
+        return panneau;
+    }
+
+    /// <summary>
+    /// L'écran de panne « La connexion s'est interrompue » (§17.5 point 3) : la cause telle
+    /// que `Describe` l'écrit (§3.4), et les deux sorties. « Continuer » est le bouton du
+    /// gabarit, qui reste armé — le reste du parcours se configure, seule la première dictée
+    /// attend. « Réessayer » relance, sous le même verrou — sauf sur `AlreadyRunning`, où il
+    /// n'y a rien à relancer : une autre installation tient déjà le verrou (§3.4 point 7).
+    /// </summary>
+    private StackPanel ConstruireLaPanneReseau()
+    {
+        // Les éléments de la vue nominale n'existent plus : ne pas les mettre à jour.
+        _pourcentageTexte = null;
+        _phaseTexte = null;
+
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        panneau.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            Text = _telechargement?.Message ?? "",
+        });
+
+        if (_telechargement?.PeutReessayer == true)
+        {
+            var reessayer = new Button
+            {
+                Style = (Style)FindResource("Parcours.Secondaire"),
+                Content = Loc.T("Parcours_Attente_Reessayer"),
+            };
+            reessayer.Click += OnReessayerClick;
+            panneau.Children.Add(reessayer);
+        }
+
+        return panneau;
+    }
+
+    private void OnReessayerClick(object sender, RoutedEventArgs e)
+    {
+        if (_telechargement?.Reessayer() == true) AppliquerLEtatDuTelechargement(reconstruire: true);
     }
 
     // ------------------------------------------------------- ① le choix de la langue

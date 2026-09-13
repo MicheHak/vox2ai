@@ -130,6 +130,16 @@
             <Setter Property="Foreground" Value="#9EF7F9FC" />
         </Style>
 
+        <!-- ⟳ La progression RÉELLE du téléchargement (§17.4, ⟳) : un chiffre qui vient de
+             `DownloadAndInstallAsync`, pas un sablier qui tourne pour occuper l'œil. -->
+        <Style x:Key="Parcours.Pourcentage" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="34" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="#F7F9FC" />
+        </Style>
+
         <!-- Une sortie d'écran de panne (§17.5) : elle existe, elle se voit, mais elle ne
              rivalise pas avec le bouton du gabarit — d'où la pilule creuse. Coins CONTINUS
              (règle cardinale n° 2) : `SquircleBorder`, jamais `Border.CornerRadius`. -->
