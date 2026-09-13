@@ -137,6 +137,11 @@ public sealed class SettingsService
         s.Bubble.MaxVisible = SettingsBounds.ClampMaxVisible(s.Bubble.MaxVisible);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
 
+        // §10.1 point 2 (plan 31) : l'écran atteint du parcours de premier lancement (§17.7).
+        // Hors bornes ⇒ borné, jamais une exception — un `step` de 42 ouvrirait le parcours
+        // sur une page qui n'existe pas, au tout premier démarrage, sans rien pour le dire.
+        s.Onboarding.Step = SettingsBounds.ClampOnboardingStep(s.Onboarding.Step);
+
         // Plan 27 (§7.18.2) : le PRESTATAIRE. Comparaison ordinale contre les deux
         // identifiants connus — absent, vide, inconnu ou d'une casse inattendue ⇒
         // `anthropic`. C'est la règle de non-régression écrite une fois : un
@@ -254,6 +259,15 @@ public sealed class SettingsService
         // vaut vrai (§12.5) : ce défaut s'adresse à une installation neuve, pas à un
         // utilisateur existant qui l'a peut-être décoché. Réparer ne le rallume pas.
         s.Behavior ??= BehaviorSettings.CreateRepaired();
+
+        // Contrat 4, lu à l'envers (§10.1 point 4, plan 31) — le parcours de premier
+        // lancement (§17). Un nœud `onboarding` nul appartient forcément à une installation
+        // EXISTANTE : le parcours n'existait pas quand ce fichier a été écrit. Sa fabrique
+        // rend donc `Completed = true`. Réparer en faux serait ici la vraie transgression :
+        // ce sont sept écrans rejoués à tout le parc au premier redémarrage après la mise à
+        // jour. Le nœud ABSENT, lui, est déjà traité par le défaut de la propriété — même
+        // fabrique, même valeur (Models/Settings.cs).
+        s.Onboarding ??= OnboardingSettings.CreateRepaired();
 
         // Contrat 4 (suite) — tous les interrupteurs et consentements d'`AiSettings`, de
         // `CompatProviderSettings` (voix §7.20 comprise), de `SelectionRewriteSettings` et

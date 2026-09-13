@@ -25,6 +25,20 @@ internal static class SettingsBounds
     internal static int ClampMaxVisible(int value)
         => Math.Clamp(value, BubbleMaxVisibleMin, BubbleMaxVisibleMax);
 
+    // §17.1/§17.7 (plan 31) : `onboarding.step` est l'écran atteint parmi les SEPT écrans
+    // NOMINAUX — 0 (Bonjour et langue) à 6 (C'est prêt). L'écran d'attente est conditionnel
+    // et les trois écrans de panne se déduisent de l'état : ils ne sont pas des points de
+    // reprise, donc pas des valeurs de `step`.
+    internal const int OnboardingStepMin = 0;
+    internal const int OnboardingStepMax = 6;
+
+    /// <summary>§10.1 point 2 : borne <c>onboarding.step</c>. Un fichier édité à la main, ou
+    /// écrit par une version qui aurait eu un écran de plus, ne doit pas donner une étape
+    /// que le parcours ne sait pas afficher — ramenée dans l'intervalle, jamais une
+    /// exception.</summary>
+    internal static int ClampOnboardingStep(int value)
+        => Math.Clamp(value, OnboardingStepMin, OnboardingStepMax);
+
     // §4.4 : l'arrêt automatique doit rester strictement supérieur à la fin de segment,
     // plafonné à 5 s. Marge fixe de 600 ms quand l'utilisateur a posé un seuil trop bas.
     internal const int AutoStopMaxMs = 5000;

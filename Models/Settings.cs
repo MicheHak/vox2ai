@@ -13,6 +13,19 @@ public sealed class Settings
     public BadgeSettings Badge { get; set; } = new();
     public BubbleSettings Bubble { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
+
+    /// <summary>
+    /// §10.1 point 4 (plan 31) — « réparer n'est pas armer, et ici cela se lit à l'envers ».
+    /// Une fois la désérialisation finie, un nœud <b>absent</b> et un nœud <b>nul</b> sont
+    /// indiscernables ; or un <c>settings.json</c> sans ce nœud a forcément été écrit avant
+    /// que le parcours existe, donc par une installation EXISTANTE. Le défaut de la
+    /// propriété est donc la fabrique de RÉPARATION (parcours TERMINÉ) et non un <c>new()</c>
+    /// : <c>new()</c> rejouerait les sept écrans du §17 à tout le parc au premier redémarrage
+    /// après la mise à jour. Une installation NEUVE, elle, passe par
+    /// <see cref="CreateDefault"/>, qui pose explicitement le nœud à faux.
+    /// </summary>
+    public OnboardingSettings Onboarding { get; set; } = OnboardingSettings.CreateRepaired();
+
     public AiSettings Ai { get; set; } = new();
     public SelectionRewriteSettings SelectionRewrite { get; set; } = new();
     public ActionsSettings Actions { get; set; } = new();
@@ -29,6 +42,10 @@ public sealed class Settings
             // §9.3 : défaut = ProcessorCount / 2, borné 1..8 — une fabrique, pas un `new()`,
             // pour que la réparation d'un nœud nul retrouve la MÊME valeur (§10.1 contrat 2).
             Transcription = TranscriptionSettings.CreateDefault(),
+            // §10.1 point 4, §17.7 : l'installation NEUVE est la seule à ARMER le parcours
+            // de premier lancement. Partout ailleurs — nœud absent ou nul — le défaut de la
+            // propriété dit « terminé », et c'est délibéré.
+            Onboarding = new OnboardingSettings(),
         };
 
         // Lot 16 (§A2) : seed des termes techniques (domaine dev), injecté UNIQUEMENT
@@ -214,6 +231,44 @@ public sealed class AppearanceSettings
     /// milieu d'une désérialisation.</para>
     /// </summary>
     public string Language { get; set; } = "";
+}
+
+/// <summary>
+/// §10.1 / §17.7 (plan 31) — le nœud <c>onboarding</c> de <c>settings.json</c>. Le parcours
+/// de premier lancement n'a besoin de retenir que deux choses : est-il terminé, et où il en
+/// était. Rien d'autre ne se persiste — la langue choisie à l'écran ① vit dans
+/// <c>appearance.language</c> (§18.4), et tout le reste du parcours se déduit de l'état de
+/// la machine (modèle présent, raccourci enregistré, clé API posée).
+/// </summary>
+public sealed class OnboardingSettings
+{
+    /// <summary>§17.7 : le parcours est terminé — par l'écran ⑦ ou par « Passer » (§17.6).
+    /// Défaut FAUX : c'est l'état d'une installation neuve, celle que
+    /// <see cref="Settings.CreateDefault"/> fabrique. N'est <b>jamais</b> écrit sans un
+    /// <c>PersistResult</c> réussi (§9.7, §10.1 point 1) : une écriture ratée ne s'annonce
+    /// pas « c'est prêt », sinon le parcours se rejouerait à chaque démarrage sur un disque
+    /// plein — panne invisible sur toute machine saine (même patron qu'AST-10).</summary>
+    public bool Completed { get; set; }
+
+    /// <summary>§17.7 : l'écran atteint, écrit à chaque changement d'écran — tuer
+    /// l'application au troisième écran ne renvoie pas au premier. Borné par
+    /// <c>Sanitize</c> (§10.1 point 2) : une valeur hors bornes est ramenée dans
+    /// l'intervalle, jamais une exception.
+    ///
+    /// <para>Seuls les SEPT écrans nominaux du §17.1 sont des points de reprise, d'où les
+    /// bornes 0..6 de <c>SettingsBounds.ClampOnboardingStep</c> : l'écran d'attente est
+    /// <b>conditionnel</b> et les trois écrans de panne se déduisent de l'état (modèle en
+    /// cours, micro muet, raccourci pris) — les persister ferait rouvrir une panne qui
+    /// n'existe peut-être plus.</para></summary>
+    public int Step { get; set; }
+
+    /// <summary>§10.1 point 4 — la fabrique de RÉPARATION d'un nœud nul ou absent. Elle rend
+    /// <c>Completed = true</c>, et c'est l'inverse du défaut de la classe : le nœud manque
+    /// parce que le fichier est ANTÉRIEUR au parcours, donc parce que l'installation existe
+    /// déjà. La règle générale d'AST-14 (« une réparation n'invente jamais un consentement ni
+    /// n'arme une fonction ») est respectée et non contredite — armer, ici, ce serait
+    /// rejouer l'installation à tout le parc.</summary>
+    public static OnboardingSettings CreateRepaired() => new() { Completed = true };
 }
 
 /// <summary>
