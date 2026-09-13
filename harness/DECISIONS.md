@@ -88,3 +88,21 @@ Le mettre dans `NextStep` aurait obligé cette fonction à rendre autre chose qu
 et le conflit y sont parce que `NextStep` les insère ; les pannes micro et réseau
 s'atteignent sur un verdict (`MicCheck`) ou un échec de téléchargement, qui sont le
 sujet de [O4] et [O6]. Les déclarer ici sans leur logique aurait été du décor.
+
+## [O7] L'écran ④ écoute la session par une INTERFACE, pas par la classe concrète
+
+`OnboardingTrial` reçoit un `IEcouteDeDictee` — deux événements, `AccumulatedTextChanged`
+et `SessionEnded` — que `TranscriptionSession` implémente **sans une ligne de plus** :
+l'interface ne fait que NOMMER ce qui existait déjà (§5.5, §5.6). Deux raisons : l'écran
+se prouve alors sans micro, sans moteur et sans fenêtre (doctrine `BuildInvocation`), et
+surtout aucun chemin neuf ne s'ouvre dans la session — la décision 2 de `harness/SPEC.md`
+demande une ÉCOUTE, pas une dérivation du pipeline.
+
+**Une session annulée (Échap) ne remplace rien.** Lecture prise faute de pouvoir
+demander : effacer le texte affiché ferait passer une annulation pour un échec de
+transcription, et ferait reculer le verdict sans qu'il se soit rien passé.
+
+**« Ni injection ni presse-papiers » se prouve sur le CODE du parcours.** Un effet absent
+ne se teste pas par son absence d'effet : la garde balaie `Core/Onboarding*.cs` et la
+fenêtre, commentaires retirés (ils citent `TextInjector` justement pour dire qu'il n'est
+pas là), et un contre-test prouve qu'elle parle sur une injection réintroduite.

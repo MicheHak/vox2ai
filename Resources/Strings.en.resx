@@ -1772,6 +1772,12 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
     <value>The text will land in the application you were using.</value>
   </data>
+  <data name="Parcours_Dictee_Ecoute" xml:space="preserve">
+    <value>Listening…</value>
+  </data>
+  <data name="Parcours_Dictee_Reussi" xml:space="preserve">
+    <value>That is your voice, transcribed on this machine.</value>
+  </data>
   <data name="Parcours_Ia_Titre" xml:space="preserve">
     <value>Bring in an AI?</value>
   </data>

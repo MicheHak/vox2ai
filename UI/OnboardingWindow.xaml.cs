@@ -54,6 +54,13 @@ public partial class OnboardingWindow : Window
     private TextBlock? _phaseTexte;
     private bool _panneReseau;
 
+    // ④ Première dictée (§17.4, ④) : les deux éléments que le texte de la session met à
+    // jour. Rien d'autre n'est sur ce chemin — ni injection, ni presse-papiers (§17.9
+    // point 4) : l'écran AFFICHE le texte, il ne le fait pas voyager.
+    private OnboardingTrial? _essai;
+    private TextBlock? _essaiTexte;
+    private TextBlock? _essaiIndication;
+
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
@@ -147,6 +154,35 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    /// <summary>
+    /// L'écran ④ (§17.4, ④) : la première dictée, par ÉCOUTE de la session. La fenêtre
+    /// s'abonne à son texte — et s'en désabonne : un événement levé depuis le fil de la
+    /// session arriverait sinon sur une fenêtre fermée. Poser la valeur alors que l'écran ④
+    /// est déjà affiché (reprise à l'étape, §17.7) met aussitôt l'écoute en route.
+    /// </summary>
+    internal OnboardingTrial? Essai
+    {
+        get => _essai;
+        set
+        {
+            if (_essai is not null)
+            {
+                _essai.TexteChange -= OnEssaiTexteChange;
+                _essai.Quitter();
+            }
+
+            _essai = value;
+
+            if (value is null) return;
+
+            value.TexteChange += OnEssaiTexteChange;
+            if (_ecran != OnboardingScreen.Dictee) return;
+
+            value.Ecouter();
+            AppliquerLEtatDeLEssai();
+        }
+    }
+
     /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
     /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
     internal AudioDeviceManager? Appareils { get; set; }
@@ -181,6 +217,7 @@ public partial class OnboardingWindow : Window
             OnboardingScreen.Touche => ConstruireLEcranDeLaTouche(),
             OnboardingScreen.ConflitTouche => ConstruireLEcranDeConflit(),
             OnboardingScreen.Attente => ConstruireLEcranDAttente(),
+            OnboardingScreen.Dictee => ConstruireLEcranDeLEssai(),
             _ => null,
         };
 
@@ -190,6 +227,11 @@ public partial class OnboardingWindow : Window
 
         if (ecran == OnboardingScreen.Micro) EcouterLeMicro();
         else ArreterDEcouter();
+
+        // ④ : l'écoute de la session est posée à l'ENTRÉE de l'écran et retirée dès qu'on
+        // en sort (§17.4, ④) — y compris par « Passer », qui saute droit au dernier écran.
+        if (ecran == OnboardingScreen.Dictee) Essai?.Ecouter();
+        else Essai?.Quitter();
 
         // ⟳ : le titre, le sous-titre et le contenu dépendent de l'état de l'installation —
         // la panne (§17.5 point 3) prend la place du contenu d'attente, jamais l'inverse.
@@ -497,6 +539,10 @@ public partial class OnboardingWindow : Window
     {
         ArreterDEcouter();
         Telechargement = null;
+
+        // ④ : l'abonnement au texte de la session ne survit pas non plus à la fenêtre — une
+        // dictée faite après la fin du parcours n'a aucun écran à repeindre (§17.4, ④).
+        Essai = null;
         base.OnClosed(e);
     }
 
@@ -641,6 +687,52 @@ public partial class OnboardingWindow : Window
     private void OnReessayerClick(object sender, RoutedEventArgs e)
     {
         if (_telechargement?.Reessayer() == true) AppliquerLEtatDuTelechargement(reconstruire: true);
+    }
+
+    // --------------------------------------------------------- ④ la première dictée
+
+    /// <summary>
+    /// Le contenu de l'écran ④ (§17.4, ④, maquette `Essai.dc.html`) : le texte que la
+    /// session vient de produire, et une ligne qui dit où l'on en est. L'écran l'affiche
+    /// LUI-MÊME — `TextInjector` (§8), le presse-papiers et `FocusProbe` (§7.9) ne sont pas
+    /// sur ce chemin (§17.9 point 4). « Continuer », lui, est le bouton du gabarit et reste
+    /// armé : un micro capricieux ne retient personne à l'avant-dernier écran.
+    /// </summary>
+    private StackPanel ConstruireLEcranDeLEssai()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        _essaiTexte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Dictee"),
+            Text = _essai?.Texte ?? "",
+        };
+        panneau.Children.Add(_essaiTexte);
+
+        _essaiIndication = new TextBlock { Style = (Style)FindResource("Parcours.Indication") };
+        panneau.Children.Add(_essaiIndication);
+
+        AppliquerLEtatDeLEssai();
+        return panneau;
+    }
+
+    /// <summary>Le texte de la session a changé (§17.4, ④). L'événement arrive du fil de la
+    /// session : on marshale, comme tout abonné d'interface du dépôt.</summary>
+    private void OnEssaiTexteChange(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(AppliquerLEtatDeLEssai));
+
+    /// <summary>Répercute le texte reçu et l'indication qui va avec — la clé vient de la
+    /// fonction pure <see cref="OnboardingTrial.CleDeLIndication"/>, jamais d'un test
+    /// écrit ici sur le verdict.</summary>
+    private void AppliquerLEtatDeLEssai()
+    {
+        if (_ecran != OnboardingScreen.Dictee) return;
+
+        var texte = _essai?.Texte ?? "";
+        if (_essaiTexte is not null) _essaiTexte.Text = texte;
+
+        if (_essaiIndication is not null)
+            _essaiIndication.Text = Loc.T(OnboardingTrial.CleDeLIndication(OnboardingTrial.TrialVerdict(texte)));
     }
 
     // ------------------------------------------------------- ① le choix de la langue

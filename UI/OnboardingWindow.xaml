@@ -140,6 +140,18 @@
             <Setter Property="Foreground" Value="#F7F9FC" />
         </Style>
 
+        <!-- ④ Le texte de la première dictée (§17.4, ④, maquette `Essai.dc.html`) : celui
+             que la session vient de produire, affiché par l'écran LUI-MÊME — aucune
+             injection, aucun presse-papiers sur ce chemin. -->
+        <Style x:Key="Parcours.Dictee" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="30" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="MaxWidth" Value="600" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="#F2F7F9FC" />
+        </Style>
+
         <!-- Une sortie d'écran de panne (§17.5) : elle existe, elle se voit, mais elle ne
              rivalise pas avec le bouton du gabarit — d'où la pilule creuse. Coins CONTINUS
              (règle cardinale n° 2) : `SquircleBorder`, jamais `Border.CornerRadius`. -->

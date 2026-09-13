@@ -43,7 +43,10 @@ public sealed record SessionResult(
     TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false, long SessionId = 0,
     bool Partial = false);
 
-public sealed class TranscriptionSession : IDisposable, IDictationSession
+// `IEcouteDeDictee` (§17.4, ④) : l'écran ④ du parcours s'abonne au texte de la session et
+// l'affiche lui-même, sans injection. L'interface ne demande RIEN de neuf ici — elle nomme
+// deux événements qui existaient déjà.
+public sealed class TranscriptionSession : IDisposable, IDictationSession, IEcouteDeDictee
 {
     // §4.4 — délai de silence initial avant l'abandon « Aucune parole détectée ».
     // Défaut dictée manuelle : 15 s. Rendu paramétrable au lot 14 : les sessions

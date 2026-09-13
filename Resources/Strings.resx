@@ -1763,6 +1763,12 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
     <value>Le texte partira dans l'application où vous étiez.</value>
   </data>
+  <data name="Parcours_Dictee_Ecoute" xml:space="preserve">
+    <value>Écoute en cours…</value>
+  </data>
+  <data name="Parcours_Dictee_Reussi" xml:space="preserve">
+    <value>C'est votre voix, transcrite sur cette machine.</value>
+  </data>
   <data name="Parcours_Ia_Titre" xml:space="preserve">
     <value>Une IA en renfort ?</value>
   </data>
