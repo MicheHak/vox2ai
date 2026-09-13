@@ -11,6 +11,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -46,7 +47,7 @@ public partial class NoteBubbleWindow : Window
 
         try
         {
-            SetStatus("DITES L'ACTION…", "Glass.State.Listening");
+            SetStatus(Loc.T("Note_Etape_DitesAction"), "Glass.State.Listening");
             SetAura(GlassTheme.AuraActionListening, 0.85, 260);
 
             var dictation = await _broker.DictateAsync(
@@ -63,27 +64,28 @@ public partial class NoteBubbleWindow : Window
                 case DictationOutcomeKind.Ok:
                     break;
                 case DictationOutcomeKind.Busy:
-                    RestoreAfterAi("Une autre dictée est en cours.");
+                    RestoreAfterAi(Loc.T("Note_Statut_AutreDictee"));
                     return;
                 case DictationOutcomeKind.Cancelled:
                     RestoreAfterAi(null);
                     return;
                 case DictationOutcomeKind.TimedOut:
-                    RestoreAfterAi("Aucune instruction entendue.");
+                    RestoreAfterAi(Loc.T("Note_Statut_AucuneInstruction"));
                     return;
                 default:
-                    RestoreAfterAi(dictation.Error ?? "Dictée impossible.");
+                    RestoreAfterAi(dictation.Error ?? Loc.T("Note_Statut_DicteeImpossible"));
                     return;
             }
 
             var instruction = dictation.Text ?? "";
             if (string.IsNullOrWhiteSpace(instruction))
             {
-                RestoreAfterAi("Aucune instruction entendue.");
+                RestoreAfterAi(Loc.T("Note_Statut_AucuneInstruction"));
                 return;
             }
 
-            SetWorkingStage("PRÉPARATION…", "Glass.State.Processing", "Préparation de l'action…");
+            SetWorkingStage(Loc.T("Note_Etape_Preparation"), "Glass.State.Processing",
+                            Loc.T("Note_Activite_Preparation"));
             SetAura(GlassTheme.AuraAction, 0.9, 220);
 
             // Session imposée par nous (§7.14.5) : la corrélation avec l'appel 2 reste
@@ -94,19 +96,19 @@ public partial class NoteBubbleWindow : Window
 
             if (!proposal.IsOk)
             {
-                RestoreAfterAi(proposal.Message ?? "Action impossible.");
+                RestoreAfterAi(proposal.Message ?? Loc.T("Note_Statut_ActionImpossible"));
                 return;
             }
 
             if (proposal.Proposal!.NeedsConfirmation)
                 ShowProposal(proposal.Proposal, sessionId);
             else
-                ApplyActionResult(proposal.Proposal.Summary, "RÉPONSE", proposal.Message);
+                ApplyActionResult(proposal.Proposal.Summary, Loc.T("Note_Bandeau_Reponse"), proposal.Message);
         }
         catch (Exception ex)
         {
             _log.Error("Action : échec inattendu de la préparation", ex);
-            if (!_closing) RestoreAfterAi("Action impossible.");
+            if (!_closing) RestoreAfterAi(Loc.T("Note_Statut_ActionImpossible"));
         }
         finally
         {
@@ -134,14 +136,14 @@ public partial class NoteBubbleWindow : Window
         // pas une redondance avec les boutons : l'utilisateur qui a lancé l'action il y a
         // deux minutes ne relit pas les boutons, il lit le texte — et il est parti
         // chercher dans Linear un ticket qui n'existait pas.
-        var lines = new List<string> { "⏸ RIEN N'EST ENCORE FAIT — à confirmer :", proposal.Summary };
+        var lines = new List<string> { Loc.T("Note_Action_AConfirmer"), proposal.Summary };
         if (proposal.Target is { Length: > 0 } target) lines.Add($"→ {target}");
         if (proposal.DescribeArguments() is { Length: > 0 } arguments)
             lines.Add($"\n{arguments}");
         SetText(string.Join('\n', lines));
 
-        SetStage($"CONFIRMER · {ActionService.ShortName(proposal.Tool!)}", "Glass.State.Listening",
-                 "En attente de confirmation");
+        SetStage(Loc.F("Note_Etape_Confirmer_Format", ActionService.ShortName(proposal.Tool!)),
+                 "Glass.State.Listening", Loc.T("Note_Activite_Confirmation"));
         SetAura(GlassTheme.AuraActionListening, 0.9, 240);
 
         // Pendant la confirmation, « Insérer » et « Copier » disparaissent : ils
@@ -173,7 +175,8 @@ public partial class NoteBubbleWindow : Window
 
         try
         {
-            SetWorkingStage("EXÉCUTION…", "Glass.State.Processing", "Exécution de l'action…");
+            SetWorkingStage(Loc.T("Note_Etape_Execution"), "Glass.State.Processing",
+                                Loc.T("Note_Activite_Execution"));
             SetAura(GlassTheme.AuraAction, 0.95, 220);
 
             var result = await _actions.ExecuteAsync(proposal, sessionId, cts.Token);
@@ -196,8 +199,8 @@ public partial class NoteBubbleWindow : Window
                 EndProposal();
                 ApplyActionResult(result.Text,
                                   result.Status == AgentStatus.ToolFailed
-                                      ? "ACTION NON EXÉCUTÉE"
-                                      : "ISSUE INDÉTERMINÉE",
+                                      ? Loc.T("Note_Bandeau_NonExecutee")
+                                      : Loc.T("Note_Bandeau_Indeterminee"),
                                   result.Message, GlassTheme.AuraError);
                 return;
             }
@@ -210,17 +213,17 @@ public partial class NoteBubbleWindow : Window
             {
                 // L'échec ramène à la proposition, pas au texte d'origine : l'utilisateur
                 // peut réessayer sans redicter — rien n'a eu lieu.
-                RestoreAfterAi(result.Message ?? "Exécution impossible.");
+                RestoreAfterAi(result.Message ?? Loc.T("Note_Statut_ExecutionImpossible"));
                 return;
             }
 
             EndProposal();
-            ApplyActionResult(result.Text, "ACTION EXÉCUTÉE", result.Message);
+            ApplyActionResult(result.Text, Loc.T("Note_Bandeau_Executee"), result.Message);
         }
         catch (Exception ex)
         {
             _log.Error("Action : échec inattendu de l'exécution", ex);
-            if (!_closing) RestoreAfterAi("Exécution impossible.");
+            if (!_closing) RestoreAfterAi(Loc.T("Note_Statut_ExecutionImpossible"));
         }
         finally
         {
@@ -239,7 +242,7 @@ public partial class NoteBubbleWindow : Window
         if (previous is not null) SetText(previous);
         SetStage(RestingLabel, RestingColorKey, null);
         SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
-        ShowStatus("Action abandonnée — rien n'a été exécuté.");
+        ShowStatus(Loc.T("Note_Statut_ActionAbandonnee"));
         _log.Info("Action : proposition refusée par l'utilisateur.");
         NotifyLayoutChanged();
     }
@@ -292,8 +295,8 @@ public partial class NoteBubbleWindow : Window
         // pas sur la proposition, et « Exécuter » doit rester offert.
         if (_pendingProposal is not null)
         {
-            SetStage($"CONFIRMER · {ActionService.ShortName(_pendingProposal.Tool!)}",
-                     "Glass.State.Listening", "En attente de confirmation");
+            SetStage(Loc.F("Note_Etape_Confirmer_Format", ActionService.ShortName(_pendingProposal.Tool!)),
+                     "Glass.State.Listening", Loc.T("Note_Activite_Confirmation"));
             SetAura(GlassTheme.AuraNote, IsNewest ? RestingAura : 0.16, 520);
             if (message is not null) ShowStatus(message);
             return;

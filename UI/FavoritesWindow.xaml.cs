@@ -22,6 +22,7 @@ using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -45,14 +46,18 @@ public partial class FavoritesWindow : Window
 
     /// <summary>Les couloirs de la maquette. Ce sont des ÉTIQUETTES, pas un classement :
     /// rien dans VoxLocal ne sait de quoi parle un favori, et deviner produirait des
-    /// rangements faux. L'utilisateur les remplit en y déposant ce qu'il veut.</summary>
-    private static readonly (string Name, string Hint, Color Dot)[] Lanes =
+    /// rangements faux. L'utilisateur les remplit en y déposant ce qu'il veut.
+    ///
+    /// <para>§18 : la table porte des CLÉS de catalogue, pas des libellés — un tableau
+    /// statique est construit une fois pour toutes, avant même que la culture ne soit
+    /// posée ; y figer du français rendrait la palette insensible à la langue.</para></summary>
+    private static readonly (string NomCle, string IndiceCle, Color Dot)[] Lanes =
     {
-        ("Écriture",      "Rédaction, ton, reformulation", Color.FromRgb(0x7C, 0x5C, 0xFF)),
-        ("Développement", "Revue, refacto, debug",         Color.FromRgb(0x2E, 0xA6, 0xFF)),
-        ("Réunions",      "Comptes rendus et suivis",      Color.FromRgb(0x2F, 0xD9, 0xA0)),
-        ("Perso",         "Usage quotidien",               Color.FromRgb(0xFF, 0xB0, 0x3D)),
-        ("Brouillons",    "Non classés, en cours",         Color.FromRgb(0xF0, 0x44, 0x7A)),
+        ("Favoris_Couloir1_Nom", "Favoris_Couloir1_Indice", Color.FromRgb(0x7C, 0x5C, 0xFF)),
+        ("Favoris_Couloir2_Nom", "Favoris_Couloir2_Indice", Color.FromRgb(0x2E, 0xA6, 0xFF)),
+        ("Favoris_Couloir3_Nom", "Favoris_Couloir3_Indice", Color.FromRgb(0x2F, 0xD9, 0xA0)),
+        ("Favoris_Couloir4_Nom", "Favoris_Couloir4_Indice", Color.FromRgb(0xFF, 0xB0, 0x3D)),
+        ("Favoris_Couloir5_Nom", "Favoris_Couloir5_Indice", Color.FromRgb(0xF0, 0x44, 0x7A)),
     };
 
     /// <summary>L'aura de la case visée pendant un glisser (Annexe D 158) : la roue
@@ -344,8 +349,8 @@ public partial class FavoritesWindow : Window
             }
 
             var (nom, indice, teinte) = lane < Lanes.Length
-                ? Lanes[lane]
-                : ($"Rangée {(lane + 1).ToString(CultureInfo.CurrentCulture)}", "", Lanes[lane % Lanes.Length].Dot);
+                ? (Loc.T(Lanes[lane].NomCle), Loc.T(Lanes[lane].IndiceCle), Lanes[lane].Dot)
+                : (Loc.F("Favoris_Couloir_Rangee_Format", lane + 1), "", Lanes[lane % Lanes.Length].Dot);
 
             vue.Add(new BoardLane
             {
@@ -365,25 +370,22 @@ public partial class FavoritesWindow : Window
         CountText.Text = searching
             ? trouves switch
             {
-                0 => "aucun résultat",
-                1 => "1 résultat",
-                _ => $"{trouves} résultats",
+                0 => Loc.T("Favoris_Compte_AucunResultat"),
+                1 => Loc.T("Favoris_Compte_UnResultat"),
+                _ => Loc.F("Favoris_Compte_Resultats_Format", trouves),
             }
             : all.Count switch
             {
                 0 => "",
-                1 => "1 favori",
-                _ => $"{all.Count} favoris",
+                1 => Loc.T("Favoris_Compte_UnFavori"),
+                _ => Loc.F("Favoris_Compte_Favoris_Format", all.Count),
             };
 
         // Le carton d'aide ne s'affiche que sur un plateau VRAIMENT vide : pendant une
         // recherche infructueuse, les cartes estompées restent à l'écran (elles sont la
         // réponse : « rien ici ne correspond »), le masquer serait doublement muet.
         EmptyCard.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text =
-            "Aucun favori pour l'instant.\n\nCopiez un texte puis cliquez « ★ Épingler le presse-papiers » " +
-            "en bas à droite — ou utilisez le bouton ★ d'une bulle de note. " +
-            "Le double-appui sur Ctrl vous rendra ensuite ce texte depuis n'importe quelle application.";
+        EmptyText.Text = Loc.T("Favoris_Vide_Message");
     }
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e) => Refresh();
@@ -604,7 +606,7 @@ public partial class FavoritesWindow : Window
         if (_target == IntPtr.Zero)
         {
             await _injector.CopyToClipboardAsync(entry.Text);
-            _notify?.Invoke("Aucune fenêtre cible — texte copié dans le presse-papiers.");
+            _notify?.Invoke(Loc.T("Favoris_Toast_AucuneCible"));
             return;
         }
 
@@ -618,8 +620,8 @@ public partial class FavoritesWindow : Window
         // Copier n'est pas consommer : le plateau reste ouvert (même règle qu'au §7.9.5).
         if (Find(sender) is not { } entry) return;
         ShowToast(await _injector.CopyToClipboardAsync(entry.Text)
-            ? "Texte copié dans le presse-papiers."
-            : "Presse-papiers inaccessible — réessayez.");
+            ? Loc.T("Favoris_Toast_TexteCopie")
+            : Loc.T("Favoris_Toast_PressePapiersInaccessible"));
     }
 
     private void OnUnpinClick(object sender, RoutedEventArgs e)
@@ -630,9 +632,9 @@ public partial class FavoritesWindow : Window
         // d'avance, c'est promettre un retrait que le prochain démarrage démentirait.
         ShowToast(_favorites.Remove(entry.Id) switch   // Removed ⇒ Changed → Refresh
         {
-            RemoveOutcome.Removed => "Favori retiré.",
-            RemoveOutcome.NotRemoved => $"Favori conservé — non enregistré ({_favorites.LastSave.Label}).",
-            _ => "Ce favori n'existe plus.",
+            RemoveOutcome.Removed => Loc.T("Favoris_Toast_Retire"),
+            RemoveOutcome.NotRemoved => Loc.F("Favoris_Toast_Conserve_Format", _favorites.LastSave.Label),
+            _ => Loc.T("Favoris_Toast_Disparu"),
         });
     }
 
@@ -664,20 +666,20 @@ public partial class FavoritesWindow : Window
 
         if (texte is null)
         {
-            ShowToast("Presse-papiers inaccessible — réessayez.");
+            ShowToast(Loc.T("Favoris_Toast_PressePapiersInaccessible"));
             return;
         }
 
         ShowToast(_favorites.Pin(texte) switch
         {
-            PinOutcome.Pinned => "Épinglé.",
+            PinOutcome.Pinned => Loc.T("Favoris_Toast_Epingle"),
             // §10.1 contrat 4 : la carte est bien là, mais pas sur le disque — on le dit
             // plutôt que d'annoncer un épinglage qui aura disparu au prochain démarrage.
             PinOutcome.PinnedNotSaved =>
-                $"Épinglé pour cette session — non enregistré ({_favorites.LastSave.Label}).",
-            PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
-            PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
-            _ => "Le presse-papiers ne contient aucun texte.",
+                Loc.F("Favoris_Toast_EpingleSession_Format", _favorites.LastSave.Label),
+            PinOutcome.AlreadyPinned => Loc.T("Favoris_Toast_DejaEpingle"),
+            PinOutcome.Full => Loc.F("Favoris_Toast_Pleins_Format", FavoritesService.MaxEntries),
+            _ => Loc.T("Favoris_Toast_RienACopier"),
         });
     }
 

@@ -10,6 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -90,7 +91,7 @@ public partial class NoteBubbleWindow : Window
     /// <see cref="_aiOrigin"/> — la bulle serait retombée sur « TRANSCRIPTION PRÊTE »
     /// après une action abandonnée, effaçant le marqueur permanent du §7.12.1.</summary>
     private string RestingLabel
-        => _rewritten ? "RETOUCHÉ PAR IA" : _aiOrigin ?? "TRANSCRIPTION PRÊTE";
+        => _rewritten ? Loc.T("Note_Bandeau_Retouche") : _aiOrigin ?? Loc.T("Note_Bandeau_Pret");
 
     /// <summary>Pastille d'état assortie : un texte passé par le réseau ne s'annonce
     /// jamais en vert « succès local ».</summary>
@@ -443,7 +444,7 @@ public partial class NoteBubbleWindow : Window
                 _powerRefusalLogged = true;
                 _log.Info("§7.16 : réglage de puissance refusé — la bulle est occupée.");
             }
-            ShowStatus("Opération en cours — puissance inchangée.");
+            ShowStatus(Loc.T("Note_Statut_OperationEnCours"));
             return;
         }
 
@@ -535,7 +536,7 @@ public partial class NoteBubbleWindow : Window
             //    pour une dictée normale » — il prend la roue des actions, comme la bulle
             //    ici. Le bandeau reste ce qui lève l'ambiguïté (ce texte ne sera pas
             //    inséré) ; la teinte ne fait que la doubler, du micro jusqu'au résultat.
-            SetStatus("DITES LA MODIFICATION…", "Glass.State.Listening");
+            SetStatus(Loc.T("Note_Etape_DitesModification"), "Glass.State.Listening");
             SetAura(GlassTheme.AuraActionListening, 0.85, 260);
 
             var dictation = await _broker.DictateAsync(
@@ -552,29 +553,29 @@ public partial class NoteBubbleWindow : Window
                 case DictationOutcomeKind.Ok:
                     break;
                 case DictationOutcomeKind.Busy:
-                    RestoreAfterAi("Une autre dictée est en cours.");
+                    RestoreAfterAi(Loc.T("Note_Statut_AutreDictee"));
                     return;
                 case DictationOutcomeKind.Cancelled:
                     RestoreAfterAi(null);   // Échap : l'utilisateur sait ce qu'il a fait
                     return;
                 case DictationOutcomeKind.TimedOut:
-                    RestoreAfterAi("Aucune instruction entendue.");
+                    RestoreAfterAi(Loc.T("Note_Statut_AucuneInstruction"));
                     return;
                 default:
-                    RestoreAfterAi(dictation.Error ?? "Dictée impossible.");
+                    RestoreAfterAi(dictation.Error ?? Loc.T("Note_Statut_DicteeImpossible"));
                     return;
             }
 
             var instruction = dictation.Text ?? "";
             if (string.IsNullOrWhiteSpace(instruction))
             {
-                RestoreAfterAi("Aucune instruction entendue.");
+                RestoreAfterAi(Loc.T("Note_Statut_AucuneInstruction"));
                 return;
             }
 
             // 2) Appel API. Le halo passe en cycle rapide : c'est le vocabulaire déjà
             //    établi pour « ça travaille » (§7.11.3), sur la roue des actions.
-            SetStatus("RETOUCHE EN COURS…", "Glass.State.Processing");
+            SetStatus(Loc.T("Note_Etape_RetoucheEnCours"), "Glass.State.Processing");
             SetAura(GlassTheme.AuraAction, 0.9, 220);
 
             var result = await _ai.RewriteAsync(_text, instruction, cts.Token);
@@ -582,7 +583,7 @@ public partial class NoteBubbleWindow : Window
 
             if (!result.IsOk)
             {
-                RestoreAfterAi(result.Message ?? "Retouche impossible.");
+                RestoreAfterAi(result.Message ?? Loc.T("Note_Statut_RetoucheImpossible"));
                 return;
             }
 
@@ -594,7 +595,7 @@ public partial class NoteBubbleWindow : Window
             // §13 : un échec de retouche ne doit jamais faire disparaître la bulle —
             // le texte d'origine est encore la seule copie à l'écran.
             _log.Error("Retouche IA : échec inattendu", ex);
-            if (!_closing) RestoreAfterAi("Retouche impossible.");
+            if (!_closing) RestoreAfterAi(Loc.T("Note_Statut_RetoucheImpossible"));
         }
         finally
         {
@@ -611,7 +612,7 @@ public partial class NoteBubbleWindow : Window
         UndoButton.Visibility = Visibility.Visible;
 
         // Marqueur permanent : ce texte est passé par un service en ligne (§7.12.1).
-        SetStatus("RETOUCHÉ PAR IA", "Glass.State.Processing");
+        SetStatus(Loc.T("Note_Bandeau_Retouche"), "Glass.State.Processing");
         // §7.18.11 : l'appel vient d'avoir lieu, la marque est donc celle de MAINTENANT —
         // c'est bien le « figée à l'appel » de la règle, pas une relecture tardive.
         ShowBrand(ProviderBrand.Of(_settings.Current));
@@ -642,7 +643,7 @@ public partial class NoteBubbleWindow : Window
         // Annuler la retouche ne ramène PAS forcément à une transcription locale : sur une
         // bulle née d'une rédaction (§7.13.4), le texte d'origine vient déjà du réseau.
         SetStatus(RestingLabel, RestingColorKey);
-        ShowStatus("Retouche annulée.");
+        ShowStatus(Loc.T("Note_Statut_RetoucheAnnulee"));
         _log.Info("Retouche IA annulée — retour au texte dicté.");
         NotifyLayoutChanged();
     }
@@ -810,7 +811,7 @@ public partial class NoteBubbleWindow : Window
         if (Win32.IsShellWindow(target))
         {
             await _injector.CopyToClipboardAsync(_text);
-            ShowStatus("Aucune fenêtre cible — texte copié.");
+            ShowStatus(Loc.T("Note_Statut_AucuneCible"));
             return;
         }
 
@@ -824,18 +825,18 @@ public partial class NoteBubbleWindow : Window
         if (report.Outcome == InjectionOutcome.Injected)
         {
             if (_settings.Current.Bubble.CloseAfterUse) Dismiss();
-            else ShowStatus("Texte inséré.");
+            else ShowStatus(Loc.T("Note_Statut_TexteInsere"));
             return;
         }
-        ShowStatus(report.UserNotice ?? "Insertion impossible — texte copié.");
+        ShowStatus(report.UserNotice ?? Loc.T("Note_Statut_InsertionImpossible"));
     }
 
     private async void OnCopyClick(object sender, RoutedEventArgs e)
     {
         // Copier n'est pas consommer : la bulle reste ouverte (§7.9.5).
         ShowStatus(await _injector.CopyToClipboardAsync(_text)
-            ? "Texte copié dans le presse-papiers."
-            : "Presse-papiers inaccessible.");
+            ? Loc.T("Note_Statut_TexteCopie")
+            : Loc.T("Note_Statut_PressePapiersInaccessible"));
     }
 
     /// <summary>§7.17.4 : épingler le texte COURANT de la bulle — donc la version
@@ -847,14 +848,14 @@ public partial class NoteBubbleWindow : Window
         if (_favorites is null) return;
         ShowStatus(_favorites.Pin(_text) switch
         {
-            PinOutcome.Pinned => "Épinglé — double-appui sur Ctrl pour le retrouver.",
+            PinOutcome.Pinned => Loc.T("Note_Statut_Epingle"),
             // §10.1 contrat 4 : épinglé pour cette session seulement — le fichier n'a pas
             // pu s'écrire. On ne promet pas un retour qui n'aura pas lieu.
             PinOutcome.PinnedNotSaved =>
-                $"Épinglé pour cette session — non enregistré ({_favorites.LastSave.Label}).",
-            PinOutcome.AlreadyPinned => "Ce texte est déjà dans vos favoris.",
-            PinOutcome.Full => $"Favoris pleins ({FavoritesService.MaxEntries}) — retirez-en un.",
-            _ => "Rien à épingler.",
+                Loc.F("Favoris_Toast_EpingleSession_Format", _favorites.LastSave.Label),
+            PinOutcome.AlreadyPinned => Loc.T("Favoris_Toast_DejaEpingle"),
+            PinOutcome.Full => Loc.F("Favoris_Toast_Pleins_Format", FavoritesService.MaxEntries),
+            _ => Loc.T("Note_Statut_RienAEpingler"),
         });
     }
 

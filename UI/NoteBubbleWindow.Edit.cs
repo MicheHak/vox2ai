@@ -10,6 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -78,7 +79,7 @@ public partial class NoteBubbleWindow : Window
         int index = NoteEditor.GetCharacterIndexFromPoint(clickPoint, true);
         NoteEditor.CaretIndex = index >= 0 ? index : NoteEditor.Text.Length;
 
-        SetStatus("MODIFICATION — ÉCHAP POUR ANNULER", "Glass.State.Listening");
+        SetStatus(Loc.T("Note_Etape_Modification"), "Glass.State.Listening");
 
         // §13 : l'ENTRÉE en édition, pas seulement son résultat. C'est le seul moment où
         // une bulle prend le focus clavier — donc le seul suspect si un vol de focus est
@@ -114,12 +115,12 @@ public partial class NoteBubbleWindow : Window
         {
             SetText(retenu);
             _log.Info($"§7.9.3 : édition validée — {avant} → {retenu.Length} caractères.");
-            ShowStatus("Modification enregistrée.");
+            ShowStatus(Loc.T("Note_Statut_ModificationEnregistree"));
         }
         else if (!commit)
         {
             _log.Info("§7.9.3 : édition annulée (Échap) — texte inchangé.");
-            ShowStatus("Modification annulée.");
+            ShowStatus(Loc.T("Note_Statut_ModificationAnnulee"));
         }
         else
         {

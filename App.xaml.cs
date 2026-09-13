@@ -8,6 +8,7 @@ using H.NotifyIcon;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI;
 using VoxLocal.UI.Glass;   // §7.16.4 : WheelNotch, l'accumulation des crans
@@ -320,7 +321,7 @@ public partial class App : Application
             var selection = _settings.Current.SelectionRewrite.Hotkey;
             if (!_hotkeys.TryRegister(HotkeyManager.SelectionRewriteId,
                     selection.Modifiers, selection.VirtualKey, out var selectionError))
-                ShowTrayNotification($"Retouche de la sélection : {selectionError}");
+                ShowTrayNotification(Loc.F("App_Notif_RetoucheSelection_Format", selectionError));
         }
 
         // §7.19.2 : troisième raccourci — armement de la dictée continue (Ctrl + é).
@@ -331,7 +332,7 @@ public partial class App : Application
             var continuous = _settings.Current.Transcription.ContinuousHotkey;
             if (!_hotkeys.TryRegister(HotkeyManager.ContinuousId,
                     continuous.Modifiers, continuous.VirtualKey, out var continuousError))
-                ShowTrayNotification($"Dictée continue : {continuousError}");
+                ShowTrayNotification(Loc.F("App_Notif_DicteeContinue_Format", continuousError));
         }
 
         // §7.13.9, étape 2 : l'écouteur de presse-papiers tourne EN FOND, et c'est lui seul
@@ -348,7 +349,7 @@ public partial class App : Application
         _updateService = new UpdateService(
             _log!, UpdateFeedResolver.FromAssembly(typeof(App).Assembly, FallbackUpdateFeedUrl));
         _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
-            ShowTrayNotification("Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.")));
+            ShowTrayNotification(Loc.T("App_Notif_MajPrete"))));
 
         // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
         // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
@@ -409,7 +410,7 @@ public partial class App : Application
             if (parle)
             {
                 _escapeHook!.Install();
-                _badge?.ShowActivity("Lecture… (Échap pour arrêter)");
+                _badge?.ShowActivity(Loc.T("App_Badge_Lecture"));
             }
             else
             {
@@ -527,8 +528,7 @@ public partial class App : Application
             // L'application reste ouverte ; le modèle reste retéléchargeable depuis
             // les Paramètres (§9.3).
             _state!.TryTransition(AppState.Error, "modèle non installé");
-            ShowTrayNotification(
-                "Le modèle n'a pas été téléchargé. Ouvrez les Paramètres pour réessayer.");
+            ShowTrayNotification(Loc.T("App_Notif_ModeleNonTelecharge"));
         }
     }
 
@@ -566,7 +566,7 @@ public partial class App : Application
                 {
                     // §4.3 Loading → Error, §13 : message nommant les fichiers manquants
                     _state!.TryTransition(AppState.Error, "modèle absent ou invalide");
-                    ShowTrayNotification(_engine.LoadFailureMessage ?? "Modèle introuvable.");
+                    ShowTrayNotification(_engine.LoadFailureMessage ?? Loc.T("App_Notif_ModeleIntrouvable"));
                 }
             }));
         });
@@ -758,15 +758,15 @@ public partial class App : Application
 
         _dictateMenuItem = new MenuItem
         {
-            Header = "Démarrer / arrêter la dictée",
+            Header = Loc.T("App_Menu_Dicter"),
             InputGestureText = _settings!.Current.Hotkey.Display,
         };
         _dictateMenuItem.Click += (_, _) => ToggleDictationDeferred();
         menu.Items.Add(_dictateMenuItem);
         menu.Items.Add(new Separator());
 
-        var history = new MenuItem { Header = "Historique récent" };
-        history.Items.Add(new MenuItem { Header = "(vide)", IsEnabled = false });
+        var history = new MenuItem { Header = Loc.T("App_Menu_Historique") };
+        history.Items.Add(new MenuItem { Header = Loc.T("App_Menu_Vide"), IsEnabled = false });
         history.SubmenuOpened += (_, _) => PopulateHistoryMenu(history);
         menu.Items.Add(history);
 
@@ -775,32 +775,30 @@ public partial class App : Application
         // qui la fait DÉCOUVRIR.
         var favorites = new MenuItem
         {
-            Header = "Favoris…",
+            Header = Loc.T("App_Menu_Favoris"),
             InputGestureText = "Ctrl Ctrl",
         };
         favorites.Click += (_, _) => OpenFavoritesPaletteDeferred();
         menu.Items.Add(favorites);
 
-        var settingsItem = new MenuItem { Header = "Paramètres…" };
+        var settingsItem = new MenuItem { Header = Loc.T("App_Menu_Parametres") };
         settingsItem.Click += (_, _) => OpenSettingsWindow();
         menu.Items.Add(settingsItem);
         menu.Items.Add(new Separator());
 
-        var about = new MenuItem { Header = "À propos" };
+        var about = new MenuItem { Header = Loc.T("App_Menu_APropos") };
         about.Click += (_, _) => MessageBox.Show(
-            "VoxLocal — dictée vocale 100 % locale.\n" +
-            "Parakeet TDT v3 via sherpa-onnx.\n\n" +
-            "En cours de développement — lots 1-3 : socle, périphériques, capture.",
-            "À propos de VoxLocal", MessageBoxButton.OK, MessageBoxImage.Information);
+            Loc.T("App_APropos_Corps"),
+            Loc.T("App_APropos_Titre"), MessageBoxButton.OK, MessageBoxImage.Information);
         menu.Items.Add(about);
 
-        var quit = new MenuItem { Header = "Quitter" };
+        var quit = new MenuItem { Header = Loc.T("App_Menu_Quitter") };
         quit.Click += (_, _) => ExitApplication();
         menu.Items.Add(quit);
 
         _tray = new TaskbarIcon
         {
-            ToolTipText = "VoxLocal — Chargement…",
+            ToolTipText = Loc.T("App_Tray_Demarrage"),
             ContextMenu = menu,
             Icon = TrayIconFactory.For(AppState.Loading),
         };
@@ -833,7 +831,7 @@ public partial class App : Application
         {
             case AppState.Loading:
                 // §5.8 : raccourci inopérant pendant le chargement, avec retour visuel
-                ShowTrayNotification("Le modèle se charge encore — réessayez dans quelques secondes.");
+                ShowTrayNotification(Loc.T("App_Notif_ModeleCharge"));
                 break;
 
             case AppState.Idle:
@@ -889,7 +887,7 @@ public partial class App : Application
     {
         if (_state!.State == AppState.Loading)
         {
-            ShowTrayNotification("Le modèle se charge encore — réessayez dans quelques secondes.");
+            ShowTrayNotification(Loc.T("App_Notif_ModeleCharge"));
             return;
         }
 
@@ -951,7 +949,7 @@ public partial class App : Application
             {
                 _continuousArmed = false;
                 _sounds!.PlayEnd();
-                ShowTrayNotification("Dictée continue interrompue — la session précédente ne s'est pas terminée.");
+                ShowTrayNotification(Loc.T("App_Notif_ContinueInterrompue_Session"));
                 return;
             }
             var retry = new System.Windows.Threading.DispatcherTimer
@@ -971,7 +969,8 @@ public partial class App : Application
         {
             _continuousArmed = false;
             _sounds!.PlayEnd();
-            ShowTrayNotification("Dictée continue interrompue — " + (error ?? "relance impossible."));
+            ShowTrayNotification(Loc.F("App_Notif_ContinueInterrompue_Format",
+                error ?? Loc.T("App_Notif_RelanceImpossible")));
         }
     }
 
@@ -1013,7 +1012,7 @@ public partial class App : Application
         // produirait une notification par quinte ; le journal garde la trace.
         if (!result.Cancelled && result.Text.Length == 0 && result.Notice is null &&
             !_continuousArmed)
-            ShowTrayNotification("Aucun texte n'a été transcrit.");
+            ShowTrayNotification(Loc.T("App_Notif_AucunTexte"));
     }
 
     // ─── Retouche de la sélection (§7.13, lot 18) ────────────────────────────
@@ -1046,12 +1045,12 @@ public partial class App : Application
 
         if (!_aiRewrite!.IsAvailable)
         {
-            ShowTrayNotification("Activez la retouche IA et enregistrez une clé API (Paramètres → IA).");
+            ShowTrayNotification(Loc.T("App_Notif_IaIndisponible"));
             return;
         }
         if (_selectionRewriteBusy)
         {
-            ShowTrayNotification("Une retouche de sélection est déjà en cours.");
+            ShowTrayNotification(Loc.T("App_Notif_RetoucheEnCours"));
             return;
         }
         // Copier la sélection puis se faire refuser la dictée serait le pire des deux
@@ -1060,8 +1059,8 @@ public partial class App : Application
         if (_state!.State != AppState.Idle)
         {
             ShowTrayNotification(_state.State == AppState.Loading
-                ? "Le modèle se charge encore — réessayez dans quelques secondes."
-                : "Une dictée est en cours — terminez-la d'abord.");
+                ? Loc.T("App_Notif_ModeleCharge")
+                : Loc.T("App_Notif_DicteeEnCours"));
             return;
         }
 
@@ -1069,7 +1068,7 @@ public partial class App : Application
         var target = Win32.GetForegroundWindow();
         if (Win32.IsShellWindow(target))
         {
-            ShowTrayNotification("Aucune application active — sélectionnez du texte avant d'utiliser ce raccourci.");
+            ShowTrayNotification(Loc.T("App_Notif_AucuneAppActive"));
             return;
         }
 
@@ -1145,8 +1144,8 @@ public partial class App : Application
                                         or SelectionCaptureStatus.NonTextual)
                 {
                     _badge!.FlashActivity(capture.Status == SelectionCaptureStatus.NonTextual
-                        ? "Sélection non textuelle"
-                        : "Aucun texte sélectionné");
+                        ? Loc.T("App_Badge_SelectionNonTextuelle")
+                        : Loc.T("App_Badge_AucunTexteSelectionne"));
                     return;
                 }
                 else
@@ -1175,17 +1174,17 @@ public partial class App : Application
                 case DictationOutcomeKind.Ok:
                     break;
                 case DictationOutcomeKind.Busy:
-                    ShowTrayNotification("Une autre dictée est en cours.");
+                    ShowTrayNotification(Loc.T("App_Notif_AutreDictee"));
                     return;
                 case DictationOutcomeKind.Cancelled:
                     return;   // Échap : rien n'est remplacé, silence assumé (§6.6)
                 case DictationOutcomeKind.TimedOut:
                     ShowTrayNotification(question
-                        ? "Aucune question entendue — abandon."
-                        : "Aucune instruction entendue — retouche abandonnée.");
+                        ? Loc.T("App_Notif_AucuneQuestion")
+                        : Loc.T("App_Notif_AucuneInstruction"));
                     return;
                 default:
-                    ShowTrayNotification(dictation.Error ?? "Dictée impossible.");
+                    ShowTrayNotification(dictation.Error ?? Loc.T("App_Notif_DicteeImpossible"));
                     return;
             }
 
@@ -1193,8 +1192,8 @@ public partial class App : Application
             if (string.IsNullOrWhiteSpace(instruction))
             {
                 ShowTrayNotification(question
-                    ? "Aucune question entendue — abandon."
-                    : "Aucune instruction entendue — retouche abandonnée.");
+                    ? Loc.T("App_Notif_AucuneQuestion")
+                    : Loc.T("App_Notif_AucuneInstruction"));
                 return;
             }
 
@@ -1220,7 +1219,7 @@ public partial class App : Application
                                $"{capture.Image.Height} px, {imageJointe.Length / 1024} Ko.");
             }
 
-            _badge!.ShowActivity(question ? "Question…" : "Retouche…");
+            _badge!.ShowActivity(question ? Loc.T("App_Badge_Question") : Loc.T("App_Badge_Retouche"));
             var result = question
                 ? await _aiRewrite.AskAsync(instruction, imageJointe, cts.Token)
                 : await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
@@ -1229,7 +1228,7 @@ public partial class App : Application
             if (!result.IsOk)
             {
                 ShowTrayNotification(result.Message
-                    ?? (question ? "Question impossible." : "Retouche impossible."));
+                    ?? (question ? Loc.T("App_Notif_QuestionImpossible") : Loc.T("App_Notif_RetoucheImpossible")));
                 return;
             }
 
@@ -1259,7 +1258,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log!.Error("Retouche de la sélection : échec inattendu", ex);
-            ShowTrayNotification("Retouche impossible.");
+            ShowTrayNotification(Loc.T("App_Notif_RetoucheImpossible"));
         }
         finally
         {
@@ -1418,10 +1417,10 @@ public partial class App : Application
         // vient d'être annulée. L'annuler lui aussi le jetterait.
         if (await _injector!.CopyToClipboardAsync(text))
             ShowTrayNotification(kind == AiOutputKind.Draft
-                ? "Texte rédigé copié dans le presse-papiers."
-                : "Texte retouché copié dans le presse-papiers.");
+                ? Loc.T("App_Notif_RedigeCopie")
+                : Loc.T("App_Notif_RetoucheCopie"));
         else
-            ShowTrayNotification("Texte retouché : impossible de le remettre (presse-papiers occupé).");
+            ShowTrayNotification(Loc.T("App_Notif_RetoucheNonRemise"));
     }
 
     /// <summary>
@@ -1448,7 +1447,7 @@ public partial class App : Application
         var entries = _history!.GetRecent(10);
         if (entries.Count == 0)
         {
-            parent.Items.Add(new MenuItem { Header = "(vide)", IsEnabled = false });
+            parent.Items.Add(new MenuItem { Header = Loc.T("App_Menu_Vide"), IsEnabled = false });
             return;
         }
 
@@ -1458,7 +1457,8 @@ public partial class App : Application
             var item = new MenuItem
             {
                 Header = label.Replace("_", "__"),   // « _ » est l'accélérateur des menus
-                ToolTip = $"{entry.Timestamp:HH:mm} — {entry.DurationSeconds:F0} s — cliquer pour copier",
+                ToolTip = Loc.F("App_Menu_Historique_Infobulle_Format",
+                    entry.Timestamp, entry.DurationSeconds),
             };
             var text = entry.Text;
             item.Click += (_, _) =>
@@ -1468,7 +1468,7 @@ public partial class App : Application
                     // §8.4 v1.3 : une entrée d'historique EST une transcription —
                     // exclue de l'historique Windows comme toute écriture de VoxLocal.
                     ClipboardPrivacy.SetText(text);
-                    ShowTrayNotification("Texte copié dans le presse-papiers.");
+                    ShowTrayNotification(Loc.T("App_Notif_TexteCopie"));
                 }
                 catch (Exception ex)
                 {
@@ -1487,13 +1487,13 @@ public partial class App : Application
             _tray.Icon = TrayIconFactory.For(state);
             _tray.ToolTipText = state switch
             {
-                AppState.Loading => "VoxLocal — Chargement du modèle…",
-                AppState.Idle => "VoxLocal — Au repos",
-                AppState.Listening => "VoxLocal — À l'écoute…",
-                AppState.Speaking => "VoxLocal — Parole détectée",
-                AppState.Processing => "VoxLocal — Transcription…",
-                AppState.Injecting => "VoxLocal — Insertion du texte",
-                AppState.Error => "VoxLocal — Erreur",
+                AppState.Loading => Loc.T("App_Tray_Chargement"),
+                AppState.Idle => Loc.T("App_Tray_Repos"),
+                AppState.Listening => Loc.T("App_Tray_Ecoute"),
+                AppState.Speaking => Loc.T("App_Tray_Parole"),
+                AppState.Processing => Loc.T("App_Tray_Transcription"),
+                AppState.Injecting => Loc.T("App_Tray_Insertion"),
+                AppState.Error => Loc.T("App_Tray_Erreur"),
                 _ => "VoxLocal",
             };
         }
@@ -1592,7 +1592,7 @@ public partial class App : Application
                 var continuous = _settings.Current.Transcription.ContinuousHotkey;
                 if (!_hotkeys!.TryRegister(HotkeyManager.ContinuousId,
                         continuous.Modifiers, continuous.VirtualKey, out var continuousError))
-                    ShowTrayNotification($"Dictée continue : {continuousError}");
+                    ShowTrayNotification(Loc.F("App_Notif_DicteeContinue_Format", continuousError));
             }
             else
             {
