@@ -9,3 +9,4 @@
 > anciennes en une ligne chacune (le volume compte, pas le nombre de lignes).
 
 <!-- Format : - **[T1]** description — tests : n/n verts — note éventuelle -->
+- **[S1]** §17 (parcours, 9 sous-§) et §18 (langues) neufs ; exception bornée au §7.10.1 ; reprise `Range` au §3.4 ; nœud `onboarding` + `appearance.language` au §10.1 ; routage §3.4/§13 désambiguïsé — tests : 1087/1087 verts (aucun code) — Annexe D **185** consommée.

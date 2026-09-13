@@ -254,7 +254,7 @@ tourner **pendant** que l'application est ouverte.
 
 - Base : NVIDIA Parakeet TDT 0.6B v3 (600 M paramètres, architecture Token-and-Duration Transducer)
 - Quantification : INT8
-- Langues : 25 langues européennes avec **détection automatique** — aucune sélection manuelle de langue n'est nécessaire ni proposée dans l'UI
+- Langues : 25 langues européennes avec **détection automatique** — aucune sélection manuelle de langue n'est nécessaire ni proposée dans l'UI. À ne pas confondre avec la **langue de l'interface** (§18), réglage distinct introduit par le plan 31 : elle change les libellés, jamais la transcription
   - **Limite connue (test terrain, 23/07/2026)** : le mélange de langues au sein d'une même phrase (code-switching) n'est pas supporté — la langue est détectée pour la passe entière. Un mot purement anglais dans une phrase française est rapproché du mot français le plus proche (« merge » → « marge »), tandis que les anglicismes francisés (« merger », « le repo ») et les expressions sans homophone proche (« slash review ») passent correctement. Atténuation livrée en v1 : dictionnaire personnel de remplacements (§9.6). Les hotwords sherpa-onnx (vraie polarisation du décodeur) restent une piste v2 : ils exigent `modified_beam_search`, qui hallucine sur ~20 % des requêtes avec ce modèle (issue n°3267) — à réévaluer aux prochaines versions.
 - Ponctuation et capitalisation : **produites nativement par le modèle**. Aucun post-traitement n'est requis.
 - Licence : CC-BY-4.0
@@ -302,7 +302,7 @@ Le téléchargeur est désormais utilisé dans **trois** cas :
 
 Au premier lancement, un écran dédié (`ModelDownloadWindow`, §11) affiche l'avancement (« Téléchargement du modèle vocal… », barre de progression) pendant que l'application reste à l'état `Loading`. En cas d'échec ou d'annulation, l'écran propose **Réessayer** ou **Fermer** ; un message clair est affiché si la machine est hors ligne. Le téléchargeur vérifie l'intégrité après décompression via §3.5.
 
-> **Changement v1.2 (commercialisation).** Ce téléchargeur, auparavant « de secours » et « jamais sur le chemin nominal », devient le mode d'installation **normal** du modèle. La reprise octet par octet (Range HTTP) d'un téléchargement interrompu n'est pas encore implémentée : un échec relance le téléchargement complet (voir `docs/PLAN-AUTOUPDATE.md`, Phase 1.3).
+> **Changement v1.2 (commercialisation).** Ce téléchargeur, auparavant « de secours » et « jamais sur le chemin nominal », devient le mode d'installation **normal** du modèle. La reprise octet par octet (Range HTTP) d'un téléchargement interrompu n'était pas implémentée — un échec relançait le téléchargement complet ; **cette phrase est caduque depuis la révision du plan 31 ci-dessous**.
 
 > **Révision (audit Astra, 11/09/2026 — constat AST-09a).** L'installation du modèle vit désormais sous une **échéance liée** qui couvre les en-têtes, le corps, les écritures disque **et** l'extraction : **30 minutes** au total, **60 secondes** d'inactivité de lecture. Justification : `HttpClient.Timeout` ne borne que les en-têtes en mode `ResponseHeadersRead` — un serveur qui répondait puis se taisait laissait l'écran de premier lancement sur « Téléchargement… » sans fin, sans autre issue que de tuer l'application. L'extraction est une **boucle d'entrées** consultant le jeton à chaque entrée et à chaque bloc — `Task.Run(action, ct)` n'interrompt pas un délégué déjà démarré — et elle reconduit explicitement le refus des entrées visant hors du dossier de destination, que `TarFile.ExtractToDirectory` assurait. Enfin `DownloadAndInstallAsync` **ne lève plus** : elle rend une **cause** — `Canceled`, `TimedOut`, `DiskFull`, `InvalidArchive`, `Network`, `Incomplete`, `Unknown` — et le libellé fixe qui lui correspond (§13 : jamais d'URL ni de chemin à l'écran), que `ModelDownloadWindow` comme le retéléchargement des paramètres (§9.3) affichent tel quel. Un disque plein ne dit plus « Vérifiez votre connexion Internet ». L'installation **transactionnelle** — staging hors du dossier actif, empreintes, bascule récupérable — est le sujet distinct d'AST-09b, ci-dessous. Détail : Annexe D 183.
 
@@ -317,6 +317,48 @@ Au premier lancement, un écran dédié (`ModelDownloadWindow`, §11) affiche l'
 > 7. **Une seule installation à la fois.** `models\install.lock`, ouvert en partage exclusif, refuse la seconde (`AlreadyRunning`) : la fenêtre de §3.4 rouverte après une annulation ne lance pas deux tentatives sur les mêmes destinations.
 >
 > Un staging abandonné **n'est pas supprimé dans le `finally`** : un plantage n'en aurait pas eu l'occasion, la reprise du disque doit donc de toute façon exister au **début** de la tentative suivante — un seul mécanisme plutôt que deux, joué sous le verrou d'installation. Seule l'archive `.download` est supprimée immédiatement. Détail : Annexe D 184.
+
+> **Révision (plan 31, 13/09/2026) — la reprise d'un téléchargement coupé, par en-tête
+> `Range`.** Le « Changement v1.2 » ci-dessus notait la reprise octet par octet comme non
+> implémentée : « un échec relance le téléchargement complet ». Sur 650 Mo et une connexion
+> ordinaire, c'est un quart d'heure reperdu à chaque coupure, et c'est la panne la plus
+> banale du premier lancement — le parcours du §17 en fait donc une fonctionnalité de
+> premier plan. Le contrat, en six points :
+>
+> 1. **Le partiel vit HORS des stagings**, dans `models\.partial\`. C'est la décision
+>    structurante, et elle existe pour protéger le contrat d'AST-09b ci-dessus : les
+>    `staging-*` sont **balayés au début de chaque tentative** (`RemoveStagings` — la reprise
+>    du disque après un plantage), et y loger le partiel obligerait à faire une exception
+>    dans ce balayage, c'est-à-dire à fragiliser le seul mécanisme qui garantit qu'aucune
+>    installation mi-ancienne mi-neuve ne survit. Le cache de reprise est un sujet
+>    **distinct** de l'atomicité de la bascule : il vit dans un dossier distinct, et
+>    `RemoveStagings` n'est pas modifiée d'une ligne.
+> 2. **Le protocole.** Si un partiel utilisable existe pour l'archive visée, la requête porte
+>    `Range: bytes=<taille>-`. Réponse **206** ⇒ on ajoute à la suite du partiel. Réponse
+>    **200** ⇒ le serveur ignore la reprise, on repart de zéro **en écrasant** le partiel.
+>    Tout autre code ⇒ les causes existantes, inchangées.
+> 3. **Un partiel n'est pas un actif : dans le doute, on le jette.** Il est supprimé et la
+>    tentative repart entière si l'un de ces trois points tombe — plus de **7 jours**,
+>    `ETag`/`Last-Modified` différent de celui mémorisé avec lui, ou taille partielle
+>    **supérieure** à la taille annoncée par le serveur.
+> 4. **Un partiel corrompu se solde en `InvalidArchive`** — échec contrôlé existant — et le
+>    partiel est supprimé : la tentative suivante repart de zéro. La table
+>    `ModelIntegrity.ReferenceHashes` étant **vide** (point 4 d'AST-09b), l'extraction est la
+>    seule barrière ; c'est dit, ce n'est pas caché.
+> 5. **Aucune borne existante n'est relâchée** : taille téléchargée, taille extraite, nombre
+>    d'entrées, échéance liée de 30 minutes, inactivité de 60 secondes (AST-09a). La reprise
+>    **ajoute** un chemin, elle n'en assouplit aucun — et la taille déjà présente dans le
+>    partiel compte dans le plafond de taille téléchargée, sans quoi la reprise deviendrait
+>    la façon de le contourner.
+> 6. **Le reste du contrat transactionnel est littéralement inchangé** : l'archive complétée
+>    est déplacée dans le staging de la tentative, validée là, puis basculée par pointeur.
+>    Un correctif qui recrée la panne qu'un correctif précédent a fermée est le scénario le
+>    plus coûteux du dépôt, et il est déjà arrivé (Annexe D 184, la résolution qui aurait élu
+>    un `staging-*`).
+>
+> Détail : Annexe D 185.
+
+> **Révision (plan 31, 13/09/2026) — qui affiche le téléchargement.** Le paragraphe d'ouverture ci-dessus fait de `ModelDownloadWindow` l'écran du **premier lancement** ; ce n'est plus vrai depuis le §17. Au premier lancement, c'est le **parcours** (`OnboardingWindow`) qui pilote le téléchargement et en montre l'avancement, sur son écran d'attente **conditionnel** (§17.4). `ModelDownloadWindow` garde les **deux autres** cas, littéralement inchangés : modèle absent ou corrompu alors que le parcours est terminé (cas 2), et retéléchargement depuis les paramètres (cas 3, §9.3). **Les deux chemins ne se fondent pas** (§17.8) : le second est une réparation, il doit rester court et sans cérémonie.
 
 ### 3.5 Validation du modèle au démarrage
 
@@ -1507,6 +1549,19 @@ de verre dans une zone qui défile**, **au plus une surface de matériau par fen
 > s'arrêtaient jamais — est corrigée au §7.11.3 (lot A) : une bulle non-récente
 > suspend ses deux horloges après la fin de sa transition d'énergie ; seule la plus
 > récente respire encore. Annexe D 143.
+
+> **Exception bornée (plan 31, 13/09/2026) — le parcours de premier lancement, et lui
+> seul.** Le §17 pose une fenêtre **sombre, sans chrome, à dégradé animé**, là où tout le
+> reste de VoxLocal est clair, en verre achromatique, avec une seule aura colorée. Ce n'est
+> pas une dérive du langage, c'est une exception assumée : l'installation est un moment à
+> part, vu une fois, avant que l'application n'existe vraiment pour son utilisateur. Elle est
+> écrite ici parce qu'une exception **non écrite** devient, six mois plus tard, un précédent
+> que quelqu'un invoque pour la fenêtre suivante. Sa portée est donc littérale :
+> `UI/OnboardingWindow.xaml` et ses pages. Toute autre fenêtre — réglages, historique,
+> téléchargement, bulles, palette — reste soumise aux §7.10.1 à §7.10.13 sans dérogation, et
+> le **badge reste clair** (§7.10.11) y compris lorsqu'il s'affiche par-dessus le parcours à
+> l'écran ④ (§17.4). Le dégradé emprunte la palette d'aura du §7.11 : l'exception porte sur
+> le fond d'une fenêtre, pas sur les couleurs du produit. Détail : Annexe D 185.
 
 #### 7.10.2 Jetons de couleur
 
@@ -6045,7 +6100,7 @@ processus tiers est lancé sur la machine.
     "maxVisible": 5,
     "closeAfterUse": true
   },
-  "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto" },
+  "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto", "language": "fr" },
   "ai": { "enabled": false, "model": "claude-sonnet-5", "effort": "medium", "consentGiven": false, "timeoutSeconds": 30 },
   "selectionRewrite": {
     "enabled": false,
@@ -6055,7 +6110,8 @@ processus tiers est lancé sur la machine.
   "behavior": { "startWithWindows": false, "preserveClipboard": true, "soundFeedback": true },
   "history": { "maxEntries": 100 },
   "favorites": { "paletteEnabled": true },
-  "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] }
+  "vocabulary": { "rules": [ { "from": "marge", "to": "merge" } ] },
+  "onboarding": { "completed": false, "step": 0 }
 }
 ```
 
@@ -6141,6 +6197,38 @@ Le champ `version` permet la migration des schémas futurs.
    champ.
 7. `Sanitize` est **idempotente** : deux appels donnent le même résultat, et un réglage
    voisin non-défaut survit à toutes les réparations.
+
+> **Ajout (plan 31, 13/09/2026) — le nœud `onboarding`, et `appearance.language`.** Le
+> parcours de premier lancement (§17) a besoin de retenir deux choses, et deux seulement :
+
+```json
+  "appearance": { "glassEffects": "Auto", "aura": true, "theme": "Auto", "language": "fr" },
+  "onboarding": { "completed": false, "step": 0 }
+```
+
+**Contrat.**
+
+1. **`completed`** dit si le parcours est terminé — par l'écran ⑦ ou par « Passer » (§17.6).
+   Il n'est **jamais** écrit sans un `PersistResult` réussi (§9.7) : une écriture ratée ne
+   s'annonce pas « c'est prêt », sinon le parcours se rejouerait à chaque démarrage sur un
+   disque plein — panne invisible sur toute machine saine (même patron qu'AST-10,
+   Annexe D 181).
+2. **`step`** est l'écran atteint, écrit à chaque changement d'écran : tuer l'application au
+   troisième écran ne renvoie pas au premier (§17.7). Une valeur **hors bornes** est bornée,
+   jamais une exception.
+3. **`appearance.language`** vaut `"fr"` ou `"en"` (§18.4). Défaut : la culture de Windows si
+   c'est `fr`, sinon `en`. Une valeur inconnue est ramenée au défaut par la fabrique du nœud.
+4. **Réparer n'est pas armer, et ici cela se lit à l'envers.** Un nœud `onboarding` **nul ou
+   absent** dans un JSON par ailleurs valide appartient forcément à une installation
+   **existante** — le parcours n'existait pas quand ce fichier a été écrit. Sa fabrique de
+   réparation rend donc `completed = true` : considérer le parcours comme **terminé**. La
+   règle générale du point 4 d'AST-14 (« une réparation n'invente jamais un consentement ni
+   n'arme une fonction ») est respectée, pas contredite — armer, ici, ce serait **rejouer**
+   l'installation à tout le parc au premier redémarrage après la mise à jour. Une
+   installation neuve, elle, part de `Settings.CreateDefault()`, où `completed` vaut `false`.
+5. Comme tous les autres, ce nœud est normalisé **nœud par nœud** par `Sanitize`, par sa
+   propre fabrique, jamais par une remise à zéro globale (points 1, 2 et 6 d'AST-14), et
+   `Sanitize` reste **idempotente**.
 
 ### 10.2 Historique
 
@@ -6528,14 +6616,15 @@ end;
 
 | Situation | Comportement attendu |
 |---|---|
-| Modèle absent au premier lancement | Écran de téléchargement du modèle (§3.4), puis chargement ; en cas d'échec ou d'annulation, message clair + réessai possible |
+| Modèle absent au premier lancement | Parcours de premier lancement (§17) : il télécharge derrière ses écrans et attend au besoin (§17.4) ; en cas d'échec, la cause telle quelle (§3.4) + réessai possible |
+| Modèle absent alors que le parcours est terminé | Écran de téléchargement du modèle (§3.4, §11), **inchangé** — une réparation, pas un accueil (§17.8) |
 | Modèle corrompu | Idem, avec bouton « Retélécharger » |
 | VC++ Redistributable manquant | Message explicite au premier échec de chargement natif |
 | Aucun périphérique d'entrée | `Error` : « Aucun micro détecté » |
 | Périphérique sauvegardé introuvable | Bascule sur le défaut + notification, config préservée (§5.1.3) |
 | Périphérique retiré pendant la dictée | Arrêt propre, transcription de l'audio capturé, notification |
 | Sortie de veille | Réénumération après 2 s (§5.1.8) |
-| Raccourci déjà pris au démarrage | Notification + ouverture des paramètres |
+| Raccourci déjà pris au démarrage | Notification + ouverture des paramètres ; pendant le parcours de premier lancement, l'écran de conflit (§17.5) prend la place de l'écran ③ |
 | Presse-papiers inaccessible | 5 réessais, puis message, texte conservé dans l'historique |
 | Fenêtre cible perdue | Pas d'injection, texte dans presse-papiers + historique, badge informe |
 | Dictée dépassant `MaxSessionDuration` | Arrêt forcé, transcription de l'existant, badge « Dictée trop longue » |
@@ -6720,6 +6809,294 @@ Les étapes 1 à 7 constituent déjà un produit utilisable.
 Le projet open source **Handy** (`github.com/cjpais/Handy`, MIT, Rust + Tauri) implémente déjà environ 70 % de cette spécification : Parakeet v3 via ONNX, VAD Silero, raccourci global, injection dans l'application active, post-traitement LLM optionnel. Il lui manque principalement le badge flottant déplaçable et l'affichage provisoire qui se corrige.
 
 Forker Handy et y ajouter ces deux éléments est probablement plus rapide que de repartir de zéro. Cette spécification reste valable comme cahier des charges d'une implémentation .NET native, qui offre un meilleur contrôle sur l'intégration Windows et sur le rendu du badge.
+
+---
+
+## 17. Parcours de premier lancement
+
+> **Ajout (plan 31, 13/09/2026).** Justification : jusqu'ici le premier lancement se
+> résumait à `ModelDownloadWindow` (§3.4, §11) — une barre de progression, puis une icône
+> dans la zone de notification et rien d'autre. Personne n'apprenait le raccourci, personne
+> ne vérifiait son micro, personne n'apprenait ce qui sort de la machine et ce qui n'en sort
+> jamais. Cette section est écrite **avant** la première ligne de code (règle n° 1 du dépôt).
+> Les décisions sont gelées dans `docs/PLAN-31-ONBOARDING.md` §2 ; les maquettes font foi
+> sur le rendu : `docs/maquettes/onboarding/` (fichiers `.dc.html`). Détail : Annexe D 185.
+
+### 17.1 Une seule fenêtre, sept écrans, un sujet par écran
+
+`UI/OnboardingWindow.xaml` est **une** fenêtre qui change de page — jamais sept fenêtres :
+sept fenêtres, c'est sept fois le risque de focus du §7.17.6 et aucune transition possible.
+
+Sept écrans nominaux, plus un écran d'attente **conditionnel** :
+
+| # | Écran | Ce qui tourne derrière | Sortie |
+|---|---|---|---|
+| ① | Bonjour, langue | rien | le choix de la langue ⇒ **le téléchargement démarre** |
+| ② | Micro | capture ouverte, RMS échantillonné | `MicCheck.Verdict` ⇒ `Entendu`, ou l'écran de panne micro |
+| ③ | Touche | `TryRegister` déjà joué au démarrage (§6.2) | appui réel, ou « Continuer », ou l'écran de conflit |
+| ⟳ | Attente | le téléchargement du modèle, **s'il n'est pas fini** | fin du téléchargement, ou l'écran de panne réseau |
+| ④ | Première dictée | une session réelle : raccourci, badge, VAD, décodage | `TrialVerdict` ⇒ `Concluant`, ou « Continuer » |
+| ⑤ | IA | `CredentialStore.Save` **si** une clé est saisie | prestataire retenu, ou « Plus tard » |
+| ⑥ | Gestes | rien | lecture seule |
+| ⑦ | C'est prêt | `onboarding.completed` écrit, `PersistResult` vérifié | la zone de notification (§11) |
+
+Trois écrans de **panne** (§17.5) complètent la carte ; aucun n'est sur le chemin nominal.
+
+### 17.2 Le gabarit ne bouge pas d'un écran à l'autre
+
+Bandeau d'identité, titre, **une** ligne de sous-titre, le contenu, un bouton, les points de
+progression. Rien d'autre. Ce qui a été coupé de la maquette l'a été volontairement
+(`PLAN-31` §4) : ni vidéo, ni bloc-notes bac à sable, ni étape « restaurer depuis une autre
+machine », ni télémétrie — y compris anonyme.
+
+Le fond est **sombre, sans chrome, avec un dégradé animé** de quatre masses aux mêmes places
+sur tous les écrans, dans la palette d'aura du §7.11 (`#7C5CFF #2EA6FF #F0447A #FF7A3D`).
+C'est une **exception assumée et bornée** au langage Glass du §7.10, écrite comme telle au
+§7.10.1 : le parcours de premier lancement, et lui seul. Le badge, lui, reste **clair**
+(§7.10.11) — il apparaît à l'écran ④, par-dessus le parcours, et ne change pas d'identité.
+
+### 17.3 La navigation est une fonction pure
+
+`OnboardingFlow.NextStep(étape, état) → étape` est une **fonction pure**, testée sans
+fenêtre : c'est elle, et rien d'autre, qui décide de l'écran suivant. Elle porte les trois
+sauts conditionnels du parcours :
+
+1. **L'écran d'attente est sauté** si le modèle est déjà prêt quand la première dictée est
+   atteinte (§17.4, ⟳). Sur une connexion correcte, il ne se montre jamais.
+2. **L'écran de conflit est inséré** à la place de l'écran ③ si `TryRegister` a échoué au
+   démarrage (§6.2).
+3. **« Retoucher » est retiré** de l'écran ⑥ si aucune IA n'a été configurée à l'écran ⑤ —
+   retiré, jamais grisé (§17.4, ⑥).
+
+La même fonction traite « Passer » (§17.6), la reprise à l'étape (§17.7) et une étape hors
+bornes (bornée au premier écran, jamais une exception).
+
+### 17.4 Les écrans, un par un
+
+**① Bonjour et langue.** Le choix s'écrit dans `appearance.language` (§18.4) par un chemin
+qui rend un `PersistResult` (§9.7) : une écriture ratée n'annonce pas la langue comme
+retenue. L'interface bascule aussitôt — c'est le seul moment où la langue change sans
+redémarrage, parce qu'aucune autre fenêtre n'existe encore (§18.3). **Le téléchargement du
+modèle démarre à la sortie de cet écran**, exactement **une fois** même si l'écran est
+revisité, et sans bloquer la navigation : c'est le cœur du plan — aujourd'hui l'attente
+**est** l'installation, désormais elle court derrière elle.
+
+**② Micro.** L'écran ouvre la capture et montre l'onde en direct. Il réutilise
+`AudioDeviceManager` (résolution du §5.1.3, rôle `Console` du §5.1.4), `AudioCapture` et
+`LevelMeter`, dans la continuité du test du micro des paramètres (§5.1.7) :
+aucun nouveau chemin audio, et **aucun octet audio écrit sur disque** (§13, non négociable).
+Le bouton « Continuer » s'arme quand on a été **entendu**, pas au bout d'un délai. La
+décision est la fonction **pure** `MicCheck.Verdict(fenêtre de RMS) → Silencieux | TropFaible
+| Entendu`, testée sans micro : ses seuils tiennent compte de l'AGC ×15 du §5.3, le micro de
+référence sortant 1 à 3 % de l'amplitude utile (Annexe D).
+
+**③ Touche.** Deux capuchons de touche, et l'**appui réel** fait avancer. Le libellé vient de
+`HotkeySettings.CreateDefault()`, qui connaît déjà la disposition clavier (§6.1) — jamais un
+« Ctrl + ² » codé en dur dans la vue : sur une disposition non française, le capuchon dirait
+faux. « Continuer » reste disponible à côté de l'appui, pour n'enfermer personne dont la
+touche est captée par une autre application.
+
+**⟳ Attente (conditionnel).** L'écran n'existe que si la première dictée est atteinte avant
+la fin du téléchargement. Il affiche la progression **réelle** rendue par
+`DownloadAndInstallAsync` (§3.4) et, en cas d'échec, la **cause telle quelle** — le libellé
+fixe de `Describe`, jamais un message deviné (§3.4, révision AST-09a). Le verrou
+`models\install.lock` reste la **seule** autorité sur la concurrence : le parcours l'observe,
+il ne le contourne pas — `AlreadyRunning` ne lance jamais une seconde tentative.
+
+**④ Première dictée — par écoute de la session, sans injection.** L'écran s'abonne au texte
+de la session et l'affiche **lui-même** : `TextInjector` (§8), le presse-papiers et
+`FocusProbe` (§7.9) ne sont **pas** sur ce chemin, et l'abonnement est retiré quand l'écran
+est quitté. Tout le reste est le vrai pipeline — raccourci global, badge, VAD, décodage,
+post-traitement : ce qui est démontré est réel, seule la dernière marche (l'arrivée du texte
+dans l'application d'à côté) est racontée plutôt que jouée. Justification : l'injection
+réelle aurait été plus convaincante, mais sa preuve serait une recette humaine, alors que
+tout le reste du parcours se prouve par des tests (`PLAN-31` §2.8 et §4). Le verdict est la
+fonction **pure** `TrialVerdict(texte) → EnAttente | Concluant` ; « Continuer » reste
+disponible — un micro capricieux ne retient personne en otage à l'avant-dernier écran.
+
+Pendant cet écran, `OnboardingWindow` est activable et au premier plan. Rien de neuf n'est
+nécessaire, et rien de ceci ne doit être « simplifié » : `RegisterHotKey` est global et part
+quand même (§6.2), le badge est `WS_EX_NOACTIVATE` et ne vole pas le focus (§7.2), et le hook
+Échap n'est posé que pendant `Speaking` (§7.19).
+
+**⑤ IA et saisie de la clé.** Deux cartes — Claude (`anthropic`) et ChatGPT
+(`openai-compat` + préréglage `openai`) — dont la marque est peinte par
+`UI/Controls/BrandBadge.cs` d'après `ProviderBrand.Of(provider, preset)`, c'est-à-dire sur le
+**couple**, jamais sur le seul prestataire (§7.18.11, Annexe D 167). « Plus tard » est le
+choix **par défaut** et n'est pas un second rôle : il est aussi visible que les deux autres.
+
+Une clé saisie part dans `CredentialStore.Save(providerId, cle)` — DPAPI, un fichier par
+prestataire (§7.18.7) — **jamais** dans `settings.json`, jamais dans le journal
+(`CredentialStore.Mask`, §13). Une saisie à **forme de clé** n'est jamais un modèle : l'écran
+réutilise les gardes existantes (§7.18.6, Annexe D 164), il ne les réécrit pas.
+**`ai.enabled` ne passe à vrai que si une clé a réellement été saisie** ; le défaut reste
+**faux** (§7.12.1, non négociable) et « Plus tard » laisse l'état d'origine intact.
+
+**Aucun appel réseau depuis le parcours**, donc **aucun bouton « Vérifier la clé »**. Deux
+raisons, chacune suffisante : la promesse produit est que rien ne sort sans que l'utilisateur
+l'ait voulu, et une installation n'est pas le moment de le lui demander ; et une clé invalide
+se signale déjà, en français, au premier usage réel (§7.12.4).
+
+La frontière de confidentialité se dit sur cet écran, en une phrase et **au mot près** :
+« Du texte déjà transcrit peut sortir. Votre voix, jamais. » C'est exact (§7.12, §7.13.9,
+§7.20) et c'est la seule formulation autorisée à cet endroit.
+
+**⑥ Gestes.** **Deux** raccourcis, pas quatre : **Dicter** et **Retoucher**. La dictée
+continue (§7.19) et la palette de favoris (§7.17) sont **nommées en une ligne**, avec
+l'endroit où les activer. Quatre gestes à retenir le jour de l'installation, personne ne les
+retient. Si « Plus tard » a été choisi à l'écran ⑤, **« Retoucher » disparaît** de la liste
+rendue : jamais un contrôle grisé que personne ne sait expliquer.
+
+**⑦ C'est prêt.** `onboarding.completed` s'écrit par un chemin qui rend un **`PersistResult`**
+(§9.7, §10.1) : une écriture ratée ne s'annonce **jamais** « c'est prêt » — l'écran le dit et
+propose de réessayer, et `completed` reste faux. Le point n'est pas de la ceinture-bretelle :
+c'est exactement le patron du constat AST-10 (Annexe D 181), et le réintroduire ici coûterait
+un parcours de sept écrans **à chaque démarrage** sur un disque plein, panne invisible sur
+toute machine saine.
+
+### 17.5 Les trois écrans de panne
+
+Aucun n'est sur le chemin nominal ; chacun dit la vérité et donne une sortie.
+
+1. **« On ne vous entend pas »** (micro) : sélecteur de périphérique, un bouton qui ouvre
+   **`ms-settings:privacy-microphone`** par `Process.Start` avec `UseShellExecute` — jamais
+   un chemin en dur —, et « Continuer quand même ». Le refus de confidentialité de Windows
+   est la panne micro la plus fréquente **et la plus muette** : Windows ne dit rien, le flux
+   est simplement silencieux.
+2. **« Cette touche est déjà prise »** (conflit) : inséré par `NextStep` quand `TryRegister`
+   a échoué. `UI/Controls/HotkeyRecorder.cs` choisit le remplaçant, et le message d'erreur
+   est celui **rendu par `HotkeyManager`** (§6.2) — jamais un texte inventé. Le remplaçant
+   est persisté par le chemin du §9.7 (`SettingsWindow.Save()`, jamais `_settings.Save()`) :
+   un échec d'enregistrement ne s'annonce pas comme réussi.
+3. **« La connexion s'est interrompue »** (réseau) : la cause est celle de `Describe` (§3.4),
+   affichée telle quelle. Deux issues — « Continuer » (le reste se configure ; seule la
+   première dictée attend) et « Réessayer » (relance la tentative, sous le même verrou).
+
+### 17.6 « Passer »
+
+« Passer » est présent sur **tous les écrans sauf le dernier**. Il marque le parcours
+**terminé** (§17.7) et pose l'application dans la zone de notification. Ce qu'il ne fait
+**pas** : annuler le téléchargement du modèle, sans lequel l'application ne transcrit rien.
+
+### 17.7 Le parcours se reprend où il s'est arrêté
+
+Le nœud `onboarding` de `settings.json` retient `completed` et `step` (§10.1) : tuer
+l'application au troisième écran ne renvoie pas au premier. `step` est écrit à chaque
+changement d'écran ; `completed` ne l'est qu'à l'écran ⑦ ou par « Passer », et jamais sans un
+`PersistResult` réussi.
+
+### 17.8 Le branchement au démarrage — deux chemins, jamais fondus
+
+Le choix est une **fonction pure**, `StartupRoute(onboarding, modèlePrésent) → Parcours |
+Téléchargement | Normal`, et l'état reste `Loading` pendant l'opération, comme aujourd'hui
+(§4.3) :
+
+- **Premier lancement** (`!onboarding.completed`) ⇒ `OnboardingWindow`, qui pilote elle-même
+  le téléchargement (§17.4, ①).
+- **Parcours terminé mais modèle absent** (§3.5 échoue : dossier supprimé, installation
+  corrompue) ⇒ le chemin actuel, `ModelDownloadWindow` (§3.4, §11), **inchangé**.
+
+**Ces deux chemins ne se fondent pas.** Le second est une réparation : il doit rester court
+et sans cérémonie. Le premier est un accueil. Les mélanger produirait un parcours de sept
+écrans devant quelqu'un qui utilise l'application depuis six mois — et c'est précisément ce
+que le critère d'acceptation 8 de la campagne interdit.
+
+### 17.9 Ce que le parcours ne fait jamais
+
+1. **Aucun appel réseau** autre que le téléchargement du modèle (§3.3) : ni validation de
+   clé, ni vérification de mise à jour, ni télémétrie, y compris anonyme.
+2. **Aucun octet audio sur disque** (§13), y compris pendant la vérification du micro.
+3. **Aucune clé dans `settings.json`** ni dans le journal (§10.4, §7.18.7).
+4. **Aucune injection de texte** ni accès au presse-papiers (§17.4, ④).
+5. **Aucun consentement inventé** : `ai.enabled`, le consentement image (§7.13.9), la
+   correction automatique (§7.15), la voix (§7.20) et la vérification des mises à jour
+   (§12.5) restent à leur défaut **désactivé** tant que l'utilisateur ne les arme pas
+   lui-même. Traverser une installation, ce n'est pas armer.
+
+---
+
+## 18. Langues de l'interface
+
+> **Ajout (plan 31, 13/09/2026).** Justification : le sélecteur de langue de l'écran ①
+> promettait une traduction qui n'existait pas. Trois issues étaient possibles — le retirer,
+> en faire une langue de dictée, ou localiser pour de bon. **Arbitrage utilisateur du
+> 13/09/2026 : localiser pour de bon.** La surface a été **mesurée** ce jour-là, pas estimée
+> (§18.6). Détail : Annexe D 185.
+
+### 18.1 Deux cultures, le français en neutre
+
+| Culture | Fichier | Rôle |
+|---|---|---|
+| **neutre** (français) | `Resources/Strings.resx` | la référence ; une clé non traduite y retombe |
+| `en` | `Resources/Strings.en.resx` | l'anglais |
+
+Le français est la culture **neutre**, et non `fr` explicite : une clé absente de l'anglais
+retombe alors sur du **français lisible** plutôt que sur une chaîne vide. Un écran amputé de
+la moitié de ses libellés est une panne ; un écran en français sur une machine anglaise est
+une gêne.
+
+Aucune troisième culture n'est prévue. En ajouter une, ce sera un fichier `Strings.<lang>.resx`
+et rien d'autre : le test de parité du §18.5 la prendra en compte sans être réécrit.
+
+### 18.2 Ce qui NE se localise PAS — contractuel
+
+La convention « tout en français » du `CLAUDE.md` reste vraie **partout sauf pour les chaînes
+visibles**. Ne se localisent donc jamais, et les traduire serait une régression, pas un
+oubli :
+
+1. **Les journaux** (§10.3) : ils ne sont jamais sous les yeux de l'utilisateur et servent au
+   diagnostic, en français.
+2. **Les commentaires du code** et les messages de commit.
+3. **Les noms de tests.**
+4. **Les rapports des auto-tests** `--selftest-correction` et `--selftest-puissance` : ce
+   sont des artefacts de développement, pas de l'interface.
+
+### 18.3 Résolution à la construction, pas de rechargement à chaud
+
+L'accès se fait par une extension de balisage `{loc:T Cle}` en XAML et par l'accès statique
+`Loc.T("Cle")` côté C#. La culture est appliquée **au démarrage**, avant la construction de
+la première fenêtre.
+
+Il n'y a **pas de rechargement à chaud** : un changement de langue depuis Paramètres ›
+Apparence **annonce un redémarrage**, en clair, à l'écran. Justification : le seul moment où
+la langue change réellement est l'écran ① du parcours, *avant* qu'aucune autre fenêtre
+n'existe — payer une infrastructure de notification sur toutes les liaisons pour un cas qui
+n'arrive jamais serait du coût sans usage.
+
+Deux garanties de robustesse, testées : une **culture inconnue** retombe sur le neutre, et
+`Loc.T` d'une **clé inexistante** ne jette jamais — elle rend la clé telle quelle, visible à
+l'œil en recette et inoffensive en production.
+
+### 18.4 `appearance.language`
+
+Le réglage vit dans le nœud `appearance` de `settings.json` (§10.1). Valeurs : `"fr"` ou
+`"en"`. **Défaut** : la culture de Windows si c'est `fr`, sinon `en`. Il est écrit par
+l'écran ① du parcours (§17.4) et reste modifiable dans Paramètres › Apparence — dans les deux
+cas par un chemin qui rend un `PersistResult` (§9.7). Une valeur inconnue est **réparée par
+sa fabrique**, jamais par une remise à zéro globale (§10.1).
+
+### 18.5 Les deux tests-gardes — c'est eux qui font la valeur
+
+1. **Parité du catalogue** : toute clé présente dans une culture l'est dans l'autre, aucune
+   valeur vide, aucune clé orpheline.
+2. **Aucun littéral visible en dur** : un balayage de `UI/*.xaml` (attributs `Text`,
+   `Content`, `Header`, `ToolTip`, `Title`) et des appels d'interface recensés côté C#, qui
+   **échoue** si une chaîne visible est réintroduite en dur — liste blanche explicite pour
+   les nombres, les symboles et les noms propres.
+
+Sans le second, la localisation se défait toute seule au premier lot suivant : c'est le seul
+mécanisme qui empêche la dette de revenir sans que personne ne la voie.
+
+### 18.6 La surface, mesurée le 13/09/2026
+
+**207 littéraux uniques** dans les `UI/*.xaml`, et de l'ordre de **500 chaînes visibles**
+côté C# une fois les journaux écartés (812 littéraux accentués hors commentaires, dont 284
+lignes de journalisation). Le chiffre est écrit ici pour qu'aucune reprise du chantier ne le
+redécouvre au milieu du gué : ce n'est pas « pas beaucoup de texte », c'est un lot à part
+entière.
+
+La **qualité** de la traduction anglaise est une relecture humaine : les tests du §18.5
+garantissent la parité et l'absence de valeur vide, pas la justesse de l'anglais.
 
 ---
 
@@ -7068,6 +7445,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 182 | **Une garantie qui tenait par accident, rompue par la correction d'à côté (retouche d'examen du lot B1, audit Astra, 11/09/2026).** Le contrat 5 venait de faire primer le verdict d'outil sur le verdict terminal : un outil qui réussit puis un CLI qui se termine mal ferme désormais la proposition, pour ne pas inviter au rejeu d'un effet acquis. Correction juste — mais jusque-là, `Ok` n'existait *que* si le texte final était non vide (`TerminalStatus(..., hasText)`), si bien que les trois statuts de clôture impliquaient toujours un corps à afficher. Plus maintenant : un flux coupé après le `tool_result`, ou un `result` d'un sous-type d'erreur sans champ exploitable, sort en clôture avec `Text = ""`. Or `ApplyActionResult` ne remplace le corps de la bulle que si le texte reçu est non vide — le corps restait donc celui de la **proposition**, et l'utilisateur lisait « ⏸ RIEN N'EST ENCORE FAIT — à confirmer : … » **sous le bandeau ACTION EXÉCUTÉE**. Exactement la contradiction de l'entrée 100, rejouée par l'autre bout, et avec la conséquence qu'AST-03 nomme : il refait à la main ce qui est déjà passé chez le tiers. Parade : le verdict garantit lui-même son compte rendu (`WithClosingReport`, fonction pure appliquée dans `FinalVerdict`), en reprenant le message qu'il vient de composer. Deux enseignements. **(a)** Un invariant qui n'est vrai que par la conjonction de deux conditions ailleurs dans le code n'est pas un invariant : c'est une coïncidence, et elle meurt sans bruit à la première correction voisine — celle-ci a survécu à un examen complet parce que les tests portaient sur le *statut*, jamais sur ce que la bulle afficherait. **(b)** Une correction dont la valeur est « l'utilisateur ne doit pas croire une chose fausse » doit être vérifiée **jusqu'au pixel qu'il lit**, pas jusqu'au champ qu'elle écrit | §7.14.9 |
 | 183 | **Un téléchargement qui ne finissait jamais, et quatre pannes derrière un seul message (audit Astra, constat AST-09a, 11/09/2026).** Trois défauts au même endroit. (a) Le délai de 30 min portait sur `HttpClient`, donc — en `ResponseHeadersRead` — sur les seuls en-têtes : des en-têtes immédiats suivis d'un corps qui se tait bloquaient l'écran de premier lancement indéfiniment. Correctif : une échéance **liée** couvrant tout (en-têtes, corps, écritures, extraction) plus une borne d'**inactivité** de lecture de 60 s, qui est ce qui ferme réellement ce cas — l'échéance totale, elle, aurait fait patienter une demi-heure. (b) L'extraction tournait dans `Task.Run(action, ct)` : le jeton empêche le délégué de DÉMARRER, il n'interrompt jamais un délégué déjà parti. « Annuler » rendait la main à l'écran pendant que 650 Mo continuaient de se décompresser. Correctif : boucle d'entrées consultant le jeton à chaque entrée et à chaque bloc, avec reconduction explicite du refus des chemins sortant du dossier de destination — remplacer une API sûre par une boucle sans refaire sa garde aurait été un recul. (c) L'issue était une exception, et l'UI en devinait le libellé : disque plein, archive corrompue, délai dépassé et annulation s'affichaient tous en « Échec du téléchargement. Vérifiez votre connexion Internet » — un conseil faux dans trois cas sur quatre. Correctif : `DownloadAndInstallAsync` rend une **cause** et son libellé fixe, classée par une fonction pure (`Classify`, `Describe`), que les deux écrans affichent tel quel. Preuve : six tests à transport double et archives tar.bz2 synthétiques ; discriminance vérifiée par mutation — sans la borne d'inactivité le cas (a) attend 30 s de plus, sans le jeton dans la boucle les 1 500 entrées sortent toutes, sans le classement du disque plein les quatre causes retombent à trois. Enseignement : un délai posé sur un objet de transport ne borne que ce que CET objet fait encore — dès qu'on lit un flux soi-même, c'est à soi de tenir l'horloge. |
 | 184 | **L'installation du modèle détruisait la précédente avant de savoir si la nouvelle marcherait (audit Astra, constat AST-09b, 11/09/2026).** Suite immédiate de l'entrée 183, et le défaut le plus coûteux des deux : le VAD était écrit **dans le dossier actif** à la première seconde, l'archive extraite par-dessus les fichiers en service, et l'issue validée par le `Validate()` **global** — celui qui regarde la racine. Trois conséquences enchaînées. (a) N'importe quelle panne à n'importe quelle phase — disque plein, archive tronquée, réseau coupé, fenêtre fermée — laissait une installation **mi-ancienne mi-neuve** ; (b) §3.5 valide **par motif**, donc un mélange de deux versions passait pour un modèle complet ; (c) et la validation regardant la racine, elle pouvait rendre `IsValid` **grâce à l'ancien modèle** alors que le candidat était incomplet — un feu vert qui parlait d'autre chose que de ce qu'on venait de télécharger. L'utilisateur y perdait le seul actif de 650 Mo qu'il ne peut pas reconstituer hors ligne, et le message d'erreur, lui, parlait de réseau. Correctif : une installation **transactionnelle** (§3.4) — staging unique par tentative, VAD et Parakeet dans le **même** ensemble candidat, validation appelée **sur le staging**, bornes de taille téléchargée, de taille extraite et de nombre d'entrées, garde des chemins d'entrée reconduite sur le staging, bascule par **pointeur atomique** (`current.txt`, `previous.txt` écrit avant lui) et ancien ensemble conservé jusqu'au **chargement** réussi, `SpeechEngine.Load` confirmant ou revenant en arrière. Deux points méritent d'être dits explicitement. **Le premier : la vérification d'empreintes est écrite, la table est vide.** Le code calcule et compare le SHA-256, la table `ModelIntegrity.ReferenceHashes` attend qu'un humain relève les empreintes officielles ; tant qu'elle est vide le journal dit « intégrité non vérifiée ». Inventer un hash aurait produit une panne silencieuse — la même faute que le §7.18.6 interdit pour les identifiants de modèle — et présenter l'**existence** des fichiers comme une preuve d'intégrité aurait été le mensonge d'à côté : c'est exactement ce que le `Validate()` par motif faisait croire. **Le second : la résolution devait apprendre à ignorer les tentatives.** Le balayage de §3.5 élit « le premier sous-dossier valide » ; un `staging-*` interrompu dont l'archive pose ses fichiers à plat serait devenu le modèle actif — le correctif aurait alors **créé** la panne qu'il prétendait fermer, d'où les noms réservés sautés par la résolution. Enseignement : *une opération qui remplace un actif irremplaçable n'a pas le droit de commencer par le détruire* ; et son verdict doit porter sur ce qu'elle vient de produire, pas sur le dossier où les deux versions se mélangent. Preuve : neuf tests à transport double et archives synthétiques — panne à chaque phase, empreinte fausse, entrée sortant du staging, bornes dépassées, crash simulé avant et après bascule, échec de chargement, seconde installation concurrente — chacun vérifiant que l'ensemble ACTIF n'a pas bougé | §3.4, §3.5 |
+| 185 | **Le premier lancement ne disait rien, et le sélecteur de langue promettait une traduction qui n'existait pas (plan 31, arbitrages utilisateur du 13/09/2026).** Constat : l'installation se résumait à `ModelDownloadWindow` — une barre de progression, puis une icône dans la zone de notification. Personne n'apprenait le raccourci, personne ne vérifiait son micro avant la première dictée ratée, personne n'apprenait ce qui sort de la machine et ce qui n'en sort **jamais** ; et le quart d'heure de téléchargement **était** l'installation au lieu de courir derrière elle. Cette entrée journalise les **contrats**, écrits avant la première ligne de code (règle n° 1) : **§17** — sept écrans, un sujet chacun, une seule fenêtre qui change de page (sept fenêtres, c'est sept fois le risque de focus du §7.17.6), un gabarit qui ne bouge pas, un écran d'attente **conditionnel**, trois écrans de panne, « Passer » partout sauf au dernier, reprise à l'étape, et la navigation entièrement portée par la fonction **pure** `OnboardingFlow.NextStep` ; **§18** — l'interface passe réellement en deux cultures (`fr` neutre, `en`), avec le contrat inverse écrit noir sur blanc : journaux, commentaires, commits, noms de tests et rapports d'auto-test **restent en français**, les traduire serait une régression. Quatre arbitrages de l'utilisateur ont tranché autant de débats, et chacun a la même forme — *préférer ce qui se prouve à ce qui impressionne*. (a) **La langue est localisée pour de bon** plutôt que retirée ou transformée en langue de dictée ; la surface a été **mesurée** (207 littéraux dans les XAML, ~500 chaînes visibles côté C# hors journaux), pas estimée, et deux tests-gardes la tiennent — parité des clés, et **aucun littéral visible en dur**, sans lequel la localisation se défait au premier lot suivant. (b) **L'écran ④ écoute la session, il n'injecte pas** : l'injection réelle était plus convaincante, mais sa preuve aurait été une recette humaine, là où tout le reste du parcours se prouve par des tests — `TextInjector`, le presse-papiers et `FocusProbe` sortent du chemin, `TrialVerdict` est une fonction pure. (c) **L'écran ⑤ va jusqu'à la saisie de la clé**, chiffrée par `CredentialStore.Save(providerId, cle)`, mais **sans aucun appel réseau** : pas de bouton « Vérifier la clé » — une installation n'est pas le moment de faire sortir quelque chose de la machine, une clé invalide se signale déjà en français au premier usage réel (§7.12.4), et cette décision rend le lot entièrement testable en boucle. `ai.enabled` ne passe à vrai que si une clé a réellement été saisie (§7.12.1), et la frontière se dit en une phrase au mot près : « Du texte déjà transcrit peut sortir. Votre voix, jamais. » (d) **La reprise `Range` entre dans le périmètre**, avec le partiel logé **hors des stagings** (`models\.partial\`) : y loger le partiel aurait obligé à excepter `RemoveStagings`, c'est-à-dire à fragiliser le mécanisme qu'AST-09b venait d'installer deux jours plus tôt — un correctif qui rouvre la panne fermée par le précédent est le scénario le plus coûteux du dépôt, et il est déjà arrivé (entrée 184). Deux points sont notés comme dettes assumées, pas comme oublis : le **fond sombre sans chrome** du parcours est une **exception bornée** au langage Glass (§7.10.1) — bornée parce qu'une exception non écrite devient six mois plus tard un précédent pour la fenêtre suivante ; et un nœud `onboarding` **nul** se répare en `completed = true` (§10.1), parce qu'un fichier écrit avant l'existence du parcours appartient à une installation existante — le réparer en `false` rejouerait sept écrans à tout le parc au premier redémarrage après la mise à jour. Enseignement : *ce qu'un produit ne dit pas au premier lancement, il ne le dira jamais* — et la seule façon de le dire sans mentir est de faire tourner le vrai pipeline derrière chaque écran, en n'ayant à raconter que la marche qu'on ne peut pas prouver | §17, §18, §7.10.1, §3.4, §10.1 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
