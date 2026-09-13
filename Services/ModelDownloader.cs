@@ -24,8 +24,11 @@
 // installation concurrente. Les empreintes : le code les vérifie, la table de
 // référence attend un humain (§3.4 point 4) — jamais un hash inventé.
 using System.Formats.Tar;
+using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using ICSharpCode.SharpZipLib.BZip2;
 using VoxLocal.Core;
@@ -384,6 +387,125 @@ public static class ModelSetLayout
     }
 }
 
+/// <summary>État d'un téléchargement partiel conservé entre deux tentatives (§3.4,
+/// révision plan 31) : les octets déjà reçus, la date de dernière écriture du partiel
+/// et le valideur mémorisé avec lui (<c>ETag</c>, à défaut <c>Last-Modified</c>).</summary>
+public sealed record PartialDownload(long Bytes, DateTimeOffset Written, string? Validator);
+
+/// <summary>Cache de reprise d'un téléchargement coupé (§3.4, révision plan 31).
+/// Il vit dans <c>models\.partial\</c>, <b>hors des stagings</b> : les <c>staging-*</c>
+/// sont balayés au début de chaque tentative (<see cref="ModelSetLayout.RemoveStagings"/>,
+/// la reprise du disque après un plantage), et y loger le partiel obligerait à faire une
+/// exception dans ce balayage — c'est-à-dire à fragiliser le seul mécanisme qui garantit
+/// qu'aucune installation mi-ancienne mi-neuve ne survit (AST-09b). Le cache de reprise
+/// est un sujet DISTINCT de l'atomicité de la bascule : dossier distinct, et
+/// <c>RemoveStagings</c> n'est pas modifiée d'une ligne.</summary>
+public static class ModelPartialCache
+{
+    /// <summary>Nom du dossier — le point de tête le tient hors du balayage par motif
+    /// de §3.5 comme des énumérations <c>set-*</c> / <c>staging-*</c>.</summary>
+    public const string DirName = ".partial";
+
+    /// <summary>§3.4 point 3 de la révision : au-delà, un partiel n'est plus un actif.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
+
+    public static string Dir(string root) => Path.Combine(root, DirName);
+
+    /// <summary>Le partiel lui-même : les octets déjà reçus de l'archive visée.</summary>
+    public static string FilePath(string root, string archive)
+        => Path.Combine(Dir(root), archive + ".part");
+
+    /// <summary>Le valideur mémorisé à côté du partiel. Un fichier à part : il ne doit
+    /// jamais se retrouver au milieu des octets de l'archive.</summary>
+    public static string ValidatorPath(string root, string archive)
+        => Path.Combine(Dir(root), archive + ".validator");
+
+    /// <summary>Lit l'état du partiel, ou null s'il n'y en a pas. Ne lève pas : un
+    /// cache illisible n'est pas un actif, c'est une absence.</summary>
+    public static PartialDownload? Read(string root, string archive)
+    {
+        try
+        {
+            var fichier = new FileInfo(FilePath(root, archive));
+            if (!fichier.Exists || fichier.Length <= 0) return null;
+
+            string? valideur = null;
+            string chemin = ValidatorPath(root, archive);
+            if (File.Exists(chemin))
+            {
+                var lu = File.ReadAllText(chemin).Trim();
+                if (lu.Length > 0) valideur = lu;
+            }
+
+            return new PartialDownload(fichier.Length,
+                new DateTimeOffset(fichier.LastWriteTimeUtc, TimeSpan.Zero), valideur);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Mémorise le valideur rendu par le serveur, à côté du partiel.</summary>
+    public static void SaveValidator(string root, string archive, string? validator)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir(root));
+            string chemin = ValidatorPath(root, archive);
+            if (string.IsNullOrEmpty(validator))
+            {
+                if (File.Exists(chemin)) File.Delete(chemin);
+                return;
+            }
+
+            File.WriteAllText(chemin, validator);
+        }
+        catch (IOException) { /* le cache est un confort, jamais une condition */ }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Jette le partiel et son valideur : la tentative suivante repart
+    /// entière. « Un partiel n'est pas un actif : dans le doute, on le jette. »</summary>
+    public static void Remove(string root, string archive, Logger? log)
+    {
+        bool efface = false;
+        foreach (var chemin in new[] { FilePath(root, archive), ValidatorPath(root, archive) })
+        {
+            try
+            {
+                if (File.Exists(chemin)) { File.Delete(chemin); efface = true; }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        if (efface) log?.Info("§3.4 : partiel de téléchargement jeté ; la tentative repart de zéro.");
+    }
+
+    /// <summary>Fonction PURE — tente-t-on la reprise ? Un partiel vide ou vieux de
+    /// plus de <see cref="MaxAge"/> ne se reprend pas (§3.4 point 3 de la révision).
+    /// Le valideur, lui, ne se compare qu'à la RÉPONSE : cf. <see cref="KeepPartial"/>.</summary>
+    public static bool ShouldResume(PartialDownload? partial, DateTimeOffset now)
+        => partial is not null
+        && partial.Bytes > 0
+        && now - partial.Written <= MaxAge;
+
+    /// <summary>Fonction PURE — au vu de la réponse du serveur, garde-t-on le partiel ?
+    /// Non si le valideur mémorisé n'est plus celui que le serveur annonce (l'archive a
+    /// changé sous nos pieds), non s'il atteint ou dépasse la taille annoncée (à taille
+    /// égale, une reprise se solderait en 416 : le partiel n'est plus un partiel).
+    /// Refuser ici, c'est repartir de zéro — jamais additionner deux archives.</summary>
+    public static bool KeepPartial(long partialBytes, string? memorized, string? received, long announcedTotal)
+    {
+        if (partialBytes <= 0) return false;
+        if (announcedTotal > 0 && partialBytes >= announcedTotal) return false;
+        if (!string.IsNullOrEmpty(memorized)
+            && !string.Equals(memorized, received ?? string.Empty, StringComparison.Ordinal))
+            return false;
+
+        return true;
+    }
+}
+
 /// <summary>Une borne de §3.4 point 3 a été franchie. Distincte d'une archive
 /// invalide : ici les octets sont peut-être lisibles, ils sont simplement trop
 /// nombreux pour être le modèle attendu.</summary>
@@ -400,7 +522,7 @@ internal sealed class ModelBoundExceededException : Exception
 public sealed class ModelDownloader
 {
     private const string BaseUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
-    private const string ParakeetArchive = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
+    internal const string ParakeetArchive = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
     private const string SileroFile = "silero_vad.onnx";
 
     /// <summary>§3.4 (AST-09a) : échéance de bout en bout — en-têtes, corps, écritures
@@ -543,7 +665,7 @@ public sealed class ModelDownloader
         string staging = ModelSetLayout.CreateStaging(modelsDir);
         try
         {
-            var issue = await InstallCoreAsync(staging, progressText, progressPercent, deadline.Token);
+            var issue = await InstallCoreAsync(modelsDir, staging, progressText, progressPercent, deadline.Token);
             if (issue == ModelInstallIssue.None)
             {
                 ModelSetLayout.Activate(modelsDir, staging, _log);
@@ -568,6 +690,7 @@ public sealed class ModelDownloader
     /// Incomplete ou IntegrityFailed ; tout le reste sort en exception, classée par
     /// l'appelant.</summary>
     private async Task<ModelInstallIssue> InstallCoreAsync(
+        string modelsDir,
         string staging,
         IProgress<string> progressText,
         IProgress<double> progressPercent,
@@ -593,8 +716,9 @@ public sealed class ModelDownloader
         var tmpArchive = Path.Combine(staging, ParakeetArchive + ".download");
         try
         {
-            await DownloadToFileAsync(http, $"{BaseUrl}/{ParakeetArchive}", tmpArchive,
-                _limits.MaxArchiveBytes, progressPercent, deadline);
+            // §3.4 (révision plan 31) : reprenable, le partiel vivant HORS du staging.
+            await DownloadArchiveAsync(http, $"{BaseUrl}/{ParakeetArchive}", modelsDir,
+                tmpArchive, progressPercent, deadline);
             _log.Info("Archive Parakeet téléchargée.");
 
             // 3. Décompression bz2 + tar (plusieurs minutes : 650 Mo décompressés)
@@ -676,6 +800,133 @@ public sealed class ModelDownloader
 
         return done;
     }
+
+    /// <summary>Téléchargement REPRENABLE de l'archive (§3.4, révision plan 31). Le
+    /// partiel vit dans <c>models\.partial\</c> — hors des stagings, que
+    /// <see cref="ModelSetLayout.RemoveStagings"/> balaye au début de chaque tentative
+    /// (AST-09b) : c'est la décision structurante, et elle existe pour que ce contrat-là
+    /// reste littéralement inchangé. Protocole : <c>Range: bytes=&lt;taille&gt;-</c> quand un
+    /// partiel utilisable existe ; <b>206</b> ⇒ on ajoute à la suite ; <b>200</b> ⇒ le
+    /// serveur ignore la reprise et on écrase le partiel ; valideur changé, partiel plus
+    /// gros que l'annoncé ou plage impossible ⇒ le partiel est jeté et l'archive
+    /// redemandée entière. Aucune borne n'est relâchée : les octets DÉJÀ présents comptent
+    /// dans le plafond, sans quoi la reprise deviendrait la façon de le contourner.
+    /// L'archive entière rejoint ENSUITE le staging, où le contrat transactionnel la
+    /// reprend sans une ligne de changement.</summary>
+    private async Task<long> DownloadArchiveAsync(
+        HttpClient http,
+        string url,
+        string modelsDir,
+        string destination,
+        IProgress<double> percent,
+        CancellationToken deadline)
+    {
+        long maxBytes = _limits.MaxArchiveBytes;
+        string partiel = ModelPartialCache.FilePath(modelsDir, ParakeetArchive);
+        Directory.CreateDirectory(ModelPartialCache.Dir(modelsDir));
+
+        var etat = ModelPartialCache.Read(modelsDir, ParakeetArchive);
+        bool reprise = ModelPartialCache.ShouldResume(etat, DateTimeOffset.UtcNow);
+        if (etat is not null && !reprise)
+        {
+            // Trop vieux (7 jours) ou vide : « un partiel n'est pas un actif ».
+            ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
+            etat = null;
+        }
+
+        long depart = reprise ? etat!.Bytes : 0;
+        var response = await SendArchiveAsync(http, url, depart, deadline);
+        if (reprise && response.StatusCode == HttpStatusCode.OK)
+        {
+            // Le serveur ignore la reprise : on écrase le partiel avec CE corps-là.
+            _log.Info("Reprise refusée par le serveur (200) : le téléchargement repart de zéro (§3.4).");
+            reprise = false;
+            depart = 0;
+        }
+        else if (reprise && !PartielAccepte(response, depart, etat!.Validator))
+        {
+            // Valideur changé, partiel plus gros que l'annoncé, plage impossible : on
+            // jette et on redemande l'archive entière. Jamais additionner deux archives.
+            response.Dispose();
+            ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
+            reprise = false;
+            depart = 0;
+            response = await SendArchiveAsync(http, url, 0, deadline);
+        }
+
+        try
+        {
+            response.EnsureSuccessStatusCode();
+
+            long total = reprise
+                ? response.Content.Headers.ContentRange?.Length ?? -1
+                : response.Content.Headers.ContentLength ?? -1;
+            if (total > maxBytes || depart > maxBytes)
+                throw new ModelBoundExceededException("Taille annoncée hors bornes.");
+
+            ModelPartialCache.SaveValidator(modelsDir, ParakeetArchive, Valideur(response));
+            long done = depart;
+
+            await using (var source = await response.Content.ReadAsStreamAsync(deadline))
+            await using (var target = new FileStream(partiel,
+                reprise ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var buffer = new byte[1 << 16];
+                int read;
+                // Chaque lecture reste bornée par l'inactivité d'AST-09a : la reprise
+                // ajoute un chemin, elle n'assouplit aucune borne.
+                while ((read = await WithIdleBoundAsync(
+                           token => source.ReadAsync(buffer.AsMemory(), token).AsTask(), deadline)) > 0)
+                {
+                    done += read;
+                    if (done > maxBytes)
+                        throw new ModelBoundExceededException("Corps reçu hors bornes.");
+
+                    await target.WriteAsync(buffer.AsMemory(0, read), deadline);
+                    if (total > 0)
+                        percent.Report(done * 100.0 / total);
+                }
+            }
+
+            if (reprise)
+                _log.Info($"Téléchargement de l'archive repris à {depart / 1024} Ko (§3.4).");
+
+            // L'archive est entière : elle rejoint le staging de la tentative. Le partiel
+            // n'existe plus — un partiel corrompu se soldera donc en `InvalidArchive` à
+            // l'extraction, et la tentative suivante repartira de zéro (§3.4).
+            File.Move(partiel, destination, overwrite: true);
+            ModelPartialCache.SaveValidator(modelsDir, ParakeetArchive, null);
+            return done;
+        }
+        finally
+        {
+            response.Dispose();
+        }
+    }
+
+    /// <summary>Une requête d'archive, avec l'en-tête <c>Range</c> quand on reprend.</summary>
+    private Task<HttpResponseMessage> SendArchiveAsync(HttpClient http, string url, long from, CancellationToken deadline)
+        => WithIdleBoundAsync(async token =>
+        {
+            using var requete = new HttpRequestMessage(HttpMethod.Get, url);
+            if (from > 0)
+                requete.Headers.Range = new RangeHeaderValue(from, null);
+            return await http.SendAsync(requete, HttpCompletionOption.ResponseHeadersRead, token);
+        }, deadline);
+
+    /// <summary>Le partiel survit-il à la réponse ? La décision elle-même est la fonction
+    /// PURE <see cref="ModelPartialCache.KeepPartial"/> ; ici on ne fait que lui donner
+    /// ce que la réponse annonce.</summary>
+    private static bool PartielAccepte(HttpResponseMessage response, long depart, string? memorise)
+        => response.StatusCode == HttpStatusCode.PartialContent
+        && ModelPartialCache.KeepPartial(depart, memorise, Valideur(response),
+            response.Content.Headers.ContentRange?.Length ?? -1);
+
+    /// <summary>Valideur de l'archive tel que le serveur le rend : <c>ETag</c>, à défaut
+    /// <c>Last-Modified</c>. Mémorisé à côté du partiel, comparé à la reprise.</summary>
+    private static string? Valideur(HttpResponseMessage response)
+        => response.Headers.ETag?.Tag
+        ?? response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>Borne d'inactivité (§3.4, AST-09a) : l'opération dispose de
     /// <see cref="_readIdleTimeout"/> pour rendre quelque chose. Le dépassement devient

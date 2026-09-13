@@ -54,3 +54,18 @@ noms propres du test de traduction, avec « VoxLocal » lui-même.
 **Écarté** : quatre entrées de liste blanche portant des mots français
 (« Puissance », « Favoris »). Une exception qui contient un mot à traduire finit
 toujours par en abriter un vrai.
+
+## [R1] « Partiel plus gros que la taille annoncée » : un 416, pas un 206 menteur
+
+Le §3.4 (révision plan 31, point 3) jette le partiel dont la taille dépasse celle
+annoncée par le serveur. En HTTP, un serveur cohérent ne peut PAS annoncer ce cas dans
+un 206 : la plage demandée commence à la taille du partiel, donc au-delà de la fin du
+fichier — il répond **416**. La règle de taille reste donc une fonction pure
+(`ModelPartialCache.KeepPartial`, testée telle quelle, et qui refuse dès l'ÉGALITÉ : à
+taille égale, une reprise se solderait elle aussi en 416), et le bout en bout passe par
+le 416. Sans cette branche, un partiel trop gros figeait la tentative sur un 416
+définitif, le partiel n'étant jamais supprimé.
+
+**Écarté** : forger un `Content-Range` contradictoire dans le double de transport.
+`ContentRangeHeaderValue` le refuse à la construction, et l'ajouter sans validation le
+rend illisible à la lecture typée — le test aurait prouvé l'inverse de ce qu'il dit.
