@@ -555,4 +555,139 @@
   <data name="Param_Vocabulaire_Termes_Vide" xml:space="preserve">
     <value>Aucun terme technique. La correction approximative est inactive.</value>
   </data>
+  <data name="Badge_Continue_Arreter_Infobulle" xml:space="preserve">
+    <value>Arrêter la dictée continue</value>
+  </data>
+  <data name="Badge_Image_Joindre_Bouton" xml:space="preserve">
+    <value>Joindre</value>
+  </data>
+  <data name="Badge_Image_Joindre_Infobulle" xml:space="preserve">
+    <value>Joindre cette image à la question</value>
+  </data>
+  <data name="Badge_Image_Retirer_Infobulle" xml:space="preserve">
+    <value>Retirer l'image — la question partira seule</value>
+  </data>
+  <data name="Badge_Titre" xml:space="preserve">
+    <value>VoxLocal Badge</value>
+  </data>
+  <data name="Favoris_Aide_Pied" xml:space="preserve">
+    <value>Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer</value>
+  </data>
+  <data name="Favoris_Carte_Copier_Infobulle" xml:space="preserve">
+    <value>Copier dans le presse-papiers</value>
+  </data>
+  <data name="Favoris_Carte_Retirer_Infobulle" xml:space="preserve">
+    <value>Retirer des favoris</value>
+  </data>
+  <data name="Favoris_Depot_Invite" xml:space="preserve">
+    <value>Déposer ici</value>
+  </data>
+  <data name="Favoris_EpinglerPressePapiers_Bouton" xml:space="preserve">
+    <value>★  Épingler le presse-papiers</value>
+  </data>
+  <data name="Favoris_EpinglerPressePapiers_Infobulle" xml:space="preserve">
+    <value>Ajouter le texte actuellement copié à vos favoris</value>
+  </data>
+  <data name="Favoris_Fermer_Bouton" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="Favoris_Fermer_Infobulle" xml:space="preserve">
+    <value>Échap</value>
+  </data>
+  <data name="Favoris_GrandTitre" xml:space="preserve">
+    <value>Bibliothèque de favoris</value>
+  </data>
+  <data name="Favoris_Recherche_Effacer_Infobulle" xml:space="preserve">
+    <value>Effacer la recherche</value>
+  </data>
+  <data name="Favoris_Recherche_Invite" xml:space="preserve">
+    <value>Rechercher un favori…</value>
+  </data>
+  <data name="Favoris_Surtitre" xml:space="preserve">
+    <value>BUREAU · VOXLOCAL</value>
+  </data>
+  <data name="Favoris_Titre" xml:space="preserve">
+    <value>VoxLocal — Favoris</value>
+  </data>
+  <data name="Modele_Annuler_Bouton" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="Modele_Bienvenue" xml:space="preserve">
+    <value>Bienvenue dans VoxLocal</value>
+  </data>
+  <data name="Modele_Etat_Preparation" xml:space="preserve">
+    <value>Préparation…</value>
+  </data>
+  <data name="Modele_Explication" xml:space="preserve">
+    <value>Téléchargement du modèle de reconnaissance vocale (~460 Mo). Cette opération n'a lieu qu'une seule fois ; le modèle est ensuite conservé sur votre ordinateur. Aucune donnée n'est envoyée : seul le modèle public est téléchargé.</value>
+  </data>
+  <data name="Modele_Fermer_Bouton" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="Modele_Reessayer_Bouton" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
+  <data name="Modele_Titre" xml:space="preserve">
+    <value>VoxLocal — Installation du modèle</value>
+  </data>
+  <data name="Note_Agir_Bouton" xml:space="preserve">
+    <value>⚡ Agir</value>
+  </data>
+  <data name="Note_Agir_Infobulle" xml:space="preserve">
+    <value>Dicter une action à exécuter dans vos services</value>
+  </data>
+  <data name="Note_AnnulerRetouche_Bouton" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="Note_AnnulerRetouche_Infobulle" xml:space="preserve">
+    <value>Annuler la retouche — revenir au texte dicté d'origine</value>
+  </data>
+  <data name="Note_Bandeau_Pret" xml:space="preserve">
+    <value>TRANSCRIPTION PRÊTE</value>
+  </data>
+  <data name="Note_Copier_Bouton" xml:space="preserve">
+    <value>Copier</value>
+  </data>
+  <data name="Note_Copier_Infobulle" xml:space="preserve">
+    <value>Copier dans le presse-papiers</value>
+  </data>
+  <data name="Note_Deplacer_Infobulle" xml:space="preserve">
+    <value>Glisser n'importe où sur la carte pour la déplacer</value>
+  </data>
+  <data name="Note_Epingler_Infobulle" xml:space="preserve">
+    <value>Épingler dans les favoris (double-appui sur Ctrl pour les rouvrir)</value>
+  </data>
+  <data name="Note_Executer_Bouton" xml:space="preserve">
+    <value>Exécuter maintenant</value>
+  </data>
+  <data name="Note_Executer_Infobulle" xml:space="preserve">
+    <value>Exécuter l'action proposée</value>
+  </data>
+  <data name="Note_Fermer_Infobulle" xml:space="preserve">
+    <value>Fermer — le texte reste dans l'historique</value>
+  </data>
+  <data name="Note_Ia_Bouton" xml:space="preserve">
+    <value>✨ IA</value>
+  </data>
+  <data name="Note_Ia_Infobulle" xml:space="preserve">
+    <value>Dicter une modification à appliquer à ce texte</value>
+  </data>
+  <data name="Note_Inserer_Bouton" xml:space="preserve">
+    <value>Insérer</value>
+  </data>
+  <data name="Note_Inserer_Infobulle" xml:space="preserve">
+    <value>Coller dans la fenêtre active</value>
+  </data>
+  <data name="Note_Renoncer_Bouton" xml:space="preserve">
+    <value>Renoncer</value>
+  </data>
+  <data name="Note_Renoncer_Infobulle" xml:space="preserve">
+    <value>Renoncer — rien ne sera exécuté</value>
+  </data>
+  <data name="Note_Titre" xml:space="preserve">
+    <value>VoxLocal Note</value>
+  </data>
+  <data name="Puissance_Titre" xml:space="preserve">
+    <value>VoxLocal Puissance</value>
+  </data>
 </root>

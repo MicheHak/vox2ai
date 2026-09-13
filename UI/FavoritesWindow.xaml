@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
         xmlns:ui="clr-namespace:VoxLocal.UI"
-        Title="VoxLocal — Favoris"
+        xmlns:loc="clr-namespace:VoxLocal.Resources"
+        Title="{loc:T Favoris_Titre}"
         Width="1280" Height="800"
         WindowStyle="None"
         ResizeMode="NoResize"
@@ -181,7 +182,7 @@
                                Stroke="#40FFFFFF" StrokeThickness="1.5"
                                StrokeDashArray="5 4"
                                Opacity="{Binding EmptyOpacity}" />
-                    <TextBlock x:Name="EmptyHint" Text="Déposer ici"
+                    <TextBlock x:Name="EmptyHint" Text="{loc:T Favoris_Depot_Invite}"
                                Opacity="{Binding HintOpacity}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                FontSize="11.5" Foreground="#8CE7E9EE" />
@@ -246,11 +247,11 @@
                                 </glass:SquircleBorder>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <Button Content="⧉" Style="{StaticResource Board.CardIcon}"
-                                            Tag="{Binding Entry.Id}" ToolTip="Copier dans le presse-papiers"
+                                            Tag="{Binding Entry.Id}" ToolTip="{loc:T Favoris_Carte_Copier_Infobulle}"
                                             Click="OnCopyClick" />
                                     <Button Content="✕" Style="{StaticResource Board.CardIcon.Danger}"
                                             Margin="6,0,0,0" Tag="{Binding Entry.Id}"
-                                            ToolTip="Retirer des favoris" Click="OnUnpinClick" />
+                                            ToolTip="{loc:T Favoris_Carte_Retirer_Infobulle}" Click="OnUnpinClick" />
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -335,9 +336,9 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                <TextBlock Text="BUREAU · VOXLOCAL" FontSize="11" FontWeight="SemiBold"
+                <TextBlock Text="{loc:T Favoris_Surtitre}" FontSize="11" FontWeight="SemiBold"
                            Foreground="#8CFFFFFF" />
-                <TextBlock Text="Bibliothèque de favoris" FontSize="27" FontWeight="SemiBold"
+                <TextBlock Text="{loc:T Favoris_GrandTitre}" FontSize="27" FontWeight="SemiBold"
                            Margin="0,5,0,0" Foreground="#FFFFFF" />
             </StackPanel>
 
@@ -366,12 +367,12 @@
                                  TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown" />
                         <TextBlock x:Name="SearchHint" IsHitTestVisible="False"
                                    VerticalAlignment="Center" FontSize="14"
-                                   Foreground="#6BE7E9EE" Text="Rechercher un favori…" />
+                                   Foreground="#6BE7E9EE" Text="{loc:T Favoris_Recherche_Invite}" />
                     </Grid>
                     <Button Grid.Column="2" x:Name="SearchClear" Content="✕"
                             Style="{StaticResource Board.Button}" Padding="7,3"
                             FontSize="10" Visibility="Collapsed"
-                            ToolTip="Effacer la recherche" Click="OnClearSearchClick" />
+                            ToolTip="{loc:T Favoris_Recherche_Effacer_Infobulle}" Click="OnClearSearchClick" />
                 </Grid>
             </glass:SquircleBorder>
 
@@ -382,8 +383,8 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="CountText" VerticalAlignment="Center"
                                Margin="8,0,10,0" FontSize="12" Foreground="#A6E7E9EE" />
-                    <Button Content="Fermer" Style="{StaticResource Board.Button}"
-                            ToolTip="Échap" Click="OnCloseClick" />
+                    <Button Content="{loc:T Favoris_Fermer_Bouton}" Style="{StaticResource Board.Button}"
+                            ToolTip="{loc:T Favoris_Fermer_Infobulle}" Click="OnCloseClick" />
                 </StackPanel>
             </glass:SquircleBorder>
         </Grid>
@@ -469,11 +470,11 @@
             <Rectangle Height="1" VerticalAlignment="Top" Fill="#14FFFFFF" />
             <TextBlock Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                        FontSize="11.5" Foreground="#8CE7E9EE"
-                       Text="Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer" />
-            <Button x:Name="PinClipboardButton" Content="★  Épingler le presse-papiers"
+                       Text="{loc:T Favoris_Aide_Pied}" />
+            <Button x:Name="PinClipboardButton" Content="{loc:T Favoris_EpinglerPressePapiers_Bouton}"
                     Style="{StaticResource Board.Button}" Padding="12,5"
                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
-                    ToolTip="Ajouter le texte actuellement copié à vos favoris"
+                    ToolTip="{loc:T Favoris_EpinglerPressePapiers_Infobulle}"
                     Click="OnPinClipboardClick" />
         </Grid>
 

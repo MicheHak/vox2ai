@@ -33,3 +33,24 @@ d'un chemin relatif au dépôt, et vérifierait la source plutôt que l'artefact
 réellement livré. `tryParents: false` est le point : avec repli, l'anglais
 paraîtrait complet en héritant du français et la garde ne garderait plus rien.
 
+
+## [L2b] Les titres des fenêtres SANS chrome passent au catalogue, ils ne sont pas mis en liste blanche
+
+Quatre des cinq fenêtres migrées portent `WindowStyle="None"` : leur `Title`
+n'est peint nulle part (« VoxLocal Note », « VoxLocal Badge », « VoxLocal
+Puissance », « VoxLocal — Favoris »). On pouvait donc les nommer dans la liste
+blanche de la garde (b) comme des identifiants techniques.
+
+**Choix** : les migrer quand même. La garde reste alors une règle sans
+exception de forme — *tout* `Title` passe par `{loc:T …}` —, et personne n'a à
+juger au cas par cas si une fenêtre a du chrome avant d'ajouter un libellé. La
+liste blanche garde une seule entrée (`sk-ant-…`), et un test vérifie qu'elle
+n'est pas du poids mort.
+
+**Conséquence pour [L4]** : « VoxLocal Note » et « VoxLocal Badge » sont
+identiques en anglais — ils devront figurer dans la liste blanche NOMMÉE des
+noms propres du test de traduction, avec « VoxLocal » lui-même.
+
+**Écarté** : quatre entrées de liste blanche portant des mots français
+(« Puissance », « Favoris »). Une exception qui contient un mot à traduire finit
+toujours par en abriter un vrai.

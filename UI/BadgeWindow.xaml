@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxLocal.UI.Controls"
         xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
-        Title="VoxLocal Badge"
+        xmlns:loc="clr-namespace:VoxLocal.Resources"
+        Title="{loc:T Badge_Titre}"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -149,13 +150,13 @@
 
                     <!-- L'état grisé : rien ne part sans ce clic (décision gelée 8). -->
                     <Button x:Name="AttachButton"
-                            Content="Joindre" Padding="8,2" Margin="8,0,0,0"
+                            Content="{loc:T Badge_Image_Joindre_Bouton}" Padding="8,2" Margin="8,0,0,0"
                             MinHeight="0" Height="22"
                             FontSize="{StaticResource Glass.Size.Micro}"
                             VerticalAlignment="Center"
                             Style="{StaticResource Glass.Button.Material.Accent}"
                             Focusable="False"
-                            ToolTip="Joindre cette image à la question"
+                            ToolTip="{loc:T Badge_Image_Joindre_Infobulle}"
                             Click="OnAttachClick" />
 
                     <!-- La croix RETIRE l'image ; la question part seule. Un `Button` marque
@@ -166,7 +167,7 @@
                             Margin="0" VerticalAlignment="Center"
                             Style="{StaticResource Glass.Button.Material.ChipClose}"
                             Focusable="False"
-                            ToolTip="Retirer l'image — la question partira seule"
+                            ToolTip="{loc:T Badge_Image_Retirer_Infobulle}"
                             Click="OnRemoveClick" />
                 </StackPanel>
 <!-- §7.16.5 : aucun indicateur de puissance ICI. Il vit dans sa propre bulle
@@ -213,7 +214,7 @@
                         Margin="6,0,-6,0" VerticalAlignment="Center"
                         Style="{StaticResource Glass.Button.Material.ChipClose}"
                         Focusable="False" Visibility="Collapsed" Opacity="0.35"
-                        ToolTip="Arrêter la dictée continue"
+                        ToolTip="{loc:T Badge_Continue_Arreter_Infobulle}"
                         Click="OnStandbyCloseClick" />
             </StackPanel>
         </glass:GlassSurface>

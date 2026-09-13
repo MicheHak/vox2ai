@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
         xmlns:controls="clr-namespace:VoxLocal.UI.Controls"
-        Title="VoxLocal Note"
+        xmlns:loc="clr-namespace:VoxLocal.Resources"
+        Title="{loc:T Note_Titre}"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -72,7 +73,7 @@
                      dit encore où saisir, elle ne dit plus où saisir SEULEMENT. -->
                 <Grid x:Name="GripArea" Grid.Row="0" Height="18" Background="Transparent"
                       Focusable="False"
-                      ToolTip="Glisser n'importe où sur la carte pour la déplacer">
+                      ToolTip="{loc:T Note_Deplacer_Infobulle}">
                     <glass:SquircleBorder Width="38" Height="4" CornerRadius="999"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"
                                           IsHitTestVisible="False"
@@ -112,7 +113,7 @@
                                  VerticalAlignment="Center"
                                  Fill="{DynamicResource Glass.State.Success}" />
                         <TextBlock x:Name="StatusText" Grid.Column="1"
-                                   Text="TRANSCRIPTION PRÊTE" Margin="7,0,0,0"
+                                   Text="{loc:T Note_Bandeau_Pret}" Margin="7,0,0,0"
                                    FontSize="10.5" FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"
@@ -240,38 +241,38 @@
                              seul élément teinté par bulle, et c'est « Insérer ». C'est
                              l'aura (§7.11) qui porte l'emphase pendant l'opération.
                              Masqué tant que la retouche IA n'est pas configurée. -->
-                        <Button x:Name="AiButton" Content="✨ IA"
+                        <Button x:Name="AiButton" Content="{loc:T Note_Ia_Bouton}"
                                 Style="{StaticResource Glass.Button.Material}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Dicter une modification à appliquer à ce texte"
+                                ToolTip="{loc:T Note_Ia_Infobulle}"
                                 Click="OnAiClick" />
                         <!-- §7.14.5 : « Agir » exécute au lieu de transformer. Même style
                              neutre que « IA » — la règle 7.3 n'autorise qu'un seul élément
                              teinté, et pendant une confirmation ce sera « Exécuter ».
                              Masqué tant que les actions ne sont pas configurées. -->
-                        <Button x:Name="ActButton" Content="⚡ Agir"
+                        <Button x:Name="ActButton" Content="{loc:T Note_Agir_Bouton}"
                                 Style="{StaticResource Glass.Button.Material}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Dicter une action à exécuter dans vos services"
+                                ToolTip="{loc:T Note_Agir_Infobulle}"
                                 Click="OnActClick" />
                         <!-- §7.14.5 : la confirmation. Rien ne s'exécute sans ce clic, et
                              le bandeau dit AVANT quel outil sera employé.
                              « maintenant » n'est pas décoratif (Annexe D 100) : « Exécuter »
                              seul se lit comme l'étiquette d'une action déjà lancée. -->
-                        <Button x:Name="ConfirmButton" Content="Exécuter maintenant"
+                        <Button x:Name="ConfirmButton" Content="{loc:T Note_Executer_Bouton}"
                                 Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Exécuter l'action proposée" Click="OnConfirmActionClick" />
-                        <Button x:Name="CancelActionButton" Content="Renoncer"
+                                ToolTip="{loc:T Note_Executer_Infobulle}" Click="OnConfirmActionClick" />
+                        <Button x:Name="CancelActionButton" Content="{loc:T Note_Renoncer_Bouton}"
                                 Style="{StaticResource Glass.Button.Material}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Renoncer — rien ne sera exécuté" Click="OnCancelActionClick" />
+                                ToolTip="{loc:T Note_Renoncer_Infobulle}" Click="OnCancelActionClick" />
                         <!-- Libellé court : « Annuler la retouche » à lui seul mangeait un
                              tiers de la largeur. L'info-bulle porte le sens complet. -->
-                        <Button x:Name="UndoButton" Content="Annuler"
+                        <Button x:Name="UndoButton" Content="{loc:T Note_AnnulerRetouche_Bouton}"
                                 Style="{StaticResource Glass.Button.Material}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Annuler la retouche — revenir au texte dicté d'origine"
+                                ToolTip="{loc:T Note_AnnulerRetouche_Infobulle}"
                                 Click="OnUndoClick" />
                         <!-- §7.17.4 : épingler. À GAUCHE de l'action primaire comme « IA »
                              et « Agir », pour ne pas déplacer « Insérer » sous le curseur.
@@ -280,19 +281,19 @@
                         <Button x:Name="PinButton" Content="★"
                                 Style="{StaticResource Glass.Button.Material}" Focusable="False"
                                 Margin="0,0,9,9" Visibility="Collapsed"
-                                ToolTip="Épingler dans les favoris (double-appui sur Ctrl pour les rouvrir)"
+                                ToolTip="{loc:T Note_Epingler_Infobulle}"
                                 Click="OnPinClick" />
-                        <Button x:Name="InsertButton" Content="Insérer" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
+                        <Button x:Name="InsertButton" Content="{loc:T Note_Inserer_Bouton}" Style="{StaticResource Glass.Button.Material.Accent}" Focusable="False"
                                 Margin="0,0,9,9"
-                                ToolTip="Coller dans la fenêtre active" Click="OnInsertClick" />
-                        <Button x:Name="CopyButton" Content="Copier" Style="{StaticResource Glass.Button.Material}"
+                                ToolTip="{loc:T Note_Inserer_Infobulle}" Click="OnInsertClick" />
+                        <Button x:Name="CopyButton" Content="{loc:T Note_Copier_Bouton}" Style="{StaticResource Glass.Button.Material}"
                                 Margin="0,0,9,9" Focusable="False"
-                                ToolTip="Copier dans le presse-papiers" Click="OnCopyClick" />
+                                ToolTip="{loc:T Note_Copier_Infobulle}" Click="OnCopyClick" />
                     </WrapPanel>
                     <Button Grid.Column="1" Content="&#x2715;" Style="{StaticResource Glass.Button.Material.Close}"
                             Margin="9,0,0,0" VerticalAlignment="Center"
                             Focusable="False" FontSize="12"
-                            ToolTip="Fermer — le texte reste dans l'historique" Click="OnCloseClick" />
+                            ToolTip="{loc:T Note_Fermer_Infobulle}" Click="OnCloseClick" />
                 </Grid>
 
                 <!-- §7.9.7 : retour d'action en TOAST plutôt qu'en ligne. L'ancien
