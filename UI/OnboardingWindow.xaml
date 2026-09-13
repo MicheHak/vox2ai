@@ -160,6 +160,65 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Un capuchon de touche de l'écran ③ (maquette `Touche.dc.html`) : le contenu
+             vient de `OnboardingHotkey.Capuchons`, donc de `HotkeySettings` (§6.1), et
+             jamais d'un libellé écrit ici. Coins CONTINUS (règle cardinale n° 2) :
+             `SquircleBorder`, jamais `Border.CornerRadius`. -->
+        <Style x:Key="Parcours.Capuchon" TargetType="ContentControl">
+            <Setter Property="Height" Value="104" />
+            <Setter Property="MinWidth" Value="116" />
+            <Setter Property="Margin" Value="7,0,7,0" />
+            <Setter Property="Padding" Value="26,0" />
+            <Setter Property="FontSize" Value="36" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#F7F9FC" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <glass:SquircleBorder CornerRadius="24"
+                                              Background="#14FFFFFF"
+                                              BorderBrush="#26FFFFFF"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Le champ de capture d'un remplaçant (§17.5 point 2) : c'est un
+             `UI/Controls/HotkeyRecorder.cs`, posé sur le sombre. Il ne s'écrit pas au
+             clavier (IsReadOnly) : il ecoute une combinaison. -->
+        <Style x:Key="Parcours.Capture" TargetType="TextBox">
+            <Setter Property="Height" Value="48" />
+            <Setter Property="Width" Value="300" />
+            <Setter Property="Margin" Value="0,20,0,0" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#F7F9FC" />
+            <Setter Property="CaretBrush" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <glass:SquircleBorder CornerRadius="14"
+                                              Background="#0FFFFFFF"
+                                              BorderBrush="#29FFFFFF"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                        </glass:SquircleBorder>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" ClipToBounds="True">

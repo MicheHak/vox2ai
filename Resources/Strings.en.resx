@@ -1727,6 +1727,12 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Touche_SousTitre" xml:space="preserve">
     <value>Press it now. Nothing will be transcribed.</value>
   </data>
+  <data name="Parcours_Touche_Changer" xml:space="preserve">
+    <value>Change the key</value>
+  </data>
+  <data name="Parcours_Touche_NonRetenu" xml:space="preserve">
+    <value>Shortcut not saved — try again.</value>
+  </data>
   <data name="Parcours_Attente_Titre" xml:space="preserve">
     <value>Getting speech recognition ready</value>
   </data>
@@ -1738,6 +1744,9 @@ The engine will be unavailable during the operation, then reloaded.</value>
   </data>
   <data name="Parcours_Conflit_SousTitre" xml:space="preserve">
     <value>Another application reserved it before us. These ones are free.</value>
+  </data>
+  <data name="Parcours_Conflit_Indication" xml:space="preserve">
+    <value>or simply press the combination of your choice</value>
   </data>
   <data name="Parcours_Dictee_Titre_Format" xml:space="preserve">
     <value>{0} to speak, press again to stop</value>

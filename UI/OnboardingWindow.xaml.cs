@@ -41,6 +41,11 @@ public partial class OnboardingWindow : Window
     private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
     private bool _panneMicro;
 
+    // ③ Touche (§17.4, ③) : « Changer la touche » troque les capuchons contre le champ
+    // de capture, SUR le même écran — le conflit du §17.5 point 2, lui, est un écran.
+    private bool _changerLaTouche;
+    private TextBlock? _alerteTouche;
+
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
@@ -101,6 +106,13 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal OnboardingMicro? Micro { get; set; }
 
+    /// <summary>
+    /// L'écran ③ (§17.4, ③) et son écran de conflit (§17.5 point 2). Comme les
+    /// précédents, la coquille tolère son absence : sans lui, les capuchons se lisent
+    /// encore, mais aucun appui ne fait avancer et aucun remplaçant ne se retient.
+    /// </summary>
+    internal OnboardingHotkey? Touche { get; set; }
+
     /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
     /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
     internal AudioDeviceManager? Appareils { get; set; }
@@ -132,6 +144,8 @@ public partial class OnboardingWindow : Window
         {
             OnboardingScreen.Bonjour => ConstruireLeChoixDeLangue(),
             OnboardingScreen.Micro => ConstruireLEcranDuMicro(),
+            OnboardingScreen.Touche => ConstruireLEcranDeLaTouche(),
+            OnboardingScreen.ConflitTouche => ConstruireLEcranDeConflit(),
             _ => null,
         };
 
@@ -158,7 +172,11 @@ public partial class OnboardingWindow : Window
             ? Loc.F(cle, LibelleRaccourciDicter)
             : Loc.T(cle);
 
-    private void OnSuivantClick(object sender, RoutedEventArgs e)
+    private void OnSuivantClick(object sender, RoutedEventArgs e) => Avancer();
+
+    /// <summary>Valide l'écran courant (§17.3) — par le bouton du gabarit comme par
+    /// l'appui réel sur le raccourci à l'écran ③ (§17.4, ③).</summary>
+    private void Avancer()
     {
         // ⑦ est terminal : le bouton n'y navigue plus, il rend la main (§17.4, ⑦). La
         // fermeture de la fenêtre appartient à l'appelant, qui pose alors l'application
@@ -188,6 +206,11 @@ public partial class OnboardingWindow : Window
     private void Quitter(OnboardingScreen ecran)
     {
         if (ecran == OnboardingScreen.Bonjour) Accueil?.Quitter();
+
+        // Revenir à l'écran ③ ne doit pas rouvrir le champ de capture : « Changer la
+        // touche » est une demande, pas un état de l'écran.
+        if (ecran is OnboardingScreen.Touche or OnboardingScreen.ConflitTouche)
+            _changerLaTouche = false;
     }
 
     // ------------------------------------------------------------------ ② le micro
@@ -515,6 +538,187 @@ public partial class OnboardingWindow : Window
     {
         if (e.ButtonState == MouseButtonState.Pressed)
             DragMove();
+    }
+
+    // ------------------------------------------------------------------ ③ la touche
+
+    /// <summary>
+    /// Signale un appui reçu sur un raccourci global (§6.2) pendant le parcours. Seul l'appui
+    /// de DICTÉE, et seulement à l'écran ③, fait avancer (§17.4, ③) : la décision est celle
+    /// d'<see cref="OnboardingHotkey"/>, la fenêtre ne fait qu'obéir.
+    /// </summary>
+    internal void SignalerAppui(int identifiant)
+    {
+        // Pendant la capture d'un remplaçant, l'appui appartient au champ : le faire
+        // avancer quitterait l'écran au moment même où l'on choisit la touche.
+        if (_ecran != OnboardingScreen.Touche || _changerLaTouche) return;
+        if (Touche?.Appuyer(identifiant) != true) return;
+
+        Avancer();
+    }
+
+    /// <summary>
+    /// Le contenu nominal de l'écran ③ (maquette <c>Touche.dc.html</c>) : les capuchons, et
+    /// la sortie vers le champ de capture. « Continuer » reste disponible à côté de l'appui —
+    /// on n'enferme personne dont la touche est captée par une autre application (§17.4, ③).
+    /// </summary>
+    private StackPanel ConstruireLEcranDeLaTouche()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        panneau.Children.Add(ConstruireLesCapuchons());
+
+        if (_changerLaTouche)
+        {
+            panneau.Children.Add(ConstruireLeChampDeCapture());
+            panneau.Children.Add(ConstruireLAlerteDeTouche());
+            return panneau;
+        }
+
+        var changer = new Button
+        {
+            Style = (Style)FindResource("Parcours.Secondaire"),
+            Content = Loc.T("Parcours_Touche_Changer"),
+        };
+        changer.Click += OnChangerLaToucheClick;
+        panneau.Children.Add(changer);
+        return panneau;
+    }
+
+    /// <summary>
+    /// L'écran de panne « Cette touche est déjà prise » (§17.5 point 2) : les capuchons de la
+    /// combinaison confisquée, le message rendu par <c>HotkeyManager</c> — jamais un texte
+    /// inventé —, et le champ de capture du remplaçant.
+    /// </summary>
+    private StackPanel ConstruireLEcranDeConflit()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        panneau.Children.Add(ConstruireLesCapuchons());
+
+        // Le message est celui du gestionnaire de raccourcis (§6.2). Quand il n'en rend
+        // aucun, l'écran se tait : il n'en fabrique pas un.
+        var cause = Touche?.MessageDErreur;
+        if (!string.IsNullOrWhiteSpace(cause))
+        {
+            panneau.Children.Add(new TextBlock
+            {
+                Style = (Style)FindResource("Parcours.Alerte"),
+                Text = cause,
+            });
+        }
+
+        panneau.Children.Add(ConstruireLeChampDeCapture());
+        panneau.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = Loc.T("Parcours_Conflit_Indication"),
+        });
+        panneau.Children.Add(ConstruireLAlerteDeTouche());
+        return panneau;
+    }
+
+    /// <summary>
+    /// La rangée de capuchons (§17.4, ③) : leur contenu vient de
+    /// <see cref="OnboardingHotkey.Capuchons"/>, donc de <c>HotkeySettings</c> et de la
+    /// disposition clavier (§6.1) — jamais d'un « Ctrl + ² » écrit ici, qui dirait faux sur
+    /// une disposition non française.
+    /// </summary>
+    private StackPanel ConstruireLesCapuchons()
+    {
+        var rangee = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+
+        var capuchons = OnboardingHotkey.Capuchons(Touche?.Libelle ?? LibelleRaccourciDicter);
+        for (var i = 0; i < capuchons.Count; i++)
+        {
+            // Le « + » n'est pas un libellé : c'est le même signe dans toutes les langues,
+            // il ne passe donc pas par le catalogue (§18.5).
+            if (i > 0)
+            {
+                rangee.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontSize = 22,
+                    Foreground = new SolidColorBrush(Color.FromArgb(0x66, 0xF7, 0xF9, 0xFC)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+
+            rangee.Children.Add(new ContentControl
+            {
+                Style = (Style)FindResource("Parcours.Capuchon"),
+                Content = capuchons[i],
+            });
+        }
+
+        return rangee;
+    }
+
+    /// <summary>Le champ de capture d'un remplaçant : <c>UI/Controls/HotkeyRecorder.cs</c>
+    /// (§6.5), jamais une saisie libre — et c'est l'appelant qui TESTE l'enregistrement avant
+    /// de persister (§17.5 point 2).</summary>
+    private HotkeyRecorder ConstruireLeChampDeCapture()
+    {
+        var champ = new HotkeyRecorder
+        {
+            Style = (Style)FindResource("Parcours.Capture"),
+            Text = Touche?.Libelle ?? LibelleRaccourciDicter,
+        };
+        champ.HotkeyCaptured += OnRaccourciCapture;
+        champ.Loaded += (_, _) => champ.Focus();
+        return champ;
+    }
+
+    /// <summary>L'alerte d'écriture ratée de l'écran ③ (§9.7) : construite masquée, elle ne
+    /// s'efface jamais toute seule une fois montrée.</summary>
+    private TextBlock ConstruireLAlerteDeTouche()
+    {
+        _alerteTouche = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            Visibility = Visibility.Collapsed,
+        };
+        return _alerteTouche;
+    }
+
+    private void OnChangerLaToucheClick(object sender, RoutedEventArgs e)
+    {
+        _changerLaTouche = true;
+        Contenu.Content = ConstruireLEcranDeLaTouche();
+    }
+
+    /// <summary>
+    /// Un remplaçant capté (§17.5 point 2) : <c>RegisterHotKey</c> d'abord, l'écriture
+    /// ensuite — et un refus, de l'un comme de l'autre, ne s'annonce JAMAIS comme une
+    /// réussite (§9.7). Toute la décision est dans <see cref="OnboardingHotkey.Remplacer"/>.
+    /// </summary>
+    private void OnRaccourciCapture(uint modificateurs, uint toucheVirtuelle, string libelle)
+    {
+        if (Touche is null) return;
+
+        var resultat = Touche.Remplacer(modificateurs, toucheVirtuelle, libelle);
+
+        if (resultat.Retenu)
+        {
+            LibelleRaccourciDicter = Touche.Libelle;
+
+            // Le conflit est clos : le parcours reprend son chemin nominal (§17.3).
+            Etat = Etat with { RaccourciEnConflit = false };
+            _changerLaTouche = false;
+            Afficher(OnboardingScreen.Touche);
+            return;
+        }
+
+        if (_alerteTouche is null) return;
+
+        // Enregistré mais pas écrit : c'est l'écriture qui a refusé (§9.7). Refusé par
+        // Windows : le message est celui du gestionnaire, tel quel (§17.5 point 2).
+        _alerteTouche.Text = !resultat.Enregistre && !string.IsNullOrWhiteSpace(resultat.Erreur)
+            ? resultat.Erreur
+            : Loc.T("Parcours_Touche_NonRetenu");
+        _alerteTouche.Visibility = Visibility.Visible;
     }
 
     // ---------------------------------------------------------- points de progression
