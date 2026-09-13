@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VoxLocal.UI.Controls"
         xmlns:glass="clr-namespace:VoxLocal.UI.Glass"
-        Title="VoxLocal — Paramètres"
+        xmlns:loc="clr-namespace:VoxLocal.Resources"
+        Title="{loc:T Param_Titre}"
         Width="960" Height="756"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
@@ -55,35 +56,35 @@
         <TabControl x:Name="Tabs" SelectionChanged="OnTabChanged">
 
             <!-- ══════════════════════════════════════════════════════ GÉNÉRAL ══ -->
-            <TabItem Header="Général">
+            <TabItem Header="{loc:T Param_Onglet_General}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock Text="Raccourci d'activation" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Text="{loc:T Param_General_Raccourci_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,14"
-                                           Text="Cliquez dans le champ puis appuyez sur la combinaison voulue." />
+                                           Text="{loc:T Param_General_Raccourci_Aide}" />
                                 <StackPanel Orientation="Horizontal">
                                     <controls:HotkeyRecorder x:Name="Recorder" Width="250" Height="52" AutomationProperties.Name="Raccourci d'activation"
                                                              FontSize="{StaticResource Glass.Size.Heading}" />
                                     <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Glass.Caption}"
                                                Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="330"
-                                               Text="Actif dans toutes les applications." />
+                                               Text="{loc:T Param_General_Raccourci_Portee}" />
                                 </StackPanel>
                             </StackPanel>
                         </glass:SquircleBorder>
 
                         <StackPanel Margin="-12,14,-12,0">
                             <CheckBox x:Name="StartWithWindowsBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Démarrer avec Windows"
+                                      Content="{loc:T Param_General_DemarrageWindows}"
                                       Checked="OnStartWithWindowsChanged" Unchecked="OnStartWithWindowsChanged" />
                             <CheckBox x:Name="SoundFeedbackBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Sons de début et de fin de dictée"
+                                      Content="{loc:T Param_General_Sons}"
                                       Checked="OnSoundFeedbackChanged" Unchecked="OnSoundFeedbackChanged" />
                             <CheckBox x:Name="CheckUpdatesBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Vérifier les mises à jour au démarrage"
+                                      Content="{loc:T Param_General_VerifierMaj}"
                                       Checked="OnCheckUpdatesChanged" Unchecked="OnCheckUpdatesChanged" />
                             <!-- §12.5 point 3 (AST-13) : l'état de vérification se CONSULTE
                                  ici — date, issue, version prête — au lieu d'alerter à chaque
@@ -95,18 +96,18 @@
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}" Margin="0,14,0,0">
                             <StackPanel>
-                                <TextBlock Text="Périphérique d'entrée" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Text="{loc:T Param_General_Peripherique_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                 <DockPanel>
-                                    <Button x:Name="RefreshDevicesButton" DockPanel.Dock="Right" Content="Actualiser"
+                                    <Button x:Name="RefreshDevicesButton" DockPanel.Dock="Right" Content="{loc:T Param_General_Peripherique_Actualiser}"
                                             Margin="10,0,0,0" Click="OnRefreshDevicesClick" />
                                     <ComboBox x:Name="DeviceCombo" AutomationProperties.Name="Périphérique d'entrée" SelectionChanged="OnDeviceSelectionChanged" />
                                 </DockPanel>
 
                                 <Rectangle Height="1" Margin="0,18" Fill="{DynamicResource Glass.Divider}" />
 
-                                <TextBlock Text="Tester le micro" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Text="{loc:T Param_General_TestMicro_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                 <DockPanel>
-                                    <Button x:Name="MicTestButton" DockPanel.Dock="Left" Content="Tester (5 s)"
+                                    <Button x:Name="MicTestButton" DockPanel.Dock="Left" Content="{loc:T Param_General_TestMicro_Bouton}"
                                             Click="OnMicTestClick" />
                                     <!-- §5.1.7 : le vumètre est en LIGNE avec son bouton — la mesure
                                          doit se lire dans le même mouvement que l'action qui la lance. -->
@@ -123,13 +124,13 @@
             </TabItem>
 
             <!-- ════════════════════════════════════════════════ TRANSCRIPTION ══ -->
-            <TabItem Header="Transcription">
+            <TabItem Header="{loc:T Param_Onglet_Transcription}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
 
                         <Grid>
-                            <TextBlock Text="Durée de silence avant fin de segment"
+                            <TextBlock Text="{loc:T Param_Transcription_SilenceSegment_Titre}"
                                        Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,6" />
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=SilenceSlider, StringFormat={}{0:0} ms}" />
@@ -137,18 +138,18 @@
                         <Slider x:Name="SilenceSlider" AutomationProperties.Name="Durée de silence avant fin de segment, en millisecondes" Minimum="200" Maximum="1500" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
-                                   Text="Une pause de cette durée termine une phrase, sans arrêter la dictée." />
+                                   Text="{loc:T Param_Transcription_SilenceSegment_Aide}" />
 
                         <StackPanel Margin="-12,0,-12,4">
                             <CheckBox x:Name="AutoStopBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Arrêt automatique après silence (mains libres)"
+                                      Content="{loc:T Param_Transcription_ArretAuto}"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
                         </StackPanel>
                         <!-- Le curseur ne vit que si l'arrêt automatique est actif : un réglage
                              sans effet doit se voir sans effet (règle 10.2). -->
                         <StackPanel IsEnabled="{Binding IsChecked, ElementName=AutoStopBox}">
                             <Grid>
-                                <TextBlock Text="Durée de silence avant arrêt automatique"
+                                <TextBlock Text="{loc:T Param_Transcription_SilenceArret_Titre}"
                                            Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,6" />
                                 <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                            Text="{Binding Value, ElementName=AutoStopSlider, StringFormat={}{0:0} ms}" />
@@ -156,7 +157,7 @@
                             <Slider x:Name="AutoStopSlider" AutomationProperties.Name="Durée de silence avant arrêt automatique, en millisecondes" Minimum="1000" Maximum="5000" TickFrequency="250"
                                     IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
-                                       Text="Restez silencieux aussi longtemps et la dictée se termine toute seule. Le raccourci reste utilisable pour terminer immédiatement." />
+                                       Text="{loc:T Param_Transcription_SilenceArret_Aide}" />
                         </StackPanel>
 
                         <!-- §7.19.2 : dictée continue — un raccourci DÉDIÉ (Ctrl + é par
@@ -165,14 +166,14 @@
                              chargement avec le raccourci réellement configuré. -->
                         <StackPanel Margin="-12,0,-12,4">
                             <CheckBox x:Name="ContinuousBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Dictée continue"
+                                      Content="{loc:T Param_Transcription_DicteeContinue}"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
-                                   Text="Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — dans la fenêtre active au moment où vous parlez, avec un son au début et à la fin de chaque phrase. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. La durée de silence ci-dessus délimite les phrases, même si l'arrêt automatique est décoché. Le micro reste ouvert tant que l'écoute est armée. Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications." />
+                                   Text="{loc:T Param_Transcription_DicteeContinue_Aide}" />
 
                         <Grid>
-                            <TextBlock Text="Intervalle des aperçus"
+                            <TextBlock Text="{loc:T Param_Transcription_IntervalleApercus_Titre}"
                                        Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,6" />
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=PartialSlider, StringFormat={}{0:0} ms}" />
@@ -180,10 +181,10 @@
                         <Slider x:Name="PartialSlider" AutomationProperties.Name="Intervalle des aperçus, en millisecondes" Minimum="200" Maximum="1000" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
-                                   Text="Fréquence de rafraîchissement du texte provisoire pendant que vous parlez." />
+                                   Text="{loc:T Param_Transcription_IntervalleApercus_Aide}" />
 
                         <Grid>
-                            <TextBlock Text="Threads du décodage final"
+                            <TextBlock Text="{loc:T Param_Transcription_Threads_Titre}"
                                        Style="{StaticResource Glass.SectionTitle}" Margin="0,0,0,6" />
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=ThreadsSlider, StringFormat={}{0:0}}" />
@@ -191,18 +192,18 @@
                         <Slider x:Name="ThreadsSlider" AutomationProperties.Name="Threads du décodage final" Minimum="1" Maximum="8" TickFrequency="1"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,20"
-                                   Text="Prend effet au prochain démarrage de l'application." />
+                                   Text="{loc:T Param_Transcription_Threads_Aide}" />
 
                         <StackPanel Margin="-12,0,-12,0">
                             <CheckBox x:Name="ShowPartialBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Afficher le texte provisoire pendant la dictée"
+                                      Content="{loc:T Param_Transcription_AfficherApercus}"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
                             <CheckBox x:Name="LowMemoryBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Mode mémoire réduite"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Mode mémoire réduite" />
+                                    <TextBlock Text="{loc:T Param_Transcription_MemoireReduite_Titre}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                               Text="Une seule instance du moteur, pas d'aperçus. Prend effet au prochain démarrage." />
+                                               Text="{loc:T Param_Transcription_MemoireReduite_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
@@ -212,7 +213,7 @@
             </TabItem>
 
             <!-- ══════════════════════════════════════════════════ VOCABULAIRE ══ -->
-            <TabItem Header="Vocabulaire">
+            <TabItem Header="{loc:T Param_Onglet_Vocabulaire}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
@@ -220,27 +221,27 @@
                         <!-- Lot 16 (§3) : mode de post-traitement -->
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock Text="Mode de post-traitement par défaut"
+                                <TextBlock Text="{loc:T Param_Vocabulaire_Mode_Titre}"
                                            Style="{StaticResource Glass.SectionTitle}" />
                                 <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}" Margin="0,4,0,0">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="ModePromptButton" Style="{StaticResource Glass.Segment}"
-                                                     GroupName="Mode" Content="Prompt — prose et agents"
+                                                     GroupName="Mode" Content="{loc:T Param_Vocabulaire_Mode_Prompt}"
                                                      Checked="OnPostProcessChanged" />
                                         <RadioButton x:Name="ModeLiteralButton" Style="{StaticResource Glass.Segment}"
-                                                     GroupName="Mode" Content="Littéral — code"
+                                                     GroupName="Mode" Content="{loc:T Param_Vocabulaire_Mode_Litteral}"
                                                      Checked="OnPostProcessChanged" />
                                     </StackPanel>
                                 </glass:SquircleBorder>
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0"
-                                           Text="En mode Littéral, seules les corrections exactes ci-dessous s'appliquent : ni correction approximative, ni retrait d'hésitations (utile pour dicter des identifiants comme useState ou git)." />
+                                           Text="{loc:T Param_Vocabulaire_Mode_Aide}" />
                                 <StackPanel Margin="-12,8,-12,-6">
                                     <CheckBox x:Name="RemoveHesitationsBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Retirer les hésitations"
                                               Checked="OnPostProcessChanged" Unchecked="OnPostProcessChanged">
                                         <StackPanel>
-                                            <TextBlock Text="Retirer les hésitations (« euh », « heu », « hum »)" />
+                                            <TextBlock Text="{loc:T Param_Vocabulaire_Hesitations_Titre}" />
                                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                                       Text="Mode Prompt uniquement. Retire les « euh » isolés, jamais « euphorie » ni « heureux »." />
+                                                       Text="{loc:T Param_Vocabulaire_Hesitations_Aide}" />
                                         </StackPanel>
                                     </CheckBox>
                                 </StackPanel>
@@ -248,16 +249,16 @@
                         </glass:SquircleBorder>
 
                         <!-- Lot 16 (§A2) : termes techniques (fuzzy, mode Prompt) -->
-                        <TextBlock Text="Mots et noms propres" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock Text="{loc:T Param_Vocabulaire_Termes_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,0" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
-                                   Text="Forme canonique d'un mot technique. En mode Prompt, un mot proche (≥ 4 lettres) est corrigé vers cette forme (« rebaze » → « rebase »). Seuils volontairement stricts : jamais un mot français correct. Évitez les termes proches d'un mot français (await ≈ avait, code ≈ coder)." />
+                                   Text="{loc:T Param_Vocabulaire_Termes_Aide}" />
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Ajouter" Margin="10,0,0,0"
+                            <Button DockPanel.Dock="Right" Content="{loc:T Param_Vocabulaire_Termes_Ajouter}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnTechTermAddClick" />
                             <Grid>
                                 <TextBox x:Name="TechTermBox" AutomationProperties.Name="Nouveau terme technique" KeyDown="OnTechTermKeyDown" />
-                                <TextBlock Text="Ajouter un terme…" Margin="12,0,0,0" IsHitTestVisible="False"
+                                <TextBlock Text="{loc:T Param_Vocabulaire_Termes_Invite}" Margin="12,0,0,0" IsHitTestVisible="False"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
                                     <TextBlock.Style>
@@ -294,14 +295,14 @@
                             </ItemsControl>
                         </ScrollViewer>
                         <TextBlock x:Name="TechTermEmpty" Style="{StaticResource Glass.Caption}"
-                                   Text="Aucun terme technique. La correction approximative est inactive." />
+                                   Text="{loc:T Param_Vocabulaire_Termes_Vide}" />
 
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
 
                         <!-- Corrections exactes (§9.6, tous modes) -->
-                        <TextBlock Text="Remplacements automatiques" Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
-                                   Text="Appliqués au texte final, juste avant l'insertion — typiquement les mots anglais francisés de travers (« marge » → « merge ») ou vos noms propres. Mots entiers, sans distinction de casse. Actifs dans les deux modes." />
+                                   Text="{loc:T Param_Vocabulaire_Remplacements_Aide}" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -311,7 +312,7 @@
                             </Grid.ColumnDefinitions>
                             <Grid>
                                 <TextBox x:Name="VocabFromBox" AutomationProperties.Name="Mot dicté à corriger" KeyDown="OnVocabKeyDown" />
-                                <TextBlock Text="Ce que le modèle écrit (ex. : marge)" Margin="12,0,0,0"
+                                <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_InviteSource}" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
                                     <TextBlock.Style>
@@ -330,7 +331,7 @@
                                        Foreground="{DynamicResource Glass.Text.Secondary}" />
                             <Grid Grid.Column="2">
                                 <TextBox x:Name="VocabToBox" AutomationProperties.Name="Mot inséré à la place" KeyDown="OnVocabKeyDown" />
-                                <TextBlock Text="Ce que vous vouliez dire (ex. : merge)" Margin="12,0,0,0"
+                                <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_InviteCible}" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
                                     <TextBlock.Style>
@@ -345,7 +346,7 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                             </Grid>
-                            <Button Grid.Column="3" Content="Ajouter" Margin="10,0,0,0"
+                            <Button Grid.Column="3" Content="{loc:T Param_Vocabulaire_Remplacements_Ajouter}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnVocabAddClick" />
                         </Grid>
 
@@ -361,8 +362,8 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="46" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="DICTÉ" Style="{StaticResource Glass.TableHead}" />
-                                    <TextBlock Grid.Column="1" Text="INSÉRÉ" Style="{StaticResource Glass.TableHead}" />
+                                    <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_EnteteDicte}" Style="{StaticResource Glass.TableHead}" />
+                                    <TextBlock Grid.Column="1" Text="{loc:T Param_Vocabulaire_Remplacements_EnteteInsere}" Style="{StaticResource Glass.TableHead}" />
                                 </Grid>
                                 <Rectangle Height="1" Fill="{DynamicResource Glass.Divider}" />
                                 <ItemsControl x:Name="VocabItems">
@@ -384,7 +385,7 @@
                                                         Style="{StaticResource Glass.Stepper}"
                                                         FontSize="{StaticResource Glass.Size.Caption}"
                                                         Margin="0,3" HorizontalAlignment="Center"
-                                                        ToolTip="Supprimer cette correction"
+                                                        ToolTip="{loc:T Param_Vocabulaire_Remplacements_Supprimer_Infobulle}"
                                                         Click="OnVocabRemoveClick" />
                                                 <Rectangle Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom"
                                                            Fill="{DynamicResource Glass.Divider}" />
@@ -394,7 +395,7 @@
                                 </ItemsControl>
                                 <TextBlock x:Name="VocabEmpty" Margin="14,12"
                                            Style="{StaticResource Glass.Caption}"
-                                           Text="Aucune correction pour l'instant." />
+                                           Text="{loc:T Param_Vocabulaire_Remplacements_Vide}" />
                             </StackPanel>
                         </glass:SquircleBorder>
 
@@ -403,7 +404,7 @@
             </TabItem>
 
             <!-- ═══════════════════════════════════════════════════ APPARENCE ══ -->
-            <TabItem Header="Apparence">
+            <TabItem Header="{loc:T Param_Onglet_Apparence}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
@@ -412,33 +413,33 @@
                              régler par application ; le badge et les bulles, eux, gardent
                              leur matériau clair quel que soit ce choix (§7.10.11). -->
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Thème" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Apparence_Theme_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,0,16,0" VerticalAlignment="Center" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="ThemeAutoButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="Theme" Content="Système" Checked="OnThemeChanged" />
+                                                 GroupName="Theme" Content="{loc:T Param_Apparence_Theme_Systeme}" Checked="OnThemeChanged" />
                                     <RadioButton x:Name="ThemeLightButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="Theme" Content="Clair" Checked="OnThemeChanged" />
+                                                 GroupName="Theme" Content="{loc:T Param_Apparence_Theme_Clair}" Checked="OnThemeChanged" />
                                     <RadioButton x:Name="ThemeDarkButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="Theme" Content="Sombre" Checked="OnThemeChanged" />
+                                                 GroupName="Theme" Content="{loc:T Param_Apparence_Theme_Sombre}" Checked="OnThemeChanged" />
                                 </StackPanel>
                             </glass:SquircleBorder>
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="16,0,0,0"
                                        VerticalAlignment="Center"
-                                       Text="Ne concerne que les fenêtres de VoxLocal." />
+                                       Text="{loc:T Param_Apparence_Theme_Aide}" />
                         </StackPanel>
 
                         <!-- §7.10.6 : arbitrage avec les réglages Windows. Par défaut on
                              les suit (règle 11) ; l'utilisateur peut forcer le verre si
                              ses effets de transparence sont coupés au niveau système. -->
-                        <TextBlock Text="Effets de verre" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock Text="{loc:T Param_Apparence_Verre_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,8" />
                         <ComboBox x:Name="GlassEffectsCombo" AutomationProperties.Name="Effets de verre" Width="420" HorizontalAlignment="Left"
                                   SelectionChanged="OnGlassEffectsChanged">
-                            <ComboBoxItem Content="Automatique — suivre les réglages de Windows" />
-                            <ComboBoxItem Content="Toujours activés — malgré les réglages de Windows" />
-                            <ComboBoxItem Content="Désactivés — surfaces opaques" />
+                            <ComboBoxItem Content="{loc:T Param_Apparence_Verre_Auto}" />
+                            <ComboBoxItem Content="{loc:T Param_Apparence_Verre_Toujours}" />
+                            <ComboBoxItem Content="{loc:T Param_Apparence_Verre_Desactives}" />
                         </ComboBox>
                         <TextBlock x:Name="GlassEffectsStatus" Style="{StaticResource Glass.Caption}" MaxWidth="620"
                                    HorizontalAlignment="Left" />
@@ -454,14 +455,14 @@
 
                             <glass:SquircleBorder Style="{StaticResource Glass.Card}" Margin="0,0,16,0">
                                 <StackPanel>
-                                    <TextBlock Text="Aura d'énergie" Style="{StaticResource Glass.SectionTitle}" />
+                                    <TextBlock Text="{loc:T Param_Apparence_Aura_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                     <StackPanel Margin="-12,0,-12,0">
                                         <CheckBox x:Name="AuraBox" Style="{StaticResource Glass.Switch}"
-                                                  Content="Halo coloré autour du badge et des bulles"
+                                                  Content="{loc:T Param_Apparence_Aura_Case}"
                                                   Checked="OnAuraChanged" Unchecked="OnAuraChanged" />
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
-                                               Text="Le halo respire au rythme de votre voix pendant la dictée, puis passe au cycle complet pendant le décodage. Il s'éteint dès que VoxLocal ne fait rien — aucune animation au repos." />
+                                               Text="{loc:T Param_Apparence_Aura_Aide}" />
                                 </StackPanel>
                             </glass:SquircleBorder>
 
@@ -482,7 +483,7 @@
                                             <Ellipse Width="10" Height="10" Margin="0,0,12,0"
                                                      VerticalAlignment="Center"
                                                      Fill="{DynamicResource Glass.State.Listening}" />
-                                            <TextBlock x:Name="PreviewText" Text="À l'écoute…" FontSize="14"
+                                            <TextBlock x:Name="PreviewText" Text="{loc:T Param_Apparence_Apercu_Ecoute}" FontSize="14"
                                                        FontWeight="Medium" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource Glass.OnMaterial.Primary}" />
                                         </StackPanel>
@@ -493,21 +494,21 @@
 
                         <StackPanel Margin="-12,18,-12,0">
                             <CheckBox x:Name="BadgeEnabledBox" Style="{StaticResource Glass.Switch}"
-                                      Content="Afficher le badge pendant la dictée"
+                                      Content="{loc:T Param_Apparence_Badge_Afficher}"
                                       Checked="OnBadgeChanged" Unchecked="OnBadgeChanged" />
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button x:Name="ResetPositionButton" Content="Réinitialiser la position du badge"
+                            <Button x:Name="ResetPositionButton" Content="{loc:T Param_Apparence_Badge_Reinitialiser}"
                                     Click="OnResetPositionClick" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="14,0,0,0"
-                                       VerticalAlignment="Center" Text="Le badge revient en haut au centre." />
+                                       VerticalAlignment="Center" Text="{loc:T Param_Apparence_Badge_Aide}" />
                         </StackPanel>
 
                         <!-- Règle 11.6 : fournir SON PROPRE réglage d'opacité du matériau.
                              Apple y est venu après un an de critiques ; autant partir avec. -->
                         <Grid Margin="0,24,0,0">
-                            <TextBlock Text="Opacité du matériau" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Apparence_Opacite_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,0,0,6" />
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:0} %}" />
@@ -515,19 +516,19 @@
                         <Slider x:Name="OpacitySlider" AutomationProperties.Name="Opacité du matériau, en pourcentage" Minimum="60" Maximum="100" TickFrequency="2"
                                 IsSnapToTickEnabled="True" ValueChanged="OnBadgeValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
-                                   Text="S'applique au badge et aux bulles de notes. Plus la valeur est basse, plus le verre laisse voir ce qu'il y a derrière ; à 100 % la surface devient dépolie et opaque." />
+                                   Text="{loc:T Param_Apparence_Opacite_Aide}" />
 
                         <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                            <TextBlock Text="Taille du texte" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Apparence_TailleTexte_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,0,16,0" VerticalAlignment="Center" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="TextSmallButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="TextSize" Content="Petite" Checked="OnBadgeChanged" />
+                                                 GroupName="TextSize" Content="{loc:T Param_Apparence_TailleTexte_Petite}" Checked="OnBadgeChanged" />
                                     <RadioButton x:Name="TextNormalButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="TextSize" Content="Normale" Checked="OnBadgeChanged" />
+                                                 GroupName="TextSize" Content="{loc:T Param_Apparence_TailleTexte_Normale}" Checked="OnBadgeChanged" />
                                     <RadioButton x:Name="TextLargeButton" Style="{StaticResource Glass.Segment}"
-                                                 GroupName="TextSize" Content="Grande" Checked="OnBadgeChanged" />
+                                                 GroupName="TextSize" Content="{loc:T Param_Apparence_TailleTexte_Grande}" Checked="OnBadgeChanged" />
                                 </StackPanel>
                             </glass:SquircleBorder>
                         </StackPanel>
@@ -535,28 +536,28 @@
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
 
                         <!-- §7.9.7 : bulles de notes -->
-                        <TextBlock Text="Bulles de notes" Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Text="{loc:T Param_Apparence_Bulles_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Margin="-12,4,-12,0">
                             <CheckBox x:Name="BubbleEnabledBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Afficher une bulle quand aucun champ de saisie n'a le focus"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Afficher une bulle quand aucun champ de saisie n'a le focus" />
+                                    <TextBlock Text="{loc:T Param_Apparence_Bulles_Afficher}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                               Text="Le texte reste à l'écran : glissez-le dans un champ, ou cliquez « Insérer » pour le coller dans la fenêtre active." />
+                                               Text="{loc:T Param_Apparence_Bulles_Afficher_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox x:Name="BubbleCloseAfterUseBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Fermer la bulle après insertion ou dépôt"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Fermer la bulle après insertion ou dépôt" />
+                                    <TextBlock Text="{loc:T Param_Apparence_Bulles_Fermer}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                               Text="Sinon elle reste jusqu'à ce que vous la fermiez." />
+                                               Text="{loc:T Param_Apparence_Bulles_Fermer_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                            <TextBlock Text="Nombre maximum de bulles affichées" VerticalAlignment="Center"
+                            <TextBlock Text="{loc:T Param_Apparence_Bulles_Nombre_Titre}" VerticalAlignment="Center"
                                        Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
@@ -572,7 +573,7 @@
                         </StackPanel>
 
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,16,0,0"
-                                   Text="Le contraste élevé de Windows rend toujours les surfaces opaques, quels que soient les réglages ci-dessus." />
+                                   Text="{loc:T Param_Apparence_ContrasteEleve_Aide}" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -581,7 +582,7 @@
             <!-- §9.8 : le SEUL endroit de VoxLocal où quelque chose part sur le
                  réseau au nom de l'utilisateur. L'onglet doit donc dire, avant
                  tout réglage, ce qui sort et vers qui (§7.12.1). -->
-            <TabItem Header="IA">
+            <TabItem Header="{loc:T Param_Onglet_Ia}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
@@ -590,11 +591,11 @@
                              « Ce qui sort et vers qui » : depuis le plan 27 le « vers qui »
                              est un CHOIX, il ouvre donc l'onglet, avant la clé et avant tout
                              autre réglage. Liste fermée à deux entrées, défaut Claude. -->
-                        <TextBlock Text="Prestataire" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock Text="{loc:T Param_Ia_Prestataire_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,0,0,8" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
                                    MaxWidth="620" HorizontalAlignment="Left"
-                                   Text="Qui traite vos retouches. Claude (Anthropic) par défaut. « Compatible OpenAI » parle à tout service exposant /chat/completions — OpenAI, Mistral, Groq, OpenRouter, ou un Ollama installé sur cette machine. Chaque prestataire a sa PROPRE clé : passer de l'un à l'autre n'efface ni ne dévoile celle de l'autre." />
+                                   Text="{loc:T Param_Ia_Prestataire_Aide}" />
                         <ComboBox x:Name="AiProviderCombo" AutomationProperties.Name="Prestataire d'IA"
                                   HorizontalAlignment="Left" MinWidth="300"
                                   ItemTemplate="{StaticResource Ai.BrandChoice}"
@@ -603,17 +604,17 @@
                         <!-- Le panneau n'apparaît QUE sur le prestataire compatible : sur
                              Claude, une « base URL » ne veut rien dire (§9.8). -->
                         <StackPanel x:Name="CompatPanel" Visibility="Collapsed" Margin="0,20,0,0">
-                            <TextBlock Text="Préréglage" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Ia_Prereglage_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,0,0,8" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                        MaxWidth="620" HorizontalAlignment="Left"
-                                       Text="Un préréglage remplit la base URL et pré-remplit les modèles ; il ne reste qu'à coller la clé plus bas. Choisissez « Personnalisé » pour saisir l'adresse d'un service qui n'est pas dans la liste." />
+                                       Text="{loc:T Param_Ia_Prereglage_Aide}" />
                             <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="Préréglage du prestataire compatible"
                                       HorizontalAlignment="Left" MinWidth="300"
                                       ItemTemplate="{StaticResource Ai.BrandChoice}"
                                       SelectionChanged="OnCompatPresetChanged" />
 
-                            <TextBlock Text="Base URL" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Ia_BaseUrl_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,20,0,8" />
                             <TextBox x:Name="CompatBaseUrlBox" AutomationProperties.Name="Base URL du prestataire compatible"
                                      MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
@@ -625,25 +626,25 @@
                                  fait que coller sa clé. Panneau replié, ouvert d'office seulement
                                  quand le préréglage n'a pas de défaut (OpenRouter, Ollama,
                                  Personnalisé). -->
-                            <Button x:Name="CompatAdvancedToggle" Content="Avancé : modèles ▸" Margin="0,20,0,0"
+                            <Button x:Name="CompatAdvancedToggle" Content="{loc:T Param_Ia_Avance_Bascule}" Margin="0,20,0,0"
                                     HorizontalAlignment="Left" Style="{StaticResource Glass.Button.Ghost}"
                                     AutomationProperties.Name="Afficher ou masquer les modèles du prestataire compatible"
                                     Click="OnCompatAdvancedToggle" />
                             <StackPanel x:Name="CompatAdvancedPanel" Visibility="Collapsed">
-                                <TextBlock Text="Modèle" Style="{StaticResource Glass.SectionTitle}"
+                                <TextBlock Text="{loc:T Param_Ia_Modele_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                            Margin="0,12,0,8" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                            MaxWidth="620" HorizontalAlignment="Left"
-                                           Text="Pré-rempli d'après le préréglage (vérifié sur la documentation du fournisseur). Sur OpenAI, c'est l'échelle de puissance ci-dessous — ou Ctrl + Alt + molette — qui le choisit. Ne le modifiez que si votre fournisseur nomme ses modèles autrement. Jamais une clé ici : la clé va dans le champ « Clé API » plus bas." />
+                                           Text="{loc:T Param_Ia_Modele_Aide}" />
                                 <TextBox x:Name="CompatModelBox" AutomationProperties.Name="Modèle du prestataire compatible"
                                          MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                          LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
 
-                                <TextBlock Text="Modèle rapide (facultatif)" Style="{StaticResource Glass.SectionTitle}"
+                                <TextBlock Text="{loc:T Param_Ia_ModeleRapide_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                            Margin="0,20,0,8" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                            MaxWidth="620" HorizontalAlignment="Left"
-                                           Text="Le modèle de la correction automatique des dictées, qui tourne à chaque phrase : un modèle plus petit y gagne en latence et en facture. Laissé vide, la correction emploie le modèle ci-dessus." />
+                                           Text="{loc:T Param_Ia_ModeleRapide_Aide}" />
                                 <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="Modèle rapide du prestataire compatible"
                                          MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                          LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
@@ -666,10 +667,10 @@
                                           AutomationProperties.Name="Lire la réponse à voix haute"
                                           Checked="OnSpeakAnswerChanged" Unchecked="OnSpeakAnswerChanged">
                                     <StackPanel>
-                                        <TextBlock Text="Lire la réponse à voix haute" />
+                                        <TextBlock Text="{loc:T Param_Ia_Voix_Titre}" />
                                         <TextBlock Style="{StaticResource Glass.Caption}"
                                                    Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
-                                                   Text="Quand vous posez une question sans rien avoir sélectionné, la réponse est LUE à voix haute en plus de s'afficher dans la bulle. Le texte de la réponse repart chez OpenAI pour y être synthétisé — même clé, même compte, aucun nouveau destinataire ; votre voix, elle, ne sort toujours jamais de cette machine. La lecture s'arrête net dès que vous rouvrez le micro, et rien n'est jamais lu d'une retouche, d'une correction ou d'une dictée." />
+                                                   Text="{loc:T Param_Ia_Voix_Aide}" />
                                     </StackPanel>
                                 </CheckBox>
                             </StackPanel>
@@ -679,18 +680,18 @@
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock x:Name="AiRewriteTitle" Text="Retouche d'une note par Claude"
+                                <TextBlock x:Name="AiRewriteTitle" Text="{loc:T Param_Ia_Retouche_Titre}"
                                            Style="{StaticResource Glass.SectionTitle}" />
                                 <TextBlock x:Name="AiRewriteCaption" Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
-                                           Text="La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle." />
+                                           Text="{loc:T Param_Ia_Retouche_Aide}" />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="AiEnabledBox" Style="{StaticResource Glass.Switch}"
                                               AutomationProperties.Name="Activer la retouche IA"
                                               Checked="OnAiEnabledChanged" Unchecked="OnAiEnabledChanged">
                                         <StackPanel>
-                                            <TextBlock Text="Activer la retouche IA" />
+                                            <TextBlock Text="{loc:T Param_Ia_Retouche_Activer}" />
                                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                                       Text="Désactivé, le bouton IA n'apparaît pas dans les bulles et aucune requête n'est possible." />
+                                                       Text="{loc:T Param_Ia_Retouche_Activer_Aide}" />
                                         </StackPanel>
                                     </CheckBox>
                                 </StackPanel>
@@ -700,12 +701,12 @@
                         <!-- §10.4 : la clé ne va PAS dans settings.json (qui est en clair et
                              qu'on demande parfois à l'utilisateur d'envoyer pour diagnostic).
                              Elle est chiffrée par DPAPI dans credentials.dat. -->
-                        <TextBlock x:Name="AiKeyTitle" Text="Clé API Anthropic" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock x:Name="AiKeyTitle" Text="{loc:T Param_Ia_Cle_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,8" />
                         <TextBlock x:Name="AiKeyCaption" Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
-                                   Text="À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine." />
+                                   Text="{loc:T Param_Ia_Cle_Aide}" />
                         <DockPanel>
-                            <Button x:Name="AiKeyActionButton" DockPanel.Dock="Right" Content="Enregistrer"
+                            <Button x:Name="AiKeyActionButton" DockPanel.Dock="Right" Content="{loc:T Param_Ia_Cle_Enregistrer}"
                                     Margin="10,0,0,0" MinWidth="104"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnAiKeyActionClick" />
                             <Grid>
@@ -728,9 +729,9 @@
                             </Grid>
                         </DockPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button x:Name="AiTestButton" Content="Tester la clé"
+                            <Button x:Name="AiTestButton" Content="{loc:T Param_Ia_Cle_Tester}"
                                     Style="{StaticResource Glass.Button.Ghost}" Click="OnAiTestClick" />
-                            <Button x:Name="AiClearKeyButton" Content="Effacer la clé" Margin="10,0,0,0"
+                            <Button x:Name="AiClearKeyButton" Content="{loc:T Param_Ia_Cle_Effacer}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Danger}" Click="OnAiClearKeyClick" />
                         </StackPanel>
                         <TextBlock x:Name="AiKeyStatus" Style="{StaticResource Glass.Caption}" MaxWidth="620"
@@ -758,7 +759,7 @@
                             <controls:BrandBadge x:Name="AiPowerBrand" Size="14"
                                                  VerticalAlignment="Center" Margin="0,0,8,0"
                                                  Ink="{DynamicResource Glass.Text.Primary}" />
-                            <TextBlock Text="Puissance de l'IA" Style="{StaticResource Glass.SectionTitle}"
+                            <TextBlock Text="{loc:T Param_Ia_Puissance_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal">
@@ -785,10 +786,10 @@
                         </StackPanel>
                         <TextBlock x:Name="AiPowerScaleCaption" Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente." />
+                                   Text="{loc:T Param_Ia_Puissance_Aide}" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Ce cran vaut pour les trois usages ci-dessous — le bouton IA d'une bulle, la retouche de la sélection au raccourci, et le test de la clé. Il ne vaut PAS pour la correction automatique des dictées, qui garde son propre modèle plus bas." />
+                                   Text="{loc:T Param_Ia_Puissance_Portee}" />
 
                         <!-- §7.16.4 : le geste global confisque une combinaison à TOUTES
                              les applications. Il doit donc être repris d'un clic. -->
@@ -797,11 +798,11 @@
                                       AutomationProperties.Name="Régler la puissance à Ctrl + Alt + molette partout"
                                       Checked="OnPowerWheelChanged" Unchecked="OnPowerWheelChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Régler la puissance à Ctrl + Alt + molette, partout"
+                                    <TextBlock Text="{loc:T Param_Ia_Molette_Titre}"
                                                FontWeight="SemiBold" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" MaxWidth="560"
                                                TextWrapping="Wrap" Margin="0,3,0,0"
-                                               Text="Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif VoxLocal se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge." />
+                                               Text="{loc:T Param_Ia_Molette_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
@@ -809,27 +810,27 @@
 
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Comment s'en servir : dictez sans champ de saisie actif pour obtenir une bulle de note, puis cliquez son bouton IA et dites ce qu'il faut changer (« corrige les fautes », « mets ça au passé », « traduis en anglais »). Le texte de la bulle est remplacé, et un bouton permet d'annuler la retouche." />
+                                   Text="{loc:T Param_Ia_Retouche_ModeEmploi}" />
 
                         <!-- §7.13, §9.8 : même service, même clé, même facture — donc le
                              MÊME onglet. Un onglet de plus laisserait croire à une
                              seconde intégration, avec sa propre configuration. -->
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
 
-                        <TextBlock Text="Retoucher la sélection au raccourci"
+                        <TextBlock Text="{loc:T Param_Ia_Selection_Titre}"
                                    Style="{StaticResource Glass.SectionTitle}" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Sélectionnez du texte dans n'importe quelle application, pressez ce raccourci, puis dites ce qu'il faut en faire (« traduis en anglais », « mets ça au passé ») : la sélection est remplacée par sa version retouchée. Le texte sélectionné et votre instruction partent chez Anthropic, exactement comme pour la retouche d'une bulle." />
+                                   Text="{loc:T Param_Ia_Selection_Aide}" />
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="SelectionRewriteBox" Style="{StaticResource Glass.Switch}"
                                       AutomationProperties.Name="Retoucher la sélection au raccourci"
                                       Checked="OnSelectionRewriteChanged" Unchecked="OnSelectionRewriteChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Activer la retouche de la sélection" />
+                                    <TextBlock Text="{loc:T Param_Ia_Selection_Activer}" />
                                     <TextBlock x:Name="SelectionRewriteHint" Style="{StaticResource Glass.Caption}"
                                                Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
-                                               Text="Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications." />
+                                               Text="{loc:T Param_Ia_Selection_Activer_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
@@ -844,7 +845,7 @@
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
-                            <TextBlock Text="Longueur maximale de la sélection" VerticalAlignment="Center"
+                            <TextBlock Text="{loc:T Param_Ia_Selection_Longueur_Titre}" VerticalAlignment="Center"
                                        Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
@@ -862,7 +863,7 @@
                         </StackPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection." />
+                                   Text="{loc:T Param_Ia_Selection_Longueur_Aide}" />
 
                         <!-- §7.13.7 : sans sélection, poser une question. Sous le réglage
                              dont il dépend, et pas ailleurs : c'est le MÊME raccourci. -->
@@ -871,16 +872,16 @@
                                       AutomationProperties.Name="Sans sélection, poser une question à l'IA"
                                       Checked="OnAskWhenNoSelectionChanged" Unchecked="OnAskWhenNoSelectionChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Sans sélection, poser une question à l'IA" />
+                                    <TextBlock Text="{loc:T Param_Ia_Question_Titre}" />
                                     <TextBlock x:Name="AskWhenNoSelectionHint" Style="{StaticResource Glass.Caption}"
                                                Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
-                                               Text="Décoché, le même raccourci pressé sans rien avoir sélectionné affiche « Aucun texte sélectionné » et s'arrête là." />
+                                               Text="{loc:T Param_Ia_Question_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Coché, le raccourci pressé sans sélection ouvre le micro et envoie votre question chez Anthropic : la réponse arrive dans une bulle, d'où vous l'insérez ou la copiez — elle ne remplace jamais ce que vous étiez en train d'écrire. Décoché par défaut : un appui par mégarde ne doit pas déclencher un envoi." />
+                                   Text="{loc:T Param_Ia_Question_Aide_Detail}" />
 
                         <!-- §7.13.9 (plan 28) : la pièce jointe image. Posée sous le réglage
                              « poser une question » et pas ailleurs — sans lui elle ne
@@ -892,7 +893,7 @@
                                       AutomationProperties.Name="Joindre une image du presse-papiers à la question"
                                       Checked="OnAttachImagesChanged" Unchecked="OnAttachImagesChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Joindre une image du presse-papiers à la question" />
+                                    <TextBlock Text="{loc:T Param_Ia_Image_Titre}" />
                                     <TextBlock x:Name="AttachImagesHint" Style="{StaticResource Glass.Caption}"
                                                Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -912,10 +913,10 @@
                                       AutomationProperties.Name="Mon modèle accepte les images"
                                       Checked="OnImagesAttestedChanged" Unchecked="OnImagesAttestedChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Mon modèle accepte les images" />
+                                    <TextBlock Text="{loc:T Param_Ia_Image_Attestation}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}"
                                                Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
-                                               Text="VoxLocal ne peut pas le vérifier pour ce prestataire : aucune documentation de fournisseur n'a été confrontée ici. Ne cochez que si vous savez le modèle configuré capable de lire une image — sinon l'appel échouera, et VoxLocal le refera une fois sans l'image. Cette attestation est effacée dès que vous changez de préréglage ou de modèle." />
+                                               Text="{loc:T Param_Ia_Image_Attestation_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
@@ -927,34 +928,34 @@
                              la promesse doit être écrite en toutes lettres (§7.15.4). -->
                         <Rectangle Height="1" Margin="0,24" Fill="{DynamicResource Glass.Divider}" />
 
-                        <TextBlock Text="Corriger automatiquement chaque dictée"
+                        <TextBlock Text="{loc:T Param_Ia_Correction_Titre}"
                                    Style="{StaticResource Glass.SectionTitle}" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="La reconnaissance vocale entend parfois « voit sur » pour « vois-tu », ou se trompe de temps et de pronom. Activé, ce mode fait relire chaque dictée par Claude juste avant qu'elle ne soit insérée : orthographe, homophones, accords, ponctuation et noms propres sont corrigés, sans rien reformuler. C'est la seule fonctionnalité de VoxLocal qui envoie du texte sans que vous ayez rien à cliquer — tant qu'elle est active, TOUT ce que vous dictez part chez Anthropic." />
+                                   Text="{loc:T Param_Ia_Correction_Aide}" />
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="AutoCorrectBox" Style="{StaticResource Glass.Switch}"
                                       AutomationProperties.Name="Corriger automatiquement chaque dictée"
                                       Checked="OnAutoCorrectChanged" Unchecked="OnAutoCorrectChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Corriger chaque dictée par l'IA" />
+                                    <TextBlock Text="{loc:T Param_Ia_Correction_Activer}" />
                                     <TextBlock x:Name="AutoCorrectHint" Style="{StaticResource Glass.Caption}"
                                                Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
 
-                        <TextBlock Text="Modèle de correction" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock Text="{loc:T Param_Ia_Correction_Modele_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,20,0,8" />
                         <ComboBox x:Name="AutoCorrectModelCombo" AutomationProperties.Name="Modèle de correction"
                                   Width="420" HorizontalAlignment="Left"
                                   SelectionChanged="OnAutoCorrectModelChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Réglage distinct de celui de la retouche, et pour une bonne raison : corriger est mécanique, alors qu'une retouche demande du jugement. Ici la latence se paie à chaque dictée — Haiku répond en une à deux secondes pour une fraction de centime, et c'est le défaut." />
+                                   Text="{loc:T Param_Ia_Correction_Modele_Aide}" />
 
                         <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
-                            <TextBlock Text="Abandonner la correction au bout de" VerticalAlignment="Center"
+                            <TextBlock Text="{loc:T Param_Ia_Correction_Delai_Titre}" VerticalAlignment="Center"
                                        Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
@@ -972,7 +973,7 @@
                         </StackPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Passé ce délai — ou sans connexion, ou en cas d'erreur — votre texte est inséré tel que le moteur local l'a produit, sans message et sans perte. Ici vous attendez votre texte au curseur : un texte brut tout de suite vaut mieux qu'un texte parfait en retard." />
+                                   Text="{loc:T Param_Ia_Correction_Delai_Aide}" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -985,57 +986,57 @@
                  Décision D1′ (§7.14.1) : plus de serveurs, plus d'URL, plus de jetons —
                  rien de tout cela n'appartient à VoxLocal. L'onglet RESTITUE ce que voit
                  Claude Code et laisse choisir les droits. -->
-            <TabItem Header="Actions">
+            <TabItem Header="{loc:T Param_Onglet_Actions}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
 
                         <glass:SquircleBorder Style="{StaticResource Glass.Card}">
                             <StackPanel>
-                                <TextBlock Text="Agir dans vos services"
+                                <TextBlock Text="{loc:T Param_Actions_Titre}"
                                            Style="{StaticResource Glass.SectionTitle}" />
                                 <!-- §7.14.2 : les QUATRE points, dont le quatrième est
                                      propre à la délégation et le plus lourd. -->
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
-                                           Text="Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service. VoxLocal s'appuie sur Claude Code, déjà installé sur ce poste, et donc sur les connecteurs que vous y avez autorisés — il ne vous demande aucun jeton et n'en conserve aucun. Quatre choses à savoir avant d'activer : ce que le service renvoie transite par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; ce trafic n'est pas couvert par la rétention zéro ; et un processus Claude Code est lancé sur cette machine, bridé aux seuls outils que vous autorisez ci-dessous. Rien ne s'exécute sans votre confirmation, à chaque fois." />
+                                           Text="{loc:T Param_Actions_Aide}" />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="ActionsEnabledBox" Style="{StaticResource Glass.Switch}"
                                               AutomationProperties.Name="Activer les actions"
                                               Checked="OnActionsEnabledChanged" Unchecked="OnActionsEnabledChanged">
                                         <StackPanel>
-                                            <TextBlock Text="Activer les actions" />
+                                            <TextBlock Text="{loc:T Param_Actions_Activer}" />
                                             <!-- Annexe D 81 : la raison d'un refus vit dans
                                                  SA PROPRE légende, toujours visible — jamais
                                                  dans un panneau qui pourrait être replié. -->
                                             <TextBlock x:Name="ActionsEnabledHint" Style="{StaticResource Glass.Caption}"
                                                        Margin="0,3,0,0" MaxWidth="560" TextWrapping="Wrap"
-                                                       Text="Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible." />
+                                                       Text="{loc:T Param_Actions_Activer_Aide}" />
                                         </StackPanel>
                                     </CheckBox>
                                 </StackPanel>
                             </StackPanel>
                         </glass:SquircleBorder>
 
-                        <TextBlock Text="Claude Code" Style="{StaticResource Glass.SectionTitle}" Margin="0,26,0,6" />
+                        <TextBlock Text="{loc:T Param_Actions_ClaudeCode_Titre}" Style="{StaticResource Glass.SectionTitle}" Margin="0,26,0,6" />
                         <TextBlock x:Name="AgentStatusText" Style="{StaticResource Glass.Caption}"
                                    MaxWidth="620" HorizontalAlignment="Left" TextWrapping="Wrap"
-                                   Text="Détection en cours…" />
+                                   Text="{loc:T Param_Actions_ClaudeCode_Detection}" />
 
                         <!-- §7.14.3 : le rendu FIDÈLE de « claude mcp list », seule source
                              de vérité — la page « Connecteurs » de claude.ai en diffère
                              réellement. Aucun ajout, aucune suppression : ce registre
                              n'est pas le nôtre. -->
                         <DockPanel Margin="0,26,0,6">
-                            <Button x:Name="RefreshServersButton" DockPanel.Dock="Right" Content="Actualiser"
+                            <Button x:Name="RefreshServersButton" DockPanel.Dock="Right" Content="{loc:T Param_Actions_ClaudeCode_Actualiser}"
                                     Click="OnRefreshServersClick" VerticalAlignment="Bottom" />
-                            <TextBlock Text="Connecteurs" Style="{StaticResource Glass.SectionTitle}" />
+                            <TextBlock Text="{loc:T Param_Actions_Connecteurs_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         </DockPanel>
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12" MaxWidth="620"
                                    HorizontalAlignment="Left"
-                                   Text="Ce sont les serveurs que voit Claude Code sur ce poste. Ils s'ajoutent et s'authentifient dans Claude Code, pas ici — un connecteur visible sur claude.ai n'est pas forcément visible ici." />
+                                   Text="{loc:T Param_Actions_Connecteurs_Aide}" />
 
                         <TextBlock x:Name="NoServerHint" Style="{StaticResource Glass.Caption}"
-                                   Margin="0,0,0,10" Text="Aucun connecteur détecté pour l'instant." />
+                                   Margin="0,0,0,10" Text="{loc:T Param_Actions_Connecteurs_Vide}" />
                         <!-- WrapPanel et non StackPanel : six connecteurs aux noms longs
                              débordaient la fenêtre et deux d'entre eux étaient
                              physiquement INATTEIGNABLES, coupés au bord droit. Même
@@ -1054,9 +1055,9 @@
                                            TextWrapping="Wrap" />
 
                                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                    <Button x:Name="DiscoverToolsButton" Content="Découvrir les outils"
+                                    <Button x:Name="DiscoverToolsButton" Content="{loc:T Param_Actions_Outils_Decouvrir}"
                                             Click="OnDiscoverToolsClick" />
-                                    <Button x:Name="ClearToolsButton" Content="Tout retirer" Margin="10,0,0,0"
+                                    <Button x:Name="ClearToolsButton" Content="{loc:T Param_Actions_Outils_ToutRetirer}" Margin="10,0,0,0"
                                             Style="{StaticResource Glass.Button.Danger}" Click="OnClearToolsClick" />
                                 </StackPanel>
                                 <TextBlock x:Name="ActionsStatus" Style="{StaticResource Glass.Caption}"
@@ -1065,10 +1066,10 @@
 
                                 <Rectangle Height="1" Margin="0,20" Fill="{DynamicResource Glass.Divider}" />
 
-                                <TextBlock Text="Outils autorisés" Style="{StaticResource Glass.SectionTitle}" />
+                                <TextBlock Text="{loc:T Param_Actions_Outils_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,4,0,0" MaxWidth="620"
                                            HorizontalAlignment="Left"
-                                           Text="Les outils d'un connecteur ne sont pas listés par Claude Code : « Découvrir les outils » les demande une fois, puis la liste est conservée. Un outil laissé sur « Aucun » n'est appelable dans aucun cas. Les outils de lecture servent à comprendre votre demande ; ceux d'écriture ne deviennent proposables qu'ensuite — et un seul, celui que vous confirmez, est réellement autorisé au moment d'agir." />
+                                           Text="{loc:T Param_Actions_Outils_Aide}" />
                                 <StackPanel x:Name="ToolList" Margin="0,12,0,0" />
                             </StackPanel>
                         </glass:SquircleBorder>
@@ -1078,7 +1079,7 @@
             </TabItem>
 
             <!-- ═════════════════════════════════════════════════════ AVANCÉ ══ -->
-            <TabItem Header="Avancé">
+            <TabItem Header="{loc:T Param_Onglet_Avance}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
@@ -1087,17 +1088,17 @@
                             <CheckBox x:Name="PreserveClipboardBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Préserver le presse-papiers après l'injection"
                                       Checked="OnAdvancedChanged" Unchecked="OnAdvancedChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Préserver le presse-papiers après l'injection" />
+                                    <TextBlock Text="{loc:T Param_Avance_PressePapiers_Titre}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
-                                               Text="Le contenu texte d'avant la dictée est restauré une fois le collage effectué." />
+                                               Text="{loc:T Param_Avance_PressePapiers_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
 
-                        <TextBlock Text="Dossier du modèle" Style="{StaticResource Glass.SectionTitle}"
+                        <TextBlock Text="{loc:T Param_Avance_DossierModele_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,20,0,8" />
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Ouvrir" Margin="10,0,0,0"
+                            <Button DockPanel.Dock="Right" Content="{loc:T Param_Avance_DossierModele_Ouvrir}" Margin="10,0,0,0"
                                     Click="OnOpenModelDirClick" />
                             <glass:SquircleBorder CornerRadius="10" Padding="14,10" MinHeight="36"
                                                   Background="{DynamicResource Glass.Fill.Subtle}"
@@ -1109,9 +1110,9 @@
 
                         <Rectangle Height="1" Margin="0,22" Fill="{DynamicResource Glass.Divider}" />
 
-                        <TextBlock Text="Historique" Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Text="{loc:T Param_Avance_Historique_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <TextBlock Text="Entrées conservées" VerticalAlignment="Center" Margin="0,0,16,0" />
+                            <TextBlock Text="{loc:T Param_Avance_Historique_Entrees}" VerticalAlignment="Center" Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-25" AutomationProperties.Name="Diminuer le nombre d'entrées d'historique"
@@ -1123,7 +1124,7 @@
                                             Click="OnHistoryMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
-                            <Button Content="Effacer l'historique" Margin="16,0,0,0"
+                            <Button Content="{loc:T Param_Avance_Historique_Effacer}" Margin="16,0,0,0"
                                     Style="{StaticResource Glass.Button.Danger}" Click="OnClearHistoryClick" />
                         </StackPanel>
 
@@ -1133,16 +1134,16 @@
                              la question se pose ici (« où retrouve-t-on un texte ? »), mais
                              les deux stocks sont bien distincts : effacer l'historique ne
                              touche pas aux favoris. -->
-                        <TextBlock Text="Favoris" Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Text="{loc:T Param_Avance_Favoris_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Margin="-12,4,-12,0">
                             <CheckBox x:Name="FavoritesPaletteBox" Style="{StaticResource Glass.Switch}"
                                       AutomationProperties.Name="Ouvrir les favoris par un double-appui sur Ctrl"
                                       Checked="OnFavoritesPaletteChanged" Unchecked="OnFavoritesPaletteChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Ouvrir les favoris par un double-appui sur Ctrl" />
+                                    <TextBlock Text="{loc:T Param_Avance_Favoris_DoubleCtrl}" />
                                     <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,3,0,0"
                                                TextWrapping="Wrap"
-                                               Text="Deux appuis brefs sur Contrôle affichent vos messages épinglés ; un clic les insère dans la fenêtre précédente. Aucune frappe n'est interceptée — Ctrl continue de fonctionner partout." />
+                                               Text="{loc:T Param_Avance_Favoris_Aide}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
@@ -1151,14 +1152,14 @@
 
                         <Rectangle Height="1" Margin="0,22" Fill="{DynamicResource Glass.Divider}" />
 
-                        <TextBlock Text="Modèle de reconnaissance" Style="{StaticResource Glass.SectionTitle}" />
+                        <TextBlock Text="{loc:T Param_Avance_Modele_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <TextBlock x:Name="ModelInfoText" Style="{StaticResource Glass.Caption}" Margin="0,0,0,12" />
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="RedownloadButton" Content="Retélécharger le modèle…"
+                            <Button x:Name="RedownloadButton" Content="{loc:T Param_Avance_Modele_Retelecharger}"
                                     Click="OnRedownloadClick" />
-                            <Button x:Name="RedownloadCancelButton" Content="Annuler" Margin="10,0,0,0"
+                            <Button x:Name="RedownloadCancelButton" Content="{loc:T Param_Avance_Modele_Annuler}" Margin="10,0,0,0"
                                     IsEnabled="False" Click="OnRedownloadCancelClick" />
-                            <Button Content="Ouvrir le dossier des journaux" Margin="10,0,0,0"
+                            <Button Content="{loc:T Param_Avance_OuvrirJournaux}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Ghost}" Click="OnOpenLogsClick" />
                         </StackPanel>
                         <ProgressBar x:Name="DownloadProgress" Margin="0,16,0,0" Visibility="Collapsed" />
@@ -1187,7 +1188,7 @@
             <TextBlock x:Name="SavedText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="24,0"
                        FontSize="{StaticResource Glass.Size.Caption}" FontWeight="Medium" Opacity="0"
                        Foreground="{DynamicResource Glass.Text.Secondary}"
-                       Text="Modifications enregistrées" />
+                       Text="{loc:T Param_EtatEnregistre}" />
         </Grid>
     </Grid>
 </Window>

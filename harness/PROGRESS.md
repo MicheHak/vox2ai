@@ -11,3 +11,4 @@
 <!-- Format : - **[T1]** description — tests : n/n verts — note éventuelle -->
 - **[S1]** §17 (parcours, 9 sous-§) et §18 (langues) neufs ; exception bornée au §7.10.1 ; reprise `Range` au §3.4 ; nœud `onboarding` + `appearance.language` au §10.1 ; routage §3.4/§13 désambiguïsé — tests : 1087/1087 verts (aucun code) — Annexe D **185** consommée.
 - **[L1]** Infra localisation (§18) : `Resources/Strings[.en].resx` (neutre = fr), `Loc.T` / `{loc:T Cle}`, `LocalizationCatalog` pur, `appearance.language` borné par `Sanitize`, culture posée dans `OnStartup`. Garde de parité vérifiée discriminante — tests : 1124/1124 verts (base 1087).
+- **[L2a]** `SettingsWindow.xaml` : 156 libellés vers `Param_*` (8 signes en dur, liste blanche nommée). `en` = `fr` en attendant [L4] (parité exige non vide, pas juste). 3 gardes rejouées ROUGES sur l'arbre d'avant — tests : 1128/1128 verts.
