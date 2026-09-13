@@ -69,3 +69,22 @@ définitif, le partiel n'étant jamais supprimé.
 **Écarté** : forger un `Content-Range` contradictoire dans le double de transport.
 `ContentRangeHeaderValue` le refuse à la construction, et l'ajouter sans validation le
 rend illisible à la lecture typée — le test aurait prouvé l'inverse de ce qu'il dit.
+
+## [O2] La coquille du parcours — trois lectures prises faute de pouvoir demander
+
+**« Passer » mène à l'écran ⑦, il ne ferme pas la fenêtre.** Le §17.6 dit qu'il « marque
+le parcours terminé et pose l'application dans la zone de notification », la maquette
+`CarteFlux.dc.html` dit « saute droit à ⑦ ». Les deux se rejoignent si Passer navigue
+vers ⑦, qui est précisément l'écran qui écrit `completed` sous `PersistResult` : une
+seule porte de sortie, un seul endroit qui persiste, et le §17.7 (« `completed` ne
+s'écrit qu'à l'écran ⑦ ou par Passer ») reste vrai au mot près.
+
+**Le troisième saut conditionnel du §17.3 (« Retoucher » retiré) n'est pas dans
+`NextStep`** : ce n'est pas une navigation mais un contenu d'écran. Il vit dans
+`OnboardingFlow.Gestes(état)`, pure et testée dans les deux sens, que [O9] consommera.
+Le mettre dans `NextStep` aurait obligé cette fonction à rendre autre chose qu'un écran.
+
+**Les deux écrans de panne micro et réseau ne sont pas dans l'énumération.** L'attente
+et le conflit y sont parce que `NextStep` les insère ; les pannes micro et réseau
+s'atteignent sur un verdict (`MicCheck`) ou un échec de téléchargement, qui sont le
+sujet de [O4] et [O6]. Les déclarer ici sans leur logique aurait été du décor.

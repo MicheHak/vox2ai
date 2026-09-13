@@ -1655,6 +1655,75 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Puissance_Titre" xml:space="preserve">
     <value>VoxLocal Power</value>
   </data>
+  <data name="Parcours_Titre" xml:space="preserve">
+    <value>VoxLocal — First run</value>
+  </data>
+  <data name="Parcours_Bandeau_Produit" xml:space="preserve">
+    <value>VoxLocal</value>
+  </data>
+  <data name="Parcours_Passer" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="Parcours_Continuer" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Parcours_Commencer" xml:space="preserve">
+    <value>Get started</value>
+  </data>
+  <data name="Parcours_Bonjour_Titre" xml:space="preserve">
+    <value>Hello</value>
+  </data>
+  <data name="Parcours_Bonjour_SousTitre" xml:space="preserve">
+    <value>Choose your language to get started.</value>
+  </data>
+  <data name="Parcours_Micro_Titre" xml:space="preserve">
+    <value>Say something</value>
+  </data>
+  <data name="Parcours_Micro_SousTitre" xml:space="preserve">
+    <value>We are checking your microphone. The level adjusts itself.</value>
+  </data>
+  <data name="Parcours_Touche_Titre" xml:space="preserve">
+    <value>Your dictation key</value>
+  </data>
+  <data name="Parcours_Touche_SousTitre" xml:space="preserve">
+    <value>Press it now. Nothing will be transcribed.</value>
+  </data>
+  <data name="Parcours_Attente_Titre" xml:space="preserve">
+    <value>Getting speech recognition ready</value>
+  </data>
+  <data name="Parcours_Attente_SousTitre" xml:space="preserve">
+    <value>We are finishing the setup. This happens only once.</value>
+  </data>
+  <data name="Parcours_Conflit_Titre" xml:space="preserve">
+    <value>Already taken</value>
+  </data>
+  <data name="Parcours_Conflit_SousTitre" xml:space="preserve">
+    <value>Another application reserved it before us. These ones are free.</value>
+  </data>
+  <data name="Parcours_Dictee_Titre_Format" xml:space="preserve">
+    <value>{0} to speak, press again to stop</value>
+  </data>
+  <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
+    <value>The text will land in the application you were using.</value>
+  </data>
+  <data name="Parcours_Ia_Titre" xml:space="preserve">
+    <value>Bring in an AI?</value>
+  </data>
+  <data name="Parcours_Ia_SousTitre" xml:space="preserve">
+    <value>Optional. Dictation does not need it.</value>
+  </data>
+  <data name="Parcours_Gestes_Titre" xml:space="preserve">
+    <value>The essential gestures</value>
+  </data>
+  <data name="Parcours_Gestes_SousTitre" xml:space="preserve">
+    <value>Two shortcuts to remember. The others can wait.</value>
+  </data>
+  <data name="Parcours_Pret_Titre" xml:space="preserve">
+    <value>All set</value>
+  </data>
+  <data name="Parcours_Pret_SousTitre_Format" xml:space="preserve">
+    <value>{0}, from any application.</value>
+  </data>
   <data name="Selection_AucunTexte" xml:space="preserve">
     <value>No text selected — select some text before using this shortcut.</value>
   </data>

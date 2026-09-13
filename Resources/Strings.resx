@@ -1646,6 +1646,75 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Puissance_Titre" xml:space="preserve">
     <value>VoxLocal Puissance</value>
   </data>
+  <data name="Parcours_Titre" xml:space="preserve">
+    <value>VoxLocal — Premier lancement</value>
+  </data>
+  <data name="Parcours_Bandeau_Produit" xml:space="preserve">
+    <value>VoxLocal</value>
+  </data>
+  <data name="Parcours_Passer" xml:space="preserve">
+    <value>Passer</value>
+  </data>
+  <data name="Parcours_Continuer" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="Parcours_Commencer" xml:space="preserve">
+    <value>Commencer</value>
+  </data>
+  <data name="Parcours_Bonjour_Titre" xml:space="preserve">
+    <value>Bonjour</value>
+  </data>
+  <data name="Parcours_Bonjour_SousTitre" xml:space="preserve">
+    <value>Choisissez votre langue pour commencer.</value>
+  </data>
+  <data name="Parcours_Micro_Titre" xml:space="preserve">
+    <value>Dites quelque chose</value>
+  </data>
+  <data name="Parcours_Micro_SousTitre" xml:space="preserve">
+    <value>On vérifie votre micro. Le niveau se règle tout seul.</value>
+  </data>
+  <data name="Parcours_Touche_Titre" xml:space="preserve">
+    <value>Votre touche pour dicter</value>
+  </data>
+  <data name="Parcours_Touche_SousTitre" xml:space="preserve">
+    <value>Appuyez dessus maintenant. Rien ne sera transcrit.</value>
+  </data>
+  <data name="Parcours_Attente_Titre" xml:space="preserve">
+    <value>Préparation de la reconnaissance</value>
+  </data>
+  <data name="Parcours_Attente_SousTitre" xml:space="preserve">
+    <value>On termine l'installation. C'est la seule fois.</value>
+  </data>
+  <data name="Parcours_Conflit_Titre" xml:space="preserve">
+    <value>Déjà prise</value>
+  </data>
+  <data name="Parcours_Conflit_SousTitre" xml:space="preserve">
+    <value>Une autre application l'a réservée avant nous. Celles-ci sont libres.</value>
+  </data>
+  <data name="Parcours_Dictee_Titre_Format" xml:space="preserve">
+    <value>{0} pour parler, réappuyez pour arrêter</value>
+  </data>
+  <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
+    <value>Le texte partira dans l'application où vous étiez.</value>
+  </data>
+  <data name="Parcours_Ia_Titre" xml:space="preserve">
+    <value>Une IA en renfort ?</value>
+  </data>
+  <data name="Parcours_Ia_SousTitre" xml:space="preserve">
+    <value>Facultatif. La dictée n'en a pas besoin.</value>
+  </data>
+  <data name="Parcours_Gestes_Titre" xml:space="preserve">
+    <value>Les gestes essentiels</value>
+  </data>
+  <data name="Parcours_Gestes_SousTitre" xml:space="preserve">
+    <value>Deux raccourcis à retenir. Les autres attendront.</value>
+  </data>
+  <data name="Parcours_Pret_Titre" xml:space="preserve">
+    <value>C'est prêt</value>
+  </data>
+  <data name="Parcours_Pret_SousTitre_Format" xml:space="preserve">
+    <value>{0}, depuis n'importe quelle application.</value>
+  </data>
   <data name="Selection_AucunTexte" xml:space="preserve">
     <value>Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.</value>
   </data>

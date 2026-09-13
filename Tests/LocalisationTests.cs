@@ -232,6 +232,7 @@ public class LocalisationTests
         ["Param_Ia_BaseUrl_Titre"] = "terme technique anglais, déjà anglais en français",
         ["Param_Onglet_Actions"] = "le mot s'écrit pareil dans les deux langues",
         ["Param_Onglet_Transcription"] = "le mot s'écrit pareil dans les deux langues",
+        ["Parcours_Bandeau_Produit"] = "bandeau du parcours (§17.2) — nom du produit",
     };
 
     [Fact]
