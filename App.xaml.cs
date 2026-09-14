@@ -77,6 +77,15 @@ public partial class App : Application
     private FavoritesWindow? _favoritesWindow;
     private SettingsWindow? _settingsWindow;
 
+    // §17.5 point 2 : la cause du refus de `RegisterHotKey` au démarrage, retenue pour
+    // l'écran de conflit du parcours — null quand le raccourci a bien été pris.
+    private string? _conflitDeRaccourciAuDemarrage;
+
+    // §3.4 point 6 : le moteur ne se charge qu'APRÈS la bascule du modèle, et une seule
+    // fois — le parcours peut le réclamer depuis le fil de l'installation comme depuis le
+    // fil d'interface (fin du téléchargement, puis fermeture de la fenêtre).
+    private int _chargementDuMoteurDemarre;
+
     private MenuItem? _dictateMenuItem;
 
     // §12.5 (audit Astra, AST-13) : l'adresse du flux de mise à jour est désormais une
@@ -308,9 +317,16 @@ public partial class App : Application
         if (!_hotkeys.TryRegister(HotkeyManager.DictationId,
                 _settings.Current.Hotkey.Modifiers, _settings.Current.Hotkey.VirtualKey, out var hotkeyError))
         {
-            // §6.4 : au démarrage, notification + ouverture des paramètres
-            ShowTrayNotification(hotkeyError!);
-            OpenSettingsWindow();
+            // §17.5 point 2 : pendant le parcours de premier lancement, l'écran de conflit
+            // prend la place de l'écran ③ — ni notification, ni fenêtre de paramètres par
+            // dessus l'accueil. La cause est retenue telle quelle pour cet écran.
+            _conflitDeRaccourciAuDemarrage = hotkeyError;
+            if (_settings.Current.Onboarding.Completed)
+            {
+                // §6.4 : au démarrage, notification + ouverture des paramètres
+                ShowTrayNotification(hotkeyError!);
+                OpenSettingsWindow();
+            }
         }
 
         // §7.13 : second raccourci — retouche de la sélection. Désactivée par défaut,
@@ -499,22 +515,46 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// §3.2/§3.4 : au premier lancement, le modèle est absent (installeur léger).
-    /// On le télécharge via un écran dédié avant de charger le moteur. Aux lancements
-    /// suivants, le modèle est présent et on charge directement.
+    /// §17.8 : le branchement au démarrage. Le CHOIX appartient à une fonction pure
+    /// (<see cref="OnboardingFlow.StartupRoute"/>) ; il ne reste ici que l'obéissance.
+    /// Trois issues, et les deux écrans ne se fondent jamais : le parcours de premier
+    /// lancement est un accueil, l'écran de téléchargement est une réparation.
+    /// L'état reste <c>Loading</c> pendant toute l'opération, comme avant (§4.3).
     /// </summary>
     private void EnsureModelThenLoad()
     {
         // §3.2 : migrer le modèle hors de la racine Velopack si nécessaire (auto-update).
         SpeechEngine.MigrateLegacyModelIfNeeded(_log);
 
-        if (SpeechEngine.Validate().IsValid)
-        {
-            StartModelLoad();
-            return;
-        }
+        // §3.5 : la présence du modèle est CONSTATÉE ici, une fois, et donnée à la
+        // fonction pure — qui ne touche ni au disque ni aux réglages.
+        bool modelePresent = SpeechEngine.Validate().IsValid;
 
-        _log!.Info("Modèle absent au démarrage — écran de téléchargement (premier lancement, §3.4).");
+        switch (OnboardingFlow.StartupRoute(_settings!.Current.Onboarding, modelePresent))
+        {
+            case StartupRouteKind.Parcours:
+                LancerLeParcours(modelePresent);
+                break;
+
+            case StartupRouteKind.Telechargement:
+                ReparerLeModeleManquant();
+                break;
+
+            default:
+                StartModelLoad();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// §17.8 deuxième point : le modèle est absent alors que le parcours est terminé
+    /// (dossier supprimé, installation corrompue). Le chemin actuel, <b>inchangé</b> :
+    /// une barre de progression, pas sept écrans devant quelqu'un qui utilise
+    /// l'application depuis six mois.
+    /// </summary>
+    private void ReparerLeModeleManquant()
+    {
+        _log!.Info("Modèle absent alors que le parcours est terminé — écran de téléchargement, réparation (§17.8).");
         var window = new ModelDownloadWindow(_log!, _downloader!);
         window.ShowDialog();
 
@@ -530,6 +570,111 @@ public partial class App : Application
             _state!.TryTransition(AppState.Error, "modèle non installé");
             ShowTrayNotification(Loc.T("App_Notif_ModeleNonTelecharge"));
         }
+    }
+
+    /// <summary>
+    /// §17.8 premier point : le premier lancement ouvre le parcours d'accueil, qui pilote
+    /// lui-même le téléchargement (§17.4, ①). Cette méthode ne DÉCIDE de rien — elle
+    /// câble les collaborateurs de la fenêtre, chacun testé de son côté, et laisse le
+    /// parcours se dérouler pendant que l'état reste <c>Loading</c>.
+    /// </summary>
+    private void LancerLeParcours(bool modelePresent)
+    {
+        int etape = _settings!.Current.Onboarding.Step;
+        _log!.Info($"Premier lancement — parcours d'accueil, reprise à l'étape {etape} " +
+                   $"(§17.7) ; modèle déjà présent : {modelePresent}.");
+
+        // ⟳ L'installation du modèle (§3.4), observée par l'écran d'attente CONDITIONNEL :
+        // elle part à la sortie de l'écran ① et court derrière les écrans suivants (§17.4).
+        var telechargement = new OnboardingDownload(
+            _log,
+            (phase, pourcentage, jeton) => _downloader!.DownloadAndInstallAsync(phase, pourcentage, jeton),
+            modelePresent);
+
+        // §3.4 point 6 : le moteur ne se charge qu'une fois la bascule faite. Modèle déjà
+        // là, on charge tout de suite — l'écran ④ a besoin d'un moteur prêt pour démontrer
+        // une vraie dictée (§17.4, ④) ; sinon, à la fin réussie de l'installation.
+        if (modelePresent) DemarrerLeChargementDuMoteur();
+        else telechargement.Fini += (_, _) => { if (telechargement.ModelePret) DemarrerLeChargementDuMoteur(); };
+
+        var fenetre = new OnboardingWindow(etape)
+        {
+            // Les trois sauts conditionnels du §17.3 partent de l'état constaté, jamais
+            // deviné : modèle prêt, raccourci refusé au démarrage, IA déjà configurée.
+            Etat = new OnboardingState(modelePresent,
+                                       _conflitDeRaccourciAuDemarrage is not null,
+                                       _settings.Current.Ai.Enabled),
+            LibelleRaccourciDicter = _settings.Current.Hotkey.Display,
+            LibelleRaccourciRetoucher = _settings.Current.SelectionRewrite.Hotkey.Display,
+            Appareils = _devices,
+            Capture = _capture,
+            Accueil = new OnboardingWelcome(_settings, _log,
+                                            langue => Loc.Appliquer(langue),
+                                            () => telechargement.Demarrer()),
+            Micro = new OnboardingMicro(_log,
+                                        () => System.Diagnostics.Process.Start(MicCheck.ReglagesDeConfidentialite())),
+            Touche = new OnboardingHotkey(_settings, _log, EssayerDEnregistrerLeRaccourci,
+                                          _conflitDeRaccourciAuDemarrage),
+            Telechargement = telechargement,
+            Essai = new OnboardingTrial(_log, _session!),
+            Ia = new OnboardingIa(_settings, _credentials!, _log),
+            Fin = new OnboardingFin(_settings, _log),
+            SurChangementDEcran = PersisterLEtapeDuParcours,
+        };
+
+        // La coquille s'affiche dès sa construction, quand rien n'est encore câblé (§17.1) :
+        // on la repeint UNE fois les collaborateurs posés, sans quoi un écran de reprise ②
+        // n'ouvrirait aucune capture et un écran ⑥ ne saurait pas quels gestes citer.
+        fenetre.Afficher(OnboardingFlow.Reprendre(etape));
+        fenetre.ShowDialog();
+
+        // §5.3 du plan 31 : fermer la fenêtre annule la tentative en cours, exactement
+        // comme aujourd'hui. Ce qu'il advient de l'installation appartient à l'appelant
+        // (§17.8) — la coquille, elle, n'a fait que retirer son abonnement.
+        telechargement.Annuler();
+        telechargement.Dispose();
+
+        if (SpeechEngine.Validate().IsValid)
+        {
+            DemarrerLeChargementDuMoteur();
+        }
+        else
+        {
+            // §17.6 : « Passer » n'annule pas le téléchargement, mais rien ne garantit
+            // qu'il ait abouti. Même issue qu'au chemin de réparation : l'application
+            // reste ouverte, le modèle reste retéléchargeable depuis les Paramètres (§9.3).
+            _state!.TryTransition(AppState.Error, "modèle non installé");
+            ShowTrayNotification(Loc.T("App_Notif_ModeleNonTelecharge"));
+        }
+    }
+
+    /// <summary>§17.7 : <c>step</c> est écrit à chaque changement d'écran — tuer
+    /// l'application au troisième écran ne renvoie pas au premier. Une écriture ratée est
+    /// journalisée et rien d'autre : elle ne coûte qu'une reprise plus en amont, là où
+    /// <c>completed</c>, lui, ne s'écrit jamais sans un <c>PersistResult</c> réussi
+    /// (§9.7, écran ⑦).</summary>
+    private void PersisterLEtapeDuParcours(OnboardingScreen ecran)
+    {
+        _settings!.Current.Onboarding.Step = OnboardingFlow.EtapeAPersister(ecran);
+        var ecriture = _settings.Save();
+        if (!ecriture.Succeeded)
+            _log!.Info("Parcours : étape non retenue — " + PersistResult.Describe(ecriture.Issue) + " (§17.7).");
+    }
+
+    /// <summary>§17.4, ③ : l'essai d'enregistrement d'un raccourci de dictée, tel que
+    /// l'écran ③ le demande. Le jugement est chez <see cref="OnboardingHotkey"/> ; ici,
+    /// seulement l'appel système (§6.2).</summary>
+    private bool EssayerDEnregistrerLeRaccourci(uint modificateurs, uint toucheVirtuelle, out string? erreur)
+        => _hotkeys!.TryRegister(HotkeyManager.DictationId, modificateurs, toucheVirtuelle, out erreur);
+
+    /// <summary>§3.4 point 6 : le chargement du moteur, une seule fois. Le parcours peut
+    /// le réclamer depuis le fil de l'installation (fin du téléchargement) puis depuis le
+    /// fil d'interface (fermeture de la fenêtre) : deux chargements concurrents sur une
+    /// instance sherpa-onnx ne se font jamais (§5.8).</summary>
+    private void DemarrerLeChargementDuMoteur()
+    {
+        if (Interlocked.Exchange(ref _chargementDuMoteurDemarre, 1) != 0) return;
+        StartModelLoad();
     }
 
     /// <summary>§5.8 : chargement du modèle sur un thread d'arrière-plan, une seule fois.</summary>

@@ -80,6 +80,23 @@ public readonly record struct OnboardingState(
     bool IaConfiguree);
 
 /// <summary>
+/// Ce que le démarrage ouvre (§17.8) — deux chemins qui ne se fondent jamais, plus le cas
+/// où il n'y a rien à ouvrir du tout.
+/// </summary>
+public enum StartupRouteKind
+{
+    /// <summary>Le moteur se charge, sans écran : le cas de tous les jours.</summary>
+    Normal = 0,
+
+    /// <summary>Premier lancement — <c>OnboardingWindow</c>, un accueil (§17.4).</summary>
+    Parcours = 1,
+
+    /// <summary>Modèle absent alors que le parcours est terminé — <c>ModelDownloadWindow</c>,
+    /// une réparation (§3.4, §11), inchangée.</summary>
+    Telechargement = 2,
+}
+
+/// <summary>
 /// La navigation du parcours (§17.3) : des fonctions PURES, sans état, sans fenêtre.
 /// </summary>
 public static class OnboardingFlow
@@ -198,6 +215,37 @@ public static class OnboardingFlow
         OnboardingScreen.Pret => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format", "Parcours_Commencer"),
         _ => Libelles(OnboardingScreen.Bonjour),
     };
+
+    /// <summary>
+    /// Le branchement au démarrage (§17.8) : lequel des deux chemins prend la main, ou
+    /// aucun. Fonction PURE — elle ne regarde ni le disque ni l'horloge : la présence du
+    /// modèle (§3.5) lui est DONNÉE, déjà constatée par l'appelant.
+    ///
+    /// <para>Les deux chemins ne se fondent pas : le parcours est un accueil, l'écran de
+    /// téléchargement est une réparation, courte et sans cérémonie. Une installation déjà
+    /// faite ne revoit donc <b>jamais</b> les sept écrans, même modèle disparu — c'est le
+    /// seul rôle de <c>completed</c> ici, et <c>step</c> n'y intervient pas : il dit où
+    /// reprendre, pas s'il faut reprendre (§17.7).</para>
+    /// </summary>
+    /// <param name="onboarding">Le nœud <c>onboarding</c> des réglages (§10.1). Un nœud
+    /// absent ou nul a déjà été réparé en <c>Completed = true</c> par sa fabrique — un
+    /// fichier antérieur au parcours appartient à une installation existante.</param>
+    /// <param name="modelePresent">Le modèle est installé et valide (§3.5).</param>
+    public static StartupRouteKind StartupRoute(OnboardingSettings onboarding, bool modelePresent)
+    {
+        ArgumentNullException.ThrowIfNull(onboarding);
+
+        // §17.8 premier point : le premier lancement, et lui seul, ouvre le parcours — qui
+        // pilote lui-même le téléchargement (§17.4, ①). L'état du modèle ne change rien
+        // ici : un modèle déjà présent fait seulement SAUTER l'écran d'attente (§17.3).
+        if (!onboarding.Completed) return StartupRouteKind.Parcours;
+
+        // §17.8 deuxième point : parcours terminé mais modèle absent (dossier supprimé,
+        // installation corrompue) ⇒ le chemin actuel, `ModelDownloadWindow`, inchangé.
+        if (!modelePresent) return StartupRouteKind.Telechargement;
+
+        return StartupRouteKind.Normal;
+    }
 
     // ------------------------------------------------------------------ sauts internes
 

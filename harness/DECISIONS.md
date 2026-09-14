@@ -106,3 +106,33 @@ transcription, et ferait reculer le verdict sans qu'il se soit rien passé.
 ne se teste pas par son absence d'effet : la garde balaie `Core/Onboarding*.cs` et la
 fenêtre, commentaires retirés (ils citent `TextInjector` justement pour dire qu'il n'est
 pas là), et un contre-test prouve qu'elle parle sur une injection réintroduite.
+
+## [O10] Le branchement : ce que la fonction pure ne dit pas, et qu'il a fallu trancher
+
+`StartupRoute` ne décide QUE de l'écran d'ouverture (§17.8). Trois questions restaient,
+tranchées faute de pouvoir demander — chacune par la lecture la plus simple :
+
+1. **Le moteur se charge pendant le parcours, pas après.** L'écran ④ démontre une vraie
+   dictée (§17.4) : sans moteur prêt, il n'aurait rien à écouter. Le chargement part donc
+   dès que la bascule du modèle a eu lieu (§3.4 point 6) — tout de suite si le modèle est
+   déjà là, sinon à la fin RÉUSSIE de l'installation —, et une seule fois
+   (`Interlocked`) : le parcours le réclame depuis le fil de l'installation puis depuis le
+   fil d'interface, et deux `Load` concurrents sur une instance sherpa-onnx ne se font
+   jamais (§5.8).
+
+2. **Le conflit de raccourci ne notifie plus au premier lancement.** La table de routage
+   du §13 le dit : pendant le parcours, l'écran de conflit (§17.5 point 2) prend la place
+   de l'écran ③. Poser en plus une notification et la fenêtre de paramètres par-dessus
+   l'accueil dirait deux fois la même chose, dont une par-dessus l'autre. La cause est
+   retenue telle quelle et passée à l'écran ; hors parcours, le §6.4 est intact.
+
+3. **Fermer la fenêtre annule la tentative** (§5.3 du plan), et un modèle absent à la
+   sortie donne la même issue que le chemin de réparation : état `Error`, notification, et
+   le modèle reste retéléchargeable depuis les Paramètres (§9.3). « Passer » n'annule
+   rien (§17.6) — il navigue vers ⑦, la fenêtre reste ouverte.
+
+**Les deux chemins se prouvent par la STRUCTURE du code.** Une fonction pure juste ne
+garantit pas qu'on lui obéit : la garde de `StartupRouteTests` vérifie sur `App.xaml.cs`
+que chaque fenêtre n'a qu'un point d'ouverture, qu'aucune des deux méthodes ne cite
+l'autre, et que `EnsureModelThenLoad` ne relit jamais `completed` lui-même — un second
+décideur écrit à la main divergerait en silence.
