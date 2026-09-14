@@ -122,8 +122,11 @@ public static class OnboardingFlow
         // prêt. Sur une connexion correcte, l'attente ne se montre jamais (§17.3 point 1).
         OnboardingScreen.Touche or OnboardingScreen.ConflitTouche => ApresLaTouche(etat),
 
-        // ⟳ → ④ : l'attente n'a qu'une sortie nominale, la fin du téléchargement.
-        OnboardingScreen.Attente => OnboardingScreen.Dictee,
+        // ⟳ → ④ quand le modèle est là, ⑤ sinon (§17.10 point 11) : « Continuer » sur
+        // l'attente ou sur la panne réseau SAUTE l'essai, qui ne pourrait rien démontrer.
+        // C'est le pendant exact du premier saut du §17.3 — l'attente est sautée quand le
+        // modèle est prêt, l'essai est sauté quand il ne l'est pas.
+        OnboardingScreen.Attente => ApresLAttente(etat),
 
         OnboardingScreen.Dictee => OnboardingScreen.Ia,
         OnboardingScreen.Ia => OnboardingScreen.Gestes,
@@ -247,6 +250,23 @@ public static class OnboardingFlow
         return StartupRouteKind.Normal;
     }
 
+    /// <summary>
+    /// §17.10 point 2 : la vérification des mises à jour (§12.5) est-elle autorisée ?
+    /// Fonction PURE. Le réglage <c>behavior.checkForUpdates</c> vaut VRAI sur une
+    /// installation neuve, et le moteur se charge PENDANT le parcours : sans cette
+    /// seconde condition, une installation Velopack neuve contacte le service de mise à
+    /// jour au beau milieu d'un accueil qui annonce que tout reste hors ligne (§17.9
+    /// point 1). Un 404 de dépôt privé est une requête réseau <b>partie</b>, pas une
+    /// requête absente — le no-op des builds de développement masque simplement le départ.
+    ///
+    /// <para>Le premier lancement ne vérifie donc rien du tout : le parcours ne se termine
+    /// qu'après le chargement du moteur, seul moment où la vérification part. C'est
+    /// assumé — le démarrage suivant la fera, et une installation qui vient d'être posée
+    /// est par construction la plus récente que l'utilisateur ait pu obtenir.</para>
+    /// </summary>
+    public static bool VerificationDeMajAutorisee(bool reglageActif, OnboardingSettings? onboarding)
+        => reglageActif && onboarding is { Completed: true };
+
     // ------------------------------------------------------------------ sauts internes
 
     private static OnboardingScreen ApresLeMicro(OnboardingState etat)
@@ -254,4 +274,12 @@ public static class OnboardingFlow
 
     private static OnboardingScreen ApresLaTouche(OnboardingState etat)
         => etat.ModelePret ? OnboardingScreen.Dictee : OnboardingScreen.Attente;
+
+    /// <summary>
+    /// §17.10 point 11 : quitter l'attente — ou sa panne réseau — sans modèle saute
+    /// l'écran ④. Un écran de première dictée sans moteur n'a rien à démontrer : il
+    /// afficherait une invitation à appuyer sur un raccourci qui ne peut rien ouvrir.
+    /// </summary>
+    private static OnboardingScreen ApresLAttente(OnboardingState etat)
+        => etat.ModelePret ? OnboardingScreen.Dictee : OnboardingScreen.Ia;
 }

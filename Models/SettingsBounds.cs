@@ -32,12 +32,19 @@ internal static class SettingsBounds
     internal const int OnboardingStepMin = 0;
     internal const int OnboardingStepMax = 6;
 
-    /// <summary>§10.1 point 2 : borne <c>onboarding.step</c>. Un fichier édité à la main, ou
-    /// écrit par une version qui aurait eu un écran de plus, ne doit pas donner une étape
-    /// que le parcours ne sait pas afficher — ramenée dans l'intervalle, jamais une
-    /// exception.</summary>
+    /// <summary>
+    /// §10.1 point 2 : borne <c>onboarding.step</c>. Un fichier édité à la main, ou écrit
+    /// par une version qui aurait eu un écran de plus, ne doit pas donner une étape que le
+    /// parcours ne sait pas afficher — jamais une exception.
+    ///
+    /// <para>Révision du 14/09/2026 (§17.10 point 14) : hors bornes ramène au PREMIER
+    /// écran, en dessous de 0 comme au-dessus de 6. Saturer à 6 envoyait droit à « C'est
+    /// prêt » — c'est-à-dire faisait sauter tout le parcours en silence, sur la foi d'une
+    /// valeur que cette version ne sait justement pas lire. C'est la lecture du §17.3
+    /// (« bornée au premier écran ») ; la formulation générale du §10.1 a été alignée.</para>
+    /// </summary>
     internal static int ClampOnboardingStep(int value)
-        => Math.Clamp(value, OnboardingStepMin, OnboardingStepMax);
+        => value >= OnboardingStepMin && value <= OnboardingStepMax ? value : OnboardingStepMin;
 
     // §4.4 : l'arrêt automatique doit rester strictement supérieur à la fin de segment,
     // plafonné à 5 s. Marge fixe de 600 ms quand l'utilisateur a posé un seuil trop bas.

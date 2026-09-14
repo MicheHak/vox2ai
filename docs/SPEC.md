@@ -449,6 +449,7 @@ VoxLocal/
 │   ├── OnboardingHotkey.cs      // écran ③ : capuchons + remplacement du raccourci (§17.4)
 │   ├── OnboardingDownload.cs    // écran ⟳ conditionnel et sa panne réseau (§17.4, §17.5)
 │   ├── OnboardingTrial.cs       // écran ④ : essai par ÉCOUTE de session, pas d'injection (§17.9)
+│   ├── OnboardingDictee.cs      // écran ④ : la BASCULE d'essai — sans cible ni presse-papiers (§17.10)
 │   ├── OnboardingIa.cs          // écran ⑤ : cartes de prestataires + saisie de la clé (§17.4)
 │   ├── OnboardingGestes.cs      // écran ⑥ : les lignes de gestes, PURE (§17.4)
 │   ├── OnboardingFin.cs         // écran ⑦ : completed sous PersistResult (§17.4, §9.7)

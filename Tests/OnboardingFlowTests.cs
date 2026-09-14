@@ -59,8 +59,14 @@ public class OnboardingFlowTests
         var suivant = OnboardingFlow.NextStep(OnboardingScreen.Touche, etat);
 
         Assert.Equal(OnboardingScreen.Attente, suivant);
-        // Et l'attente n'a qu'une sortie nominale : la première dictée.
-        Assert.Equal(OnboardingScreen.Dictee, OnboardingFlow.NextStep(suivant, etat));
+
+        // La sortie NOMINALE de l'attente est la première dictée — mais seulement une fois
+        // le modèle prêt (§17.10 point 11, révision du 14/09/2026). « Continuer » sur une
+        // attente ou sur sa panne réseau saute l'essai, qui ne pourrait rien démontrer :
+        // c'est le pendant exact du premier saut du §17.3.
+        Assert.Equal(OnboardingScreen.Dictee,
+                     OnboardingFlow.NextStep(suivant, etat with { ModelePret = true }));
+        Assert.Equal(OnboardingScreen.Ia, OnboardingFlow.NextStep(suivant, etat));
     }
 
     // ------------------------------------------- saut 2 : le conflit, dans les deux sens
@@ -144,12 +150,18 @@ public class OnboardingFlowTests
     public void La_reprise_rend_l_ecran_de_l_etape_memorisee(int etape, OnboardingScreen attendu)
         => Assert.Equal(attendu, OnboardingFlow.Reprendre(etape));
 
+    /// <summary>
+    /// Révision du 14/09/2026 (§17.10 point 14, §10.1 point 2) : hors bornes ramène au
+    /// PREMIER écran, en dessous de 0 comme au-dessus de 6. La rédaction d'origine saturait
+    /// à 6 — c'est-à-dire ouvrait « C'est prêt » et faisait sauter tout le parcours en
+    /// silence, sur la foi d'une valeur que cette version ne sait justement pas lire.
+    /// </summary>
     [Theory]
     [InlineData(-1, OnboardingScreen.Bonjour)]
     [InlineData(int.MinValue, OnboardingScreen.Bonjour)]
-    [InlineData(7, OnboardingScreen.Pret)]
-    [InlineData(100, OnboardingScreen.Pret)]
-    [InlineData(int.MaxValue, OnboardingScreen.Pret)]
+    [InlineData(7, OnboardingScreen.Bonjour)]
+    [InlineData(100, OnboardingScreen.Bonjour)]
+    [InlineData(int.MaxValue, OnboardingScreen.Bonjour)]
     public void Une_etape_hors_bornes_est_bornee_jamais_une_exception(int etape, OnboardingScreen attendu)
         => Assert.Equal(attendu, OnboardingFlow.Reprendre(etape));
 

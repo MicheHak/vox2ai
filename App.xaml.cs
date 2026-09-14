@@ -86,6 +86,12 @@ public partial class App : Application
     // fil d'interface (fin du téléchargement, puis fermeture de la fenêtre).
     private int _chargementDuMoteurDemarre;
 
+    // §17.10 point 3 : le parcours de premier lancement, tant qu'il est ouvert. Non nul,
+    // il capte les appuis de raccourci global : l'écran ③ les fait avancer, l'écran ④ en
+    // fait une session d'essai, les autres les ignorent — aucun n'ouvre de dictée
+    // ordinaire. Lu et écrit sur le fil d'interface uniquement.
+    private OnboardingWindow? _parcours;
+
     private MenuItem? _dictateMenuItem;
 
     // §12.5 (audit Astra, AST-13) : l'adresse du flux de mise à jour est désormais une
@@ -310,6 +316,16 @@ public partial class App : Application
         _hotkeys = new HotkeyManager(_log);
         _hotkeys.HotkeyPressed += id =>
         {
+            // §17.10 point 3 : pendant le parcours de premier lancement, l'appui appartient
+            // au PARCOURS — il fait avancer l'écran ③ (§17.4, ③) ou ouvre la session
+            // d'essai de l'écran ④ (§17.10 point 1), et il n'ouvre JAMAIS une dictée
+            // ordinaire : l'écran ③ annonce « rien ne sera transcrit », il doit dire vrai.
+            if (_parcours is not null)
+            {
+                _parcours.SignalerAppui(id);
+                return;
+            }
+
             if (id == HotkeyManager.DictationId) ToggleDictation();
             else if (id == HotkeyManager.SelectionRewriteId) StartSelectionRewrite();
             else if (id == HotkeyManager.ContinuousId) ToggleContinuous();
@@ -620,33 +636,155 @@ public partial class App : Application
             Ia = new OnboardingIa(_settings, _credentials!, _log),
             Fin = new OnboardingFin(_settings, _log),
             SurChangementDEcran = PersisterLEtapeDuParcours,
+
+            // §17.10 point 1 : la session d'essai de l'écran ④ — sans cible, sans sonde de
+            // focus, sans repli presse-papiers. §17.10 point 7 : et elle se termine par son
+            // orchestrateur quand on quitte l'écran, jamais en coupant sa capture.
+            BasculerLEssai = BasculerLaDicteeDEssai,
+            TerminerLEssaiEnCours = TerminerLaDicteeDEssai,
         };
 
-        // La coquille s'affiche dès sa construction, quand rien n'est encore câblé (§17.1) :
-        // on la repeint UNE fois les collaborateurs posés, sans quoi un écran de reprise ②
-        // n'ouvrirait aucune capture et un écran ⑥ ne saurait pas quels gestes citer.
-        fenetre.Afficher(OnboardingFlow.Reprendre(etape));
-        fenetre.ShowDialog();
+        // §17.10 point 3 : à partir d'ici, les appuis de raccourci global appartiennent au
+        // parcours. Posé AVANT le premier affichage : l'écran de reprise peut être le ③.
+        _parcours = fenetre;
 
-        // §5.3 du plan 31 : fermer la fenêtre annule la tentative en cours, exactement
-        // comme aujourd'hui. Ce qu'il advient de l'installation appartient à l'appelant
-        // (§17.8) — la coquille, elle, n'a fait que retirer son abonnement.
-        telechargement.Annuler();
+        // §17.10 point 12 : l'écran ④ distingue le chargement du moteur de l'écoute réelle.
+        // Les deux lui sont POUSSÉS — il ne va rien constater lui-même.
+        fenetre.SignalerLeMoteur(_engine!.IsLoaded);
+        void SuivreLEtat(object? _, AppStateChangedEventArgs args)
+            => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                fenetre.SignalerLeMoteur(_engine!.IsLoaded);
+                fenetre.SignalerLaSession(args.To is AppState.Listening or AppState.Speaking);
+            }));
+        _state!.StateChanged += SuivreLEtat;
+
+        try
+        {
+            // La coquille s'affiche dès sa construction, quand rien n'est encore câblé
+            // (§17.1) : on la repeint UNE fois les collaborateurs posés, sans quoi un écran
+            // de reprise ② n'ouvrirait aucune capture et un écran ⑥ ne saurait pas quels
+            // gestes citer.
+            fenetre.Afficher(OnboardingFlow.Reprendre(etape));
+
+            // §17.10 point 13 : reprendre à l'écran ② ou ③, c'est ne jamais revisiter
+            // l'écran ①, donc ne jamais déclencher le départ du téléchargement. On le
+            // reconstruit ici, après l'affichage — les prérequis de l'étape reprise, pas
+            // ceux du premier écran.
+            ReconstruireLesPrerequis(fenetre, telechargement);
+
+            fenetre.ShowDialog();
+        }
+        finally
+        {
+            _state.StateChanged -= SuivreLEtat;
+            _parcours = null;
+        }
+
+        // §17.10 point 10 : la fermeture n'annule la tentative que si c'est un ABANDON.
+        // Une fin volontaire — écran ⑦ validé, ou « Passer » — la laisse courir : sans
+        // modèle, l'application ne transcrit rien, et le §17.6 dit expressément que
+        // « Passer » n'annule pas le téléchargement.
+        if (!_settings.Current.Onboarding.Completed)
+        {
+            _log.Info("Parcours abandonné avant la fin — la tentative d'installation est annulée (§5.3 du plan 31).");
+            telechargement.Annuler();
+            telechargement.Dispose();
+        }
+        else if (telechargement.Etat == TelechargementEtat.EnCours)
+        {
+            // Elle court encore : on ne la jette pas, on attend sa fin. L'application reste
+            // `Loading` jusque-là, comme pendant tout le parcours (§4.3), et le jeton
+            // d'annulation vit jusqu'à la fin du processus — l'annuler ici serait
+            // exactement l'erreur que ce correctif ferme.
+            _log.Info("Parcours terminé, installation encore en cours — elle continue (§17.6).");
+            telechargement.Fini += (_, _) => Dispatcher.BeginInvoke(new Action(ConclureLInstallation));
+            return;
+        }
+
         telechargement.Dispose();
+        ConclureLInstallation();
+    }
 
+    /// <summary>
+    /// La suite du parcours, une fois l'installation du modèle sortie de scène (§17.8) :
+    /// le moteur se charge s'il y a de quoi, sinon l'application le dit et reste ouverte.
+    /// Appelée depuis le fil d'interface — directement, ou par la fin d'une installation
+    /// que la fin volontaire du parcours a laissée courir (§17.10 point 10).
+    /// </summary>
+    private void ConclureLInstallation()
+    {
         if (SpeechEngine.Validate().IsValid)
         {
             DemarrerLeChargementDuMoteur();
+            return;
         }
-        else
-        {
-            // §17.6 : « Passer » n'annule pas le téléchargement, mais rien ne garantit
-            // qu'il ait abouti. Même issue qu'au chemin de réparation : l'application
-            // reste ouverte, le modèle reste retéléchargeable depuis les Paramètres (§9.3).
-            _state!.TryTransition(AppState.Error, "modèle non installé");
-            ShowTrayNotification(Loc.T("App_Notif_ModeleNonTelecharge"));
-        }
+
+        // §17.6 : « Passer » n'annule pas le téléchargement, mais rien ne garantit qu'il
+        // ait abouti. Même issue qu'au chemin de réparation : l'application reste ouverte,
+        // le modèle reste retéléchargeable depuis les Paramètres (§9.3).
+        _state!.TryTransition(AppState.Error, "modèle non installé");
+        ShowTrayNotification(Loc.T("App_Notif_ModeleNonTelecharge"));
     }
+
+    /// <summary>
+    /// §17.10 point 13 : les prérequis de l'étape REPRISE. L'écran ① est le seul à lancer
+    /// le téléchargement (§17.4, ①) ; reprendre à l'écran ② ou plus loin ne le revisite
+    /// jamais, et sans ce raccord l'installation resterait à « pas démarré » indéfiniment
+    /// — l'écran d'attente montrerait une progression qui n'existe pas.
+    ///
+    /// <para>Le départ reste gardé par <see cref="OnboardingWelcome.Quitter"/> (« exactement
+    /// une fois ») et par <see cref="OnboardingDownload.Demarrer"/> : on ne contourne ni le
+    /// compteur, ni le verrou `install.lock` (§3.4 point 7).</para>
+    /// </summary>
+    private void ReconstruireLesPrerequis(OnboardingWindow fenetre, OnboardingDownload telechargement)
+    {
+        if (fenetre.EcranCourant == OnboardingScreen.Bonjour) return;   // l'écran ① le fera lui-même
+        if (telechargement.ModelePret) return;                          // rien à installer
+        if (telechargement.Etat != TelechargementEtat.PasDemarre) return;
+
+        _log!.Info($"Parcours repris à l'écran {fenetre.EcranCourant} : le téléchargement du "
+                  + "modèle n'avait jamais démarré — départ maintenant (§17.10 point 13).");
+        fenetre.Accueil?.Quitter();
+    }
+
+    /// <summary>
+    /// §17.10 point 1 : la bascule de la session d'ESSAI de l'écran ④. Toute la différence
+    /// avec <see cref="ToggleDictation"/> tient dans les arguments : <b>aucune fenêtre
+    /// cible</b>, <b>aucune sonde <c>FocusProbe</c></b> (§7.9) et <b>aucun repli
+    /// presse-papiers</b> — le texte ne quitte pas le processus, l'écran l'affiche
+    /// lui-même (§17.9 point 4). L'historique (§10.2), lui, reste servi : une dictée
+    /// réussie n'est pas jetée parce qu'elle a servi de démonstration.
+    ///
+    /// <para>Rend le message à afficher SUR l'écran quand la session n'a pas pu démarrer,
+    /// <c>null</c> sinon : pendant le parcours, un refus ne part pas en notification de la
+    /// zone de notification, qui passerait derrière la fenêtre d'accueil.</para>
+    /// </summary>
+    private string? BasculerLaDicteeDEssai() => EssaiDeDictee().Basculer(_state!.State);
+
+    /// <summary>
+    /// §17.10 point 7 : termine une dictée d'essai encore vivante quand l'écran ④ est
+    /// quitté — par l'ORCHESTRATEUR, et par une annulation : l'utilisateur passe à la
+    /// suite, il n'attend pas le texte.
+    /// </summary>
+    private void TerminerLaDicteeDEssai()
+        => EssaiDeDictee().TerminerSiVivante(_session?.IsActive == true);
+
+    /// <summary>
+    /// Le raccordement de la dictée d'essai à la vraie session (§17.10 point 1). Les trois
+    /// délégués sont de la transmission pure : ce qui DÉCIDE, et surtout les ARGUMENTS
+    /// passés à <c>TryStart</c>, vivent dans <see cref="OnboardingDictee"/>, où ils sont
+    /// éprouvés sans micro ni moteur.
+    /// </summary>
+    private OnboardingDictee EssaiDeDictee() => new(
+        _log!,
+        (ArgumentsDEssai arguments, out string? erreur) => _session!.TryStart(
+            arguments.Cible,
+            arguments.RepliPressePapiers,
+            out erreur,
+            targetHasTextInput: arguments.SondeDeFocus ? FocusProbe.HasTextInputAsync(arguments.Cible, _log!) : null),
+        () => _session!.RequestStop(),
+        () => _session!.Cancel(null));
 
     /// <summary>§17.7 : <c>step</c> est écrit à chaque changement d'écran — tuer
     /// l'application au troisième écran ne renvoie pas au premier. Une écriture ratée est
@@ -704,7 +842,13 @@ public partial class App : Application
 
                     // §12.5 : vérification des mises à jour en arrière-plan, une fois le
                     // moteur prêt, si l'utilisateur ne l'a pas désactivée dans les réglages.
-                    if (_settings!.Current.Behavior.CheckForUpdates)
+                    // §17.10 point 2 : et seulement si le parcours de premier lancement est
+                    // TERMINÉ — le moteur se charge pendant les écrans, et `checkForUpdates`
+                    // vaut vrai sur une installation neuve : sans cette garde, un accueil qui
+                    // annonce que tout reste hors ligne contacte le service de mise à jour
+                    // (§17.9 point 1). La décision est une fonction pure, testée.
+                    if (OnboardingFlow.VerificationDeMajAutorisee(
+                            _settings!.Current.Behavior.CheckForUpdates, _settings.Current.Onboarding))
                         _ = _updateService!.CheckAndDownloadAsync();
                 }
                 else

@@ -1761,7 +1761,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>{0} pour parler, réappuyez pour arrêter</value>
   </data>
   <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
-    <value>Le texte partira dans l'application où vous étiez.</value>
+    <value>Ici, le texte reste sur cet écran — rien n'est inséré ailleurs.</value>
   </data>
   <data name="Parcours_Dictee_Ecoute" xml:space="preserve">
     <value>Écoute en cours…</value>
@@ -1858,5 +1858,14 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Selection_TropLongue_Format" xml:space="preserve">
     <value>Sélection trop longue ({0} caractères, maximum {1}) — sélectionnez un passage plus court.</value>
+  </data>
+  <data name="Parcours_Dictee_Appuyer" xml:space="preserve">
+    <value>Appuyez sur la combinaison, puis parlez.</value>
+  </data>
+  <data name="Parcours_Dictee_Chargement" xml:space="preserve">
+    <value>La reconnaissance finit de se charger…</value>
+  </data>
+  <data name="Parcours_Dictee_Indisponible" xml:space="preserve">
+    <value>La dictée n'a pas pu démarrer.</value>
   </data>
 </root>

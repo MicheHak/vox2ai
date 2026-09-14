@@ -1770,7 +1770,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>{0} to speak, press again to stop</value>
   </data>
   <data name="Parcours_Dictee_SousTitre" xml:space="preserve">
-    <value>The text will land in the application you were using.</value>
+    <value>Here the text stays on this screen — nothing is inserted anywhere else.</value>
   </data>
   <data name="Parcours_Dictee_Ecoute" xml:space="preserve">
     <value>Listening…</value>
@@ -1867,5 +1867,14 @@ The engine will be unavailable during the operation, then reloaded.</value>
   </data>
   <data name="Selection_TropLongue_Format" xml:space="preserve">
     <value>Selection too long ({0} characters, maximum {1}) — select a shorter passage.</value>
+  </data>
+  <data name="Parcours_Dictee_Appuyer" xml:space="preserve">
+    <value>Press the shortcut, then speak.</value>
+  </data>
+  <data name="Parcours_Dictee_Chargement" xml:space="preserve">
+    <value>Speech recognition is still loading…</value>
+  </data>
+  <data name="Parcours_Dictee_Indisponible" xml:space="preserve">
+    <value>Dictation could not start.</value>
   </data>
 </root>

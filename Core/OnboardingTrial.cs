@@ -32,6 +32,28 @@ using VoxLocal.Services;
 
 namespace VoxLocal.Core;
 
+/// <summary>
+/// Ce que l'écran ④ MONTRE (§17.10 point 12). Quatre états, pas deux : « Écoute en
+/// cours… » ne doit s'afficher que pendant une écoute réelle — l'afficher avant tout
+/// appui, ou pendant que le moteur se charge encore, annonce un micro ouvert qui ne
+/// l'est pas. Un abonnement posé n'est pas une capture, et un modèle téléchargé n'est
+/// pas un moteur chargé (§3.4 point 6).
+/// </summary>
+public enum EssaiEtape
+{
+    /// <summary>Le moteur n'est pas encore chargé : le raccourci ne peut rien ouvrir (§5.8).</summary>
+    MoteurEnChargement = 0,
+
+    /// <summary>Tout est prêt, rien n'a encore été appuyé : l'écran invite au geste.</summary>
+    PretAAppuyer = 1,
+
+    /// <summary>Une session d'essai est ouverte — et c'est le SEUL cas où l'on écoute.</summary>
+    Ecoute = 2,
+
+    /// <summary>Du texte est arrivé : la démonstration a eu lieu.</summary>
+    Resultat = 3,
+}
+
 /// <summary>Le verdict de la première dictée (§17.4, ④). Deux valeurs, pas trois : soit
 /// on a entendu quelque chose, soit on attend encore.</summary>
 public enum EssaiVerdict
@@ -112,6 +134,34 @@ public sealed class OnboardingTrial : IDisposable
     /// </summary>
     public static string CleDeLIndication(EssaiVerdict verdict)
         => verdict == EssaiVerdict.Concluant ? "Parcours_Dictee_Reussi" : "Parcours_Dictee_Ecoute";
+
+    /// <summary>
+    /// L'étape que l'écran ④ montre (§17.10 point 12). Fonction PURE : elle ne regarde ni
+    /// le micro ni l'horloge — l'état du moteur et celui de la session lui sont DONNÉS,
+    /// déjà constatés par l'appelant.
+    ///
+    /// <para>L'ordre des tests est le contrat : du texte déjà reçu prime sur tout le reste
+    /// (la démonstration a eu lieu, même si la session est retombée), puis l'écoute en
+    /// cours, puis l'invitation. Le chargement du moteur passe avant tout : sans moteur, le
+    /// raccourci ne peut rien ouvrir (§5.8) et promettre une écoute serait faux.</para>
+    /// </summary>
+    public static EssaiEtape Etape(bool moteurPret, bool sessionActive, string? texte)
+    {
+        if (!string.IsNullOrWhiteSpace(texte)) return EssaiEtape.Resultat;
+        if (!moteurPret) return EssaiEtape.MoteurEnChargement;
+        return sessionActive ? EssaiEtape.Ecoute : EssaiEtape.PretAAppuyer;
+    }
+
+    /// <summary>La clé de l'indication affichée sous le texte (§17.10 point 12). Fonction
+    /// PURE : une clé par étape, et « Écoute en cours… » n'est jamais celle d'une étape où
+    /// rien n'écoute.</summary>
+    public static string CleDeLIndication(EssaiEtape etape) => etape switch
+    {
+        EssaiEtape.Resultat => "Parcours_Dictee_Reussi",
+        EssaiEtape.Ecoute => "Parcours_Dictee_Ecoute",
+        EssaiEtape.MoteurEnChargement => "Parcours_Dictee_Chargement",
+        _ => "Parcours_Dictee_Appuyer",
+    };
 
     // ------------------------------------------------------------------ l'abonnement
 

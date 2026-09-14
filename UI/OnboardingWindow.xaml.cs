@@ -41,6 +41,12 @@ public partial class OnboardingWindow : Window
     private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
     private bool _panneMicro;
 
+    // §17.10 point 7 : la capture ouverte par le TEST du micro, et elle seule, se referme
+    // avec l'écran ②. Sans ce drapeau, quitter n'importe quel écran coupait le flux sous
+    // une session de dictée vivante — `AudioCapture.Stop` détache l'événement d'arrêt, et
+    // la session restait `Listening` sans jamais recevoir l'échantillon qui la terminerait.
+    private bool _captureDuTest;
+
     // ③ Touche (§17.4, ③) : « Changer la touche » troque les capuchons contre le champ
     // de capture, SUR le même écran — le conflit du §17.5 point 2, lui, est un écran.
     private bool _changerLaTouche;
@@ -60,6 +66,13 @@ public partial class OnboardingWindow : Window
     private OnboardingTrial? _essai;
     private TextBlock? _essaiTexte;
     private TextBlock? _essaiIndication;
+    private TextBlock? _essaiAlerte;
+
+    // §17.10 point 12 : l'écran ④ distingue quatre états, et deux d'entre eux ne se
+    // déduisent pas du texte reçu — le moteur est-il chargé (§5.8), une session est-elle
+    // ouverte (§4.3). L'appelant les POUSSE ; la fenêtre ne va rien constater elle-même.
+    private bool _moteurPret;
+    private bool _sessionActive;
 
     // ⑤ l'IA (§17.4, ⑤) : la carte montrée comme retenue tant qu'on n'a pas validé —
     // « Plus tard » au départ, le choix qui n'engage rien. Ce qui S'ÉCRIT est décidé par
@@ -123,6 +136,22 @@ public partial class OnboardingWindow : Window
     /// <summary>Appelé à chaque changement d'écran, avec l'étape à persister (§17.7).
     /// La coquille n'écrit rien elle-même : l'écriture passe par le chemin du §9.7.</summary>
     internal Action<OnboardingScreen>? SurChangementDEcran { get; set; }
+
+    /// <summary>
+    /// §17.10 point 1 : la bascule de la session d'ESSAI, à l'écran ④. Ce n'est PAS
+    /// <c>ToggleDictation</c> : la session est démarrée sans fenêtre cible, sans
+    /// <c>FocusProbe</c> (§7.9) et sans repli presse-papiers — rien ne sort du processus
+    /// (§17.9 point 4). Rend le message à afficher quand la session n'a pas pu démarrer
+    /// (aucun micro, état incompatible), <c>null</c> quand tout s'est bien passé.
+    /// </summary>
+    internal Func<string?>? BasculerLEssai { get; set; }
+
+    /// <summary>
+    /// §17.10 point 7 : termine une session d'essai encore vivante quand on quitte
+    /// l'écran ④ — par son ORCHESTRATEUR, jamais en coupant la capture sous elle. Appelé
+    /// aussi à la fermeture de la fenêtre.
+    /// </summary>
+    internal Action? TerminerLEssaiEnCours { get; set; }
 
     /// <summary>
     /// L'écran ① (§17.4, ①) : la langue retenue et le départ du téléchargement du modèle.
@@ -340,6 +369,12 @@ public partial class OnboardingWindow : Window
     {
         if (ecran == OnboardingScreen.Bonjour) Accueil?.Quitter();
 
+        // §17.10 point 7 : une session d'essai encore vivante se termine par son
+        // ORCHESTRATEUR avant qu'on quitte l'écran ④. La couper en arrêtant la capture
+        // laisserait la session à `Listening` pour toujours : ses délais sont évalués sur
+        // les échantillons, et il n'en arriverait plus un seul (§5.6.1).
+        if (ecran == OnboardingScreen.Dictee) TerminerLEssaiEnCours?.Invoke();
+
         // Revenir à l'écran ③ ne doit pas rouvrir le champ de capture : « Changer la
         // touche » est une demande, pas un état de l'écran.
         if (ecran is OnboardingScreen.Touche or OnboardingScreen.ConflitTouche)
@@ -362,14 +397,21 @@ public partial class OnboardingWindow : Window
         AppliquerLEtatDuMicro(reconstruire: true);
     }
 
-    /// <summary>Referme ce que l'écran ② avait ouvert : l'horloge, puis la capture.</summary>
+    /// <summary>
+    /// Referme ce que l'écran ② avait ouvert : l'horloge, puis la capture — et SEULEMENT
+    /// celle-là (§17.10 point 7). Le drapeau <c>_captureDuTest</c> est le contrat : une
+    /// capture ouverte par une session de dictée (écran ④, ou une dictée lancée depuis
+    /// l'écran ⑤) ne nous appartient pas, et l'arrêter détacherait son événement d'arrêt
+    /// — la session resterait vivante sans jamais recevoir de quoi se terminer (§5.6.1).
+    /// </summary>
     private void ArreterDEcouter()
     {
         _horlogeMicro.Stop();
         if (_vumetre is not null) _vumetre.Level = 0;
 
-        // À l'écran ②, aucune dictée n'a encore eu lieu : la capture ouverte est la nôtre,
-        // et elle se referme avec l'écran — jamais celle d'une session en cours (§5.1.7).
+        if (!_captureDuTest) return;
+
+        _captureDuTest = false;
         if (Capture is { IsCapturing: true }) Capture.Stop();
     }
 
@@ -396,6 +438,10 @@ public partial class OnboardingWindow : Window
 
             // La capture PREND POSSESSION du wrapper COM (plan 25 §3.1) : ne plus le toucher.
             Capture.Start(peripherique);
+
+            // §17.10 point 7 : à partir d'ici, et jusqu'à ce que l'écran ② soit quitté,
+            // cette capture est LA NÔTRE — c'est la seule que nous ayons le droit d'arrêter.
+            _captureDuTest = true;
             Micro.OuvertureReussie();
         }
         catch (Exception ex)
@@ -589,6 +635,11 @@ public partial class OnboardingWindow : Window
     /// cours quand le parcours se termine appartient à l'appelant (§17.8), pas au gabarit.</summary>
     protected override void OnClosed(EventArgs e)
     {
+        // §17.10 point 7 : une dictée d'essai encore vivante se termine par son
+        // orchestrateur, AVANT qu'on referme quoi que ce soit — fermer la fenêtre pendant
+        // une phrase ne doit pas laisser une session suspendue derrière elle.
+        if (_ecran == OnboardingScreen.Dictee) TerminerLEssaiEnCours?.Invoke();
+
         ArreterDEcouter();
         Telechargement = null;
 
@@ -764,8 +815,53 @@ public partial class OnboardingWindow : Window
         _essaiIndication = new TextBlock { Style = (Style)FindResource("Parcours.Indication") };
         panneau.Children.Add(_essaiIndication);
 
+        // §17.10 point 1 : la session d'essai peut refuser de démarrer (aucun micro, état
+        // incompatible). Le refus se dit ICI, sur l'écran, et pas en notification par-dessus
+        // le parcours — construite masquée, elle ne s'efface pas toute seule (§9.7).
+        _essaiAlerte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            MaxWidth = LargeurDeCarte,
+            Visibility = Visibility.Collapsed,
+        };
+        panneau.Children.Add(_essaiAlerte);
+
         AppliquerLEtatDeLEssai();
         return panneau;
+    }
+
+    /// <summary>
+    /// §17.10 point 1 : l'appui de dictée reçu à l'écran ④ ouvre — ou ferme — la session
+    /// d'ESSAI. Toute la différence avec une dictée ordinaire est dans les arguments que
+    /// l'appelant passe à <c>TryStart</c> : pas de fenêtre cible, pas de sonde de focus,
+    /// pas de repli presse-papiers (§17.9 point 4).
+    /// </summary>
+    private void BasculerLaDicteeDEssai()
+    {
+        var refus = BasculerLEssai?.Invoke();
+        if (_essaiAlerte is null) return;
+
+        _essaiAlerte.Text = refus ?? "";
+        _essaiAlerte.Visibility = refus is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>§17.10 point 12 : le moteur est chargé, ou ne l'est pas (§5.8). L'appelant
+    /// le pousse depuis la machine à états ; l'écran ④ ne va rien constater lui-même.</summary>
+    internal void SignalerLeMoteur(bool pret)
+    {
+        if (_moteurPret == pret) return;
+        _moteurPret = pret;
+        AppliquerLEtatDeLEssai();
+    }
+
+    /// <summary>§17.10 point 12 : une session de dictée est ouverte, ou ne l'est pas
+    /// (§4.3). C'est CE drapeau, et pas l'absence de texte reçu, qui autorise l'écran ④ à
+    /// afficher « Écoute en cours… ».</summary>
+    internal void SignalerLaSession(bool active)
+    {
+        if (_sessionActive == active) return;
+        _sessionActive = active;
+        AppliquerLEtatDeLEssai();
     }
 
     /// <summary>Le texte de la session a changé (§17.4, ④). L'événement arrive du fil de la
@@ -783,8 +879,14 @@ public partial class OnboardingWindow : Window
         var texte = _essai?.Texte ?? "";
         if (_essaiTexte is not null) _essaiTexte.Text = texte;
 
+        // §17.10 point 12 : quatre états, pas deux. « Écoute en cours… » ne s'affiche que
+        // pendant une écoute réelle — la clé vient de la fonction pure, jamais d'un test
+        // écrit ici sur la seule présence du texte.
         if (_essaiIndication is not null)
-            _essaiIndication.Text = Loc.T(OnboardingTrial.CleDeLIndication(OnboardingTrial.TrialVerdict(texte)));
+        {
+            _essaiIndication.Text = Loc.T(OnboardingTrial.CleDeLIndication(
+                OnboardingTrial.Etape(_moteurPret, _sessionActive, texte)));
+        }
     }
 
     // ------------------------------------------------------------------- ⑤ l'IA
@@ -1218,6 +1320,16 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal void SignalerAppui(int identifiant)
     {
+        // §17.10 point 1 : à l'écran ④, l'appui de dictée ouvre la session d'ESSAI. C'est
+        // le SEUL écran du parcours où le raccourci déclenche une dictée, et elle ne part
+        // jamais par le chemin ordinaire — sans quoi le texte irait s'injecter dans
+        // l'application d'à côté ou écraser le presse-papiers (§17.9 point 4).
+        if (_ecran == OnboardingScreen.Dictee)
+        {
+            if (OnboardingHotkey.EstLAppuiAttendu(identifiant)) BasculerLaDicteeDEssai();
+            return;
+        }
+
         // Pendant la capture d'un remplaçant, l'appui appartient au champ : le faire
         // avancer quitterait l'écran au moment même où l'on choisit la touche.
         if (_ecran != OnboardingScreen.Touche || _changerLaTouche) return;

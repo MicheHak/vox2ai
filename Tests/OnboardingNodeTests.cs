@@ -101,15 +101,15 @@ public sealed class OnboardingNodeTests : IDisposable
         Assert.Equal(3, s.Onboarding.Step);
     }
 
-    // ─── §10.1 point 2 : une étape hors bornes est bornée, jamais une exception ───
+    // ─── §10.1 point 2 : hors bornes ramene au PREMIER ecran (§17.10 point 14) ───
 
     [Theory]
     [InlineData(-1, 0)]
     [InlineData(0, 0)]
     [InlineData(3, 3)]
     [InlineData(6, 6)]
-    [InlineData(7, 6)]
-    [InlineData(int.MaxValue, 6)]
+    [InlineData(7, 0)]
+    [InlineData(int.MaxValue, 0)]
     [InlineData(int.MinValue, 0)]
     public void Une_etape_hors_bornes_est_ramenee_dans_l_intervalle(int ecrit, int attendu)
     {
