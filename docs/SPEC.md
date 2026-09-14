@@ -7198,7 +7198,8 @@ que le critère d'acceptation 8 de la campagne interdit.
       texte dicté de l'écran ④ à 38 px, qui redevient le sujet de sa page ; la frontière de
       confidentialité de l'écran ⑤ **au bas de la page** et non glissée au-dessus du
       bouton ; la capsule **claire** « Prêt à écouter » de l'écran ⑦ — qui n'apparaît que
-      si le modèle est là (point 9).
+      si le modèle est là (point 9), et qui se pose dans le CONTENU, donc sous le titre,
+      là où la maquette la met au-dessus : le gabarit ne se réordonne pas pour un écran.
     - **Non reprises, et pourquoi** : les **flèches de retour** des maquettes, parce que la
       navigation gelée du §17.3 ne définit aucun retour ; le **ruban animé** de l'écran ⟳ et
       la **bande de progression** de l'écran ②, qui n'indiquent rien de mesuré (§17.4, ⟳ :

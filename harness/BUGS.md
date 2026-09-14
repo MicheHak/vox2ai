@@ -28,6 +28,39 @@
 > Ne pas le dupliquer — l'y laisser. Les **défauts hors tâche**, eux, n'étaient
 > consignés nulle part ailleurs : ils sont reportés ci-dessous.
 
+## Relecture de production du 14/09/2026 — traitée
+
+Une relecture indépendante de `60203bf..f58c706` a conclu que le parcours n'était pas
+livrable : 2 bloquants, 12 graves, 7 à corriger, plus les 3 défauts du champ de clé déjà
+établis. **Les 24 sont traités**, chacun par un test qui rougit sur le défaut réintroduit.
+La correspondance constat → correction → preuve est dans `harness/PROGRESS.md`, section
+« Relecture de production du 14/09/2026 » ; les contrats sont au **§17.10** de la spec et
+en **Annexe D 186**.
+
+Ce que la relecture laisse ouvert, et qui ne se ferme pas par du code :
+
+- [ ] **Relire les 4 mockups par rapport à ce que le code rend.** `PanneReseau.dc.html` nie
+      la reprise `Range`, qui existe ; `Fin.dc.html` montre un « Démarrer avec Windows »
+      qui n'est pas dans la spec. Elles n'ont **pas** été retouchées — une maquette
+      corrigée pour masquer un écart ne fait plus foi sur rien —, et le §17.10 point 17
+      arbitre les divergences. À trancher : mettre les maquettes à jour, ou les archiver.
+- [ ] **Recette au micro RÉEL de l'écran ②.** Ce qui est prouvé sans matériel : le verdict,
+      la persistance du choix, l'invalidation sur arrêt, le rafraîchissement de la liste,
+      l'issue du micro faible. Ce qui ne l'est pas : qu'un vrai débranchement lève bien
+      `CaptureStopped`, qu'un vrai branchement lève `DevicesChanged`, et que l'AGC donne
+      les niveaux attendus sur le micro AMD très faible de la machine de référence.
+- [ ] **Recette de l'appui RÉEL sur le raccourci global** aux écrans ③ et ④. Le routage est
+      prouvé (`SignalerAppui` sur la vraie fenêtre), l'arrivée de `WM_HOTKEY` ne l'est pas :
+      aucune suite de tests n'enregistre un raccourci système-wide sur la machine.
+- [ ] **Recette de la première dictée** : que la session d'essai livre bien son texte à
+      l'écran ④ sans rien injecter ailleurs. Les ARGUMENTS sont prouvés (cible nulle, pas de
+      repli, pas de sonde) ; l'absence d'effet chez le voisin demande un vrai bureau.
+- [ ] **Relecture humaine des 24 chaînes anglaises neuves** de cette série, dans la
+      continuité de la relecture des 528 déjà en attente ci-dessous.
+- [ ] **Décider du sort de l'appartenance de la capture à l'exécution.** « Ne fermer que ce
+      qu'on a ouvert » est prouvé côté vue et par lecture de code côté `MicroDuParcours` ;
+      l'éprouver autrement demanderait un vrai micro tenu par une vraie session.
+
 ## Dette reportée de la campagne « audit Astra » (11/09/2026)
 
 Quatre défauts consignés par l'agent, **non corrigés**, et qui ne figurent dans

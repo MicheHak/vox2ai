@@ -43,3 +43,47 @@
   8. **Deux chemins distincts** — `StartupRouteTests.Une_installation_deja_faite_ne_revoit_jamais_les_sept_ecrans` et `Un_modele_disparu_apres_coup_ouvre_la_reparation_pas_le_parcours`, plus 3 gardes de structure sur `App.xaml.cs` (`Chacun_des_deux_ecrans_na_quun_seul_point_douverture`, `Le_parcours_nouvre_jamais_lecran_de_reparation_et_reciproquement`, `Le_demarrage_obeit_a_la_fonction_pure_il_ne_decide_pas_lui_meme`).
   9. **`completed` jamais sans `PersistResult`** — `Une_ecriture_ratee_ne_s_annonce_jamais_c_est_pret`, `Apres_un_echec_le_parcours_se_rejoue_au_demarrage_suivant`, `La_vue_ne_ferme_le_parcours_qu_apres_une_fin_enregistree` (+ contre-test). Vérifié aussi à la source : les SEULES écritures de `Completed` du code de production sont `Core/OnboardingFin.cs:97` (sous `ecriture.Succeeded`) et `:105` (retour arrière en mémoire), plus la fabrique de réparation `Models/Settings.cs:271` (§10.1).
   10. **Aucun fichier interdit** — `git log 60203bf..HEAD` sur les cinq fichiers de `PROTECTED_FILES` + `BOM_REQUIRED_FILES` ne rend QUE le commit d'armement humain `708d9e2` : aucun commit `ia :` n'a touché `harness/SPEC.md`, `docs/PLAN-31-ONBOARDING.md`, `scripts/build*.ps1` ni `installer/VoxLocal.iss`.
+
+
+## Relecture de production du 14/09/2026 — les 21 constats et les 3 défauts du champ de clé
+
+Hors campagne : relecture indépendante de `60203bf..f58c706`, verdict « non livrable ».
+Corrections sur la même branche, 7 commits (`e52b59f..HEAD`). Correspondance constat →
+correction → preuve, une ligne par identifiant. Contre-épreuve = défaut réintroduit, suite
+filtrée jouée, fichier restauré ; toutes ROUGES.
+
+| Constat | Correction | Preuve (test discriminant) |
+|---|---|---|
+| **B01** session d'essai avec cible et repli presse-papiers | `Core/OnboardingDictee.cs` : cible `IntPtr.Zero`, repli faux, pas de `FocusProbe` ; la vue route l'appui vers la bascule | `ParcoursRaccordementTests.La_dictee_d_essai_demarre_sans_cible_…` + `A_l_ecran_de_la_premiere_dictee_l_appui_ouvre_la_bascule_d_essai` |
+| **B02** vérification de MAJ pendant l'accueil | `OnboardingFlow.VerificationDeMajAutorisee` + garde du point d'appel | `La_verification_des_mises_a_jour_attend_la_fin_du_parcours` + `L_appel_de_verification_…_est_sous_la_fonction_pure` |
+| **G01** reprise sans téléchargement ni écrans conditionnels | `DepartARattraper`, `Reprendre(etape, etat)`, `ReconstruireLesPrerequis` dans `App` | `ParcoursRepriseEtFinTests.Une_reprise_rattrape_le_depart_…` + `Une_reprise_reevalue_les_ecrans_conditionnels` |
+| **G02** « Passer » n'écrit rien ; la fin annule l'installation | `OnPasserClick` termine et ferme ; seule une fermeture d'ABANDON annule | `Passer_ecrit_la_fin_du_parcours_et_referme_la_fenetre` + `Seule_une_fermeture_d_abandon_annule_le_telechargement` |
+| **G03** l'appui réel ne fait pas avancer | `App` remet `HotkeyPressed` au parcours ; `SignalerAppui` traite ③ et ④ | `A_l_ecran_de_la_touche_l_appui_de_dictee_fait_avancer_et_lui_seul` + garde du gestionnaire |
+| **G04** micro choisi non persisté | `OnboardingMicro.Retenir` sous `PersistResult`, appelé par le sélecteur | `ParcoursMicroTests.Changer_de_micro_dans_la_vue_ecrit_le_choix_…` (+ 4 autres) |
+| **G05** verdict figé sur une capture morte | port `IMicroDuParcours` + abonnements `Arretee`/`ListeChangee` ; `CaptureInterrompue` | `Debrancher_le_micro_fait_retomber_le_verdict_et_ouvre_la_panne` + `Brancher_un_micro_relance_l_ouverture_…` |
+| **G06** micro trop faible sans issue | `MicCheck.PanneAAfficher` accepte `TropFaible` sur fenêtre pleine ; deux titres | `Un_micro_durablement_trop_faible_ouvre_la_meme_issue_que_le_silence` + `Quatre_vingt_dix_mesures_trop_faibles_…` |
+| **G07** capture coupée sous une session | `MicroDuParcours.Fermer` ne ferme que ce qu'il a ouvert ; l'essai se termine par son orchestrateur | `La_vue_ne_referme_la_capture_qu_en_quittant_l_ecran_du_micro` + `Quitter_l_ecran_de_la_premiere_dictee_fait_terminer_…` |
+| **G08** « Retoucher » enseigné mais inactif | `OnboardingIa` arme `selectionRewrite.enabled` dans la même écriture + enregistre le raccourci ; `OnboardingState.RetoucheActive` | `ParcoursIaTests.Une_cle_retenue_arme_l_ia_et_le_geste_…` + `Un_raccourci_de_retouche_refuse_retire_le_geste_…` |
+| **G09** « C'est prêt » avant et après l'échec | `OnboardingFin.Entete` (4 en-têtes) + réapplication après chaque tentative | `Le_titre_de_la_fin_suit_ce_qui_a_ete_reellement_enregistre` + `Apres_une_fin_refusee_la_vue_ne_dit_plus_c_est_pret` |
+| **G10** dictée longue qui pousse le bouton dehors | contenu du gabarit borné (330 px) + zone de transcription qui défile (230 px) | `ParcoursRenduTests.Une_dictee_de_six_cents_caracteres_…` + `Meme_une_dictee_dix_fois_plus_longue_…` |
+| **G11** « Continuer » ouvre une dictée impossible ; « Écoute » sans session | `NextStep(Attente)` saute l'essai sans modèle ; `OnboardingTrial.Etape` à quatre états | `Continuer_depuis_l_attente_saute_l_essai_…` + `La_vue_n_annonce_l_ecoute_que_lorsqu_une_session_est_ouverte` |
+| **G12** Windows et l'écran sur deux combinaisons | `Remplacer` rétablit l'enregistrement système ; `SystemeCoherent` ; la vue revient au libellé du fichier | `Un_remplacant_non_ecrit_rend_aussi_l_enregistrement_systeme` + `Quand_l_ancienne_combinaison_est_confisquee_…` |
+| **A01** français sur un Windows anglais | `SettingsService.ReglagesNeufs()` sur les DEUX chemins de création | `ParcoursTextesTests.Un_profil_absent_recoit_la_langue_du_poste_…` + `Un_profil_corrompu_…` |
+| **A02** surfaces construites avant le choix | `App.AppliquerLaLangue` (menu du tray reconstruit, badge réappliqué) + titre relu | `Le_titre_de_la_fenetre_du_parcours_suit_la_langue_choisie` + `Les_libelles_du_badge_sont_reapplicables_…` |
+| **A03** erreurs visibles restées en français | 3 fichiers localisés + entrés dans la garde ; `NomPourLeJournal` sépare le journal | `Les_erreurs_visibles_du_parcours_existent_dans_les_deux_cultures` + `La_touche_majuscule_se_nomme_Shift_en_anglais` |
+| **A04** textes affirmant l'absent | conflit sans « libres », sous-titre accordé au nombre de lignes, mention conditionnelle | `L_ecran_de_conflit_ne_declare_pas_libres_…` + `La_mention_de_l_ecran_des_gestes_decrit_l_etat_reel` |
+| **A05** écarts aux maquettes | onde 440 × 96, capuchons 136/88, pourcentage 46 px, dictée 38 px, frontière en bas, capsule ⑦ ; §17.10 point 17 arbitre le reste | `ParcoursRenduTests` (onde, capuchons, frontière, capsule) + `Chaque_ecran_du_parcours_se_rend_et_aucun_ne_se_rend_vide` |
+| **A06** 503 détruisant le partiel | `ModelPartialCache.Verdict` : trois preuves condamnent, tout le reste conserve | `Une_reponse_passagere_conserve_le_partiel` + `Seules_trois_preuves_condamnent_le_partiel` |
+| **A07** étape hors bornes ⇒ « C'est prêt » | `ClampOnboardingStep` ramène au PREMIER écran ; §10.1 point 2 aligné sur §17.3 | `Une_etape_hors_bornes_ramene_au_premier_ecran` + `OnboardingNodeTests` (théorie mise à jour) |
+| **Clé 1** champ sans libellé ni indication | libellé « Clé API » + phrase d'indication | `ParcoursIaTests.Le_champ_de_cle_porte_un_libelle_une_indication_…` |
+| **Clé 2** clé affichée en clair | `PasswordBox` + style `Parcours.Secret` | même test (aucun `TextBox` dans le bloc) |
+| **Clé 3** bouton « Enregistrer » inexistant | bouton raccordé à `ValiderLIa` ; `DejaRetenue` évite la seconde écriture | `Le_bouton_enregistrer_existe_et_retient_vraiment_la_cle` + `…_n_annonce_rien_que_l_ecriture_n_ait_rendu` |
+
+**Mutations survivantes du rapport, rejouées** : M07 (annoncer la fin sans appeler
+`Fin.Terminer`), M05 (retirer l'écoute à l'entrée de ④), M08 (`ModelePret` non transmis),
+M21 (`ai.Enabled = false`) — les quatre rougissent désormais. M01, M02, M03, M04, M06, M09,
+M15 et M22 n'ont pas été rejouées une à une : les raccordements qu'elles visaient sont
+couverts par les tests de vue ci-dessus, et c'est dit comme tel.
+
+**Contrat de spec** : §17.10 (17 raccordements), §10.1 point 2, §18.4, §3.4 ; **Annexe D 186**.
+Suite complète : **1087 → 1524**.

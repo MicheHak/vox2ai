@@ -169,18 +169,23 @@ public class ParcoursRenduTests
             .Select(i => OndeDuMicro.PartDeLaBarre(i, OndeDuMicro.NombreDeBarres, niveau))
             .ToList();
 
-        Assert.All(parts, p => Assert.InRange(p, OndeDuMicro.PartAuRepos, 1.0));
+        Assert.All(parts, p => Assert.InRange(p, OndeDuMicro.PlancherVisuel, 1.0));
+
+        // La forme est la même à tous les niveaux — c'est une onde, pas un décor : le
+        // centre monte plus haut que les bords, et rien d'autre que le niveau ne bouge.
+        Assert.True(parts[OndeDuMicro.NombreDeBarres / 2] > parts[0]);
+        Assert.True(parts[OndeDuMicro.NombreDeBarres / 2] > parts[^1]);
 
         if (niveau <= 0)
         {
-            // Silence : toutes les barres au repos, une ligne plate.
-            Assert.All(parts, p => Assert.Equal(OndeDuMicro.PartAuRepos, p, 6));
+            // Silence : l'onde est BASSE — sa crête ne dépasse pas la part de repos.
+            Assert.All(parts, p => Assert.True(p <= OndeDuMicro.PartAuRepos + 1e-9,
+                                               $"une barre monte à {p:P0} devant un micro muet."));
             return;
         }
 
-        // Voix : le centre monte plus haut que les bords, comme dans la maquette.
-        Assert.True(parts[OndeDuMicro.NombreDeBarres / 2] > parts[0]);
-        Assert.True(parts[OndeDuMicro.NombreDeBarres / 2] > parts[^1]);
+        // Voix : elle se soulève réellement au-dessus du repos.
+        Assert.True(parts[OndeDuMicro.NombreDeBarres / 2] > OndeDuMicro.PartAuRepos);
     }
 
     /// <summary>Un niveau aberrant ne fait pas sortir l'onde de sa boîte : une valeur
@@ -195,8 +200,27 @@ public class ParcoursRenduTests
         foreach (var i in new[] { 0, OndeDuMicro.NombreDeBarres / 2, OndeDuMicro.NombreDeBarres - 1 })
         {
             var part = OndeDuMicro.PartDeLaBarre(i, OndeDuMicro.NombreDeBarres, niveau);
-            Assert.InRange(part, OndeDuMicro.PartAuRepos, 1.0);
+            Assert.InRange(part, OndeDuMicro.PlancherVisuel, 1.0);
         }
+    }
+
+    /// <summary>
+    /// La preuve structurelle qu'aucune horloge ne l'anime : la fonction ne prend pas le
+    /// temps en paramètre, et deux appels au même niveau rendent exactement la même onde.
+    /// Une onde qui bouge devant un micro muet serait le mensonge d'écran du §17.5.
+    /// </summary>
+    [Fact]
+    public void La_meme_mesure_rend_toujours_la_meme_onde()
+    {
+        for (var i = 0; i < OndeDuMicro.NombreDeBarres; i++)
+        {
+            Assert.Equal(OndeDuMicro.PartDeLaBarre(i, OndeDuMicro.NombreDeBarres, 0.42),
+                         OndeDuMicro.PartDeLaBarre(i, OndeDuMicro.NombreDeBarres, 0.42), 12);
+        }
+
+        Assert.DoesNotContain(
+            typeof(OndeDuMicro).GetMethod(nameof(OndeDuMicro.PartDeLaBarre))!.GetParameters(),
+            p => p.ParameterType == typeof(TimeSpan) || p.ParameterType == typeof(DateTime));
     }
 
     /// <summary>Les capuchons de l'écran ③ : 136 px pour un modificateur nommé, 88 px pour
@@ -298,7 +322,141 @@ public class ParcoursRenduTests
         });
     }
 
+    // ═════════ Chaque écran se rend, et aucun ne se rend VIDE ═══════════════════════════
+
+    /// <summary>
+    /// Le test de fumée du rendu : les neuf pages du parcours, plus les trois écrans de
+    /// panne, rendues hors écran à 760 × 720 avec `GlassTheme` initialisé. Trois choses se
+    /// prouvent ici et nulle part ailleurs — aucune page ne lève à la peinture (une clé de
+    /// style inexistante ne se voit NI à la compilation NI au démarrage, seulement quand
+    /// quelqu'un l'ouvre), aucune n'est VIDE, et le fond sombre du §7.10.1 est bien celui
+    /// qui est peint.
+    ///
+    /// <para>Les images sont écrites dans un dossier temporaire : elles ne servent pas à
+    /// l'assertion — un rendu se juge à l'œil —, elles la rendent consultable.</para>
+    /// </summary>
+    [Fact]
+    public void Chaque_ecran_du_parcours_se_rend_et_aucun_ne_se_rend_vide()
+    {
+        var dossier = Path.Combine(Path.GetTempPath(), "voxlocal-parcours-rendus");
+        Directory.CreateDirectory(dossier);
+
+        SurUnThreadSta(() =>
+        {
+            var fenetre = Fenetre();
+            fenetre.Etat = new OnboardingState(ModelePret: true, RaccourciEnConflit: false,
+                                               IaConfiguree: true, RetoucheActive: true);
+
+            foreach (var ecran in Enum.GetValues<OnboardingScreen>())
+            {
+                fenetre.Afficher(ecran);
+                Disposer(fenetre);
+
+                var image = Peindre(fenetre);
+                Ecrire(image, Path.Combine(dossier, $"{(int)ecran:000}-{ecran}.png"));
+
+                Assert.True(Encre(image) > 0.01,
+                            $"l'écran {ecran} se rend pratiquement vide ({Encre(image):P1} d'encre).");
+
+                var contenu = (StackPanel)((ContentControl)fenetre.FindName("Contenu")).Content;
+
+                // Trois écrans changent d'allure une fois qu'on s'en sert : on les rend une
+                // seconde fois dans cet état, pour que le résultat se juge à l'œil aussi.
+                if (ecran == OnboardingScreen.Micro)
+                {
+                    var onde = contenu.Children.OfType<OndeDuMicro>().Single();
+                    onde.Level = 0.62;
+                    Disposer(fenetre);
+
+                    var avecVoix = Peindre(fenetre);
+                    Ecrire(avecVoix, Path.Combine(dossier, "001b-Micro-avec-voix.png"));
+                    Assert.True(Encre(avecVoix) > Encre(image),
+                                "l'onde ne se soulève pas quand une voix arrive.");
+                }
+
+                if (ecran == OnboardingScreen.Ia)
+                {
+                    contenu.Children.OfType<Button>()
+                        .Single(b => (ChoixIa?)b.Tag == ChoixIa.Claude)
+                        .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Disposer(fenetre);
+                    Ecrire(Peindre(fenetre), Path.Combine(dossier, "004b-Ia-champ-de-cle.png"));
+                }
+
+                if (ecran == OnboardingScreen.Dictee)
+                {
+                    var source = new SourceDeDicteeDouble();
+                    fenetre.Essai = new OnboardingTrial(_log, source);
+                    fenetre.SignalerLeMoteur(true);
+                    source.Publier(TexteLong(623));
+                    Vider();
+                    Disposer(fenetre);
+                    Ecrire(Peindre(fenetre), Path.Combine(dossier, "003b-Dictee-longue.png"));
+                }
+            }
+        });
+    }
+
+    /// <summary>Le fond du parcours est SOMBRE (§7.10.1, exception bornée) : c'est le seul
+    /// endroit de VoxLocal où il l'est, et le rendu doit le montrer.</summary>
+    [Fact]
+    public void Le_fond_du_parcours_est_sombre_comme_l_exception_bornee_le_dit()
+    {
+        SurUnThreadSta(() =>
+        {
+            var fenetre = Fenetre();
+            fenetre.Afficher(OnboardingScreen.Bonjour);
+            Disposer(fenetre);
+
+            var image = Peindre(fenetre);
+            var coin = Pixel(image, 6, 6);
+
+            Assert.True(coin.R < 60 && coin.G < 60 && coin.B < 70,
+                        $"le coin de la page n'est pas sombre : #{coin.R:X2}{coin.G:X2}{coin.B:X2}");
+        });
+    }
+
     // ────────────────────────────────────────────────────────────────────────── outillage
+
+    private static System.Windows.Media.Imaging.RenderTargetBitmap Peindre(OnboardingWindow fenetre)
+    {
+        var cible = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Largeur, (int)Hauteur, 96, 96, PixelFormats.Pbgra32);
+        cible.Render(Racine(fenetre));
+        return cible;
+    }
+
+    private static void Ecrire(System.Windows.Media.Imaging.BitmapSource image, string chemin)
+    {
+        var encodeur = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encodeur.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using var flux = File.Create(chemin);
+        encodeur.Save(flux);
+    }
+
+    /// <summary>La part de pixels sensiblement plus clairs que le fond : une page qui n'a
+    /// rien peint en a quasiment zéro.</summary>
+    private static double Encre(System.Windows.Media.Imaging.BitmapSource image)
+    {
+        var largeur = image.PixelWidth;
+        var hauteur = image.PixelHeight;
+        var octets = new byte[largeur * hauteur * 4];
+        image.CopyPixels(octets, largeur * 4, 0);
+
+        var clairs = 0;
+        for (var i = 0; i < octets.Length; i += 4)
+            if (octets[i] > 90 && octets[i + 1] > 90 && octets[i + 2] > 90)
+                clairs++;
+
+        return clairs / (double)(largeur * hauteur);
+    }
+
+    private static (byte R, byte G, byte B) Pixel(System.Windows.Media.Imaging.BitmapSource image, int x, int y)
+    {
+        var octets = new byte[4];
+        image.CopyPixels(new Int32Rect(x, y, 1, 1), octets, 4, 0);
+        return (octets[2], octets[1], octets[0]);
+    }
 
     private sealed class SourceDeDicteeDouble : IEcouteDeDictee
     {

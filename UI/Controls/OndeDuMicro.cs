@@ -38,9 +38,14 @@ public sealed class OndeDuMicro : FrameworkElement
     private const double LargeurDeBarre = 5;
     private const double Ecart = 10;
 
-    /// <summary>La part de la hauteur qu'une barre occupe au repos : l'onde ne disparaît
-    /// pas dans le silence, elle s'aplatit. Une onde absente se lirait « c'est cassé ».</summary>
-    public const double PartAuRepos = 0.06;
+    /// <summary>La CRÊTE de l'onde au repos : elle ne disparaît pas dans le silence, elle
+    /// s'abaisse. Une onde absente se lirait « c'est cassé » ; une onde haute devant un
+    /// micro muet mentirait.</summary>
+    public const double PartAuRepos = 0.10;
+
+    /// <summary>Le plancher visuel d'une barre : aucune ne s'efface tout à fait, sans quoi
+    /// l'onde se réduirait à une poignée de points au centre.</summary>
+    public const double PlancherVisuel = 0.03;
 
     public static readonly DependencyProperty LevelProperty = DependencyProperty.Register(
         nameof(Level), typeof(double), typeof(OndeDuMicro),
@@ -63,9 +68,10 @@ public sealed class OndeDuMicro : FrameworkElement
     /// La part de hauteur d'une barre, de 0 à 1. Fonction PURE, testée sans fenêtre.
     ///
     /// <para>Le profil est une cloche : les barres du centre montent plus haut que celles
-    /// des bords, comme dans la maquette. Il est FIXE — c'est le <paramref name="niveau"/>
-    /// qui fait bouger l'onde, et lui seul, de sorte qu'un micro muet donne une ligne
-    /// plate et qu'une voix la soulève.</para>
+    /// des bords, comme dans la maquette. Il est FIXE — la fonction ne prend aucun temps en
+    /// paramètre, et c'est le <paramref name="niveau"/> qui fait bouger l'onde, lui seul.
+    /// Un micro muet donne donc une onde BASSE mais reconnaissable, et une voix la
+    /// soulève ; rien ne bouge de soi-même.</para>
     /// </summary>
     /// <param name="index">Le rang de la barre, de 0 à <paramref name="total"/> − 1.</param>
     /// <param name="total">Le nombre de barres.</param>
@@ -83,7 +89,9 @@ public sealed class OndeDuMicro : FrameworkElement
         var position = (index / (double)(total - 1) * 2.0) - 1.0;      // −1 … +1
         var cloche = 0.25 + (0.75 * Math.Cos(position * Math.PI / 2.0));
 
-        return Math.Clamp(PartAuRepos + (cloche * borne * (1.0 - PartAuRepos)), PartAuRepos, 1.0);
+        // L'amplitude va de la crête au repos à la pleine hauteur ; la cloche la répartit.
+        var amplitude = PartAuRepos + (borne * (1.0 - PartAuRepos));
+        return Math.Clamp(amplitude * cloche, PlancherVisuel, 1.0);
     }
 
     protected override Size MeasureOverride(Size availableSize)

@@ -2,6 +2,21 @@
 
 Mis à jour le 11/09/2026. Le détail de chaque point est dans la spec (`§x.y`, Annexe D) ou le plan cité.
 
+> **14/09/2026 — relecture de production du parcours de premier lancement : les 24 constats
+> sont traités CÔTÉ CODE.** Une relecture indépendante de `60203bf..f58c706` avait conclu
+> « non livrable » : 2 bloquants (la première dictée pouvait écraser le presse-papiers ou
+> injecter ailleurs ; une installation neuve contactait le service de mise à jour pendant
+> l'accueil), 12 graves, 7 à corriger, plus les 3 défauts du champ de clé. Tous fermés par
+> un test qui **rougit sur le défaut réintroduit** — la correspondance constat → correction
+> → preuve est dans `harness/PROGRESS.md`. Contrats au **§17.10** (17 raccordements),
+> §10.1 point 2, §18.4, §3.4 ; **Annexe D 186**. Suite : 1381 → 1524.
+>
+> **Ce qui reste n'est pas du code** : la recette au micro réel, l'appui réel sur le
+> raccourci global, la première dictée sur un vrai bureau, la relecture humaine de
+> l'anglais, et le sort des deux maquettes périmées (`PanneReseau`, `Fin`) — laissées
+> telles quelles, parce qu'une maquette retouchée pour masquer un écart ne fait plus foi
+> sur rien. Le détail est dans `harness/BUGS.md`.
+
 > **11/09/2026 — campagne « audit Astra » : les 14 constats sont traités CÔTÉ CODE.**
 > Plan gelé [`PLAN-AUDIT-ASTRA-2026-09-08.md`](PLAN-AUDIT-ASTRA-2026-09-08.md) (08/09), corrections
 > sur la branche `campagne-astra`, journal de bord dans `harness/PROGRESS.md`. Chaque constat
