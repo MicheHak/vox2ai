@@ -1952,4 +1952,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Gestes_Mention_ToutActif" xml:space="preserve">
     <value>La dictée continue et la palette de favoris sont déjà là — leurs raccourcis vous attendent dans les Paramètres.</value>
   </data>
+  <data name="Parcours_Pret_Capsule" xml:space="preserve">
+    <value>Prêt à écouter</value>
+  </data>
 </root>

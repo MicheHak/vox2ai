@@ -133,7 +133,9 @@
         <!-- ⟳ La progression RÉELLE du téléchargement (§17.4, ⟳) : un chiffre qui vient de
              `DownloadAndInstallAsync`, pas un sablier qui tourne pour occuper l'œil. -->
         <Style x:Key="Parcours.Pourcentage" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="34" />
+            <!-- 46 px, la mesure de `Modele.dc.html` : c'est le seul chiffre de l'écran
+                 d'attente, et il porte toute l'information (constat A05). -->
+            <Setter Property="FontSize" Value="46" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,6,0,0" />
             <Setter Property="TextAlignment" Value="Center" />
@@ -143,8 +145,12 @@
         <!-- ④ Le texte de la première dictée (§17.4, ④, maquette `Essai.dc.html`) : celui
              que la session vient de produire, affiché par l'écran LUI-MÊME — aucune
              injection, aucun presse-papiers sur ce chemin. -->
+        <!-- §17.4 ④, maquette `Essai.dc.html` : le texte DICTÉ est le sujet de l'écran,
+             38 px. C'est le constat A05 — il était rendu à 30 px sous une instruction
+             promue au rang de titre. Le gabarit du §17.2 reste gelé : ce qui change est le
+             poids visuel du RÉSULTAT, pas la structure. -->
         <Style x:Key="Parcours.Dictee" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="30" />
+            <Setter Property="FontSize" Value="38" />
             <Setter Property="Margin" Value="0,6,0,0" />
             <Setter Property="MaxWidth" Value="600" />
             <Setter Property="TextAlignment" Value="Center" />
@@ -189,7 +195,11 @@
              `SquircleBorder`, jamais `Border.CornerRadius`. -->
         <Style x:Key="Parcours.Capuchon" TargetType="ContentControl">
             <Setter Property="Height" Value="104" />
-            <Setter Property="MinWidth" Value="116" />
+            <!-- La largeur MINIMALE d'un capuchon à une seule touche (« ² », « D »), celle
+                 de `Touche.dc.html`. Un modificateur (« Ctrl », « Alt ») est plus large :
+                 la vue la pose par `OnboardingHotkey.LargeurDuCapuchon`, parce qu'elle
+                 dépend du CONTENU, que seul le libellé réel connaît (constat A05). -->
+            <Setter Property="MinWidth" Value="88" />
             <Setter Property="Margin" Value="7,0,7,0" />
             <Setter Property="Padding" Value="26,0" />
             <Setter Property="FontSize" Value="36" />
@@ -414,10 +424,25 @@
             <TextBlock x:Name="SousTitreTexte" HorizontalAlignment="Center" TextAlignment="Center"
                        Margin="0,10,0,0" FontSize="14.5" TextWrapping="Wrap"
                        Foreground="#85F7F9FC" />
-            <ContentControl x:Name="Contenu" HorizontalAlignment="Center" Margin="0,28,0,0" />
+            <!-- §17.10 point 15 : le contenu est BORNÉ. Sans cette hauteur maximale, une
+                 dictée de 623 caractères poussait « Continuer » à y ≈ 764 dans une fenêtre
+                 haute de 720 — le bouton et les instructions disparaissaient, et « Passer »
+                 restait la seule issue visible (constat G10). Ce qui déborde DÉFILE, dans
+                 l'écran qui le produit ; rien n'est jamais poussé dehors. -->
+            <ContentControl x:Name="Contenu" HorizontalAlignment="Center" Margin="0,28,0,0"
+                            MaxHeight="330" />
             <Button x:Name="BoutonPrincipal" Margin="0,28,0,0"
                     Style="{StaticResource Parcours.Bouton}" Click="OnSuivantClick" />
         </StackPanel>
+
+        <!-- Couche 4 bis — la frontière de confidentialité de l'écran ⑤ (§17.4, ⑤). Elle
+             vit AU BAS de la page, comme dans `Ia.dc.html`, et non glissée dans le contenu
+             au-dessus du bouton : c'est la phrase qui engage tout le produit, et sa place
+             en dit autant que ses mots (constat A05). Masquée partout ailleurs. -->
+        <TextBlock x:Name="FrontiereTexte" Text="{loc:T Parcours_Ia_Frontiere}"
+                   HorizontalAlignment="Center" VerticalAlignment="Bottom" TextAlignment="Center"
+                   Margin="48,0,48,48" FontSize="12" Foreground="#5CF7F9FC"
+                   TextWrapping="Wrap" Visibility="Collapsed" />
 
         <!-- Couche 5 — les points de progression (§17.2), peuplés par le code-behind
              d'après `OnboardingFlow.NombreDePoints` : six points pour les six écrans qui

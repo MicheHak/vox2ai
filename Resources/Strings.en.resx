@@ -1961,4 +1961,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Gestes_Mention_ToutActif" xml:space="preserve">
     <value>Continuous dictation and the favourites palette are already there — their shortcuts are listed in Settings.</value>
   </data>
+  <data name="Parcours_Pret_Capsule" xml:space="preserve">
+    <value>Ready to listen</value>
+  </data>
 </root>

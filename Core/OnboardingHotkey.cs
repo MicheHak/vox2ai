@@ -132,6 +132,15 @@ public sealed class OnboardingHotkey
     }
 
     /// <summary>
+    /// La largeur d'un capuchon de l'écran ③ (maquette `Touche.dc.html`). Fonction PURE :
+    /// la maquette distingue deux gabarits — 136 px pour un modificateur nommé (« Ctrl »,
+    /// « Alt »), 88 px pour la touche elle-même, souvent un seul caractère. Une largeur
+    /// unique de 116 px les rendait tous pareils, et le constat A05 l'a relevé.
+    /// </summary>
+    public static double LargeurDuCapuchon(string? capuchon)
+        => (capuchon?.Trim().Length ?? 0) > 1 ? 136 : 88;
+
+    /// <summary>
     /// L'appui qui fait avancer l'écran ③ : celui de la DICTÉE, et lui seul (§17.4, ③).
     /// Fonction PURE. La retouche de sélection (§7.13) et la dictée continue (§7.19.2)
     /// passent par le même message <c>WM_HOTKEY</c> avec un autre identifiant ; les

@@ -446,11 +446,16 @@ public class ParcoursRaccordementTests : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// L'indication de l'écran ④. Depuis la révision du 14/09/2026 (§17.10 point 15), le
+    /// texte dicté vit dans un `ScrollViewer` BORNÉ : le premier `TextBlock` direct du
+    /// panneau est donc l'indication, et le second l'alerte de démarrage.
+    /// </summary>
     private static Func<TextBlock> Indication(OnboardingWindow fenetre)
         => () =>
         {
             var contenu = (StackPanel)((ContentControl)fenetre.FindName("Contenu")).Content;
-            return contenu.Children.OfType<TextBlock>().ElementAt(1);
+            return contenu.Children.OfType<TextBlock>().First();
         };
 
     /// <summary>La vraie fenêtre du parcours, construite comme en production — mais sans

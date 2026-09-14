@@ -20,6 +20,7 @@ using VoxLocal.Models;
 using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Controls;
+using VoxLocal.UI.Glass;
 
 namespace VoxLocal.UI;
 
@@ -36,7 +37,7 @@ public partial class OnboardingWindow : Window
 
     // ② Micro (§17.4, ②) : les éléments que la boucle de mesure met à jour, et l'état de
     // l'écran de panne — reconstruit seulement quand il BASCULE, jamais à chaque tick.
-    private LevelMeter? _vumetre;
+    private OndeDuMicro? _vumetre;
     private TextBlock? _verdictTexte;
     private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
     private bool _panneMicro;
@@ -83,6 +84,7 @@ public partial class OnboardingWindow : Window
     private TextBlock? _essaiTexte;
     private TextBlock? _essaiIndication;
     private TextBlock? _essaiAlerte;
+    private ScrollViewer? _essaiDefilement;
 
     // §17.10 point 12 : l'écran ④ distingue quatre états, et deux d'entre eux ne se
     // déduisent pas du texte reçu — le moteur est-il chargé (§5.8), une session est-elle
@@ -343,6 +345,11 @@ public partial class OnboardingWindow : Window
         // ⟳ : le titre, le sous-titre et le contenu dépendent de l'état de l'installation —
         // la panne (§17.5 point 3) prend la place du contenu d'attente, jamais l'inverse.
         if (ecran == OnboardingScreen.Attente) AppliquerLEtatDuTelechargement(reconstruire: true);
+
+        // §17.4 ⑤ : la frontière de confidentialité n'appartient qu'à l'écran de l'IA.
+        FrontiereTexte.Visibility = ecran == OnboardingScreen.Ia
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         // §17.6 : « Passer » sur tous les écrans SAUF le dernier. Retiré, pas grisé.
         PasserBouton.Visibility = OnboardingFlow.PasserDisponible(ecran)
@@ -622,6 +629,20 @@ public partial class OnboardingWindow : Window
             _verdictTexte.Text = Loc.T(CleDuVerdict(Micro.Verdict));
     }
 
+    /// <summary>
+    /// L'onde de l'écran ② (§17.4, ②, maquette `Micro.dc.html`) : 440 × 96, et non un rail
+    /// de 420 × 10. On demande à quelqu'un de parler pour la première fois dans un micro
+    /// qu'il ne sait pas encore branché — la seule chose qui convainc à ce moment-là est de
+    /// VOIR sa voix bouger (constat A05). Elle ne s'anime pas toute seule : sa hauteur vient
+    /// du RMS réel.
+    /// </summary>
+    private static OndeDuMicro ConstruireLOnde() => new()
+    {
+        Width = 440,
+        Height = 96,
+        HorizontalAlignment = HorizontalAlignment.Center,
+    };
+
     /// <summary>La clé du catalogue (§18.1) qui dit un verdict — jamais un texte en dur.</summary>
     private static string CleDuVerdict(MicVerdict verdict) => verdict switch
     {
@@ -636,12 +657,7 @@ public partial class OnboardingWindow : Window
     {
         var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        _vumetre = new LevelMeter
-        {
-            Width = 420,
-            Height = 10,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+        _vumetre = ConstruireLOnde();
         panneau.Children.Add(_vumetre);
 
         _verdictTexte = new TextBlock
@@ -679,12 +695,7 @@ public partial class OnboardingWindow : Window
         // fort ou en changeant d'appareil — retirer le seul retour qui dit si ça marche
         // condamnerait l'utilisateur à essayer à l'aveugle, et le bouton se réarmerait
         // sans que rien ne l'ait annoncé.
-        _vumetre = new LevelMeter
-        {
-            Width = 420,
-            Height = 10,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+        _vumetre = ConstruireLOnde();
         panneau.Children.Add(_vumetre);
 
         _verdictTexte = new TextBlock
@@ -989,7 +1000,20 @@ public partial class OnboardingWindow : Window
             Style = (Style)FindResource("Parcours.Dictee"),
             Text = _essai?.Texte ?? "",
         };
-        panneau.Children.Add(_essaiTexte);
+
+        // §17.10 point 15 : la zone de transcription est BORNÉE et DÉFILE. Une dictée de
+        // 623 caractères — un volume banal dans les 55 s permises — poussait « Continuer »
+        // à y ≈ 764 dans une fenêtre haute de 720 : le bouton et les instructions
+        // disparaissaient, et « Passer » restait la seule issue visible (constat G10).
+        _essaiDefilement = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            MaxHeight = 230,
+            Width = LargeurDeLaDictee,
+            Content = _essaiTexte,
+        };
+        panneau.Children.Add(_essaiDefilement);
 
         _essaiIndication = new TextBlock { Style = (Style)FindResource("Parcours.Indication") };
         panneau.Children.Add(_essaiIndication);
@@ -1068,6 +1092,9 @@ public partial class OnboardingWindow : Window
         var texte = _essai?.Texte ?? "";
         if (_essaiTexte is not null) _essaiTexte.Text = texte;
 
+        // Le texte arrive au fil des segments (§5.5) : on suit la fin, comme un curseur.
+        _essaiDefilement?.ScrollToBottom();
+
         // §17.10 point 12 : quatre états, pas deux. « Écoute en cours… » ne s'affiche que
         // pendant une écoute réelle — la clé vient de la fonction pure, jamais d'un test
         // écrit ici sur la seule présence du texte.
@@ -1083,6 +1110,10 @@ public partial class OnboardingWindow : Window
     /// <summary>La largeur des cartes de l'écran ⑤, telle que la maquette `Ia.dc.html` la
     /// pose : le champ de clé s'aligne dessus.</summary>
     private const double LargeurDeCarte = 430;
+
+    /// <summary>La largeur de la zone de transcription de l'écran ④ (maquette
+    /// `Essai.dc.html`) : le texte respire, mais il ne déborde jamais du gabarit.</summary>
+    private const double LargeurDeLaDictee = 560;
 
     /// <summary>
     /// Le contenu de l'écran ⑤ (§17.4, ⑤, maquette `Ia.dc.html`) : les trois cartes, le
@@ -1131,15 +1162,11 @@ public partial class OnboardingWindow : Window
             : OnboardingIa.VerdictAAfficher(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa));
         panneau.Children.Add(_iaMessage);
 
-        // Toute la frontière réseau du produit, en une phrase, sur le seul écran qui
-        // l'engage (§17.4, ⑤) — et c'est la seule formulation autorisée à cet endroit.
-        panneau.Children.Add(new TextBlock
-        {
-            Style = (Style)FindResource("Parcours.Indication"),
-            Text = Loc.T("Parcours_Ia_Frontiere"),
-            Margin = new Thickness(0, 22, 0, 0),
-        });
-
+        // La frontière réseau du produit, en une phrase, vit AU BAS de la page — comme
+        // dans `Ia.dc.html`, et non glissée dans le contenu au-dessus du bouton (constat
+        // A05). Elle est posée par le gabarit (`FrontiereTexte`), montrée sur ce seul
+        // écran : c'est la phrase qui engage tout le produit, et sa place en dit autant
+        // que ses mots. La formulation, elle, est la seule autorisée à cet endroit (§17.4, ⑤).
         return panneau;
     }
 
@@ -1450,6 +1477,12 @@ public partial class OnboardingWindow : Window
     {
         var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
+        // §17.4 ⑦, maquette `Fin.dc.html` : la capsule CLAIRE — le badge, qui ne change pas
+        // d'identité même sur ce fond sombre (§7.10.11). Elle n'apparaît que si le moteur a
+        // de quoi écouter : annoncer « prêt à écouter » sans modèle serait exactement le
+        // mensonge d'écran que le §17.10 point 9 ferme.
+        if (Etat.ModelePret) panneau.Children.Add(ConstruireLaCapsuleDeFin());
+
         _finMessage = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
@@ -1460,6 +1493,46 @@ public partial class OnboardingWindow : Window
 
         AppliquerLEtatDeLaFin(Fin?.Verdict ?? FinVerdict.EnAttente);
         return panneau;
+    }
+
+    /// <summary>
+    /// La capsule « Prêt à écouter » de l'écran ⑦ (maquette `Fin.dc.html`) : elle reprend
+    /// l'identité CLAIRE du badge (§7.10.11), qui ne change pas parce que le parcours est
+    /// sombre. Un point, un mot — c'est l'application qui se présente sous la forme qu'on
+    /// va lui voir tous les jours.
+    /// </summary>
+    private static SquircleBorder ConstruireLaCapsuleDeFin()
+    {
+        var rangee = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        rangee.Children.Add(new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = new SolidColorBrush(Color.FromRgb(0x3F, 0xC1, 0x76)),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        rangee.Children.Add(new TextBlock
+        {
+            Text = Loc.T("Parcours_Pret_Capsule"),
+            Margin = new Thickness(11, 0, 0, 0),
+            FontSize = 13.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1C)),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        return new SquircleBorder
+        {
+            CornerRadius = 22,
+            Background = new SolidColorBrush(Color.FromRgb(0xF4, 0xF6, 0xFA)),
+            Padding = new Thickness(18, 11, 18, 11),
+            Margin = new Thickness(0, 0, 0, 26),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = rangee,
+        };
     }
 
     /// <summary>
@@ -1706,6 +1779,10 @@ public partial class OnboardingWindow : Window
             {
                 Style = (Style)FindResource("Parcours.Capuchon"),
                 Content = capuchons[i],
+
+                // La maquette distingue deux gabarits : large pour un modificateur nommé,
+                // étroit pour la touche elle-même. La décision est la fonction pure.
+                MinWidth = OnboardingHotkey.LargeurDuCapuchon(capuchons[i]),
             });
         }
 

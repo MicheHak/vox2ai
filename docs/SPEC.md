@@ -512,7 +512,8 @@ VoxLocal/
 │   │   └── PressEffect.cs       // retour d'appui + lueur au contact
 │   └── Controls/
 │       ├── HotkeyRecorder.cs
-│       └── LevelMeter.cs
+│       ├── LevelMeter.cs
+│       └── OndeDuMicro.cs        // onde multibarre de l'écran ② du parcours (§17.10)
 ├── Native/
 │   ├── Win32.cs                 // P/Invoke centralisés
 │   └── MonitorInfo.cs           // EnumDisplayMonitors (§7.5)
@@ -7187,6 +7188,29 @@ que le critère d'acceptation 8 de la campagne interdit.
     que des combinaisons sont « libres » s'il n'en propose aucune ; l'écran ⑥ n'annonce pas
     « deux raccourcis » quand il en montre un ; une fonctionnalité déjà active n'est pas
     présentée comme « à activer plus tard ». La règle vaut dans les deux cultures (§18).
+17. **Les maquettes font foi sur le rendu, le §17.2 fait foi sur la structure.** Là où les
+    deux divergent, la divergence est **arbitrée ici**, jamais laissée à l'implémentation.
+    Arbitrages du 14/09/2026, après relecture :
+    - **Reprises des maquettes** : l'onde multibarre de l'écran ② (440 × 96, et non un rail
+      de 420 × 10 — ce qui convainc quelqu'un qui parle pour la première fois est de voir
+      sa voix bouger) ; les deux gabarits de capuchon de l'écran ③ (136 px pour un
+      modificateur nommé, 88 px pour la touche) ; le pourcentage de l'écran ⟳ à 46 px ; le
+      texte dicté de l'écran ④ à 38 px, qui redevient le sujet de sa page ; la frontière de
+      confidentialité de l'écran ⑤ **au bas de la page** et non glissée au-dessus du
+      bouton ; la capsule **claire** « Prêt à écouter » de l'écran ⑦ — qui n'apparaît que
+      si le modèle est là (point 9).
+    - **Non reprises, et pourquoi** : les **flèches de retour** des maquettes, parce que la
+      navigation gelée du §17.3 ne définit aucun retour ; le **ruban animé** de l'écran ⟳ et
+      la **bande de progression** de l'écran ②, qui n'indiquent rien de mesuré (§17.4, ⟳ :
+      jamais une barre décorative) ; le choix **« Démarrer avec Windows »** de `Fin.dc.html`,
+      qui n'est pas dans cette spécification ; les **pictogrammes** de `Ia.dc.html`, que le
+      plan désigne comme des placeholders. Le titre du gabarit reste à 52 px partout, même
+      là où la maquette d'un écran en met 40 ou 58 : c'est le §17.2, et un gabarit qui
+      bouge d'un écran à l'autre n'est plus un gabarit.
+    - **Maquettes à corriger, pas le code** : `PanneReseau.dc.html` nie la reprise `Range`,
+      qui existe depuis le §3.4 ; `Fin.dc.html` montre le choix ci-dessus. Elles sont
+      restées telles quelles : une maquette retouchée pour masquer un écart ne fait plus
+      foi sur rien.
 
 ---
 
