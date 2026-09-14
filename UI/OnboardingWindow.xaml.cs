@@ -800,7 +800,12 @@ public partial class OnboardingWindow : Window
         }
 
         _iaMessage = new TextBlock();
-        AppliquerLEtatDeLIa(Ia?.DernierVerdict ?? IaVerdict.PlusTard);
+
+        // Le message appartient à la carte qui l'a produit : la vue se redessine à CHAQUE
+        // clic de carte, et `VerdictAAfficher` (pure) la remet au neutre dès qu'une autre
+        // carte est peinte — une alerte d'échec ne déteint pas sur la voisine (§17.4, ⑤).
+        AppliquerLEtatDeLIa(Ia is null ? IaVerdict.PlusTard
+            : OnboardingIa.VerdictAAfficher(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa));
         panneau.Children.Add(_iaMessage);
 
         // Toute la frontière réseau du produit, en une phrase, sur le seul écran qui

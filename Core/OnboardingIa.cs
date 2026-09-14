@@ -178,6 +178,22 @@ public sealed class OnboardingIa
         => verdict is IaVerdict.CleVide or IaVerdict.EchecDuSecret or IaVerdict.EchecDEcriture;
 
     /// <summary>
+    /// Fonction PURE — le verdict que l'écran ⑤ AFFICHE sous une carte donnée. Un message
+    /// appartient à la carte qui l'a produit : dès qu'une AUTRE carte est affichée, l'écran
+    /// revient au neutre (« Plus tard », dont la clé de message est la sentinelle vide).
+    ///
+    /// <para>La vue se redessine entièrement à chaque clic de carte : sans ce filtre, elle
+    /// réapplique le dernier verdict quel que soit ce qui est affiché, et l'alerte « aucune
+    /// clé saisie » constatée sur Claude se lit sous ChatGPT — ou « clé enregistrée » sous
+    /// « Plus tard », qui n'a justement rien enregistré (§17.4, ⑤).</para>
+    /// </summary>
+    /// <param name="dernier">Le dernier verdict rendu par <see cref="Retenir"/>.</param>
+    /// <param name="produitPar">La carte qui l'a produit — <see cref="ChoixRetenu"/>.</param>
+    /// <param name="affichee">La carte que la vue est en train de peindre.</param>
+    public static IaVerdict VerdictAAfficher(IaVerdict dernier, ChoixIa produitPar, ChoixIa affichee)
+        => produitPar == affichee ? dernier : IaVerdict.PlusTard;
+
+    /// <summary>
     /// Retient le choix de l'écran ⑤ (§17.4, ⑤). L'ORDRE est le contrat : le secret
     /// d'abord (s'il échoue, les réglages ne bougent pas — une IA activée sans clé ne sait
     /// rien faire), les réglages ensuite, et l'annonce en dernier, d'après le

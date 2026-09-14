@@ -272,6 +272,78 @@ public class OnboardingIaTests : IDisposable
         Assert.True(OnboardingIa.DemandeUneCle(ChoixIa.ChatGpt));
     }
 
+    // ------------------------- le message appartient à la carte qui l'a produit (⑤)
+
+    [Fact]
+    public void Un_verdict_ne_deteint_jamais_sur_une_autre_carte()
+    {
+        // Retouche d'examen d'O8 : la vue se REDESSINE à chaque clic de carte et
+        // réappliquait alors le dernier verdict, quelle que soit la carte peinte — l'alerte
+        // « aucune clé saisie » constatée sur Claude se lisait donc sous ChatGPT, et
+        // « clé enregistrée » sous « Plus tard », qui n'a justement rien enregistré.
+        Assert.Equal(IaVerdict.CleVide,
+            OnboardingIa.VerdictAAfficher(IaVerdict.CleVide, ChoixIa.Claude, ChoixIa.Claude));
+        Assert.Equal(IaVerdict.PlusTard,
+            OnboardingIa.VerdictAAfficher(IaVerdict.CleVide, ChoixIa.Claude, ChoixIa.ChatGpt));
+        Assert.Equal(IaVerdict.PlusTard,
+            OnboardingIa.VerdictAAfficher(IaVerdict.CleVide, ChoixIa.Claude, ChoixIa.PlusTard));
+        Assert.Equal(IaVerdict.PlusTard,
+            OnboardingIa.VerdictAAfficher(IaVerdict.CleRetenue, ChoixIa.Claude, ChoixIa.PlusTard));
+
+        // Et le neutre est bien MUET, sans alerte : c'est exactement ce que la vue peint.
+        Assert.Equal("", OnboardingIa.CleDuMessage(
+            OnboardingIa.VerdictAAfficher(IaVerdict.EchecDuSecret, ChoixIa.ChatGpt, ChoixIa.Claude)));
+        Assert.False(OnboardingIa.EstUnEchec(
+            OnboardingIa.VerdictAAfficher(IaVerdict.EchecDEcriture, ChoixIa.Claude, ChoixIa.PlusTard)));
+    }
+
+    [Fact]
+    public void L_alerte_de_la_carte_affichee_survit_a_un_aller_retour()
+    {
+        // Sur l'objet réel : un échec constaté sur Claude, la carte ChatGPT regardée, puis
+        // le retour sur Claude. L'alerte n'a pas déteint entre-temps, et elle est TOUJOURS
+        // là au retour — une alerte ne s'efface pas toute seule (§9.7).
+        var ecran = new OnboardingIa(Reglages(), Coffre(), _log);
+
+        Assert.Equal(IaVerdict.CleVide, ecran.Retenir(ChoixIa.Claude, "   "));
+        Assert.Equal(ChoixIa.Claude, ecran.ChoixRetenu);
+
+        Assert.Equal(IaVerdict.PlusTard,
+            OnboardingIa.VerdictAAfficher(ecran.DernierVerdict, ecran.ChoixRetenu, ChoixIa.ChatGpt));
+        Assert.Equal(IaVerdict.CleVide,
+            OnboardingIa.VerdictAAfficher(ecran.DernierVerdict, ecran.ChoixRetenu, ChoixIa.Claude));
+    }
+
+    [Fact]
+    public void La_vue_ne_reapplique_aucun_verdict_sans_le_filtrer()
+    {
+        // Le défaut vivait dans la VUE : la garde vérifie que `DernierVerdict` n'y est lu
+        // QUE comme argument de la fonction pure. Contre-testée juste en dessous.
+        var source = SansCommentaires(File.ReadAllText(
+            Path.Combine(RacineDepot(), "UI", "OnboardingWindow.xaml.cs")));
+
+        Assert.Empty(LecturesNonFiltrees(source));
+    }
+
+    [Fact]
+    public void La_garde_de_la_vue_parle_sur_une_lecture_non_filtree()
+    {
+        // Contre-test : sans lui, un motif mal écrit déclarerait filtrée une vue qui ne
+        // l'est pas. La première ligne est CELLE que l'examen a refusée.
+        Assert.NotEmpty(LecturesNonFiltrees("        AppliquerLEtatDeLIa(Ia?.DernierVerdict ?? IaVerdict.PlusTard);"));
+        Assert.NotEmpty(LecturesNonFiltrees("        var v = Ia.DernierVerdict;"));
+        Assert.Empty(LecturesNonFiltrees(
+            "            : OnboardingIa.VerdictAAfficher(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa));"));
+    }
+
+    /// <summary>Fonction PURE — les lectures de <c>DernierVerdict</c> qui ne sont PAS
+    /// l'argument de <c>VerdictAAfficher</c>, une par ligne fautive.</summary>
+    private static List<string> LecturesNonFiltrees(string code)
+        => Regex.Matches(code, @"[^\n]*\bDernierVerdict\b[^\n]*")
+                .Select(m => m.Value)
+                .Where(ligne => !Regex.IsMatch(ligne, @"VerdictAAfficher\(\s*(Ia\.)?DernierVerdict\b"))
+                .ToList();
+
     [Fact]
     public void Chaque_verdict_a_son_message_et_son_rang()
     {
