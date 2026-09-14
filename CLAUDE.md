@@ -133,6 +133,6 @@ Trois mécanismes ont l'air de sur-ingénierie mais corrigent des défauts mesur
 
 ## Conventions
 
-- **Tout en français** : commentaires, journaux, UI, commits. Les commentaires citent la spec (`§5.6`) plutôt que de paraphraser.
+- **Tout en français** : commentaires, journaux, commits, noms de tests, rapports d'auto-test — **sauf les chaînes VISIBLES de l'interface**, qui vivent dans `Resources/Strings.resx` (français, culture **neutre**) et `Resources/Strings.en.resx` (§18). Traduire un journal ou un commentaire serait une régression, pas un oubli (§18.2). Les commentaires citent la spec (`§5.6`) plutôt que de paraphraser.
 - NuGet épinglés (sherpa-onnx ≥ 1.13.4 impératif : bug TDT avant).
 - Arborescence : §4.1 de la spec ; pas de nouveaux fichiers hors structure sans le documenter (`harness/` est une exception temporaire).

@@ -428,12 +428,28 @@ VoxLocal/
 │   ├── PowerMonitor.cs          // reprise après veille
 │   ├── FocusProbe.cs            // UIA : y a-t-il un champ de saisie ? (§7.9.2)
 │   ├── SelectionCapture.cs      // Ctrl+C simulé + sentinelle de séquence (§7.13.3)
+│   ├── OnboardingFlow.cs        // navigation du parcours + StartupRoute, PURES (§17.3, §17.8)
+│   ├── OnboardingWelcome.cs     // écran ① : langue, puis départ du téléchargement (§17.4)
+│   ├── MicCheck.cs              // écran ② : le verdict du micro, fonction PURE (§17.4)
+│   ├── OnboardingMicro.cs       // écran ② : anneau de mesures qui alimente MicCheck (§17.4)
+│   ├── OnboardingHotkey.cs      // écran ③ : capuchons + remplacement du raccourci (§17.4)
+│   ├── OnboardingDownload.cs    // écran ⟳ conditionnel et sa panne réseau (§17.4, §17.5)
+│   ├── OnboardingTrial.cs       // écran ④ : essai par ÉCOUTE de session, pas d'injection (§17.9)
+│   ├── OnboardingIa.cs          // écran ⑤ : cartes de prestataires + saisie de la clé (§17.4)
+│   ├── OnboardingGestes.cs      // écran ⑥ : les lignes de gestes, PURE (§17.4)
+│   ├── OnboardingFin.cs         // écran ⑦ : completed sous PersistResult (§17.4, §9.7)
 │   └── AppState.cs              // enum d'états + événements
 ├── Models/
 │   ├── Settings.cs
 │   ├── AudioDeviceInfo.cs
 │   ├── HistoryEntry.cs
 │   └── FavoriteEntry.cs         // un message épinglé (§7.17.2)
+├── Resources/                   // les chaînes VISIBLES de l'interface, deux cultures (§18)
+│   ├── Strings.resx             // culture NEUTRE = français : le repli de toute clé (§18.1)
+│   ├── Strings.en.resx          // anglais (§18.1)
+│   ├── Loc.cs                   // Loc.T / Loc.F : l'accès statique côté C# (§18.3)
+│   ├── TExtension.cs            // extension de balisage {loc:T Cle} pour le XAML (§18.3)
+│   └── LocalizationCatalog.cs   // parité des deux cultures, fonctions PURES (§18.5)
 ├── Services/
 │   ├── SettingsService.cs       // persistance JSON atomique
 │   ├── HistoryService.cs
@@ -443,6 +459,7 @@ VoxLocal/
 │   ├── OpenAiCompatProvider.cs  // chat/completions, HttpClient nu (§7.18.4)
 │   ├── SpeechService.cs         // réponse lue à voix haute, /audio/speech (§7.20)
 │   ├── ModelDownloader.cs       // secours uniquement ; installation transactionnelle (§3.4)
+│   │                            //   + ModelPartialCache : reprise Range, models/.partial/ (§3.4)
 │   ├── Persistence.cs           // résultat d'écriture + magasin injectable (§9.7, §10.1)
 │   ├── UpdateFeed.cs            // flux injecté + état de vérification observable (§12.5)
 │   ├── UpdateFeedConfiguration.cs // adresse du flux résolue AU BUILD, fonctions pures (§12.5)
@@ -459,6 +476,8 @@ VoxLocal/
 │   ├── SettingsWindow.xaml
 │   ├── SettingsWindow.Ai.cs         // partial : retouche/puissance/correction IA (§7.13, §7.15, §7.16)
 │   ├── SettingsWindow.Actions.cs    // partial : actions dictées (§7.14, §9.9)
+│   ├── OnboardingWindow.xaml        // parcours de premier lancement : UNE fenêtre (§17.1)
+│   ├── OnboardingWindow.xaml.cs     // les sept écrans + les trois pannes, une page à la fois (§17)
 │   ├── AttachmentPreview.cs            // états de la pièce jointe image (§7.13.9)
 │   ├── ProviderBrand.cs                // marque du prestataire, fonction PURE (§7.18.11)
 │   ├── Glass/                   // langage visuel Liquid Glass (§7.10)
@@ -518,6 +537,23 @@ VoxLocal/
 > `HttpClient` nu, aucune dépendance NuGet nouvelle). `AiRewriteService` reste la
 > **façade** — signatures publiques inchangées — et garde les prompts, les schémas et les
 > fonctions pures, communs à tous les prestataires. Détail : §7.18. Annexe D 162.
+
+> **Révision (plan 31, 13/09/2026) — `Resources/`, le parcours, et la convention du
+> `CLAUDE.md` amendée.** Le plan 31 ajoute trois choses à l'arborescence, et rien d'autre
+> ne bouge. (1) Un dossier de premier niveau **`Resources/`** : les chaînes **visibles**
+> de l'interface, en deux cultures (§18.1), plus les trois briques qui les servent —
+> `Loc.T`/`Loc.F` côté C#, `{loc:T Cle}` côté XAML, et le catalogue **pur** sur lequel
+> reposent les tests-gardes du §18.5. (2) Le parcours de premier lancement : **une seule**
+> fenêtre, `UI/OnboardingWindow.xaml` et son code-behind (§17.1 — sept fenêtres, ce serait
+> sept fois le risque de focus du §7.17.6), et **dix** fichiers de `Core/` qui portent la
+> décision de chaque écran sous forme de fonction pure, testable sans micro, sans réseau
+> et sans fenêtre (§17.3). (3) `ModelPartialCache`, dans `ModelDownloader.cs` : la reprise
+> `Range` et son partiel logé **hors des stagings** (§3.4). La convention « tout en
+> français » du `CLAUDE.md` est amendée du même geste — elle reste vraie partout **sauf
+> pour les chaînes visibles de l'interface**, qui vivent désormais dans `Resources/` ;
+> journaux, commentaires, commits et noms de tests restent en français, et les traduire
+> serait une régression (§18.2). Aucun changement de comportement : cette révision met la
+> documentation au niveau du code déjà écrit. Journal : Annexe D 185.
 
 ### 4.2 Flux de données
 
@@ -1021,6 +1057,17 @@ Les deux instances sont créées **séquentiellement**, pas en parallèle : deux
 Pendant l'état `Loading`, l'icône de notification affiche « Chargement du modèle… » et le raccourci est inopérant — avec un retour visuel (info-bulle) si l'utilisateur l'active.
 
 **Premier lancement (§3.2, §3.4).** Si la validation §3.5 échoue au démarrage parce que le modèle n'a jamais été téléchargé (installeur léger), l'application lance d'abord le téléchargement du modèle (écran dédié), puis enchaîne sur le chargement décrit ici. L'état reste `Loading` pendant toute l'opération.
+
+> **Révision (plan 31, 13/09/2026) — quel écran télécharge, et quand le moteur se
+> charge.** Le paragraphe ci-dessus décrit désormais la **réparation** (§17.8, deuxième
+> point) : le modèle manque alors que le parcours est **terminé**, et l'écran dédié
+> reprend la main. Au **tout premier** lancement, c'est le parcours du §17 qui pilote le
+> téléchargement : il part à la sortie de l'écran ① et court derrière les écrans ② et ③,
+> l'écran d'attente ⟳ n'apparaissant que s'il n'a pas fini à temps (§17.4). Le moteur
+> n'est chargé qu'**après** la bascule de l'installation (§3.4 point 6) — jamais pendant.
+> Ce qui ne change pas : l'état reste `Loading` de bout en bout (§4.3), et les deux
+> chemins ne se fondent pas (§17.8). Le choix entre eux est une fonction **pure**,
+> `OnboardingFlow.StartupRoute`. Journal : Annexe D 185.
 
 ---
 
@@ -7074,6 +7121,15 @@ Le réglage vit dans le nœud `appearance` de `settings.json` (§10.1). Valeurs 
 l'écran ① du parcours (§17.4) et reste modifiable dans Paramètres › Apparence — dans les deux
 cas par un chemin qui rend un `PersistResult` (§9.7). Une valeur inconnue est **réparée par
 sa fabrique**, jamais par une remise à zéro globale (§10.1).
+
+> **Précision de clôture (plan 31, 13/09/2026) — ce que le code fait aujourd'hui.** Le
+> plan 31 livre les **deux moitiés** du réglage — il est écrit par l'écran ①, il est lu au
+> démarrage — mais **aucun sélecteur de langue n'a été ajouté à l'onglet Apparence**
+> (§9.4) : garder ce sélecteur dans les Paramètres ou réserver le choix au premier
+> lancement est une décision **produit**, laissée à l'humain après la recette. La phrase
+> ci-dessus et le redémarrage annoncé du §18.3 sont donc le contrat du jour où il sera
+> posé : même chemin à `PersistResult` (§9.7), même annonce en clair. En attendant, le
+> seul endroit où la langue se choisit est l'écran ① — et aucun autre chemin ne la change.
 
 ### 18.5 Les tests-gardes — c'est eux qui font la valeur
 
