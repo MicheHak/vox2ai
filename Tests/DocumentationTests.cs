@@ -70,12 +70,25 @@ public class DocumentationTests
     [Fact]
     public void Le_5_8_ne_fait_plus_du_premier_lancement_l_ecran_de_telechargement()
     {
-        // §17.8 : les deux chemins ne se fondent pas. §5.8 décrivait l'ancien monde —
-        // « l'application lance d'abord le téléchargement du modèle (écran dédié) » —,
-        // ce qui est devenu la RÉPARATION, pas l'accueil.
+        // §17.8 : les deux chemins ne se fondent pas. §5.8 étiquetait « Premier lancement »
+        // un paragraphe qui ouvrait l'écran dédié — l'ancien monde, devenu la RÉPARATION et
+        // jamais l'accueil. La garde porte sur la PHRASE DE TÊTE, pas sur une note de bas de
+        // section : une note qui contredit sa propre tête ne corrige rien, le lecteur pressé
+        // s'arrête à la tête (même défaut, même remède qu'au §18.4).
         var racine = RacineDepot();
-        var chargement = Section(Spec(racine), "### 5.8 Chargement du modèle", "## 6. ");
+        var chargement = SurUneSeuleLigne(
+            Section(Spec(racine), "### 5.8 Chargement du modèle", "## 6. "));
 
+        foreach (var tournure in PremierLancementSousLEcranDedie)
+        {
+            Assert.False(chargement.Contains(tournure, StringComparison.OrdinalIgnoreCase),
+                         $"§5.8 remet le premier lancement sous l'écran dédié (« {tournure} »), "
+                         + "alors que celui-ci est la réparation du §17.8");
+        }
+
+        // Le contrat positif : le paragraphe est étiqueté par la situation qu'il décrit — le
+        // modèle absent —, et il renvoie au branchement qui tranche entre les deux chemins.
+        Assert.Contains("**Modèle absent au démarrage", chargement, StringComparison.Ordinal);
         Assert.Contains("premier lancement", chargement, StringComparison.OrdinalIgnoreCase);
         Assert.True(chargement.Contains("§17.8", StringComparison.Ordinal),
                     "§5.8 parle du premier lancement sans renvoyer au branchement du §17.8");
@@ -113,6 +126,18 @@ public class DocumentationTests
     }
 
     // ------------------------------------------------------------------------- outillage
+
+    /// <summary>
+    /// Les tournures qui font du PREMIER lancement le moment où l'écran dédié télécharge.
+    /// Nommées une à une, comme celles du sélecteur de langue : un motif large sur « premier
+    /// lancement » interdirait aussi d'écrire que ce n'est PAS cet écran-là qui télécharge
+    /// alors, ce qui est précisément ce que §5.8 doit dire depuis le §17.8.
+    /// </summary>
+    private static readonly string[] PremierLancementSousLEcranDedie =
+    [
+        "l'application lance d'abord le téléchargement du modèle (écran dédié)",
+        "**Premier lancement (§3.2, §3.4).**",
+    ];
 
     /// <summary>
     /// Les tournures qui font des Paramètres un chemin de modification de la langue.

@@ -1056,18 +1056,26 @@ Les deux instances sont créées **séquentiellement**, pas en parallèle : deux
 
 Pendant l'état `Loading`, l'icône de notification affiche « Chargement du modèle… » et le raccourci est inopérant — avec un retour visuel (info-bulle) si l'utilisateur l'active.
 
-**Premier lancement (§3.2, §3.4).** Si la validation §3.5 échoue au démarrage parce que le modèle n'a jamais été téléchargé (installeur léger), l'application lance d'abord le téléchargement du modèle (écran dédié), puis enchaîne sur le chargement décrit ici. L'état reste `Loading` pendant toute l'opération.
+**Modèle absent au démarrage — la réparation (§3.2, §3.4, §17.8).** Si la validation §3.5
+échoue au démarrage parce que le modèle n'est pas là — dossier supprimé, installation
+corrompue, installeur léger dont le téléchargement n'a jamais abouti — **et que le parcours
+de premier lancement est terminé** (§17.8, deuxième point), l'application ouvre l'écran
+dédié `ModelDownloadWindow` (§3.4, §11), puis enchaîne sur le chargement décrit ici. Au
+**tout premier** lancement, ce n'est pas cet écran qui télécharge : c'est le parcours du
+§17, et le moteur n'est chargé qu'**après** la bascule de l'installation (§3.4 point 6) —
+jamais pendant. Dans les deux cas, l'état reste `Loading` pendant toute l'opération (§4.3).
 
-> **Révision (plan 31, 13/09/2026) — quel écran télécharge, et quand le moteur se
-> charge.** Le paragraphe ci-dessus décrit désormais la **réparation** (§17.8, deuxième
-> point) : le modèle manque alors que le parcours est **terminé**, et l'écran dédié
-> reprend la main. Au **tout premier** lancement, c'est le parcours du §17 qui pilote le
-> téléchargement : il part à la sortie de l'écran ① et court derrière les écrans ② et ③,
-> l'écran d'attente ⟳ n'apparaissant que s'il n'a pas fini à temps (§17.4). Le moteur
-> n'est chargé qu'**après** la bascule de l'installation (§3.4 point 6) — jamais pendant.
-> Ce qui ne change pas : l'état reste `Loading` de bout en bout (§4.3), et les deux
-> chemins ne se fondent pas (§17.8). Le choix entre eux est une fonction **pure**,
-> `OnboardingFlow.StartupRoute`. Journal : Annexe D 185.
+> **Révision (plan 31, 13/09/2026) — la phrase de tête corrigée, pas nuancée.** La rédaction
+> d'origine donnait l'écran dédié pour le premier écran du **premier** lancement : c'était
+> le monde d'avant le plan 31, où le parcours du §17 n'existait pas. Depuis §17.8, cet
+> écran est la **réparation** — courte, sans cérémonie — et jamais l'accueil. Une section
+> normative ne se rattrape pas en note : le paragraphe ci-dessus le dit maintenant
+> lui-même, comme au §18.3 et au §18.4. Ce que le §17 ajoute : au premier lancement, le
+> téléchargement part à la sortie de l'écran ① et court derrière les écrans ② et ③, l'écran
+> d'attente ⟳ n'apparaissant que s'il n'a pas fini à temps (§17.4). Le choix entre les deux
+> chemins est une fonction **pure**, `OnboardingFlow.StartupRoute`, et ils ne se fondent
+> pas (§17.8). La garde de `Tests/DocumentationTests.cs` échoue tant que §5.8 remet le
+> premier lancement sous l'écran dédié. Journal : Annexe D 185, déjà ouverte par [S1].
 
 ---
 
