@@ -210,6 +210,31 @@
             </Setter>
         </Style>
 
+        <!-- Le même capuchon, en petit : l'écran ⑥ en montre DEUX rangées côte à côte avec
+             leur libellé (maquette `Gestes.dc.html`), là où l'écran ③ n'en montre qu'une,
+             grande. Même matériau, même contenu — il vient de `HotkeySettings` (§6.1). -->
+        <Style x:Key="Parcours.PetitCapuchon" TargetType="ContentControl">
+            <Setter Property="Height" Value="38" />
+            <Setter Property="MinWidth" Value="42" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#F7F9FC" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <glass:SquircleBorder CornerRadius="11"
+                                              Background="#14FFFFFF"
+                                              BorderBrush="#26FFFFFF"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </glass:SquircleBorder>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Le champ de capture d'un remplaçant (§17.5 point 2) : c'est un
              `UI/Controls/HotkeyRecorder.cs`, posé sur le sombre. Il ne s'écrit pas au
              clavier (IsReadOnly) : il ecoute une combinaison. -->

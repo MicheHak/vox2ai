@@ -1832,6 +1832,24 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Pret_SousTitre_Format" xml:space="preserve">
     <value>{0}, from any application.</value>
   </data>
+  <data name="Parcours_Gestes_Dicter_Nom" xml:space="preserve">
+    <value>Dictate</value>
+  </data>
+  <data name="Parcours_Gestes_Dicter_Description" xml:space="preserve">
+    <value>anywhere you type</value>
+  </data>
+  <data name="Parcours_Gestes_Retoucher_Nom" xml:space="preserve">
+    <value>Rewrite</value>
+  </data>
+  <data name="Parcours_Gestes_Retoucher_Description" xml:space="preserve">
+    <value>translate, shorten, rephrase</value>
+  </data>
+  <data name="Parcours_Gestes_Mention" xml:space="preserve">
+    <value>Continuous dictation and the favourites palette can be switched on in Settings, the day you feel like it.</value>
+  </data>
+  <data name="Parcours_Pret_EchecEcriture" xml:space="preserve">
+    <value>Your settings could not be saved: the walkthrough will run again at the next startup.</value>
+  </data>
   <data name="Selection_AucunTexte" xml:space="preserve">
     <value>No text selected — select some text before using this shortcut.</value>
   </data>

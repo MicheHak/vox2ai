@@ -162,3 +162,8 @@ ils sont signalés comme tels aux tâches concernées.
       (reprise `Range`, §3.4). Elle n'a donc pas été transposée au tour [O6] : afficher une
       phrase fausse coûterait plus cher que l'absence de note. La maquette est gelée, sa
       retouche est humaine.
+- [ ] **La maquette de la fin porte un « Démarrer avec Windows » que le §17.4 ⑦ ne
+      demande pas** (docs/maquettes/onboarding/Fin.dc.html) — ni la spec ni le §2.9 du
+      plan ne mentionnent ce réglage sur l'écran ⑦ ; il n'a donc pas été transposé au
+      tour [O9]. L'ajouter toucherait le démarrage Windows (stub Velopack), hors
+      périmètre de la campagne : décision produit, humaine.

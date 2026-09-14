@@ -68,6 +68,11 @@ public partial class OnboardingWindow : Window
     private TextBox? _iaCleBox;
     private TextBlock? _iaMessage;
 
+    // ⑦ « C'est prêt » (§17.4, ⑦) : l'alerte d'une fin NON enregistrée. Ce qui s'écrit est
+    // décidé par `OnboardingFin`, et rien ne s'annonce « c'est prêt » sans un
+    // `PersistResult` réussi (§9.7) — le patron d'AST-10.
+    private TextBlock? _finMessage;
+
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
@@ -108,6 +113,12 @@ public partial class OnboardingWindow : Window
     /// le capuchon dirait faux (§17.4, ③).
     /// </summary>
     internal string LibelleRaccourciDicter { get; set; } = HotkeySettings.CreateDefault().Display;
+
+    /// <summary>Le libellé du raccourci de retouche de sélection (§7.13), pour la ligne
+    /// « Retoucher » de l'écran ⑥ — même règle que ci-dessus : il vient des réglages, et
+    /// la ligne DISPARAÎT quand aucune IA n'a été configurée (§17.4, ⑥).</summary>
+    internal string LibelleRaccourciRetoucher { get; set; }
+        = HotkeySettings.CreateSelectionDefault().Display;
 
     /// <summary>Appelé à chaque changement d'écran, avec l'étape à persister (§17.7).
     /// La coquille n'écrit rien elle-même : l'écriture passe par le chemin du §9.7.</summary>
@@ -197,6 +208,13 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal OnboardingIa? Ia { get; set; }
 
+    /// <summary>
+    /// L'écran ⑦ (§17.4, ⑦) : l'écriture de <c>onboarding.completed</c>, sous
+    /// <c>PersistResult</c> (§9.7). Son absence — coquille non câblée — n'écrit rien et ne
+    /// prétend rien : la fenêtre rend simplement la main.
+    /// </summary>
+    internal OnboardingFin? Fin { get; set; }
+
     /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
     /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
     internal AudioDeviceManager? Appareils { get; set; }
@@ -233,8 +251,16 @@ public partial class OnboardingWindow : Window
             OnboardingScreen.Attente => ConstruireLEcranDAttente(),
             OnboardingScreen.Dictee => ConstruireLEcranDeLEssai(),
             OnboardingScreen.Ia => ConstruireLEcranDeLIa(),
+            OnboardingScreen.Gestes => ConstruireLEcranDesGestes(),
+            OnboardingScreen.Pret => ConstruireLEcranDeLaFin(),
             _ => null,
         };
+
+        // ⑦ : après une fin NON enregistrée, le bouton ne dit plus « Commencer » mais
+        // « Réessayer » (§17.4, ⑦) — la clé vient de la fonction pure, jamais d'un test
+        // écrit ici.
+        if (ecran == OnboardingScreen.Pret && Fin is { } fin)
+            BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(fin.Verdict));
 
         // Le bouton se réarme à chaque écran : seul l'écran ② le désarme, et seulement
         // tant qu'on n'a pas été entendu (§17.4, ②).
@@ -279,6 +305,12 @@ public partial class OnboardingWindow : Window
         // dans la zone de notification (§11).
         if (_ecran == OnboardingScreen.Pret)
         {
+            // §17.4 ⑦ : `onboarding.completed` s'écrit ICI, et la fenêtre ne se ferme que
+            // si l'écriture a réussi (§9.7). Une fin ratée laisse l'écran en place, le dit
+            // et propose de réessayer — se fermer sur un échec, c'est promettre « c'est
+            // prêt » à un parcours qui se rejouera au prochain démarrage (patron AST-10).
+            if (!TerminerLeParcours()) return;
+
             Close();
             return;
         }
@@ -938,6 +970,161 @@ public partial class OnboardingWindow : Window
         _iaMessage.Style = (Style)FindResource(
             OnboardingIa.EstUnEchec(verdict) ? "Parcours.Alerte" : "Parcours.Indication");
         _iaMessage.Text = Loc.T(OnboardingIa.CleDuMessage(verdict));
+    }
+
+    // ------------------------------------------------ ⑥ les gestes, ⑦ « c'est prêt »
+
+    /// <summary>La largeur d'une ligne de l'écran ⑥ et de la mention qui la suit : la même
+    /// que les cartes de l'écran ⑤, pour que le gabarit ne bouge pas d'un écran à l'autre
+    /// (§17.2).</summary>
+    private const double LargeurDeLigne = LargeurDeCarte;
+
+    /// <summary>
+    /// L'écran ⑥ (§17.4, ⑥) : DEUX gestes au plus, et la ligne qui nomme la dictée
+    /// continue (§7.19) et la palette de favoris (§7.17) avec l'endroit où les activer.
+    /// La liste vient de <see cref="OnboardingGestes.Lignes"/> — c'est elle, et pas la vue,
+    /// qui RETIRE « Retoucher » quand aucune IA n'a été configurée (§17.3, troisième saut) :
+    /// retiré, jamais grisé.
+    /// </summary>
+    private StackPanel ConstruireLEcranDesGestes()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        foreach (var ligne in OnboardingGestes.Lignes(
+                     Etat, LibelleRaccourciDicter, LibelleRaccourciRetoucher))
+            panneau.Children.Add(ConstruireLaLigneDeGeste(ligne));
+
+        panneau.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = Loc.T(OnboardingGestes.CleDeLaMention),
+            MaxWidth = LargeurDeLigne,
+            Margin = new Thickness(0, 24, 0, 0),
+        });
+
+        return panneau;
+    }
+
+    /// <summary>Une ligne de geste : ses capuchons, son nom, sa description. Les deux textes
+    /// viennent du catalogue (§18.1) par les clés que porte la ligne.</summary>
+    private StackPanel ConstruireLaLigneDeGeste(LigneDeGeste ligne)
+    {
+        var rangee = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Width = LargeurDeLigne,
+            Margin = new Thickness(0, 0, 0, 18),
+        };
+        rangee.Children.Add(ConstruireLesPetitsCapuchons(ligne.Capuchons));
+
+        var textes = new StackPanel
+        {
+            Margin = new Thickness(18, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        textes.Children.Add(new TextBlock
+        {
+            Text = Loc.T(ligne.CleDuNom),
+            FontSize = 14.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)),
+        });
+        textes.Children.Add(new TextBlock
+        {
+            Text = Loc.T(ligne.CleDeLaDescription),
+            FontSize = 12,
+            Margin = new Thickness(0, 1, 0, 0),
+            Foreground = new SolidColorBrush(Color.FromArgb(0x6B, 0xF7, 0xF9, 0xFC)),
+        });
+        rangee.Children.Add(textes);
+        return rangee;
+    }
+
+    /// <summary>Les capuchons d'une ligne de l'écran ⑥ : les mêmes que ceux de l'écran ③,
+    /// en petit — leur contenu vient de <c>HotkeySettings</c> (§6.1) et jamais d'un
+    /// « Ctrl + ² » écrit ici, qui dirait faux sur une disposition non française.</summary>
+    private StackPanel ConstruireLesPetitsCapuchons(IReadOnlyList<string> capuchons)
+    {
+        var rangee = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        for (var i = 0; i < capuchons.Count; i++)
+        {
+            // Le « + » n'est pas un libellé : c'est le même signe dans toutes les langues,
+            // il ne passe donc pas par le catalogue (§18.5).
+            if (i > 0)
+            {
+                rangee.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontSize = 12,
+                    Margin = new Thickness(3, 0, 3, 0),
+                    Foreground = new SolidColorBrush(Color.FromArgb(0x66, 0xF7, 0xF9, 0xFC)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+
+            rangee.Children.Add(new ContentControl
+            {
+                Style = (Style)FindResource("Parcours.PetitCapuchon"),
+                Content = capuchons[i],
+            });
+        }
+
+        return rangee;
+    }
+
+    /// <summary>
+    /// L'écran ⑦ (§17.4, ⑦) : rien à choisir, un bouton — et l'emplacement d'une alerte
+    /// qui ne sert que si la fin n'a PAS pu s'écrire (§9.7). Sur le chemin nominal, cet
+    /// écran n'a pas de message : il a un bouton.
+    /// </summary>
+    private StackPanel ConstruireLEcranDeLaFin()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        _finMessage = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            MaxWidth = LargeurDeLigne,
+            Margin = new Thickness(0, 0, 0, 0),
+        };
+        panneau.Children.Add(_finMessage);
+
+        AppliquerLEtatDeLaFin(Fin?.Verdict ?? FinVerdict.EnAttente);
+        return panneau;
+    }
+
+    /// <summary>
+    /// Termine le parcours (§17.4, ⑦). Rend faux quand la fenêtre doit RESTER : une
+    /// écriture ratée ne s'annonce jamais « c'est prêt » (§9.7) — l'écran le dit, le bouton
+    /// propose de réessayer, et `onboarding.completed` reste faux.
+    /// </summary>
+    private bool TerminerLeParcours()
+    {
+        if (Fin is null) return true;   // coquille non câblée : rien n'est écrit, rien n'est promis
+
+        var verdict = Fin.Terminer();
+        AppliquerLEtatDeLaFin(verdict);
+        BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(verdict));
+        return !OnboardingFin.EstUnEchec(verdict);
+    }
+
+    /// <summary>Dit le verdict de l'écran ⑦. La clé du message vient de la fonction pure
+    /// <see cref="OnboardingFin.CleDuMessage"/> ; l'alerte, une fois montrée, ne s'efface
+    /// pas toute seule (§9.7).</summary>
+    private void AppliquerLEtatDeLaFin(FinVerdict verdict)
+    {
+        if (_finMessage is null) return;
+
+        _finMessage.Text = Loc.T(OnboardingFin.CleDuMessage(verdict));
+        _finMessage.Visibility = OnboardingFin.EstUnEchec(verdict)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     // ------------------------------------------------------- ① le choix de la langue

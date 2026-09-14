@@ -1823,6 +1823,24 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Pret_SousTitre_Format" xml:space="preserve">
     <value>{0}, depuis n'importe quelle application.</value>
   </data>
+  <data name="Parcours_Gestes_Dicter_Nom" xml:space="preserve">
+    <value>Dicter</value>
+  </data>
+  <data name="Parcours_Gestes_Dicter_Description" xml:space="preserve">
+    <value>partout où vous écrivez</value>
+  </data>
+  <data name="Parcours_Gestes_Retoucher_Nom" xml:space="preserve">
+    <value>Retoucher</value>
+  </data>
+  <data name="Parcours_Gestes_Retoucher_Description" xml:space="preserve">
+    <value>traduire, raccourcir, reformuler</value>
+  </data>
+  <data name="Parcours_Gestes_Mention" xml:space="preserve">
+    <value>La dictée continue et la palette de favoris s'activent dans les Paramètres, le jour où vous en aurez envie.</value>
+  </data>
+  <data name="Parcours_Pret_EchecEcriture" xml:space="preserve">
+    <value>Vos réglages n'ont pas pu être enregistrés : le parcours se rejouera au prochain démarrage.</value>
+  </data>
   <data name="Selection_AucunTexte" xml:space="preserve">
     <value>Aucun texte sélectionné — sélectionnez du texte avant d'utiliser ce raccourci.</value>
   </data>
