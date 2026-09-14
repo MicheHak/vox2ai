@@ -1877,4 +1877,22 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Micro_NonRetenu" xml:space="preserve">
     <value>Micro non enregistré — il ne survivra pas au redémarrage.</value>
   </data>
+  <data name="Parcours_Pret_Avant_Titre" xml:space="preserve">
+    <value>Tout est en place</value>
+  </data>
+  <data name="Parcours_Pret_Echec_Titre" xml:space="preserve">
+    <value>Rien n'a pu être enregistré</value>
+  </data>
+  <data name="Parcours_Pret_Echec_SousTitre" xml:space="preserve">
+    <value>Vérifiez que le disque n'est pas plein, puis réessayez.</value>
+  </data>
+  <data name="Parcours_Pret_SansModele_Titre" xml:space="preserve">
+    <value>Presque prêt</value>
+  </data>
+  <data name="Parcours_Pret_SansModele_SousTitre" xml:space="preserve">
+    <value>La reconnaissance n'est pas encore installée : la dictée attendra qu'elle le soit.</value>
+  </data>
+  <data name="Parcours_Touche_Temporaire" xml:space="preserve">
+    <value>Raccourci non enregistré — il fonctionnera jusqu'au prochain démarrage, pas au-delà.</value>
+  </data>
 </root>

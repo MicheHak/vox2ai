@@ -52,7 +52,8 @@ public delegate bool EssaiDEnregistrement(uint modificateurs, uint toucheVirtuel
 public readonly record struct RemplacementDeTouche(
     bool Enregistre,
     PersistResult Ecriture,
-    string? Erreur)
+    string? Erreur,
+    bool SystemeCoherent = true)
 {
     /// <summary>Le remplaçant est retenu quand Windows l'a accepté ET que le fichier le
     /// porte. Un seul des deux ne suffit pas (§9.7).</summary>
@@ -189,9 +190,25 @@ public sealed class OnboardingHotkey
         if (!ecriture.Succeeded)
         {
             _reglages.Current.Hotkey = precedent;
+
+            // §17.10 point 12 (révision du 14/09/2026) : l'état SYSTÈME revient lui aussi.
+            // Sans ce retour, Windows gardait la combinaison refusée par le disque tandis
+            // que les réglages, les capuchons et l'écran ⑥ décrivaient l'ancienne : deux
+            // vérités contradictoires, et un raccourci qui disparaît au redémarrage sans
+            // un mot. Réenregistrer la précédente peut ÉCHOUER — c'est le cas où elle
+            // était justement confisquée, celui qui a mené ici : on le dit alors, au lieu
+            // de prétendre que rien n'a bougé.
+            var coherent = _enregistrer(precedent.Modifiers, precedent.VirtualKey, out _);
+            if (!coherent)
+            {
+                _log.Warn("Parcours, écran ③ : raccourci NON écrit ET combinaison précédente "
+                          + "non réenregistrable — le système garde la nouvelle jusqu'au "
+                          + "redémarrage (§17.10).");
+            }
+
             _log.Info("Parcours, écran ③ : raccourci de remplacement NON retenu — "
                       + PersistResult.Describe(ecriture.Issue) + " (§9.7).");
-            return new RemplacementDeTouche(true, ecriture, null);
+            return new RemplacementDeTouche(true, ecriture, null, coherent);
         }
 
         Resolu = true;

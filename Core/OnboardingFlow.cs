@@ -162,6 +162,44 @@ public static class OnboardingFlow
         => (OnboardingScreen)SettingsBounds.ClampOnboardingStep(etape);
 
     /// <summary>
+    /// La reprise à l'étape, RÉÉVALUÉE d'après l'état de la machine (§17.10 point 13).
+    /// Fonction PURE.
+    ///
+    /// <para>Les écrans conditionnels ne sont jamais persistés (§17.7) : ils se déduisent.
+    /// Une reprise qui se contentait de l'étape mémorisée ouvrait donc l'écran ③ alors que
+    /// le raccourci était toujours confisqué, et l'écran ④ alors que le modèle n'était pas
+    /// là — c'est-à-dire exactement les deux écrans que <see cref="NextStep"/> aurait
+    /// remplacés si l'on y était arrivé par le parcours normal. La reprise applique donc
+    /// les mêmes substitutions, et pas d'autres.</para>
+    /// </summary>
+    public static OnboardingScreen Reprendre(int etape, OnboardingState etat)
+    {
+        var ecran = Reprendre(etape);
+
+        return ecran switch
+        {
+            OnboardingScreen.Touche when etat.RaccourciEnConflit => OnboardingScreen.ConflitTouche,
+            OnboardingScreen.Dictee when !etat.ModelePret => OnboardingScreen.Attente,
+            _ => ecran,
+        };
+    }
+
+    /// <summary>
+    /// §17.10 point 13 : le départ du téléchargement est-il à RATTRAPER ? Fonction PURE.
+    ///
+    /// <para>L'écran ① est le seul à lancer l'installation (§17.4, ①). Reprendre à
+    /// l'écran ② ou plus loin ne le revisite jamais : sans ce rattrapage, l'écran d'attente
+    /// montrait « pas démarré » indéfiniment, les boutons de relance exigeant un échec
+    /// préalable. Le scénario est celui du rapport — reprise à l'étape 2 sans modèle,
+    /// « Continuer » ⇒ attente, 0 tentative, pour toujours.</para>
+    /// </summary>
+    /// <param name="ecranDeReprise">L'écran où le parcours reprend.</param>
+    /// <param name="modelePret">Le modèle est déjà installé et valide (§3.5).</param>
+    /// <param name="dejaDemarre">Une tentative a déjà été lancée dans CETTE exécution.</param>
+    public static bool DepartARattraper(OnboardingScreen ecranDeReprise, bool modelePret, bool dejaDemarre)
+        => ecranDeReprise != OnboardingScreen.Bonjour && !modelePret && !dejaDemarre;
+
+    /// <summary>
     /// L'étape à écrire dans <c>onboarding.step</c> pour l'écran donné (§17.7). Les écrans
     /// conditionnels n'en sont pas : ils rendent l'étape nominale dont ils tiennent la
     /// place — l'attente rend ④ (la dictée est bien ce qui suit), le conflit rend ③.

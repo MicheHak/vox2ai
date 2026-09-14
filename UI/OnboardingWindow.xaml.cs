@@ -54,6 +54,11 @@ public partial class OnboardingWindow : Window
     // d'une session vivante, G07) est silencieux et ne se voit qu'au micro réel.
     private bool _captureDuTest;
 
+    // §17.10 point 7 : une dictée d'essai a pu être ouverte depuis l'écran ④. On ne la
+    // fait terminer QU'UNE FOIS — quitter l'écran puis fermer la fenêtre passerait sinon
+    // deux fois par l'orchestrateur, ce qui est inoffensif mais brouille la lecture.
+    private bool _dicteeAConclure;
+
     // L'alerte d'un périphérique NON retenu (§17.10 point 4, §9.7) : construite masquée,
     // elle ne s'efface jamais toute seule une fois montrée.
     private TextBlock? _alerteMicro;
@@ -298,11 +303,10 @@ public partial class OnboardingWindow : Window
             _ => null,
         };
 
-        // ⑦ : après une fin NON enregistrée, le bouton ne dit plus « Commencer » mais
-        // « Réessayer » (§17.4, ⑦) — la clé vient de la fonction pure, jamais d'un test
-        // écrit ici.
-        if (ecran == OnboardingScreen.Pret && Fin is { } fin)
-            BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(fin.Verdict));
+        // ⑦ : le titre, le sous-titre et le bouton suivent l'état RÉEL (§17.10 point 9).
+        // « C'est prêt » ne s'affiche qu'après un `PersistResult` réussi ; avant, l'écran
+        // dit ce qu'il reste à faire ; après un échec, il dit l'échec — titre compris.
+        if (ecran == OnboardingScreen.Pret) AppliquerLEnteteDeLaFin(Fin?.Verdict ?? FinVerdict.EnAttente);
 
         // Le bouton se réarme à chaque écran : seul l'écran ② le désarme, et seulement
         // tant qu'on n'a pas été entendu (§17.4, ②).
@@ -313,8 +317,15 @@ public partial class OnboardingWindow : Window
 
         // ④ : l'écoute de la session est posée à l'ENTRÉE de l'écran et retirée dès qu'on
         // en sort (§17.4, ④) — y compris par « Passer », qui saute droit au dernier écran.
-        if (ecran == OnboardingScreen.Dictee) Essai?.Ecouter();
-        else Essai?.Quitter();
+        if (ecran == OnboardingScreen.Dictee)
+        {
+            Essai?.Ecouter();
+            _dicteeAConclure = true;
+        }
+        else
+        {
+            Essai?.Quitter();
+        }
 
         // ⟳ : le titre, le sous-titre et le contenu dépendent de l'état de l'installation —
         // la panne (§17.5 point 3) prend la place du contenu d'attente, jamais l'inverse.
@@ -366,10 +377,27 @@ public partial class OnboardingWindow : Window
         Afficher(OnboardingFlow.NextStep(_ecran, Etat));
     }
 
+    /// <summary>
+    /// « Passer » (§17.6, §17.10 point 10) : il TERMINE le parcours — il écrit
+    /// `onboarding.completed` par le chemin du §9.7 et referme la fenêtre. Il ne dépose
+    /// pas l'utilisateur sur l'écran ⑦ en lui demandant un clic de plus, et il n'annule
+    /// pas le téléchargement du modèle, sans lequel l'application ne transcrirait rien.
+    ///
+    /// <para>Une écriture refusée ne se tait pas : l'écran ⑦ prend la place, dit l'échec
+    /// et propose de réessayer — se fermer sur un refus promettrait un parcours terminé
+    /// qui se rejouerait au prochain démarrage (patron AST-10).</para>
+    /// </summary>
     private void OnPasserClick(object sender, RoutedEventArgs e)
     {
         Quitter(_ecran);
-        Afficher(OnboardingFlow.Passer(_ecran));
+
+        if (!TerminerLeParcours())
+        {
+            Afficher(OnboardingFlow.Passer(_ecran));
+            return;
+        }
+
+        Close();
     }
 
     /// <summary>
@@ -386,7 +414,7 @@ public partial class OnboardingWindow : Window
         // ORCHESTRATEUR avant qu'on quitte l'écran ④. La couper en arrêtant la capture
         // laisserait la session à `Listening` pour toujours : ses délais sont évalués sur
         // les échantillons, et il n'en arriverait plus un seul (§5.6.1).
-        if (ecran == OnboardingScreen.Dictee) TerminerLEssaiEnCours?.Invoke();
+        if (ecran == OnboardingScreen.Dictee) TerminerLaDicteeUneSeuleFois();
 
         // Revenir à l'écran ③ ne doit pas rouvrir le champ de capture : « Changer la
         // touche » est une demande, pas un état de l'écran.
@@ -776,7 +804,7 @@ public partial class OnboardingWindow : Window
         // §17.10 point 7 : une dictée d'essai encore vivante se termine par son
         // orchestrateur, AVANT qu'on referme quoi que ce soit — fermer la fenêtre pendant
         // une phrase ne doit pas laisser une session suspendue derrière elle.
-        if (_ecran == OnboardingScreen.Dictee) TerminerLEssaiEnCours?.Invoke();
+        if (_ecran == OnboardingScreen.Dictee) TerminerLaDicteeUneSeuleFois();
 
         ArreterDEcouter();
         Telechargement = null;
@@ -974,6 +1002,16 @@ public partial class OnboardingWindow : Window
     /// l'appelant passe à <c>TryStart</c> : pas de fenêtre cible, pas de sonde de focus,
     /// pas de repli presse-papiers (§17.9 point 4).
     /// </summary>
+    /// <summary>§17.10 point 7 : fait terminer une dictée d'essai par son orchestrateur,
+    /// une seule fois.</summary>
+    private void TerminerLaDicteeUneSeuleFois()
+    {
+        if (!_dicteeAConclure) return;
+
+        _dicteeAConclure = false;
+        TerminerLEssaiEnCours?.Invoke();
+    }
+
     private void BasculerLaDicteeDEssai()
     {
         var refus = BasculerLEssai?.Invoke();
@@ -1350,8 +1388,22 @@ public partial class OnboardingWindow : Window
 
         var verdict = Fin.Terminer();
         AppliquerLEtatDeLaFin(verdict);
-        BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(verdict));
+        AppliquerLEnteteDeLaFin(verdict);
         return !OnboardingFin.EstUnEchec(verdict);
+    }
+
+    /// <summary>
+    /// §17.10 point 9 : le titre, la ligne de sous-titre et le bouton de l'écran ⑦, tous
+    /// tirés des fonctions pures. Appelé à l'affichage de l'écran ET après chaque
+    /// tentative — c'est la seconde qui manquait, et c'est elle qui laissait « C'est
+    /// prêt » en titre au-dessus d'un message d'échec.
+    /// </summary>
+    private void AppliquerLEnteteDeLaFin(FinVerdict verdict)
+    {
+        var (titre, sousTitre) = OnboardingFin.Entete(verdict, Etat.ModelePret);
+        TitreTexte.Text = Loc.T(titre);
+        SousTitreTexte.Text = Composer(sousTitre);
+        BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(verdict));
     }
 
     /// <summary>Dit le verdict de l'écran ⑦. La clé du message vient de la fonction pure
@@ -1613,7 +1665,11 @@ public partial class OnboardingWindow : Window
     /// ensuite — et un refus, de l'un comme de l'autre, ne s'annonce JAMAIS comme une
     /// réussite (§9.7). Toute la décision est dans <see cref="OnboardingHotkey.Remplacer"/>.
     /// </summary>
-    private void OnRaccourciCapture(uint modificateurs, uint toucheVirtuelle, string libelle)
+    /// <remarks><c>internal</c> et non <c>private</c> : c'est le gestionnaire RÉEL du
+    /// champ de capture, et la suite de tests l'appelle tel quel — éprouver le
+    /// raccordement par une frappe synthétique demanderait de piloter le clavier de la
+    /// machine (§17.10). Rien d'autre ne l'appelle que `HotkeyRecorder.HotkeyCaptured`.</remarks>
+    internal void OnRaccourciCapture(uint modificateurs, uint toucheVirtuelle, string libelle)
     {
         if (Touche is null) return;
 
@@ -1632,11 +1688,22 @@ public partial class OnboardingWindow : Window
 
         if (_alerteTouche is null) return;
 
-        // Enregistré mais pas écrit : c'est l'écriture qui a refusé (§9.7). Refusé par
-        // Windows : le message est celui du gestionnaire, tel quel (§17.5 point 2).
+        // Trois refus, trois phrases (§17.10 point 12) :
+        //   • refusé par Windows      → le message du gestionnaire, tel quel (§17.5 point 2) ;
+        //   • écrit refusé, système rétabli → la combinaison d'avant est de nouveau active ;
+        //   • écrit refusé, système NON rétabli → la nouvelle marche jusqu'au redémarrage,
+        //     et le dire est la seule façon de ne pas mentir sur ce qui va se passer.
+        // Le libellé affiché doit rester celui que le FICHIER porte : sans cela, le champ
+        // de capture montrait la combinaison tentée pendant que les capuchons, les gestes
+        // et les réglages décrivaient l'ancienne (constat G12).
+        Contenu.Content = _ecran == OnboardingScreen.ConflitTouche
+            ? ConstruireLEcranDeConflit()
+            : ConstruireLEcranDeLaTouche();
+        if (_alerteTouche is null) return;
+
         _alerteTouche.Text = !resultat.Enregistre && !string.IsNullOrWhiteSpace(resultat.Erreur)
             ? resultat.Erreur
-            : Loc.T("Parcours_Touche_NonRetenu");
+            : Loc.T(resultat.SystemeCoherent ? "Parcours_Touche_NonRetenu" : "Parcours_Touche_Temporaire");
         _alerteTouche.Visibility = Visibility.Visible;
     }
 

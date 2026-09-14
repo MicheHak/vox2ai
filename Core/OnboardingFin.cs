@@ -77,6 +77,29 @@ public sealed class OnboardingFin
     /// entre l'alerte, qui reste affichée (§9.7), et le silence.</summary>
     public static bool EstUnEchec(FinVerdict verdict) => verdict == FinVerdict.EchecDEcriture;
 
+    /// <summary>
+    /// Fonction PURE — le TITRE et la ligne de sous-titre de l'écran ⑦ (§17.10 point 9).
+    ///
+    /// <para>Le défaut fermé ici (G09) : « C'est prêt » s'appliquait inconditionnellement,
+    /// AVANT toute écriture, et restait en place après un échec — au-dessus du message
+    /// disant que rien n'avait pu s'enregistrer. Un titre qui promet pendant que la ligne
+    /// dessous dément est exactement le mensonge d'écran que le §17.4 ⑦ refuse.</para>
+    ///
+    /// <para>Quatre états, parce que quatre vérités différentes : rien n'est encore
+    /// enregistré et le modèle est là ; rien n'est encore enregistré et le modèle manque
+    /// (on arrive ici par « Continuer » depuis la panne réseau, §17.5 point 3) ; c'est
+    /// enregistré ; l'écriture a été refusée.</para>
+    /// </summary>
+    /// <param name="verdict">Ce que la dernière tentative a rendu.</param>
+    /// <param name="modelePret">Le modèle est installé et valide (§3.5).</param>
+    public static (string Titre, string SousTitre) Entete(FinVerdict verdict, bool modelePret) => verdict switch
+    {
+        FinVerdict.Termine => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format"),
+        FinVerdict.EchecDEcriture => ("Parcours_Pret_Echec_Titre", "Parcours_Pret_Echec_SousTitre"),
+        _ when !modelePret => ("Parcours_Pret_SansModele_Titre", "Parcours_Pret_SansModele_SousTitre"),
+        _ => ("Parcours_Pret_Avant_Titre", "Parcours_Pret_SousTitre_Format"),
+    };
+
     /// <summary>Fonction PURE — la clé du libellé du bouton. Après un échec, il ne dit plus
     /// « Commencer » mais « Réessayer » : proposer de réessayer fait partie du contrat du
     /// §17.4 ⑦, et un bouton qui promet de commencer alors que rien n'est enregistré

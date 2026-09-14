@@ -325,6 +325,40 @@ public class ParcoursRaccordementTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// §17.4 ④ : l'écoute de la session est POSÉE à l'entrée de l'écran et retirée à la
+    /// sortie. La mutation M05 du rapport — retirer là où il faut poser — survivait aux 19
+    /// tests d'`OnboardingTrialTests` : ils éprouvaient la classe, jamais la fenêtre.
+    /// </summary>
+    [Fact]
+    public void L_ecoute_de_la_session_est_posee_a_l_entree_de_l_ecran_quatre_et_retiree_a_la_sortie()
+    {
+        SurUnThreadSta(() =>
+        {
+            var source = new SourceDeDicteeDouble();
+            var essai = new OnboardingTrial(_log, source);
+            var fenetre = Fenetre();
+            fenetre.Essai = essai;
+
+            fenetre.Afficher(OnboardingScreen.Ia);
+            Assert.False(essai.Ecoute);
+
+            fenetre.Afficher(OnboardingScreen.Dictee);
+            Assert.True(essai.Ecoute);
+
+            // Et ce qui arrive PENDANT l'écran arrive bien jusqu'à l'écran.
+            source.Publier("bonjour");
+            Assert.Equal("bonjour", essai.Texte);
+
+            fenetre.Afficher(OnboardingScreen.Ia);
+            Assert.False(essai.Ecoute);
+
+            // Une dictée faite après la sortie ne repeint plus rien (§5.6.1).
+            source.Publier("après coup");
+            Assert.Equal("bonjour", essai.Texte);
+        });
+    }
+
     // ═════════════ §17.10 point 12 — l'écran ④ distingue quatre états ═════════════════════
 
     [Theory]
@@ -387,6 +421,17 @@ public class ParcoursRaccordementTests : IDisposable
 
     private static readonly RoutedEvent ButtonBase_Click = System.Windows.Controls.Primitives
         .ButtonBase.ClickEvent;
+
+    /// <summary>Une source de dictée qu'on pilote à la main : aucun micro, aucun moteur.</summary>
+    private sealed class SourceDeDicteeDouble : IEcouteDeDictee
+    {
+        public event Action<string>? AccumulatedTextChanged;
+        public event Action<SessionResult>? SessionEnded;
+
+        public void Publier(string texte) => AccumulatedTextChanged?.Invoke(texte);
+
+        public void Terminer(SessionResult resultat) => SessionEnded?.Invoke(resultat);
+    }
 
     private SettingsService Reglages()
     {

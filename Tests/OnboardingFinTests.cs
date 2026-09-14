@@ -253,10 +253,25 @@ public class OnboardingFinTests : IDisposable
         Assert.NotEmpty(FermeturesNonGardees("        if (_ecran == OnboardingScreen.Pret)\n        {\n            Close();\n        }"));
         Assert.NotEmpty(FermeturesNonGardees("            Fin?.Terminer();\n            Close();"));
         Assert.Empty(FermeturesNonGardees("            if (!TerminerLeParcours()) return;\n\n            Close();"));
+
+        // La forme de « Passer » (§17.10 point 10) : la condition ouvre un bloc.
+        Assert.Empty(FermeturesNonGardees(
+            "        if (!TerminerLeParcours())\n        {\n            Afficher(x);\n"
+            + "            return;\n        }\n\n        Close();"));
+
+        // Et la complaisance reste exclue : un appel SANS refus testé n'est pas une garde.
+        Assert.NotEmpty(FermeturesNonGardees("        TerminerLeParcours();\n        Close();"));
     }
 
-    /// <summary>Fonction PURE — les <c>Close()</c> qui ne sont pas précédés, dans les six
-    /// lignes qui précèdent, du refus rendu par <c>TerminerLeParcours</c>.</summary>
+    /// <summary>
+    /// Fonction PURE — les <c>Close()</c> qui ne sont pas précédés, dans les huit lignes
+    /// qui précèdent, du refus rendu par <c>TerminerLeParcours</c>.
+    ///
+    /// <para>Révision du 14/09/2026 (§17.10 point 10) : « Passer » ferme lui aussi le
+    /// parcours, et il le fait sur un bloc — la garde reconnaît donc la CONDITION, plus
+    /// seulement sa forme d'une ligne. Le contre-test vérifie qu'elle n'est pas devenue
+    /// complaisante pour autant.</para>
+    /// </summary>
     private static List<string> FermeturesNonGardees(string code)
     {
         var lignes = code.Replace("\r\n", "\n").Split('\n');
@@ -267,8 +282,8 @@ public class OnboardingFinTests : IDisposable
             if (!Regex.IsMatch(lignes[i], @"(?<![\w.])Close\(\)\s*;")) continue;
 
             var garde = false;
-            for (var j = Math.Max(0, i - 6); j < i; j++)
-                if (Regex.IsMatch(lignes[j], @"if\s*\(\s*!\s*TerminerLeParcours\(\)\s*\)\s*return\s*;"))
+            for (var j = Math.Max(0, i - 8); j < i; j++)
+                if (Regex.IsMatch(lignes[j], @"if\s*\(\s*!\s*TerminerLeParcours\(\)\s*\)"))
                     garde = true;
 
             if (!garde) fautives.Add(lignes[i]);

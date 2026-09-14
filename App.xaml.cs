@@ -671,7 +671,11 @@ public partial class App : Application
             // (§17.1) : on la repeint UNE fois les collaborateurs posés, sans quoi un écran
             // de reprise ② n'ouvrirait aucune capture et un écran ⑥ ne saurait pas quels
             // gestes citer.
-            fenetre.Afficher(OnboardingFlow.Reprendre(etape));
+            // §17.10 point 13 : la reprise RÉÉVALUE les écrans conditionnels — le conflit
+            // de raccourci à la place de l'écran ③, l'attente à la place de l'écran ④ —,
+            // exactement comme `NextStep` l'aurait fait si l'on y était arrivé par le
+            // parcours normal. Ils ne sont jamais persistés (§17.7) : ils se déduisent.
+            fenetre.Afficher(OnboardingFlow.Reprendre(etape, fenetre.Etat));
 
             // §17.10 point 13 : reprendre à l'écran ② ou ③, c'est ne jamais revisiter
             // l'écran ①, donc ne jamais déclencher le départ du téléchargement. On le
@@ -745,9 +749,11 @@ public partial class App : Application
     /// </summary>
     private void ReconstruireLesPrerequis(OnboardingWindow fenetre, OnboardingDownload telechargement)
     {
-        if (fenetre.EcranCourant == OnboardingScreen.Bonjour) return;   // l'écran ① le fera lui-même
-        if (telechargement.ModelePret) return;                          // rien à installer
-        if (telechargement.Etat != TelechargementEtat.PasDemarre) return;
+        if (!OnboardingFlow.DepartARattraper(
+                fenetre.EcranCourant,
+                telechargement.ModelePret,
+                telechargement.Etat != TelechargementEtat.PasDemarre))
+            return;
 
         _log!.Info($"Parcours repris à l'écran {fenetre.EcranCourant} : le téléchargement du "
                   + "modèle n'avait jamais démarré — départ maintenant (§17.10 point 13).");
