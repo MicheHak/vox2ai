@@ -627,11 +627,16 @@ public partial class App : Application
                                        _settings.Current.Ai.Enabled),
             LibelleRaccourciDicter = _settings.Current.Hotkey.Display,
             LibelleRaccourciRetoucher = _settings.Current.SelectionRewrite.Hotkey.Display,
+
+            // §17.10 point 16 : la mention de l'écran ⑥ décrit ce qui EST, pas ce que la
+            // maquette supposait — la palette de favoris est active par défaut (§7.17.1).
+            DicteeContinueActive = _settings.Current.Transcription.ContinuousEnabled,
+            PaletteDeFavorisActive = _settings.Current.Favorites.PaletteEnabled,
             // §17.4 ② : l'exacte surface dont l'écran ② a besoin du micro, servie par les
             // vraies briques (§5.1.2, §5.2) — aucun chemin audio neuf (§17.10 points 5, 7).
             Micros = micros,
             Accueil = new OnboardingWelcome(_settings, _log,
-                                            langue => Loc.Appliquer(langue),
+                                            AppliquerLaLangue,
                                             () => telechargement.Demarrer()),
             Micro = new OnboardingMicro(_settings, _log,
                                         () => System.Diagnostics.Process.Start(MicCheck.ReglagesDeConfidentialite())),
@@ -1076,6 +1081,26 @@ public partial class App : Application
 
     private void CreateTrayIcon()
     {
+        _tray = new TaskbarIcon
+        {
+            ToolTipText = Loc.T("App_Tray_Demarrage"),
+            ContextMenu = ConstruireLeMenuDuTray(),
+            Icon = TrayIconFactory.For(AppState.Loading),
+        };
+        // §11.2 : double-clic sur l'icône = déclencher une dictée
+        _tray.TrayMouseDoubleClick += (_, _) => ToggleDictationDeferred();
+        _tray.ForceCreate(enablesEfficiencyMode: false);
+    }
+
+    /// <summary>
+    /// §18.3, révision du 14/09/2026 (constat A02) : le menu de la zone de notification est
+    /// construit AVANT le parcours de premier lancement, donc avant que la langue ne soit
+    /// choisie. Ses en-têtes étaient résolus une fois pour toutes et restaient français
+    /// sous une interface passée en anglais. Il se RECONSTRUIT donc quand l'écran ①
+    /// tranche — ce n'est pas un rechargement à chaud général, c'est une surface nommée.
+    /// </summary>
+    private ContextMenu ConstruireLeMenuDuTray()
+    {
         var menu = new ContextMenu();
 
         menu.Items.Add(new MenuItem { Header = "VoxLocal", IsEnabled = false, FontWeight = FontWeights.SemiBold });
@@ -1121,15 +1146,26 @@ public partial class App : Application
         quit.Click += (_, _) => ExitApplication();
         menu.Items.Add(quit);
 
-        _tray = new TaskbarIcon
+        return menu;
+    }
+
+    /// <summary>
+    /// §17.4 ①, §18.3 : la langue vient d'être retenue à l'écran ①. Les surfaces déjà
+    /// CONSTRUITES — le menu de la zone de notification et les libellés du badge — sont
+    /// réactualisées ; tout le reste est construit après, et lira la nouvelle culture de
+    /// lui-même. L'infobulle de l'icône, elle, se réécrit à chaque changement d'état.
+    /// </summary>
+    private void AppliquerLaLangue(string langue)
+    {
+        Loc.Appliquer(langue);
+
+        if (_tray is not null)
         {
-            ToolTipText = Loc.T("App_Tray_Demarrage"),
-            ContextMenu = menu,
-            Icon = TrayIconFactory.For(AppState.Loading),
-        };
-        // §11.2 : double-clic sur l'icône = déclencher une dictée
-        _tray.TrayMouseDoubleClick += (_, _) => ToggleDictationDeferred();
-        _tray.ForceCreate(enablesEfficiencyMode: false);
+            _tray.ContextMenu = ConstruireLeMenuDuTray();
+            _tray.ToolTipText = Loc.T("App_Tray_Chargement");
+        }
+
+        _badge?.AppliquerLesLibelles();
     }
 
     /// <summary>§7.19.2 — la dictée continue est armée : chaque fin de session non

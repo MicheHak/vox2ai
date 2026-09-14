@@ -1761,7 +1761,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>Already taken</value>
   </data>
   <data name="Parcours_Conflit_SousTitre" xml:space="preserve">
-    <value>Another application reserved it before us. These ones are free.</value>
+    <value>Another application reserved it before us. Pick a different one.</value>
   </data>
   <data name="Parcours_Conflit_Indication" xml:space="preserve">
     <value>or simply press the combination of your choice</value>
@@ -1844,9 +1844,6 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Gestes_Retoucher_Description" xml:space="preserve">
     <value>translate, shorten, rephrase</value>
   </data>
-  <data name="Parcours_Gestes_Mention" xml:space="preserve">
-    <value>Continuous dictation and the favourites palette can be switched on in Settings, the day you feel like it.</value>
-  </data>
   <data name="Parcours_Pret_EchecEcriture" xml:space="preserve">
     <value>Your settings could not be saved: the walkthrough will run again at the next startup.</value>
   </data>
@@ -1909,5 +1906,59 @@ The engine will be unavailable during the operation, then reloaded.</value>
   </data>
   <data name="Parcours_Ia_Cle_Invite" xml:space="preserve">
     <value>It is encrypted on this machine and sent nowhere right now.</value>
+  </data>
+  <data name="Hotkey_ConflitInterne_Format" xml:space="preserve">
+    <value>This combination is already used by VoxLocal for {0}.</value>
+  </data>
+  <data name="Hotkey_DejaPris" xml:space="preserve">
+    <value>This shortcut is already used by another application. Please choose another one.</value>
+  </data>
+  <data name="Hotkey_Nom_Dictee" xml:space="preserve">
+    <value>dictation</value>
+  </data>
+  <data name="Hotkey_Nom_Retouche" xml:space="preserve">
+    <value>selection rewriting</value>
+  </data>
+  <data name="Hotkey_Nom_Continu" xml:space="preserve">
+    <value>continuous dictation</value>
+  </data>
+  <data name="Hotkey_Nom_Autre" xml:space="preserve">
+    <value>another shortcut</value>
+  </data>
+  <data name="Hotkey_AjoutezUnModificateur" xml:space="preserve">
+    <value>Add a modifier (Ctrl, Alt or Win).</value>
+  </data>
+  <data name="Hotkey_Touche_Ctrl" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="Hotkey_Touche_Alt" xml:space="preserve">
+    <value>Alt</value>
+  </data>
+  <data name="Hotkey_Touche_Maj" xml:space="preserve">
+    <value>Shift</value>
+  </data>
+  <data name="Hotkey_Touche_Win" xml:space="preserve">
+    <value>Win</value>
+  </data>
+  <data name="Audio_AucunMicro" xml:space="preserve">
+    <value>No microphone detected</value>
+  </data>
+  <data name="Audio_MicroIntrouvable_Format" xml:space="preserve">
+    <value>Microphone “{0}” not found; using the default device</value>
+  </data>
+  <data name="Parcours_Gestes_SousTitre_Un" xml:space="preserve">
+    <value>One shortcut to remember. The others can wait.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_AActiver" xml:space="preserve">
+    <value>Continuous dictation and the favourites palette can be switched on in Settings, whenever you feel like it.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_Palette" xml:space="preserve">
+    <value>The favourites palette is already there: tap Ctrl twice. Continuous dictation is switched on in Settings.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_Continue" xml:space="preserve">
+    <value>Continuous dictation is already armed by its shortcut. The favourites palette is switched on in Settings.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_ToutActif" xml:space="preserve">
+    <value>Continuous dictation and the favourites palette are already there — their shortcuts are listed in Settings.</value>
   </data>
 </root>

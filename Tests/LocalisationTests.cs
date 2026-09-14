@@ -237,6 +237,9 @@ public class LocalisationTests
         ["Parcours_Ia_ChatGpt_Nom"] = "carte de l'écran ⑤ (§17.4) — nom du produit d'OpenAI",
         ["Parcours_Langue_fr"] = "nom NATIF d'une langue à l'écran ① (§17.4) — une langue se nomme dans sa propre langue, dans les deux catalogues",
         ["Parcours_Langue_en"] = "nom NATIF d'une langue à l'écran ① (§17.4) — idem",
+        ["Hotkey_Touche_Ctrl"] = "nom gravé sur la touche — identique sur un clavier français et anglais",
+        ["Hotkey_Touche_Alt"] = "nom gravé sur la touche — identique sur un clavier français et anglais",
+        ["Hotkey_Touche_Win"] = "nom gravé sur la touche — identique sur un clavier français et anglais",
     };
 
     [Fact]

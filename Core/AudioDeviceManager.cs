@@ -2,6 +2,7 @@
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 
 namespace VoxLocal.Core;
@@ -121,7 +122,7 @@ public sealed class AudioDeviceManager : IDisposable
         {
             var def = GetDefaultCaptureDevice();
             return def is null
-                ? new DeviceResolution(null, DeviceResolutionKind.NoDevice, "Aucun micro détecté")
+                ? new DeviceResolution(null, DeviceResolutionKind.NoDevice, Loc.T("Audio_AucunMicro"))
                 : new DeviceResolution(def, DeviceResolutionKind.DefaultTracking, null);
         }
 
@@ -155,10 +156,14 @@ public sealed class AudioDeviceManager : IDisposable
         // 4. repli sur le défaut — configuration préservée
         var fallback = GetDefaultCaptureDevice();
         if (fallback is null)
-            return new DeviceResolution(null, DeviceResolutionKind.NoDevice, "Aucun micro détecté");
-        var notice = $"Micro « {audio.DeviceName ?? audio.DeviceId} » introuvable, utilisation du périphérique par défaut";
-        _log.Warn(notice);
-        return new DeviceResolution(fallback, DeviceResolutionKind.FallbackToDefault, notice);
+            return new DeviceResolution(null, DeviceResolutionKind.NoDevice, Loc.T("Audio_AucunMicro"));
+        var demande = audio.DeviceName ?? audio.DeviceId;
+
+        // §18.2 : le JOURNAL reste en français, la NOTICE part à l'écran et se traduit.
+        // Les confondre laissait la phrase française sous une interface anglaise (A03).
+        _log.Warn($"Micro « {demande} » introuvable, utilisation du périphérique par défaut");
+        return new DeviceResolution(fallback, DeviceResolutionKind.FallbackToDefault,
+                                    Loc.F("Audio_MicroIntrouvable_Format", demande));
     }
 
     public void Dispose()

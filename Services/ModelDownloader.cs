@@ -504,6 +504,66 @@ public static class ModelPartialCache
 
         return true;
     }
+
+    /// <summary>
+    /// Ce qu'une réponse de serveur dit du PARTIEL (§3.4, révision du 14/09/2026).
+    /// </summary>
+    public enum VerdictDeReprise
+    {
+        /// <summary>206 et partiel compatible : on ajoute à la suite.</summary>
+        Poursuivre = 0,
+
+        /// <summary>La réponse PROUVE que le partiel est inutilisable : on le jette et on
+        /// redemande l'archive entière.</summary>
+        PartielCondamne = 1,
+
+        /// <summary>Le serveur est momentanément indisponible : le partiel est CONSERVÉ,
+        /// la tentative échoue sur sa cause existante, la suivante reprendra ici.</summary>
+        IndisponibilitePassagere = 2,
+    }
+
+    /// <summary>
+    /// Fonction PURE — que faire du partiel au vu de la réponse (§3.4, révision du
+    /// 14/09/2026, §17.10) ?
+    ///
+    /// <para>Le défaut fermé ici (A06) : « tout ce qui n'est pas 206 » était traité comme
+    /// la preuve que le partiel était périmé. Une réponse <b>503</b> suffisait donc à le
+    /// supprimer, puis à relancer l'archive entière — à 95 %, un quart d'heure perdu pour
+    /// une indisponibilité de quelques secondes, c'est-à-dire l'inverse exact de ce que la
+    /// reprise apporte.</para>
+    ///
+    /// <para>Trois seules preuves condamnent un partiel : <b>416</b> (le serveur dit que la
+    /// plage est impossible), un <b>valideur</b> différent de celui mémorisé (l'archive a
+    /// changé sous nos pieds), et une taille partielle qui atteint ou dépasse la taille
+    /// annoncée. Tout le reste — 5xx, 429, 408, et les autres 4xx — est une
+    /// indisponibilité : on garde. L'expiration à sept jours reste le filet.</para>
+    /// </summary>
+    /// <param name="codeHttp">Le code de statut de la réponse à la requête <c>Range</c>.</param>
+    /// <param name="partialBytes">La taille du partiel déjà sur le disque.</param>
+    /// <param name="memorized">Le valideur mémorisé à côté du partiel.</param>
+    /// <param name="received">Celui que la réponse annonce.</param>
+    /// <param name="announcedTotal">La taille totale annoncée, ou −1 si inconnue.</param>
+    public static VerdictDeReprise Verdict(
+        int codeHttp, long partialBytes, string? memorized, string? received, long announcedTotal)
+    {
+        // 416 : le serveur refuse la plage — le partiel ne sert plus à rien.
+        if (codeHttp == 416) return VerdictDeReprise.PartielCondamne;
+
+        if (codeHttp == 206)
+        {
+            return KeepPartial(partialBytes, memorized, received, announcedTotal)
+                ? VerdictDeReprise.Poursuivre
+                : VerdictDeReprise.PartielCondamne;
+        }
+
+        // 2xx autre que 206 : le serveur a ignoré la reprise (200 est traité en amont, il
+        // écrase le partiel avec ce corps-là). Les autres sont trop inattendus pour qu'on
+        // conclue quoi que ce soit du partiel — on le garde.
+        if (codeHttp is >= 200 and < 300) return VerdictDeReprise.IndisponibilitePassagere;
+
+        // Tout le reste : indisponibilité. Le partiel n'y est pour rien.
+        return VerdictDeReprise.IndisponibilitePassagere;
+    }
 }
 
 /// <summary>Une borne de §3.4 point 3 a été franchie. Distincte d'une archive
@@ -843,15 +903,37 @@ public sealed class ModelDownloader
             reprise = false;
             depart = 0;
         }
-        else if (reprise && !PartielAccepte(response, depart, etat!.Validator))
+        else if (reprise)
         {
-            // Valideur changé, partiel plus gros que l'annoncé, plage impossible : on
-            // jette et on redemande l'archive entière. Jamais additionner deux archives.
-            response.Dispose();
-            ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
-            reprise = false;
-            depart = 0;
-            response = await SendArchiveAsync(http, url, 0, deadline);
+            // §3.4 (révision du 14/09/2026) : ce qui CONDAMNE le partiel et ce qui dit
+            // seulement « pas maintenant » ne sont pas la même chose. La fonction pure
+            // tranche ; avant elle, un simple 503 détruisait un partiel de 95 %.
+            var verdict = ModelPartialCache.Verdict(
+                (int)response.StatusCode,
+                depart,
+                etat!.Validator,
+                Valideur(response),
+                response.Content.Headers.ContentRange?.Length ?? -1);
+
+            if (verdict == ModelPartialCache.VerdictDeReprise.PartielCondamne)
+            {
+                // Valideur changé, partiel plus gros que l'annoncé, plage impossible : on
+                // jette et on redemande l'archive entière. Jamais additionner deux archives.
+                response.Dispose();
+                ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
+                reprise = false;
+                depart = 0;
+                response = await SendArchiveAsync(http, url, 0, deadline);
+            }
+            else if (verdict == ModelPartialCache.VerdictDeReprise.IndisponibilitePassagere)
+            {
+                // On garde le partiel. `EnsureSuccessStatusCode` va jeter juste en dessous,
+                // la cause existante s'applique (§3.4), et la tentative suivante reprendra
+                // exactement ici.
+                _log.Info($"Reprise : réponse {(int)response.StatusCode} — partiel de "
+                          + $"{depart / 1024} Ko CONSERVÉ pour la prochaine tentative (§3.4).");
+                reprise = false;
+            }
         }
 
         try
@@ -913,14 +995,6 @@ public sealed class ModelDownloader
                 requete.Headers.Range = new RangeHeaderValue(from, null);
             return await http.SendAsync(requete, HttpCompletionOption.ResponseHeadersRead, token);
         }, deadline);
-
-    /// <summary>Le partiel survit-il à la réponse ? La décision elle-même est la fonction
-    /// PURE <see cref="ModelPartialCache.KeepPartial"/> ; ici on ne fait que lui donner
-    /// ce que la réponse annonce.</summary>
-    private static bool PartielAccepte(HttpResponseMessage response, long depart, string? memorise)
-        => response.StatusCode == HttpStatusCode.PartialContent
-        && ModelPartialCache.KeepPartial(depart, memorise, Valideur(response),
-            response.Content.Headers.ContentRange?.Length ?? -1);
 
     /// <summary>Valideur de l'archive tel que le serveur le rend : <c>ETag</c>, à défaut
     /// <c>Last-Modified</c>. Mémorisé à côté du partiel, comparé à la reprise.</summary>

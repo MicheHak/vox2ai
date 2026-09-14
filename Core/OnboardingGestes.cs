@@ -43,10 +43,35 @@ public readonly record struct LigneDeGeste(
 /// </summary>
 public static class OnboardingGestes
 {
-    /// <summary>La clé (§18.1) de la ligne unique qui NOMME la dictée continue (§7.19) et
-    /// la palette de favoris (§7.17), avec l'endroit où les activer. Une ligne, pas deux
-    /// écrans de plus : elles ne sont pas des gestes à retenir aujourd'hui.</summary>
-    public const string CleDeLaMention = "Parcours_Gestes_Mention";
+    /// <summary>
+    /// La clé (§18.1) de la ligne unique qui NOMME la dictée continue (§7.19) et la palette
+    /// de favoris (§7.17). Une ligne, pas deux écrans de plus : elles ne sont pas des
+    /// gestes à retenir aujourd'hui.
+    ///
+    /// <para>Fonction PURE depuis la révision du 14/09/2026 (§17.10 point 16, constat A04).
+    /// La phrase unique disait que les deux « s'activent dans les Paramètres » — or la
+    /// palette de favoris est ACTIVE par défaut (`favorites.paletteEnabled`, §7.17.1) et
+    /// son hook est déjà posé au moment où l'écran ⑥ s'affiche. Un texte ne décrit que ce
+    /// qui est.</para>
+    /// </summary>
+    /// <param name="dicteeContinueActive"><c>transcription.continuousEnabled</c> (§7.19.2).</param>
+    /// <param name="paletteActive"><c>favorites.paletteEnabled</c> (§7.17.1) — VRAI par défaut.</param>
+    public static string CleDeLaMention(bool dicteeContinueActive, bool paletteActive)
+        => (dicteeContinueActive, paletteActive) switch
+        {
+            (true, true) => "Parcours_Gestes_Mention_ToutActif",
+            (true, false) => "Parcours_Gestes_Mention_Continue",
+            (false, true) => "Parcours_Gestes_Mention_Palette",
+            _ => "Parcours_Gestes_Mention_AActiver",
+        };
+
+    /// <summary>
+    /// La clé (§18.1) de la ligne de sous-titre de l'écran ⑥. Fonction PURE : « Deux
+    /// raccourcis à retenir » au-dessus d'UNE seule ligne est le constat A04 — le texte
+    /// venait de la maquette, où les deux gestes étaient toujours là.
+    /// </summary>
+    public static string CleDuSousTitre(int nombreDeLignes)
+        => nombreDeLignes <= 1 ? "Parcours_Gestes_SousTitre_Un" : "Parcours_Gestes_SousTitre";
 
     /// <summary>
     /// Les lignes de l'écran ⑥ (§17.4, ⑥). Fonction PURE : elle ne lit ni les réglages ni

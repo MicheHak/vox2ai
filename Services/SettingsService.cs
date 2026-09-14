@@ -51,7 +51,14 @@ public sealed class SettingsService
         {
             if (!_store.Exists(_path))
             {
-                Current = Settings.CreateDefault();
+                // §18.4 (révision du 14/09/2026) : des réglages NEUFS se normalisent avant
+                // la première écriture et avant le premier affichage. `CreateDefault` pose
+                // une langue VIDE — « pas encore choisie » —, et c'est `Sanitize` qui la
+                // ramène au défaut du poste : la culture de Windows si c'est du français,
+                // sinon l'anglais. Sans cet appel, le VRAI premier lancement partait en
+                // français sur un Windows anglais, et la ligne « English » de l'écran ①
+                // n'était même pas montrée comme retenue (§17.4, ①).
+                Current = ReglagesNeufs();
                 LastSave = SaveLocked();
                 _log.Info("settings.json absent — valeurs par défaut créées.");
                 return Current;
@@ -70,11 +77,29 @@ public sealed class SettingsService
             {
                 _log.Error("settings.json illisible — retour aux valeurs par défaut", ex);
                 TryBackupCorrupt();
-                Current = Settings.CreateDefault();
+
+                // Même contrat qu'au chemin « fichier absent » (§18.4) : une récupération
+                // après corruption produit elle aussi des réglages neufs, et ils doivent
+                // être normalisés avant d'être écrits et affichés.
+                Current = ReglagesNeufs();
                 LastSave = SaveLocked();
             }
             return Current;
         }
+    }
+
+    /// <summary>
+    /// Des réglages NEUFS, déjà normalisés (§18.4, §10.1). Les deux chemins de création de
+    /// <see cref="Load"/> — fichier absent, fichier illisible — passent par ici : ce qui
+    /// dépend du poste (la langue du §18.4) est posé par <see cref="Sanitize"/>, jamais par
+    /// <c>CreateDefault</c>, dont chaque appel dépendrait alors de la culture du thread
+    /// courant, y compris au milieu d'une désérialisation.
+    /// </summary>
+    private static Settings ReglagesNeufs()
+    {
+        var neufs = Settings.CreateDefault();
+        Sanitize(neufs);
+        return neufs;
     }
 
     /// <summary>Résultat de la DERNIÈRE écriture tentée (§10.1 contrat 1). Observable par

@@ -67,6 +67,15 @@ public class ServicesLocalisationTests
         // l'implémentation, et la migration de `TranscriptionSession` ne servait à rien
         // pour tout ce que le courtier MCP annule.
         "Core/DictationBroker.cs",
+
+        // Révision du 14/09/2026 (constat A03) : trois fichiers de plus. Ils portaient des
+        // phrases VISIBLES restées en français sous une interface anglaise — le message de
+        // conflit de raccourci, la notice de micro introuvable, l'invite du champ de
+        // capture. Ils ne sont pas entrés dans la liste au lot [L3c] parce qu'aucun d'eux
+        // n'a l'air d'un fichier d'interface : ils sont dans `Core/` et dans un contrôle.
+        "Core/HotkeyManager.cs",
+        "Core/AudioDeviceManager.cs",
+        "UI/Controls/HotkeyRecorder.cs",
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
@@ -262,6 +271,32 @@ public class ServicesLocalisationTests
             @"Presse-papiers inaccessible — la sélection n'a pas pu être lue."),
         ("Selection_TropLongue_Format",
             @"Sélection trop longue ({0} caractères, maximum {1}) — sélectionnez un passage plus court."),
+
+        // ─── Révision du 14/09/2026, constat A03 : les phrases visibles des trois fichiers
+        // ajoutés à la liste. Le français est celui d'AVANT, mot pour mot : ces libellés
+        // étaient déjà lus par des utilisateurs, la localisation les DÉPLACE.
+        ("Audio_AucunMicro",
+            @"Aucun micro détecté"),
+        ("Audio_MicroIntrouvable_Format",
+            @"Micro « {0} » introuvable, utilisation du périphérique par défaut"),
+        ("Hotkey_AjoutezUnModificateur",
+            @"Ajoutez un modificateur (Ctrl, Alt ou Win)."),
+        ("Hotkey_ConflitInterne_Format",
+            @"Cette combinaison est déjà utilisée par VoxLocal pour {0}."),
+        ("Hotkey_DejaPris",
+            @"Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre."),
+        ("Hotkey_Nom_Autre",
+            @"un autre raccourci"),
+        ("Hotkey_Nom_Continu",
+            @"la dictée continue"),
+        ("Hotkey_Nom_Dictee",
+            @"la dictée"),
+        ("Hotkey_Nom_Retouche",
+            @"la retouche de la sélection"),
+        ("Hotkey_Touche_Alt", @"Alt"),
+        ("Hotkey_Touche_Ctrl", @"Ctrl"),
+        ("Hotkey_Touche_Maj", @"Maj"),
+        ("Hotkey_Touche_Win", @"Win"),
     };
 
     private static string Normaliser(string valeur)
@@ -314,9 +349,21 @@ public class ServicesLocalisationTests
 
     private static HashSet<string> CleesPoseesDansLeCode()
     {
+        var sources = ToutesLesSources();
         var trouvees = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match m in Regex.Matches(ToutesLesSources(), @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
+
+        foreach (Match m in Regex.Matches(sources, @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
             trouvees.Add(m.Groups[1].Value);
+
+        // Révision du 14/09/2026 : une clé n'est pas toujours écrite DANS l'appel. Une
+        // fonction pure peut la rendre (`CleDuNom`, §18.2) — c'est même la forme que la
+        // doctrine du dépôt préfère. Sans ce second balayage, la table aurait déclaré
+        // orphelines quatre clés bel et bien posées, et la seule façon de la satisfaire
+        // aurait été d'écrire la phrase en dur.
+        foreach (Match m in Regex.Matches(sources, @"=>\s*""([A-Za-z0-9_]+)""\s*,"))
+            if (EstUneCleDeCatalogue(m.Groups[1].Value))
+                trouvees.Add(m.Groups[1].Value);
+
         return trouvees;
     }
 
@@ -386,6 +433,13 @@ public class ServicesLocalisationTests
         @"new InjectionReport\([A-Za-z0-9_.]+,\s*\$?""",
         @"WithNotice\([A-Za-z0-9_.]+,\s*\$?""",
         @"notice\s*=\s*\$?""",
+
+        // Révision du 14/09/2026 (constat A03) : les trois formes d'appel des fichiers
+        // ajoutés ci-dessus. Sans elles, les phrases visibles de `AudioDeviceManager` et de
+        // `HotkeyRecorder` seraient entrées dans la liste sans jamais être regardées.
+        @"new DeviceResolution\([A-Za-z0-9_.]+,\s*[A-Za-z0-9_.]+,\s*\$?""",
+        @"parts\.Add\(\s*\$?""",
+        @"Text\s*=\s*\$?""",
         @"sessionActive\s*\?\s*\$?""",
         @"previousWorkersInFlight\s*\?\s*\$?""",
         @"preserveClipboard\s*\?\s*\$?""",
@@ -399,7 +453,16 @@ public class ServicesLocalisationTests
     /// §18.2. Un motif qui devinerait « ça ressemble à du technique » laisserait passer
     /// le prochain libellé oublié.
     /// </summary>
-    private static readonly string[] ListeBlanche = { "", "omis", "OK" };
+    private static readonly string[] ListeBlanche = { "", "omis", "OK", "…" };
+
+    /// <summary>
+    /// Une valeur qui est une CLÉ de catalogue, et non une phrase : `Mot_Mot`, sans espace
+    /// ni accent. Une fonction pure qui rend des clés (`CleDuNom`, `CleDuMessage`…) tombe
+    /// sous les mêmes motifs d'appel qu'un libellé en dur — sans cette distinction, la
+    /// garde accuserait exactement le code qui fait ce qu'elle demande. Contre-testée.
+    /// </summary>
+    private static bool EstUneCleDeCatalogue(string valeur)
+        => Regex.IsMatch(valeur, @"^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$");
 
     private static List<string> LitterauxEnDur(string fichier, string source)
     {
@@ -416,6 +479,7 @@ public class ServicesLocalisationTests
             {
                 var valeur = m.Groups[1].Value;
                 if (ListeBlanche.Contains(valeur, StringComparer.Ordinal)) continue;
+                if (EstUneCleDeCatalogue(valeur)) continue;
                 var ligne = texte.Take(m.Index).Count(c => c == '\n') + 1;
                 fautifs.Add($"{fichier}:{ligne} → « {valeur} »");
             }
@@ -452,6 +516,18 @@ public class ServicesLocalisationTests
     [InlineData("    public void Cancel(string? notice = \"Dictée annulée\")")]
     public void La_garde_attrape_un_litteral_reintroduit(string ligneContrefaite)
         => Assert.NotEmpty(LitterauxEnDur("contrefaçon.cs", ligneContrefaite));
+
+    /// <summary>
+    /// Le pendant du contre-test : une fonction pure qui rend des CLÉS ne doit pas être
+    /// accusée. Sans cette distinction, la garde rougirait sur le code qui fait exactement
+    /// ce qu'elle demande — et la seule façon de la faire taire serait d'écrire la phrase
+    /// en dur, c'est-à-dire l'inverse du but.
+    /// </summary>
+    [Theory]
+    [InlineData("        _ => \"Hotkey_Nom_Autre\",")]
+    [InlineData("        _ => \"Parcours_Pret_Titre\",")]
+    public void La_garde_ne_confond_pas_une_cle_avec_un_libelle(string ligne)
+        => Assert.Empty(LitterauxEnDur("clés.cs", ligne));
 
     // ─── Garde 5 : les causes du §3.4 rendent le texte d'avant ───────────────
 

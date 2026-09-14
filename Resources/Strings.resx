@@ -1752,7 +1752,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Déjà prise</value>
   </data>
   <data name="Parcours_Conflit_SousTitre" xml:space="preserve">
-    <value>Une autre application l'a réservée avant nous. Celles-ci sont libres.</value>
+    <value>Une autre application l'a réservée avant nous. Choisissez-en une autre.</value>
   </data>
   <data name="Parcours_Conflit_Indication" xml:space="preserve">
     <value>ou appuyez simplement sur la combinaison de votre choix</value>
@@ -1835,9 +1835,6 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Gestes_Retoucher_Description" xml:space="preserve">
     <value>traduire, raccourcir, reformuler</value>
   </data>
-  <data name="Parcours_Gestes_Mention" xml:space="preserve">
-    <value>La dictée continue et la palette de favoris s'activent dans les Paramètres, le jour où vous en aurez envie.</value>
-  </data>
   <data name="Parcours_Pret_EchecEcriture" xml:space="preserve">
     <value>Vos réglages n'ont pas pu être enregistrés : le parcours se rejouera au prochain démarrage.</value>
   </data>
@@ -1900,5 +1897,59 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Parcours_Ia_Cle_Invite" xml:space="preserve">
     <value>Elle est chiffrée sur cette machine et n'est envoyée nulle part maintenant.</value>
+  </data>
+  <data name="Hotkey_ConflitInterne_Format" xml:space="preserve">
+    <value>Cette combinaison est déjà utilisée par VoxLocal pour {0}.</value>
+  </data>
+  <data name="Hotkey_DejaPris" xml:space="preserve">
+    <value>Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre.</value>
+  </data>
+  <data name="Hotkey_Nom_Dictee" xml:space="preserve">
+    <value>la dictée</value>
+  </data>
+  <data name="Hotkey_Nom_Retouche" xml:space="preserve">
+    <value>la retouche de la sélection</value>
+  </data>
+  <data name="Hotkey_Nom_Continu" xml:space="preserve">
+    <value>la dictée continue</value>
+  </data>
+  <data name="Hotkey_Nom_Autre" xml:space="preserve">
+    <value>un autre raccourci</value>
+  </data>
+  <data name="Hotkey_AjoutezUnModificateur" xml:space="preserve">
+    <value>Ajoutez un modificateur (Ctrl, Alt ou Win).</value>
+  </data>
+  <data name="Hotkey_Touche_Ctrl" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="Hotkey_Touche_Alt" xml:space="preserve">
+    <value>Alt</value>
+  </data>
+  <data name="Hotkey_Touche_Maj" xml:space="preserve">
+    <value>Maj</value>
+  </data>
+  <data name="Hotkey_Touche_Win" xml:space="preserve">
+    <value>Win</value>
+  </data>
+  <data name="Audio_AucunMicro" xml:space="preserve">
+    <value>Aucun micro détecté</value>
+  </data>
+  <data name="Audio_MicroIntrouvable_Format" xml:space="preserve">
+    <value>Micro « {0} » introuvable, utilisation du périphérique par défaut</value>
+  </data>
+  <data name="Parcours_Gestes_SousTitre_Un" xml:space="preserve">
+    <value>Un raccourci à retenir. Les autres attendront.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_AActiver" xml:space="preserve">
+    <value>La dictée continue et la palette de favoris s'activent dans les Paramètres, le jour où vous en aurez envie.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_Palette" xml:space="preserve">
+    <value>La palette de favoris est déjà là : tapez deux fois sur Ctrl. La dictée continue, elle, s'active dans les Paramètres.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_Continue" xml:space="preserve">
+    <value>La dictée continue est déjà armée par son raccourci. La palette de favoris, elle, s'active dans les Paramètres.</value>
+  </data>
+  <data name="Parcours_Gestes_Mention_ToutActif" xml:space="preserve">
+    <value>La dictée continue et la palette de favoris sont déjà là — leurs raccourcis vous attendent dans les Paramètres.</value>
   </data>
 </root>

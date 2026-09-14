@@ -3,6 +3,7 @@
 // N raccourcis identifiés (§6.7, lot 18).
 using System.Windows.Interop;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 
 namespace VoxLocal.Core;
@@ -138,8 +139,8 @@ public sealed class HotkeyManager : IDisposable
             if (otherId == id) continue;
             if (other.Modifiers == modifiers && other.VirtualKey == virtualKey)
             {
-                error = $"Cette combinaison est déjà utilisée par VoxLocal pour {NameOf(otherId)}.";
-                _log.Warn($"Raccourci refusé ({NameOf(id)}) : combinaison déjà prise par {NameOf(otherId)}.");
+                error = Loc.F("Hotkey_ConflitInterne_Format", Loc.T(CleDuNom(otherId)));
+                _log.Warn($"Raccourci refusé ({NomPourLeJournal(id)}) : combinaison déjà prise par {NomPourLeJournal(otherId)}.");
                 return false;
             }
         }
@@ -154,12 +155,12 @@ public sealed class HotkeyManager : IDisposable
         if (Win32.RegisterHotKey(Handle, id, modifiers | Win32.MOD_NOREPEAT, virtualKey))
         {
             _hotkeys[id] = new Registration { Modifiers = modifiers, VirtualKey = virtualKey };
-            _log.Info($"Raccourci enregistré ({NameOf(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
+            _log.Info($"Raccourci enregistré ({NomPourLeJournal(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
             return true;
         }
 
-        error = "Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre.";
-        _log.Warn($"RegisterHotKey refusé ({NameOf(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
+        error = Loc.T("Hotkey_DejaPris");
+        _log.Warn($"RegisterHotKey refusé ({NomPourLeJournal(id)}) : modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}");
 
         // §6.4 : restaurer immédiatement le raccourci précédent
         if (previous is not null &&
@@ -167,7 +168,7 @@ public sealed class HotkeyManager : IDisposable
         {
             previous.LastTicks = 0;
             _hotkeys[id] = previous;
-            _log.Info($"Raccourci précédent restauré ({NameOf(id)}).");
+            _log.Info($"Raccourci précédent restauré ({NomPourLeJournal(id)}).");
         }
         return false;
     }
@@ -179,7 +180,7 @@ public sealed class HotkeyManager : IDisposable
     {
         if (!_hotkeys.Remove(id)) return;
         Win32.UnregisterHotKey(Handle, id);
-        _log.Info($"Raccourci retiré ({NameOf(id)}).");
+        _log.Info($"Raccourci retiré ({NomPourLeJournal(id)}).");
     }
 
     /// <summary>
@@ -285,13 +286,30 @@ public sealed class HotkeyManager : IDisposable
 
     /// <summary>Nom lisible d'un raccourci, pour le journal et les messages de conflit
     /// interne (§6.7). Jamais montré autrement que dans une phrase française.</summary>
-    private static string NameOf(int id) => id switch
+    /// <summary>
+    /// §18.2 : la clé de catalogue du nom VISIBLE d'un raccourci. Distincte de
+    /// <see cref="NomPourLeJournal"/>, qui reste en français : celle-ci s'affiche, celle-là part au
+    /// journal. Les confondre traduirait le journal (une régression, §18.2) ou laisserait
+    /// le message français sous une interface anglaise (le constat A03).
+    /// </summary>
+    private static string CleDuNom(int id) => id switch
     {
-        DictationId => "la dictée",
-        SelectionRewriteId => "la retouche de la sélection",
-        ContinuousId => "la dictée continue",
-        _ => $"le raccourci 0x{id:X}",
+        DictationId => "Hotkey_Nom_Dictee",
+        SelectionRewriteId => "Hotkey_Nom_Retouche",
+        ContinuousId => "Hotkey_Nom_Continu",
+        _ => "Hotkey_Nom_Autre",
     };
+
+    /// <summary>Le nom d'un raccourci POUR LE JOURNAL (§10.3, §18.2) : il reste en
+    /// français et ne passe jamais par le catalogue — le traduire serait une régression,
+    /// pas un oubli. Ce qui s'AFFICHE passe par <see cref="CleDuNom"/>.</summary>
+    private static string NomPourLeJournal(int id)
+    {
+        if (id == DictationId) return "la dictée";
+        if (id == SelectionRewriteId) return "la retouche de la sélection";
+        if (id == ContinuousId) return "la dictée continue";
+        return $"le raccourci 0x{id:X}";
+    }
 
     public void Dispose()
     {

@@ -129,8 +129,23 @@ public class OnboardingFinTests : IDisposable
             Assert.True(anglais.ContainsKey(ligne.CleDeLaDescription), ligne.CleDeLaDescription);
         }
 
-        Assert.True(neutre.ContainsKey(OnboardingGestes.CleDeLaMention));
-        Assert.True(anglais.ContainsKey(OnboardingGestes.CleDeLaMention));
+        // §17.10 point 16 : la mention et le sous-titre sont conditionnels depuis la
+        // révision du 14/09/2026 — les QUATRE mentions possibles et les DEUX sous-titres
+        // doivent exister dans les deux catalogues, pas seulement celui du cas nominal.
+        foreach (var continu in new[] { false, true })
+        foreach (var palette in new[] { false, true })
+        {
+            var cle = OnboardingGestes.CleDeLaMention(continu, palette);
+            Assert.True(neutre.ContainsKey(cle), cle);
+            Assert.True(anglais.ContainsKey(cle), cle);
+        }
+
+        foreach (var nombre in new[] { 1, 2 })
+        {
+            var cle = OnboardingGestes.CleDuSousTitre(nombre);
+            Assert.True(neutre.ContainsKey(cle), cle);
+            Assert.True(anglais.ContainsKey(cle), cle);
+        }
     }
 
     // ------------------------------------------------------------ ⑦ « c'est prêt »

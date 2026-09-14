@@ -12,6 +12,7 @@ using System.Windows.Threading;
 using VoxLocal.Core;
 using VoxLocal.Models;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI.Glass;
 
@@ -48,6 +49,24 @@ public partial class BadgeWindow : Window
     /// `IsVisible`.</summary>
     private readonly DragLift _lift;
 
+    /// <summary>
+    /// §18.3, révision du 14/09/2026 (constat A02) : les libellés du badge sont posés ICI
+    /// plutôt que par `{loc:T}` dans le XAML. Le badge est construit AVANT le parcours de
+    /// premier lancement — c'est lui qui l'affiche à l'écran ④ (§17.4) —, donc avant que
+    /// la langue ne soit choisie. Résolus à la construction, ses quatre libellés restaient
+    /// français sous une interface passée en anglais ; résolus ici, ils se réappliquent
+    /// quand l'écran ① tranche. Ce n'est pas un rechargement à chaud général (§18.3) :
+    /// c'est une surface nommée, mise à jour explicitement.
+    /// </summary>
+    internal void AppliquerLesLibelles()
+    {
+        Title = Loc.T("Badge_Titre");
+        AttachButton.Content = Loc.T("Badge_Image_Joindre_Bouton");
+        AttachButton.ToolTip = Loc.T("Badge_Image_Joindre_Infobulle");
+        RemoveButton.ToolTip = Loc.T("Badge_Image_Retirer_Infobulle");
+        StandbyClose.ToolTip = Loc.T("Badge_Continue_Arreter_Infobulle");
+    }
+
     public BadgeWindow(
         Logger log,
         SettingsService settings,
@@ -57,6 +76,7 @@ public partial class BadgeWindow : Window
         AiPowerController? power = null)
     {
         InitializeComponent();
+        AppliquerLesLibelles();
         _log = log;
         _settings = settings;
         _state = state;

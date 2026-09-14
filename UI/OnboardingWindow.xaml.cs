@@ -149,6 +149,15 @@ public partial class OnboardingWindow : Window
     internal string LibelleRaccourciRetoucher { get; set; }
         = HotkeySettings.CreateSelectionDefault().Display;
 
+    /// <summary>§17.10 point 16 : la dictée continue (§7.19.2) est-elle DÉJÀ armée ? La
+    /// ligne de mention de l'écran ⑥ ne décrit que ce qui est.</summary>
+    internal bool DicteeContinueActive { get; set; }
+
+    /// <summary>§17.10 point 16 : la palette de favoris (§7.17.1) est-elle DÉJÀ active ?
+    /// Elle l'est PAR DÉFAUT — d'où le constat A04, un texte qui invitait à l'activer
+    /// alors que son hook était posé.</summary>
+    internal bool PaletteDeFavorisActive { get; set; }
+
     /// <summary>Appelé à chaque changement d'écran, avec l'étape à persister (§17.7).
     /// La coquille n'écrit rien elle-même : l'écriture passe par le chemin du §9.7.</summary>
     internal Action<OnboardingScreen>? SurChangementDEcran { get; set; }
@@ -287,6 +296,10 @@ public partial class OnboardingWindow : Window
         // l'écran ① change la langue en cours de route, et c'est le seul moment où elle
         // change sans redémarrage (§18.3). Le bandeau, lui, porte un nom propre.
         PasserBouton.Content = Loc.T("Parcours_Passer");
+
+        // Le titre NATIF de la fenêtre est posé par `{loc:T}` à la construction, donc
+        // avant le choix de l'écran ① : il se relit ici (§18.3, constat A02).
+        Title = Loc.T("Parcours_Titre");
 
         // Le contenu du gabarit (§17.2) — l'emplacement que chaque écran remplit.
         Contenu.Content = ecran switch
@@ -1335,14 +1348,19 @@ public partial class OnboardingWindow : Window
     {
         var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        foreach (var ligne in OnboardingGestes.Lignes(
-                     Etat, LibelleRaccourciDicter, LibelleRaccourciRetoucher))
+        var lignes = OnboardingGestes.Lignes(Etat, LibelleRaccourciDicter, LibelleRaccourciRetoucher);
+        foreach (var ligne in lignes)
             panneau.Children.Add(ConstruireLaLigneDeGeste(ligne));
+
+        // §17.10 point 16 : « Deux raccourcis à retenir » au-dessus d'UNE seule ligne est
+        // le constat A04 — le texte venait de la maquette, où les deux gestes étaient
+        // toujours là. Le sous-titre suit donc le CONTENU rendu.
+        SousTitreTexte.Text = Loc.T(OnboardingGestes.CleDuSousTitre(lignes.Count));
 
         panneau.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
-            Text = Loc.T(OnboardingGestes.CleDeLaMention),
+            Text = Loc.T(OnboardingGestes.CleDeLaMention(DicteeContinueActive, PaletteDeFavorisActive)),
             MaxWidth = LargeurDeLigne,
             Margin = new Thickness(0, 24, 0, 0),
         });

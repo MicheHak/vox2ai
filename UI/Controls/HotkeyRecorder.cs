@@ -5,6 +5,7 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using VoxLocal.Native;
+using VoxLocal.Resources;
 
 namespace VoxLocal.UI.Controls;
 
@@ -45,7 +46,7 @@ public sealed class HotkeyRecorder : TextBox
         // §6.5 : refuser une combinaison sans Ctrl, Alt ou Win (Shift seul insuffisant)
         if ((modifiers & (Win32.MOD_CONTROL | Win32.MOD_ALT | Win32.MOD_WIN)) == 0)
         {
-            Text = "Ajoutez un modificateur (Ctrl, Alt ou Win).";
+            Text = Loc.T("Hotkey_AjoutezUnModificateur");
             return;
         }
 
@@ -64,10 +65,13 @@ public sealed class HotkeyRecorder : TextBox
     private static string BuildDisplay(uint modifiers, uint vk)
     {
         var parts = new List<string>(4);
-        if ((modifiers & Win32.MOD_CONTROL) != 0) parts.Add("Ctrl");
-        if ((modifiers & Win32.MOD_ALT) != 0) parts.Add("Alt");
-        if ((modifiers & Win32.MOD_SHIFT) != 0) parts.Add("Maj");
-        if ((modifiers & Win32.MOD_WIN) != 0) parts.Add("Win");
+        // §18 : les quatre noms passent par le catalogue. Ctrl, Alt et Win s'écrivent
+        // pareil dans les deux langues — mais « Maj » est « Shift » en anglais, et le
+        // capuchon d'un raccourci enseigné doit dire ce qui est écrit sur le clavier.
+        if ((modifiers & Win32.MOD_CONTROL) != 0) parts.Add(Loc.T("Hotkey_Touche_Ctrl"));
+        if ((modifiers & Win32.MOD_ALT) != 0) parts.Add(Loc.T("Hotkey_Touche_Alt"));
+        if ((modifiers & Win32.MOD_SHIFT) != 0) parts.Add(Loc.T("Hotkey_Touche_Maj"));
+        if ((modifiers & Win32.MOD_WIN) != 0) parts.Add(Loc.T("Hotkey_Touche_Win"));
         parts.Add(Win32.KeyDisplayName(vk));
         return string.Join(" + ", parts);
     }
