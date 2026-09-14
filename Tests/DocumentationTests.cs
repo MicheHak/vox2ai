@@ -7,7 +7,7 @@
 // l'écran de téléchargement s'ouvre au premier lancement, et personne ne le remarque
 // parce qu'un document ne compile pas.
 //
-// D'où ces quatre gardes. Elles ne jugent pas la prose : elles vérifient qu'un fichier
+// D'où ces cinq gardes. Elles ne jugent pas la prose : elles vérifient qu'un fichier
 // présent sur le disque est cité dans l'arborescence, et qu'aucune des trois sections
 // touchées par le plan 31 ne promet ce que le code ne fait pas. Le jour où quelqu'un
 // ajoute un écran au parcours sans l'écrire dans la spec, la première garde vire au
@@ -82,22 +82,61 @@ public class DocumentationTests
     }
 
     [Fact]
-    public void Le_18_4_ne_promet_pas_un_selecteur_de_langue_que_les_Parametres_n_ont_pas()
+    public void Ni_le_18_3_ni_le_18_4_ne_promettent_un_selecteur_de_langue_absent_des_Parametres()
     {
         // La garde est branchée sur le CODE : tant que l'onglet Apparence n'expose pas
-        // `appearance.language`, la spec doit le dire. Le jour où un humain tranche et
-        // pose le sélecteur (reste humain, `harness/BUGS.md`), la garde se tait d'elle-même.
+        // `appearance.language`, aucune des deux sections ne doit donner les Paramètres pour
+        // un chemin de modification — ni dans sa phrase de tête, ni ailleurs. Une note de
+        // bas de section qui contredit sa propre phrase de tête ne corrige rien : le lecteur
+        // pressé s'arrête à la phrase. Le jour où un humain tranche et pose le sélecteur
+        // (reste humain, `harness/BUGS.md`), la garde se tait d'elle-même.
         var racine = RacineDepot();
         if (LesParametresExposentLaLangue(racine))
             return;
 
-        var section = Section(Spec(racine), "### 18.4 ", "### 18.5 ");
-        Assert.True(section.Contains("aucun sélecteur de langue", StringComparison.OrdinalIgnoreCase),
-                    "§18.4 annonce le réglage modifiable dans Paramètres › Apparence, "
-                    + "alors qu'aucun sélecteur n'y est posé : la précision manque");
+        var spec = Spec(racine);
+        var dixHuitTrois = SurUneSeuleLigne(Section(spec, "### 18.3 ", "### 18.4 "));
+        var dixHuitQuatre = SurUneSeuleLigne(Section(spec, "### 18.4 ", "### 18.5 "));
+
+        foreach (var (titre, texte) in new[] { ("§18.3", dixHuitTrois), ("§18.4", dixHuitQuatre) })
+        {
+            foreach (var promesse in PromessesDuSelecteur)
+            {
+                Assert.False(texte.Contains(promesse, StringComparison.OrdinalIgnoreCase),
+                             $"{titre} annonce la langue « {promesse} », alors qu'aucun "
+                             + "sélecteur n'y est posé (§9.4)");
+            }
+        }
+
+        // Et le dire, pour que l'absence soit un contrat et non un oubli.
+        Assert.Contains("n'expose pas la langue", dixHuitQuatre, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------------- outillage
+
+    /// <summary>
+    /// Les tournures qui font des Paramètres un chemin de modification de la langue.
+    /// Nommées une à une, jamais déduites d'un motif — même doctrine que la liste blanche
+    /// du §18.5 : un motif large sur « Apparence » interdirait aussi d'écrire que le
+    /// sélecteur n'existe PAS, qui est précisément ce que la spec doit dire aujourd'hui.
+    /// </summary>
+    private static readonly string[] PromessesDuSelecteur =
+    [
+        "modifiable dans Paramètres › Apparence",
+        "modifiable depuis Paramètres › Apparence",
+        "modifiable dans l'onglet Apparence",
+        "changement de langue depuis Paramètres › Apparence",
+    ];
+
+    private static readonly char[] Blancs = [' ', '\t', '\r', '\n'];
+
+    /// <summary>
+    /// Le texte replié sur une seule ligne. La spec coupe ses phrases à 90 colonnes : un
+    /// retour à la ligne tombe au milieu de « Paramètres › Apparence », et une recherche
+    /// littérale passerait à côté de la promesse qu'on traque.
+    /// </summary>
+    private static string SurUneSeuleLigne(string texte)
+        => string.Join(' ', texte.Split(Blancs, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
     /// Les fichiers de production nés du plan 31 : tout `Resources/`, les décisions

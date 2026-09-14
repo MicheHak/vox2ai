@@ -7104,11 +7104,12 @@ L'accès se fait par une extension de balisage `{loc:T Cle}` en XAML et par l'ac
 `Loc.T("Cle")` côté C#. La culture est appliquée **au démarrage**, avant la construction de
 la première fenêtre.
 
-Il n'y a **pas de rechargement à chaud** : un changement de langue depuis Paramètres ›
-Apparence **annonce un redémarrage**, en clair, à l'écran. Justification : le seul moment où
-la langue change réellement est l'écran ① du parcours, *avant* qu'aucune autre fenêtre
-n'existe — payer une infrastructure de notification sur toutes les liaisons pour un cas qui
-n'arrive jamais serait du coût sans usage.
+Il n'y a **pas de rechargement à chaud**, et aujourd'hui la question ne se pose pas : la
+langue ne se choisit qu'à l'écran ① du parcours (§17.4), *avant* qu'aucune autre fenêtre
+n'existe. Payer une infrastructure de notification sur toutes les liaisons pour un cas qui
+n'arrive jamais serait du coût sans usage. Le jour où un second chemin de modification
+serait posé — décision produit, §18.4 —, son contrat est déjà écrit : il **annonce un
+redémarrage**, en clair, à l'écran.
 
 Deux garanties de robustesse, testées : une **culture inconnue** retombe sur le neutre, et
 `Loc.T` d'une **clé inexistante** ne jette jamais — elle rend la clé telle quelle, visible à
@@ -7118,18 +7119,21 @@ l'œil en recette et inoffensive en production.
 
 Le réglage vit dans le nœud `appearance` de `settings.json` (§10.1). Valeurs : `"fr"` ou
 `"en"`. **Défaut** : la culture de Windows si c'est `fr`, sinon `en`. Il est écrit par
-l'écran ① du parcours (§17.4) et reste modifiable dans Paramètres › Apparence — dans les deux
-cas par un chemin qui rend un `PersistResult` (§9.7). Une valeur inconnue est **réparée par
+l'écran ① du parcours (§17.4) — **le seul chemin qui le change**, par une écriture qui rend
+un `PersistResult` (§9.7) — puis relu au démarrage, avant la première fenêtre (§18.3, §17.8).
+L'onglet Apparence (§9.4) **n'expose pas la langue**. Une valeur inconnue est **réparée par
 sa fabrique**, jamais par une remise à zéro globale (§10.1).
 
-> **Précision de clôture (plan 31, 13/09/2026) — ce que le code fait aujourd'hui.** Le
-> plan 31 livre les **deux moitiés** du réglage — il est écrit par l'écran ①, il est lu au
-> démarrage — mais **aucun sélecteur de langue n'a été ajouté à l'onglet Apparence**
-> (§9.4) : garder ce sélecteur dans les Paramètres ou réserver le choix au premier
-> lancement est une décision **produit**, laissée à l'humain après la recette. La phrase
-> ci-dessus et le redémarrage annoncé du §18.3 sont donc le contrat du jour où il sera
-> posé : même chemin à `PersistResult` (§9.7), même annonce en clair. En attendant, le
-> seul endroit où la langue se choisit est l'écran ① — et aucun autre chemin ne la change.
+> **Révision (plan 31, 13/09/2026) — la phrase de tête corrigée, pas nuancée.** La rédaction
+> d'origine donnait l'onglet Apparence pour un second chemin de modification ; aucun
+> sélecteur de langue n'y a jamais été posé, et le plan 31 n'en pose pas. Une section
+> normative ne se rattrape pas en note : la phrase de tête dit désormais ce que le code
+> fait, ici comme au §18.3. Garder ce choix dans les Paramètres ou le réserver au premier
+> lancement reste une décision **produit**, laissée à l'humain après la recette (reste
+> humain, `harness/BUGS.md`) ; le jour où le sélecteur sera posé, son contrat est déjà
+> écrit — même chemin à `PersistResult` (§9.7), redémarrage annoncé en clair (§18.3). La
+> garde de `Tests/DocumentationTests.cs` échoue tant que §18.3 ou §18.4 promet ce sélecteur
+> alors que `SettingsWindow` ne l'expose pas. Journal : Annexe D 185, déjà ouverte par [S1].
 
 ### 18.5 Les tests-gardes — c'est eux qui font la valeur
 
