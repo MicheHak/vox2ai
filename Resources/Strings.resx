@@ -1775,6 +1775,42 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Ia_SousTitre" xml:space="preserve">
     <value>Facultatif. La dictée n'en a pas besoin.</value>
   </data>
+  <data name="Parcours_Ia_Claude_Nom" xml:space="preserve">
+    <value>Claude</value>
+  </data>
+  <data name="Parcours_Ia_Claude_Description" xml:space="preserve">
+    <value>Retoucher, demander, corriger</value>
+  </data>
+  <data name="Parcours_Ia_ChatGpt_Nom" xml:space="preserve">
+    <value>ChatGPT</value>
+  </data>
+  <data name="Parcours_Ia_ChatGpt_Description" xml:space="preserve">
+    <value>Les mêmes, plus la réponse à voix haute</value>
+  </data>
+  <data name="Parcours_Ia_PlusTard_Nom" xml:space="preserve">
+    <value>Plus tard</value>
+  </data>
+  <data name="Parcours_Ia_PlusTard_Description" xml:space="preserve">
+    <value>Tout reste hors ligne</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Enregistrer" xml:space="preserve">
+    <value>Enregistrer</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Retenue" xml:space="preserve">
+    <value>Clé enregistrée, chiffrée sur cette machine.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Vide" xml:space="preserve">
+    <value>Collez la clé de votre compte.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_EchecSecret" xml:space="preserve">
+    <value>La clé n'a pas pu être enregistrée sur cette machine.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_EchecEcriture" xml:space="preserve">
+    <value>Réglages non enregistrés : l'IA reste désactivée.</value>
+  </data>
+  <data name="Parcours_Ia_Frontiere" xml:space="preserve">
+    <value>Du texte déjà transcrit peut sortir. Votre voix, jamais.</value>
+  </data>
   <data name="Parcours_Gestes_Titre" xml:space="preserve">
     <value>Les gestes essentiels</value>
   </data>

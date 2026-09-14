@@ -233,6 +233,8 @@ public class LocalisationTests
         ["Param_Onglet_Actions"] = "le mot s'écrit pareil dans les deux langues",
         ["Param_Onglet_Transcription"] = "le mot s'écrit pareil dans les deux langues",
         ["Parcours_Bandeau_Produit"] = "bandeau du parcours (§17.2) — nom du produit",
+        ["Parcours_Ia_Claude_Nom"] = "carte de l'écran ⑤ (§17.4) — nom du produit d'Anthropic",
+        ["Parcours_Ia_ChatGpt_Nom"] = "carte de l'écran ⑤ (§17.4) — nom du produit d'OpenAI",
         ["Parcours_Langue_fr"] = "nom NATIF d'une langue à l'écran ① (§17.4) — une langue se nomme dans sa propre langue, dans les deux catalogues",
         ["Parcours_Langue_en"] = "nom NATIF d'une langue à l'écran ① (§17.4) — idem",
     };

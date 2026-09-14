@@ -1784,6 +1784,42 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Ia_SousTitre" xml:space="preserve">
     <value>Optional. Dictation does not need it.</value>
   </data>
+  <data name="Parcours_Ia_Claude_Nom" xml:space="preserve">
+    <value>Claude</value>
+  </data>
+  <data name="Parcours_Ia_Claude_Description" xml:space="preserve">
+    <value>Rewrite, ask, correct</value>
+  </data>
+  <data name="Parcours_Ia_ChatGpt_Nom" xml:space="preserve">
+    <value>ChatGPT</value>
+  </data>
+  <data name="Parcours_Ia_ChatGpt_Description" xml:space="preserve">
+    <value>The same, plus the answer read aloud</value>
+  </data>
+  <data name="Parcours_Ia_PlusTard_Nom" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="Parcours_Ia_PlusTard_Description" xml:space="preserve">
+    <value>Everything stays offline</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Enregistrer" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Retenue" xml:space="preserve">
+    <value>Key saved, encrypted on this machine.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Vide" xml:space="preserve">
+    <value>Paste the key from your account.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_EchecSecret" xml:space="preserve">
+    <value>The key could not be saved on this machine.</value>
+  </data>
+  <data name="Parcours_Ia_Cle_EchecEcriture" xml:space="preserve">
+    <value>Settings were not saved: the AI stays off.</value>
+  </data>
+  <data name="Parcours_Ia_Frontiere" xml:space="preserve">
+    <value>Text already transcribed may leave. Your voice, never.</value>
+  </data>
   <data name="Parcours_Gestes_Titre" xml:space="preserve">
     <value>The essential gestures</value>
   </data>

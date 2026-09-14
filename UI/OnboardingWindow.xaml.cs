@@ -61,6 +61,13 @@ public partial class OnboardingWindow : Window
     private TextBlock? _essaiTexte;
     private TextBlock? _essaiIndication;
 
+    // ⑤ l'IA (§17.4, ⑤) : la carte montrée comme retenue tant qu'on n'a pas validé —
+    // « Plus tard » au départ, le choix qui n'engage rien. Ce qui S'ÉCRIT est décidé par
+    // `OnboardingIa`, jamais ici.
+    private ChoixIa _choixIa = ChoixIa.PlusTard;
+    private TextBox? _iaCleBox;
+    private TextBlock? _iaMessage;
+
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
@@ -183,6 +190,13 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    /// <summary>
+    /// L'écran ⑤ (§17.4, ⑤) : le choix d'IA et la saisie de la clé. Comme les précédents,
+    /// la coquille tolère son absence — sans lui, les cartes se lisent, mais aucune clé
+    /// n'est retenue et rien n'est écrit.
+    /// </summary>
+    internal OnboardingIa? Ia { get; set; }
+
     /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
     /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
     internal AudioDeviceManager? Appareils { get; set; }
@@ -218,6 +232,7 @@ public partial class OnboardingWindow : Window
             OnboardingScreen.ConflitTouche => ConstruireLEcranDeConflit(),
             OnboardingScreen.Attente => ConstruireLEcranDAttente(),
             OnboardingScreen.Dictee => ConstruireLEcranDeLEssai(),
+            OnboardingScreen.Ia => ConstruireLEcranDeLIa(),
             _ => null,
         };
 
@@ -267,6 +282,11 @@ public partial class OnboardingWindow : Window
             Close();
             return;
         }
+
+        // ⑤ : la validation de l'écran de l'IA peut REFUSER de laisser partir (§17.4, ⑤) —
+        // une clé demandée et absente, un secret non écrit, des réglages non enregistrés
+        // (§9.7). L'écran le dit alors et reste ; « Passer » (§17.6) n'est pas concerné.
+        if (_ecran == OnboardingScreen.Ia && !ValiderLIa()) return;
 
         Quitter(_ecran);
         Afficher(OnboardingFlow.NextStep(_ecran, Etat));
@@ -733,6 +753,186 @@ public partial class OnboardingWindow : Window
 
         if (_essaiIndication is not null)
             _essaiIndication.Text = Loc.T(OnboardingTrial.CleDeLIndication(OnboardingTrial.TrialVerdict(texte)));
+    }
+
+    // ------------------------------------------------------------------- ⑤ l'IA
+
+    /// <summary>La largeur des cartes de l'écran ⑤, telle que la maquette `Ia.dc.html` la
+    /// pose : le champ de clé s'aligne dessus.</summary>
+    private const double LargeurDeCarte = 430;
+
+    /// <summary>
+    /// Le contenu de l'écran ⑤ (§17.4, ⑤, maquette `Ia.dc.html`) : les trois cartes, le
+    /// champ de clé de celle qui en demande une, le message du dernier verdict, et la
+    /// frontière de confidentialité au mot près.
+    ///
+    /// <para>La marque est peinte par <see cref="BrandBadge"/> d'après
+    /// <see cref="ProviderBrand.Of(string?, string?)"/>, sur le COUPLE prestataire +
+    /// préréglage (§7.18.11, Annexe D 167). Les pictogrammes de la maquette sont des
+    /// placeholders : ils ne sont pas recopiés.</para>
+    ///
+    /// <para>Aucun bouton « Vérifier la clé », bien que la maquette en montre un : le
+    /// parcours n'appelle pas le réseau (§17.9), et la décision du 13/09/2026 prime sur
+    /// le dessin.</para>
+    /// </summary>
+    private StackPanel ConstruireLEcranDeLIa()
+    {
+        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        foreach (var carte in OnboardingIa.Cartes)
+        {
+            var ligne = new Button
+            {
+                Style = (Style)FindResource("Parcours.Langue"),
+                Width = LargeurDeCarte,
+                Height = 58,
+                Content = ContenuDeLaCarte(carte),
+                Tag = carte.Choix,
+            };
+            Marquer(ligne, carte.Choix == _choixIa);
+            ligne.Click += OnCarteIaClick;
+            panneau.Children.Add(ligne);
+
+            // Le champ n'appartient qu'à la carte retenue : « la ligne s'ouvre sur le seul
+            // champ dont elle a besoin » (maquette `Ia.dc.html`).
+            if (carte.Choix == _choixIa && OnboardingIa.DemandeUneCle(carte.Choix))
+                panneau.Children.Add(ConstruireLeChampDeCle());
+        }
+
+        _iaMessage = new TextBlock();
+        AppliquerLEtatDeLIa(Ia?.DernierVerdict ?? IaVerdict.PlusTard);
+        panneau.Children.Add(_iaMessage);
+
+        // Toute la frontière réseau du produit, en une phrase, sur le seul écran qui
+        // l'engage (§17.4, ⑤) — et c'est la seule formulation autorisée à cet endroit.
+        panneau.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = Loc.T("Parcours_Ia_Frontiere"),
+            Margin = new Thickness(0, 22, 0, 0),
+        });
+
+        return panneau;
+    }
+
+    /// <summary>Le contenu d'une carte : la marque, le nom, la ligne de description. Les
+    /// deux textes viennent du catalogue (§18.1) par les clés que porte la carte.</summary>
+    private static StackPanel ContenuDeLaCarte(CarteIa carte)
+    {
+        var rangee = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        rangee.Children.Add(Pastille(carte));
+
+        var textes = new StackPanel
+        {
+            Margin = new Thickness(13, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        textes.Children.Add(new TextBlock
+        {
+            Text = Loc.T(carte.CleDuNom),
+            FontSize = 14.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)),
+        });
+        textes.Children.Add(new TextBlock
+        {
+            Text = Loc.T(carte.CleDeLaDescription),
+            FontSize = 12,
+            Margin = new Thickness(0, 1, 0, 0),
+            Foreground = new SolidColorBrush(Color.FromArgb(0x6B, 0xF7, 0xF9, 0xFC)),
+        });
+        rangee.Children.Add(textes);
+        return rangee;
+    }
+
+    /// <summary>
+    /// La marque de la carte. « Plus tard » n'en a AUCUNE et reçoit un simple trait : lui
+    /// demander une marque ferait peindre celle du repli — Claude (§7.18.11) — sur la
+    /// carte qui, justement, ne choisit personne.
+    /// </summary>
+    private static FrameworkElement Pastille(CarteIa carte)
+    {
+        var encre = new SolidColorBrush(Color.FromArgb(0xD6, 0xF7, 0xF9, 0xFC));
+
+        if (carte.Provider.Length == 0)
+            return new Rectangle
+            {
+                Width = 13,
+                Height = 1.6,
+                Fill = new SolidColorBrush(Color.FromArgb(0x9E, 0xF7, 0xF9, 0xFC)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(1.5, 0, 1.5, 0),
+            };
+
+        return new BrandBadge
+        {
+            Brand = ProviderBrand.Of(carte.Provider, carte.Preset),
+            Ink = encre,
+            Size = 16,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+    }
+
+    /// <summary>Le champ de clé : un champ de saisie ORDINAIRE, sans bouton de
+    /// vérification (§17.9). La fenêtre du parcours est activable, elle : le focus clavier
+    /// y est possible, contrairement aux bulles du §7.9.3.</summary>
+    private TextBox ConstruireLeChampDeCle()
+    {
+        _iaCleBox = new TextBox
+        {
+            Style = (Style)FindResource("Parcours.Capture"),
+            Width = LargeurDeCarte,
+            Height = 40,
+            Margin = new Thickness(0, 8, 0, 0),
+            FontSize = 12.5,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            CaretBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xF7, 0xF9, 0xFC)),
+        };
+        return _iaCleBox;
+    }
+
+    private void OnCarteIaClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button ligne || ligne.Tag is not ChoixIa choix) return;
+        if (choix == _choixIa) return;
+
+        _choixIa = choix;
+        Contenu.Content = ConstruireLEcranDeLIa();
+        if (OnboardingIa.DemandeUneCle(choix)) _iaCleBox?.Focus();
+    }
+
+    /// <summary>
+    /// Valide l'écran ⑤ : tout ce qui S'ÉCRIT est décidé par <see cref="OnboardingIa"/>.
+    /// Rend faux quand l'écran doit RESTER — clé demandée et absente, secret non écrit,
+    /// réglages non enregistrés (§9.7) : rien ne s'annonce retenu sans l'avoir été.
+    /// </summary>
+    private bool ValiderLIa()
+    {
+        if (Ia is null) return true;   // coquille non câblée : l'écran n'engage rien
+
+        var verdict = Ia.Retenir(_choixIa, _iaCleBox?.Text);
+        AppliquerLEtatDeLIa(verdict);
+
+        // Le troisième saut du §17.3 : « Retoucher » n'apparaît à l'écran ⑥ que si une clé
+        // a RÉELLEMENT été retenue (§7.12.1) — jamais parce qu'une carte a été cliquée.
+        Etat = Etat with { IaConfiguree = Ia.IaConfiguree };
+        return !OnboardingIa.EstUnEchec(verdict);
+    }
+
+    /// <summary>Dit le verdict. La clé du message vient de la fonction pure
+    /// <see cref="OnboardingIa.CleDuMessage"/>, jamais d'un test écrit ici ; un échec prend
+    /// l'alerte, qui ne s'efface pas toute seule (§9.7).</summary>
+    private void AppliquerLEtatDeLIa(IaVerdict verdict)
+    {
+        if (_iaMessage is null) return;
+
+        _iaMessage.Style = (Style)FindResource(
+            OnboardingIa.EstUnEchec(verdict) ? "Parcours.Alerte" : "Parcours.Indication");
+        _iaMessage.Text = Loc.T(OnboardingIa.CleDuMessage(verdict));
     }
 
     // ------------------------------------------------------- ① le choix de la langue
