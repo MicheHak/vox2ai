@@ -337,6 +337,20 @@ Au premier lancement, un écran dédié (`ModelDownloadWindow`, §11) affiche l'
 >    `Range: bytes=<taille>-`. Réponse **206** ⇒ on ajoute à la suite du partiel. Réponse
 >    **200** ⇒ le serveur ignore la reprise, on repart de zéro **en écrasant** le partiel.
 >    Tout autre code ⇒ les causes existantes, inchangées.
+>
+>    > **Révision (relecture de production, 14/09/2026) — une panne passagère ne détruit pas
+>    > le partiel.** La première rédaction traitait « tout ce qui n'est pas 206 » comme la
+>    > preuve que le partiel était périmé : une réponse **503** suffisait donc à le
+>    > supprimer, puis à relancer l'archive entière — à 95 %, un quart d'heure perdu pour
+>    > une indisponibilité de quelques secondes, c'est-à-dire l'inverse exact de ce que
+>    > cette révision apporte. Le partiel n'est **condamné** que par une réponse qui prouve
+>    > qu'il est inutilisable : **416** (plage impossible), un **valideur** `ETag` /
+>    > `Last-Modified` différent de celui mémorisé, ou une taille partielle **supérieure**
+>    > à la taille annoncée. Toute autre réponse en échec (5xx, 429, 408, 4xx autres que
+>    > 416) est une **indisponibilité** : le partiel est **conservé**, la tentative échoue
+>    > sur la cause existante (§3.4), et la suivante reprendra où celle-ci s'est arrêtée.
+>    > L'expiration à 7 jours du point 3 reste le filet : un partiel jamais réutilisable
+>    > finit par disparaître de lui-même. Détail : Annexe D 186.
 > 3. **Un partiel n'est pas un actif : dans le doute, on le jette.** Il est supprimé et la
 >    tentative repart entière si l'un de ces trois points tombe — plus de **7 jours**,
 >    `ETag`/`Last-Modified` différent de celui mémorisé avec lui, ou taille partielle
@@ -6270,7 +6284,11 @@ Le champ `version` permet la migration des schémas futurs.
    Annexe D 181).
 2. **`step`** est l'écran atteint, écrit à chaque changement d'écran : tuer l'application au
    troisième écran ne renvoie pas au premier (§17.7). Une valeur **hors bornes** est bornée,
-   jamais une exception.
+   jamais une exception — **en dessous de 0 comme au-dessus de 6, elle ramène au PREMIER
+   écran** (§17.10 point 14, révision du 14/09/2026) : au-delà de la borne haute, la valeur
+   ne veut pas dire « presque la fin », elle veut dire « écrite par une version que
+   celle-ci ne sait pas lire », et la saturer à 6 ferait sauter tout le parcours en
+   silence. Cette précision lève la contradiction avec le §17.3.
 3. **`appearance.language`** vaut `"fr"` ou `"en"` (§18.4). Défaut : la culture de Windows si
    c'est `fr`, sinon `en`. Une valeur inconnue est ramenée au défaut par la fabrique du nœud.
 4. **Réparer n'est pas armer, et ici cela se lit à l'envers.** Un nœud `onboarding` **nul ou
@@ -6877,6 +6895,15 @@ Forker Handy et y ajouter ces deux éléments est probablement plus rapide que d
 > Les décisions sont gelées dans `docs/PLAN-31-ONBOARDING.md` §2 ; les maquettes font foi
 > sur le rendu : `docs/maquettes/onboarding/` (fichiers `.dc.html`). Détail : Annexe D 185.
 
+> **Révision (relecture de production, 14/09/2026).** Une relecture indépendante de
+> `60203bf..f58c706` a montré que les classes du parcours étaient justes une par une, mais
+> mal **raccordées** : le raccourci n'avançait pas l'écran ③, l'essai empruntait le chemin
+> d'injection ordinaire, la reprise ne relançait pas le téléchargement, et terminer
+> l'accueil l'annulait. Ce ne sont pas de nouvelles décisions produit : ce sont les
+> contrats déjà écrits ci-dessous, que le code ne tenait pas. Le **§17.10** les énonce
+> point par point, sous une forme citable depuis le code et opposable à un test ; chaque
+> sous-section ci-dessous reste vraie et le §17.10 la précise. Détail : Annexe D 186.
+
 ### 17.1 Une seule fenêtre, sept écrans, un sujet par écran
 
 `UI/OnboardingWindow.xaml` est **une** fenêtre qui change de page — jamais sept fenêtres :
@@ -7068,6 +7095,97 @@ que le critère d'acceptation 8 de la campagne interdit.
    (§12.5) restent à leur défaut **désactivé** tant que l'utilisateur ne les arme pas
    lui-même. Traverser une installation, ce n'est pas armer.
 
+### 17.10 Les raccordements — ce que le parcours doit BRANCHER
+
+> **Ajout (relecture de production, 14/09/2026).** Les sous-sections précédentes disent ce
+> que le parcours fait ; celle-ci dit par quels **branchements**, parce que c'est là que la
+> première implémentation a cédé. Un test de fonction pure ne prouve pas que la fenêtre
+> l'appelle : chacun des points ci-dessous se prouve par un test qui éprouve le
+> **raccordement** — la vue, `App`, ou les deux — avec des dépendances simulées.
+
+1. **La session d'essai n'a pas de cible et pas de repli presse-papiers** (§17.4 ④,
+   §17.9 point 4). Pendant l'écran ④, le raccourci de dictée n'ouvre pas la session
+   ordinaire : il ouvre une session d'essai, démarrée **sans fenêtre cible**, **sans
+   `FocusProbe`** (§7.9) et **sans repli presse-papiers** — le texte ne sort pas du
+   processus. L'historique (§10.2), lui, reste servi : une dictée réussie n'est pas jetée
+   parce qu'elle a servi de démonstration. La garde ne se contente pas de vérifier que
+   l'écran n'appelle pas l'injecteur : elle vérifie les **arguments** avec lesquels la
+   session est démarrée, puisque c'est eux, et rien d'autre, qui décident de la remise.
+2. **Aucune vérification de mise à jour tant que le parcours n'est pas terminé**
+   (§17.9 point 1, §12.5). `behavior.checkForUpdates` vaut vrai sur une installation neuve ;
+   le chargement du moteur, lui, a lieu **pendant** le parcours. Le départ de
+   `CheckAndDownloadAsync` est donc conditionné à `onboarding.completed` **en plus** du
+   réglage. Un 404 de dépôt privé est une requête réseau **partie**, pas une requête
+   absente : la phrase « tout reste hors ligne » ne peut pas coexister avec elle.
+3. **Le routage de l'appui réel** (§17.4 ③). Pendant le parcours, `HotkeyPressed` est
+   remis **au parcours** et n'ouvre pas `ToggleDictation` — sauf à l'écran ④, où il ouvre
+   la session d'essai du point 1. L'écran ③ annonce « rien ne sera transcrit » : il doit
+   dire vrai.
+4. **Le micro choisi à l'écran ② est celui de la première dictée** (§17.4 ②). Le
+   périphérique retenu par le sélecteur s'écrit dans `audio.deviceId`/`audio.deviceName`
+   par le chemin du §9.7 — un échec d'écriture se dit à l'écran et ne s'annonce pas retenu.
+   Sans cela, le micro validé à l'écran ② n'est pas celui que `Resolve` (§5.1.3) ouvre à
+   l'écran ④, et la démonstration se fait sur un autre appareil que le test.
+5. **Le verdict du micro suit une capture VIVANTE** (§17.4 ②). Une capture qui s'arrête
+   toute seule (périphérique débranché, pilote en erreur) **invalide** les mesures : le
+   verdict retombe, « on vous entend » disparaît, l'écran de panne prend la place. Une
+   mesure n'est retenue que si la capture est en cours au moment où elle est lue — sans
+   quoi la dernière valeur mesurée reste affichée indéfiniment.
+6. **Un micro durablement trop faible a une issue** (§17.5 point 1). L'écran de panne ne
+   s'affiche pas seulement sur `Silencieux` : une fenêtre d'observation **complète** qui ne
+   dépasse jamais le seuil de parole (`TropFaible`) donne la même issue — « Continuer quand
+   même », le sélecteur, les réglages Windows. « Passer » n'est pas une issue : il abandonne
+   tout le reste de l'apprentissage.
+7. **La capture appartient à l'écran ②** (§17.4 ②, §5.6.1). Quitter un écran n'arrête
+   **que** la capture ouverte par le test du micro. Une session d'essai en cours se termine
+   par son **orchestrateur** (`RequestStop` / `Cancel`), jamais en coupant le flux sous
+   elle : `AudioCapture.Stop` détache l'événement d'arrêt, et la session resterait
+   `Listening` sans jamais recevoir l'échantillon qui la terminerait.
+8. **Un geste enseigné fonctionne** (§17.4 ⑥). « Retoucher » n'apparaît à l'écran ⑥ que si
+   son raccourci est **réellement enregistré** sur cette machine. Une clé retenue à
+   l'écran ⑤ arme donc `selectionRewrite.enabled` **dans la même écriture** que `ai.enabled`
+   — même geste de l'utilisateur, même transaction, même retour arrière en cas d'échec — et
+   le raccourci du §7.13 est enregistré dans la foulée. Si `RegisterHotKey` refuse, la ligne
+   est **retirée** (§17.3, troisième saut) : jamais un raccourci promis qui ne part pas.
+   Ceci ne contredit pas le §17.9 point 5 : ce qui arme, c'est la **saisie d'une clé**, un
+   acte explicite, exactement comme pour `ai.enabled` (§17.4 ⑤).
+9. **Le titre de l'écran ⑦ suit l'état réel** (§17.4 ⑦). « C'est prêt » ne s'affiche
+   **qu'après** un `PersistResult` réussi. Avant la validation, l'écran annonce ce qu'il
+   reste à faire ; après un échec, il dit l'échec — titre compris. Un titre qui promet
+   pendant que le message dessous dément est le mensonge d'écran que le §17.4 ⑦ refuse.
+10. **« Passer » termine, et une fin volontaire n'annule pas l'installation** (§17.6). Le
+    bouton « Passer » écrit lui-même `onboarding.completed` par le chemin du §9.7 et ferme
+    le parcours ; il ne dépose pas l'utilisateur sur l'écran ⑦ en lui demandant un clic de
+    plus. Et la **fermeture** du parcours n'annule la tentative d'installation que lorsque
+    c'est un **abandon** : une fin volontaire — écran ⑦ validé ou « Passer » — la laisse
+    courir, puisque sans modèle l'application ne transcrit rien.
+11. **« Continuer » sur l'attente ou sur la panne réseau saute l'essai** (§17.5 point 3).
+    Sans modèle, l'écran ④ ne peut rien démontrer : la navigation va directement à
+    l'écran ⑤. C'est le pendant du premier saut du §17.3 — l'attente est sautée quand le
+    modèle est prêt, l'essai est sauté quand il ne l'est pas.
+12. **L'écran ④ distingue quatre états** (§17.4 ④). « Écoute en cours » ne s'affiche que
+    pendant une écoute réelle. Avant tout appui, l'écran invite à appuyer ; pendant le
+    chargement du moteur, il le dit ; après, il rend le verdict. Un abonnement posé n'est
+    pas une capture ouverte, et un modèle téléchargé n'est pas un moteur chargé : c'est
+    `SpeechEngine.IsLoaded` qui tranche, pas la fin du téléchargement (§3.4 point 6).
+13. **La reprise reconstruit ses prérequis** (§17.7). Reprendre à l'écran ② ou ③ relance le
+    téléchargement s'il n'a pas eu lieu — l'écran ① ne sera pas revisité — et réévalue les
+    écrans conditionnels (conflit de raccourci, attente). Une reprise qui laisse
+    l'installation à « pas démarré » attend quelque chose qui n'arrivera jamais.
+14. **Une étape hors bornes ramène au PREMIER écran** (§17.3, §10.1 point 2). La borne
+    basse sature à 0 ; au-dessus de la borne haute, la valeur n'est pas « presque la fin »,
+    c'est une valeur que cette version ne sait pas lire — la saturer à 6 ferait sauter tout
+    le parcours en silence. Cette précision lève la contradiction entre le §17.3 (« bornée
+    au premier écran ») et la formulation générale du §10.1 point 2.
+15. **Le rendu ne se coupe pas** (§17.2). Le texte de l'essai est **borné** en hauteur et
+    défile : les instructions, le bouton du gabarit et « Passer » restent visibles quelle
+    que soit la longueur de la dictée autorisée. Aucune sortie du parcours ne peut être
+    poussée hors de la fenêtre par un contenu.
+16. **Un texte ne décrit que ce qui est affiché** (§17.2). L'écran de conflit ne dit pas
+    que des combinaisons sont « libres » s'il n'en propose aucune ; l'écran ⑥ n'annonce pas
+    « deux raccourcis » quand il en montre un ; une fonctionnalité déjà active n'est pas
+    présentée comme « à activer plus tard ». La règle vaut dans les deux cultures (§18).
+
 ---
 
 ## 18. Langues de l'interface
@@ -7131,6 +7249,16 @@ l'écran ① du parcours (§17.4) — **le seul chemin qui le change**, par une 
 un `PersistResult` (§9.7) — puis relu au démarrage, avant la première fenêtre (§18.3, §17.8).
 L'onglet Apparence (§9.4) **n'expose pas la langue**. Une valeur inconnue est **réparée par
 sa fabrique**, jamais par une remise à zéro globale (§10.1).
+
+> **Révision (relecture de production, 14/09/2026) — le défaut vaut aussi pour un profil
+> NEUF.** `Settings.CreateDefault()` pose une langue **vide** — « pas encore choisie » —, et
+> c'est `Sanitize` qui la ramène au défaut du poste. Mais `Load()` ne passait pas par
+> `Sanitize` sur ses deux chemins de création : fichier **absent** (première installation)
+> et fichier **illisible** (récupération après corruption). Le vrai premier lancement
+> partait donc en français sur un Windows anglais, et la ligne « English » de l'écran ①
+> n'était même pas montrée comme retenue, `LangueRetenue` étant vide. Contrat : **tout
+> chemin qui produit des réglages neufs les normalise AVANT la première écriture et avant
+> le premier affichage**, ces deux-là compris. Détail : Annexe D 186.
 
 > **Révision (plan 31, 13/09/2026) — la phrase de tête corrigée, pas nuancée.** La rédaction
 > d'origine donnait l'onglet Apparence pour un second chemin de modification ; aucun
@@ -7532,6 +7660,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 183 | **Un téléchargement qui ne finissait jamais, et quatre pannes derrière un seul message (audit Astra, constat AST-09a, 11/09/2026).** Trois défauts au même endroit. (a) Le délai de 30 min portait sur `HttpClient`, donc — en `ResponseHeadersRead` — sur les seuls en-têtes : des en-têtes immédiats suivis d'un corps qui se tait bloquaient l'écran de premier lancement indéfiniment. Correctif : une échéance **liée** couvrant tout (en-têtes, corps, écritures, extraction) plus une borne d'**inactivité** de lecture de 60 s, qui est ce qui ferme réellement ce cas — l'échéance totale, elle, aurait fait patienter une demi-heure. (b) L'extraction tournait dans `Task.Run(action, ct)` : le jeton empêche le délégué de DÉMARRER, il n'interrompt jamais un délégué déjà parti. « Annuler » rendait la main à l'écran pendant que 650 Mo continuaient de se décompresser. Correctif : boucle d'entrées consultant le jeton à chaque entrée et à chaque bloc, avec reconduction explicite du refus des chemins sortant du dossier de destination — remplacer une API sûre par une boucle sans refaire sa garde aurait été un recul. (c) L'issue était une exception, et l'UI en devinait le libellé : disque plein, archive corrompue, délai dépassé et annulation s'affichaient tous en « Échec du téléchargement. Vérifiez votre connexion Internet » — un conseil faux dans trois cas sur quatre. Correctif : `DownloadAndInstallAsync` rend une **cause** et son libellé fixe, classée par une fonction pure (`Classify`, `Describe`), que les deux écrans affichent tel quel. Preuve : six tests à transport double et archives tar.bz2 synthétiques ; discriminance vérifiée par mutation — sans la borne d'inactivité le cas (a) attend 30 s de plus, sans le jeton dans la boucle les 1 500 entrées sortent toutes, sans le classement du disque plein les quatre causes retombent à trois. Enseignement : un délai posé sur un objet de transport ne borne que ce que CET objet fait encore — dès qu'on lit un flux soi-même, c'est à soi de tenir l'horloge. |
 | 184 | **L'installation du modèle détruisait la précédente avant de savoir si la nouvelle marcherait (audit Astra, constat AST-09b, 11/09/2026).** Suite immédiate de l'entrée 183, et le défaut le plus coûteux des deux : le VAD était écrit **dans le dossier actif** à la première seconde, l'archive extraite par-dessus les fichiers en service, et l'issue validée par le `Validate()` **global** — celui qui regarde la racine. Trois conséquences enchaînées. (a) N'importe quelle panne à n'importe quelle phase — disque plein, archive tronquée, réseau coupé, fenêtre fermée — laissait une installation **mi-ancienne mi-neuve** ; (b) §3.5 valide **par motif**, donc un mélange de deux versions passait pour un modèle complet ; (c) et la validation regardant la racine, elle pouvait rendre `IsValid` **grâce à l'ancien modèle** alors que le candidat était incomplet — un feu vert qui parlait d'autre chose que de ce qu'on venait de télécharger. L'utilisateur y perdait le seul actif de 650 Mo qu'il ne peut pas reconstituer hors ligne, et le message d'erreur, lui, parlait de réseau. Correctif : une installation **transactionnelle** (§3.4) — staging unique par tentative, VAD et Parakeet dans le **même** ensemble candidat, validation appelée **sur le staging**, bornes de taille téléchargée, de taille extraite et de nombre d'entrées, garde des chemins d'entrée reconduite sur le staging, bascule par **pointeur atomique** (`current.txt`, `previous.txt` écrit avant lui) et ancien ensemble conservé jusqu'au **chargement** réussi, `SpeechEngine.Load` confirmant ou revenant en arrière. Deux points méritent d'être dits explicitement. **Le premier : la vérification d'empreintes est écrite, la table est vide.** Le code calcule et compare le SHA-256, la table `ModelIntegrity.ReferenceHashes` attend qu'un humain relève les empreintes officielles ; tant qu'elle est vide le journal dit « intégrité non vérifiée ». Inventer un hash aurait produit une panne silencieuse — la même faute que le §7.18.6 interdit pour les identifiants de modèle — et présenter l'**existence** des fichiers comme une preuve d'intégrité aurait été le mensonge d'à côté : c'est exactement ce que le `Validate()` par motif faisait croire. **Le second : la résolution devait apprendre à ignorer les tentatives.** Le balayage de §3.5 élit « le premier sous-dossier valide » ; un `staging-*` interrompu dont l'archive pose ses fichiers à plat serait devenu le modèle actif — le correctif aurait alors **créé** la panne qu'il prétendait fermer, d'où les noms réservés sautés par la résolution. Enseignement : *une opération qui remplace un actif irremplaçable n'a pas le droit de commencer par le détruire* ; et son verdict doit porter sur ce qu'elle vient de produire, pas sur le dossier où les deux versions se mélangent. Preuve : neuf tests à transport double et archives synthétiques — panne à chaque phase, empreinte fausse, entrée sortant du staging, bornes dépassées, crash simulé avant et après bascule, échec de chargement, seconde installation concurrente — chacun vérifiant que l'ensemble ACTIF n'a pas bougé | §3.4, §3.5 |
 | 185 | **Le premier lancement ne disait rien, et le sélecteur de langue promettait une traduction qui n'existait pas (plan 31, arbitrages utilisateur du 13/09/2026).** Constat : l'installation se résumait à `ModelDownloadWindow` — une barre de progression, puis une icône dans la zone de notification. Personne n'apprenait le raccourci, personne ne vérifiait son micro avant la première dictée ratée, personne n'apprenait ce qui sort de la machine et ce qui n'en sort **jamais** ; et le quart d'heure de téléchargement **était** l'installation au lieu de courir derrière elle. Cette entrée journalise les **contrats**, écrits avant la première ligne de code (règle n° 1) : **§17** — sept écrans, un sujet chacun, une seule fenêtre qui change de page (sept fenêtres, c'est sept fois le risque de focus du §7.17.6), un gabarit qui ne bouge pas, un écran d'attente **conditionnel**, trois écrans de panne, « Passer » partout sauf au dernier, reprise à l'étape, et la navigation entièrement portée par la fonction **pure** `OnboardingFlow.NextStep` ; **§18** — l'interface passe réellement en deux cultures (`fr` neutre, `en`), avec le contrat inverse écrit noir sur blanc : journaux, commentaires, commits, noms de tests et rapports d'auto-test **restent en français**, les traduire serait une régression. Quatre arbitrages de l'utilisateur ont tranché autant de débats, et chacun a la même forme — *préférer ce qui se prouve à ce qui impressionne*. (a) **La langue est localisée pour de bon** plutôt que retirée ou transformée en langue de dictée ; la surface a été **mesurée** (207 littéraux dans les XAML, ~500 chaînes visibles côté C# hors journaux), pas estimée, et deux tests-gardes la tiennent — parité des clés, et **aucun littéral visible en dur**, sans lequel la localisation se défait au premier lot suivant. (b) **L'écran ④ écoute la session, il n'injecte pas** : l'injection réelle était plus convaincante, mais sa preuve aurait été une recette humaine, là où tout le reste du parcours se prouve par des tests — `TextInjector`, le presse-papiers et `FocusProbe` sortent du chemin, `TrialVerdict` est une fonction pure. (c) **L'écran ⑤ va jusqu'à la saisie de la clé**, chiffrée par `CredentialStore.Save(providerId, cle)`, mais **sans aucun appel réseau** : pas de bouton « Vérifier la clé » — une installation n'est pas le moment de faire sortir quelque chose de la machine, une clé invalide se signale déjà en français au premier usage réel (§7.12.4), et cette décision rend le lot entièrement testable en boucle. `ai.enabled` ne passe à vrai que si une clé a réellement été saisie (§7.12.1), et la frontière se dit en une phrase au mot près : « Du texte déjà transcrit peut sortir. Votre voix, jamais. » (d) **La reprise `Range` entre dans le périmètre**, avec le partiel logé **hors des stagings** (`models\.partial\`) : y loger le partiel aurait obligé à excepter `RemoveStagings`, c'est-à-dire à fragiliser le mécanisme qu'AST-09b venait d'installer deux jours plus tôt — un correctif qui rouvre la panne fermée par le précédent est le scénario le plus coûteux du dépôt, et il est déjà arrivé (entrée 184). Deux points sont notés comme dettes assumées, pas comme oublis : le **fond sombre sans chrome** du parcours est une **exception bornée** au langage Glass (§7.10.1) — bornée parce qu'une exception non écrite devient six mois plus tard un précédent pour la fenêtre suivante ; et un nœud `onboarding` **nul** se répare en `completed = true` (§10.1), parce qu'un fichier écrit avant l'existence du parcours appartient à une installation existante — le réparer en `false` rejouerait sept écrans à tout le parc au premier redémarrage après la mise à jour. Enseignement : *ce qu'un produit ne dit pas au premier lancement, il ne le dira jamais* — et la seule façon de le dire sans mentir est de faire tourner le vrai pipeline derrière chaque écran, en n'ayant à raconter que la marche qu'on ne peut pas prouver | §17, §18, §7.10.1, §3.4, §10.1 |
+| 186 | **Vingt et une classes justes, un parcours qui ne l'était pas : la relecture de production du 14/09/2026.** Constat : la campagne du plan 31 s'était close sur 1 381 tests verts et un `COMPLETE` vérifié ; une relecture indépendante de `60203bf..f58c706` a néanmoins conclu que le parcours n'était **pas livrable**. Les 1 381 tests étaient vrais, et c'est précisément ce qui rend l'entrée intéressante : ils éprouvaient les **classes**, jamais leurs **raccordements**. Vingt-cinq mutations ciblées l'ont montré — **douze ont survécu** à la suite complète, dont : neutraliser le gestionnaire d'appui de la vue (16 tests `OnboardingHotkeyTests` restés verts), renvoyer « terminé » sans jamais appeler `OnboardingFin.Terminer` (12 verts), remplacer `ai.Enabled = true` par `false` dans `OnboardingIa` (18 verts), ne plus transmettre `ModelePret` à la navigation (23 verts), poser en dur une phrase française dans un bouton construit en C# (85 tests de localisation verts). Les défauts eux-mêmes suivaient tous le même patron : **la classe faisait ce qu'il fallait, personne ne l'appelait**. Deux bloquants — la session d'essai empruntait `ToggleDictation` avec `clipboardFallbackIfNoTarget: true`, donc écrasait le presse-papiers ou injectait dans l'application d'à côté au mépris du §17.9 point 4 ; et `behavior.checkForUpdates`, vrai par défaut, faisait partir `CheckAndDownloadAsync` dès le moteur chargé, **pendant** l'accueil, contre le §17.9 point 1 (un 404 de dépôt privé est une requête **partie**, pas une requête absente). Douze défauts graves — l'appui réel n'avançait pas l'écran ③, le micro choisi n'était pas celui de la première dictée, « Passer » déposait l'utilisateur sur l'écran ⑦ sans rien écrire, une fin volontaire **annulait** le téléchargement encore nécessaire, quitter un écran coupait la capture sous une session vivante, une reprise à l'étape 2 laissait l'installation à « pas démarré » pour toujours, « Retoucher » était enseigné alors que `selectionRewrite.enabled` restait faux, « C'est prêt » s'affichait en titre au-dessus du message disant que rien n'avait pu s'écrire, et une dictée de 623 caractères poussait le bouton « Continuer » à y ≈ 764 dans une fenêtre haute de 720. Sept corrections de forme complétaient le tableau, dont le vrai premier lancement partant en **français sur un Windows anglais** (`Load()` ne normalisait pas les réglages neufs) et une réponse **503** détruisant le partiel de reprise que l'entrée 185 venait d'introduire. Le §17.10 énonce désormais les seize **raccordements** point par point, sous une forme citable et opposable à un test ; chacun est fermé par un test qui éprouve la vue ou `App` avec des dépendances simulées, et qui rougit sur la mutation correspondante. Enseignement, et il vaut au-delà de ce parcours : *une suite de tests verte sur des fonctions pures mesure la justesse des décisions, pas leur mise en service* — la question « qui appelle cette méthode, et avec quels arguments ? » n'a pas de réponse dans un test de fonction pure, et c'est exactement là que le produit casse | §17.10, §18.4, §10.1, §3.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
