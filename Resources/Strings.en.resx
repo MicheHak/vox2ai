@@ -1904,4 +1904,10 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Touche_Temporaire" xml:space="preserve">
     <value>Shortcut not saved — it will work until the next restart, no longer.</value>
   </data>
+  <data name="Parcours_Ia_Cle_Libelle" xml:space="preserve">
+    <value>API key</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Invite" xml:space="preserve">
+    <value>It is encrypted on this machine and sent nowhere right now.</value>
+  </data>
 </root>

@@ -334,14 +334,28 @@ public class OnboardingIaTests : IDisposable
         Assert.NotEmpty(LecturesNonFiltrees("        var v = Ia.DernierVerdict;"));
         Assert.Empty(LecturesNonFiltrees(
             "            : OnboardingIa.VerdictAAfficher(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa));"));
+        Assert.Empty(LecturesNonFiltrees(
+            "        if (OnboardingIa.DejaRetenue(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa))"));
+
+        // Et la complaisance reste exclue : une comparaison écrite dans la vue n'est pas
+        // un passage à une fonction pure.
+        Assert.NotEmpty(LecturesNonFiltrees("        if (Ia.DernierVerdict == IaVerdict.CleRetenue) return true;"));
     }
 
-    /// <summary>Fonction PURE — les lectures de <c>DernierVerdict</c> qui ne sont PAS
-    /// l'argument de <c>VerdictAAfficher</c>, une par ligne fautive.</summary>
+    /// <summary>
+    /// Fonction PURE — les lectures de <c>DernierVerdict</c> qui ne sont PAS l'argument
+    /// d'une fonction pure d'`OnboardingIa`, une par ligne fautive.
+    ///
+    /// <para>Révision du 14/09/2026 (§17.10) : le bouton « Enregistrer » écrit dès le clic,
+    /// et « Continuer » consulte donc <c>DejaRetenue</c> pour ne pas réécrire le secret une
+    /// seconde fois. C'est la même doctrine — la vue ne JUGE pas le verdict, elle le passe
+    /// à une fonction pure —, d'où la seconde tournure admise. Le contre-test ci-dessus
+    /// vérifie qu'elle n'a pas rendu la garde complaisante.</para>
+    /// </summary>
     private static List<string> LecturesNonFiltrees(string code)
         => Regex.Matches(code, @"[^\n]*\bDernierVerdict\b[^\n]*")
                 .Select(m => m.Value)
-                .Where(ligne => !Regex.IsMatch(ligne, @"VerdictAAfficher\(\s*(Ia\.)?DernierVerdict\b"))
+                .Where(ligne => !Regex.IsMatch(ligne, @"(VerdictAAfficher|DejaRetenue)\(\s*(Ia\.)?DernierVerdict\b"))
                 .ToList();
 
     [Fact]

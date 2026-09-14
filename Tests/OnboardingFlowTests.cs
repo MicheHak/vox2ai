@@ -111,7 +111,7 @@ public class OnboardingFlowTests
     [Fact]
     public void Retoucher_apparait_quand_une_ia_a_ete_configuree()
     {
-        var gestes = OnboardingFlow.Gestes(Ordinaire with { IaConfiguree = true });
+        var gestes = OnboardingFlow.Gestes(Ordinaire with { IaConfiguree = true, RetoucheActive = true });
 
         Assert.Equal(new[] { OnboardingGesture.Dicter, OnboardingGesture.Retoucher }, gestes);
     }

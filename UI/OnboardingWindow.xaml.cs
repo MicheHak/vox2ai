@@ -94,7 +94,7 @@ public partial class OnboardingWindow : Window
     // « Plus tard » au départ, le choix qui n'engage rien. Ce qui S'ÉCRIT est décidé par
     // `OnboardingIa`, jamais ici.
     private ChoixIa _choixIa = ChoixIa.PlusTard;
-    private TextBox? _iaCleBox;
+    private PasswordBox? _iaCleBox;
     private TextBlock? _iaMessage;
 
     // ⑦ « C'est prêt » (§17.4, ⑦) : l'alerte d'une fin NON enregistrée. Ce qui s'écrit est
@@ -1192,23 +1192,72 @@ public partial class OnboardingWindow : Window
         };
     }
 
-    /// <summary>Le champ de clé : un champ de saisie ORDINAIRE, sans bouton de
-    /// vérification (§17.9). La fenêtre du parcours est activable, elle : le focus clavier
-    /// y est possible, contrairement aux bulles du §7.9.3.</summary>
-    private TextBox ConstruireLeChampDeCle()
+    /// <summary>
+    /// Le champ de clé (§17.10) : un LIBELLÉ, une saisie MASQUÉE, et un bouton
+    /// « Enregistrer » raccordé. Les trois manquaient — le champ était un `TextBox` nu,
+    /// sans un mot pour dire ce qu'on attendait, la clé s'affichait en clair, et la clé
+    /// de catalogue `Parcours_Ia_Cle_Enregistrer` n'était référencée nulle part.
+    ///
+    /// <para>Pas de bouton « Vérifier la clé » pour autant : le parcours n'appelle pas le
+    /// réseau (§17.9 point 1). « Enregistrer » écrit le secret sur CETTE machine, et
+    /// n'annonce que ce que l'écriture a rendu (§9.7).</para>
+    ///
+    /// <para>`PasswordBox` et non `TextBox` : une clé API se colle devant quelqu'un, se
+    /// photographie en partage d'écran et se retrouve dans une capture — le rapport en
+    /// joignait justement une. La fenêtre du parcours est activable, elle : le focus
+    /// clavier y est possible, contrairement aux bulles du §7.9.3.</para>
+    /// </summary>
+    private StackPanel ConstruireLeChampDeCle()
     {
-        _iaCleBox = new TextBox
+        var bloc = new StackPanel { Width = LargeurDeCarte, HorizontalAlignment = HorizontalAlignment.Center };
+
+        bloc.Children.Add(new TextBlock
         {
-            Style = (Style)FindResource("Parcours.Capture"),
-            Width = LargeurDeCarte,
-            Height = 40,
-            Margin = new Thickness(0, 8, 0, 0),
-            FontSize = 12.5,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            CaretBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xF7, 0xF9, 0xFC)),
+            Style = (Style)FindResource("Parcours.Libelle"),
+            Text = Loc.T("Parcours_Ia_Cle_Libelle"),
+        });
+
+        _iaCleBox = new PasswordBox { Style = (Style)FindResource("Parcours.Secret") };
+
+        // L'invite vit SOUS le champ plutôt qu'à l'intérieur : un `PasswordBox` n'a pas de
+        // texte d'amorce, et en simuler un obligerait à afficher puis effacer du contenu
+        // dans un contrôle dont c'est justement le rôle de ne rien montrer.
+        var rangee = new Grid { Margin = new Thickness(0, 0, 0, 0) };
+        rangee.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        rangee.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        Grid.SetColumn(_iaCleBox, 0);
+        rangee.Children.Add(_iaCleBox);
+
+        var enregistrer = new Button
+        {
+            Style = (Style)FindResource("Parcours.Secondaire"),
+            Content = Loc.T("Parcours_Ia_Cle_Enregistrer"),
+            Margin = new Thickness(10, 6, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        return _iaCleBox;
+        enregistrer.Click += OnEnregistrerLaCleClick;
+        Grid.SetColumn(enregistrer, 1);
+        rangee.Children.Add(enregistrer);
+        bloc.Children.Add(rangee);
+
+        bloc.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Libelle"),
+            Text = Loc.T("Parcours_Ia_Cle_Invite"),
+            Margin = new Thickness(2, 6, 0, 0),
+        });
+
+        return bloc;
     }
+
+    /// <summary>
+    /// « Enregistrer » (§17.10) : la clé part tout de suite dans `CredentialStore`, et
+    /// l'écran dit ce que l'écriture a RENDU — jamais « enregistré » sans un
+    /// <c>PersistResult</c> réussi (§9.7). Aucun appel réseau : ce bouton ne vérifie pas
+    /// la clé, il la retient (§17.9 point 1).
+    /// </summary>
+    private void OnEnregistrerLaCleClick(object sender, RoutedEventArgs e) => ValiderLIa();
 
     private void OnCarteIaClick(object sender, RoutedEventArgs e)
     {
@@ -1220,6 +1269,15 @@ public partial class OnboardingWindow : Window
         if (OnboardingIa.DemandeUneCle(choix)) _iaCleBox?.Focus();
     }
 
+    /// <summary>§17.10 point 8 : ce que l'écran ⑤ a réellement obtenu, répercuté sur les
+    /// sauts conditionnels du §17.3 — « Retoucher » n'apparaîtra à l'écran ⑥ que si son
+    /// raccourci a été enregistré.</summary>
+    private void ReporterLEtatDeLIa()
+    {
+        if (Ia is null) return;
+        Etat = Etat with { IaConfiguree = Ia.IaConfiguree, RetoucheActive = Ia.RetoucheActive };
+    }
+
     /// <summary>
     /// Valide l'écran ⑤ : tout ce qui S'ÉCRIT est décidé par <see cref="OnboardingIa"/>.
     /// Rend faux quand l'écran doit RESTER — clé demandée et absente, secret non écrit,
@@ -1229,12 +1287,21 @@ public partial class OnboardingWindow : Window
     {
         if (Ia is null) return true;   // coquille non câblée : l'écran n'engage rien
 
-        var verdict = Ia.Retenir(_choixIa, _iaCleBox?.Text);
+        // §17.10 : « Enregistrer » écrit tout de suite ; « Continuer » ne réécrit pas le
+        // secret et les réglages une seconde fois pour rien.
+        if (OnboardingIa.DejaRetenue(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa))
+        {
+            ReporterLEtatDeLIa();
+            return true;
+        }
+
+        var verdict = Ia.Retenir(_choixIa, _iaCleBox?.Password);
         AppliquerLEtatDeLIa(verdict);
 
         // Le troisième saut du §17.3 : « Retoucher » n'apparaît à l'écran ⑥ que si une clé
-        // a RÉELLEMENT été retenue (§7.12.1) — jamais parce qu'une carte a été cliquée.
-        Etat = Etat with { IaConfiguree = Ia.IaConfiguree };
+        // a RÉELLEMENT été retenue (§7.12.1) ET que son raccourci part (§17.10 point 8) —
+        // jamais parce qu'une carte a été cliquée.
+        ReporterLEtatDeLIa();
         return !OnboardingIa.EstUnEchec(verdict);
     }
 

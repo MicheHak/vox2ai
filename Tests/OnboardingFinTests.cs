@@ -72,7 +72,8 @@ public class OnboardingFinTests : IDisposable
     [Fact]
     public void Avec_une_IA_configuree_les_deux_gestes_sont_la_et_dans_cet_ordre()
     {
-        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: true);
+        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false,
+                                         IaConfiguree: true, RetoucheActive: true);
 
         var lignes = OnboardingGestes.Lignes(avecIa, "Ctrl + ²", "Ctrl + Alt + ²");
 
@@ -89,7 +90,8 @@ public class OnboardingFinTests : IDisposable
     public void Les_capuchons_viennent_du_libelle_reel_et_jamais_d_un_Ctrl_code_en_dur()
     {
         // La disposition non française (§6.1) : le raccourci de dictée y est « Ctrl + ` ».
-        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: true);
+        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false,
+                                         IaConfiguree: true, RetoucheActive: true);
 
         var lignes = OnboardingGestes.Lignes(avecIa, "Ctrl + `", "Ctrl + Alt + `");
 
@@ -100,7 +102,8 @@ public class OnboardingFinTests : IDisposable
     [Fact]
     public void Un_libelle_vide_ne_fabrique_aucun_capuchon_et_ne_leve_pas()
     {
-        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: true);
+        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false,
+                                         IaConfiguree: true, RetoucheActive: true);
 
         var lignes = OnboardingGestes.Lignes(avecIa, null, "   ");
 
@@ -116,7 +119,8 @@ public class OnboardingFinTests : IDisposable
         var neutre = Loc.Instantane(new CultureInfo("fr"));
         var anglais = Loc.Instantane(new CultureInfo("en"));
 
-        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: true);
+        var avecIa = new OnboardingState(ModelePret: true, RaccourciEnConflit: false,
+                                         IaConfiguree: true, RetoucheActive: true);
         foreach (var ligne in OnboardingGestes.Lignes(avecIa, "Ctrl + ²", "Ctrl + Alt + ²"))
         {
             Assert.True(neutre.ContainsKey(ligne.CleDuNom), ligne.CleDuNom);

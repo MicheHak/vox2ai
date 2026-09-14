@@ -1895,4 +1895,10 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Touche_Temporaire" xml:space="preserve">
     <value>Raccourci non enregistré — il fonctionnera jusqu'au prochain démarrage, pas au-delà.</value>
   </data>
+  <data name="Parcours_Ia_Cle_Libelle" xml:space="preserve">
+    <value>Clé API</value>
+  </data>
+  <data name="Parcours_Ia_Cle_Invite" xml:space="preserve">
+    <value>Elle est chiffrée sur cette machine et n'est envoyée nulle part maintenant.</value>
+  </data>
 </root>

@@ -639,7 +639,9 @@ public partial class App : Application
                                           _conflitDeRaccourciAuDemarrage),
             Telechargement = telechargement,
             Essai = new OnboardingTrial(_log, _session!),
-            Ia = new OnboardingIa(_settings, _credentials!, _log),
+            // §17.10 point 8 : une clé retenue arme AUSSI le geste « Retoucher » — et son
+            // raccourci part vraiment, sinon l'écran ⑥ ne l'enseignera pas.
+            Ia = new OnboardingIa(_settings, _credentials!, _log, ActiverLaRetoucheDeSelection),
             Fin = new OnboardingFin(_settings, _log),
             SurChangementDEcran = PersisterLEtapeDuParcours,
 
@@ -772,6 +774,28 @@ public partial class App : Application
     /// <c>null</c> sinon : pendant le parcours, un refus ne part pas en notification de la
     /// zone de notification, qui passerait derrière la fenêtre d'accueil.</para>
     /// </summary>
+    /// <summary>
+    /// §17.10 point 8 : enregistre le raccourci de retouche de sélection (§7.13) au moment
+    /// où une clé vient d'être retenue à l'écran ⑤. Rend <c>false</c> si Windows refuse la
+    /// combinaison — l'écran ⑥ retirera alors la ligne « Retoucher » plutôt que d'enseigner
+    /// un geste qui ne produit rien.
+    ///
+    /// <para>Au démarrage, ce raccourci n'est pas enregistré quand le réglage est faux
+    /// (§6.7) : la combinaison reste libre pour les autres applications. Il l'est ici
+    /// parce que le réglage vient, à l'instant, de passer à vrai.</para>
+    /// </summary>
+    private bool ActiverLaRetoucheDeSelection()
+    {
+        var selection = _settings!.Current.SelectionRewrite.Hotkey;
+        if (_hotkeys!.TryRegister(HotkeyManager.SelectionRewriteId,
+                                  selection.Modifiers, selection.VirtualKey, out var erreur))
+            return true;
+
+        _log!.Warn("Parcours, écran ⑤ : raccourci de retouche refusé par Windows — "
+                   + erreur + " (§6.2, §17.10).");
+        return false;
+    }
+
     private string? BasculerLaDicteeDEssai() => EssaiDeDictee().Basculer(_state!.State);
 
     /// <summary>

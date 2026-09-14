@@ -98,6 +98,7 @@ public sealed class OnboardingIa
     /// et des modèles.</summary>
     private const string PrereglageOpenAi = "openai";
 
+    private readonly Func<bool>? _activerLaRetouche;
     private readonly SettingsService _reglages;
     private readonly CredentialStore _cles;
     private readonly Logger _log;
@@ -108,12 +109,30 @@ public sealed class OnboardingIa
     /// clé ne va nulle part ailleurs.</param>
     /// <param name="log">Journal (§13) : un prestataire et une longueur — jamais la clé,
     /// même masquée.</param>
-    public OnboardingIa(SettingsService reglages, CredentialStore cles, Logger log)
+    /// <param name="activerLaRetouche">§17.10 point 8 : l'enregistrement du raccourci de
+    /// retouche de sélection (§7.13), c'est-à-dire <c>HotkeyManager.TryRegister</c> en
+    /// production. Rend <c>false</c> si Windows refuse la combinaison. Injecté : un test
+    /// n'a jamais à confisquer un raccourci système-wide sur la machine de l'utilisateur.
+    /// Absent (<c>null</c>), le geste n'est pas armé — et l'écran ⑥ ne l'enseignera donc
+    /// pas, plutôt que de promettre un raccourci qui ne part pas.</param>
+    public OnboardingIa(SettingsService reglages, CredentialStore cles, Logger log,
+                        Func<bool>? activerLaRetouche = null)
     {
         _reglages = reglages;
         _cles = cles;
         _log = log;
+        _activerLaRetouche = activerLaRetouche;
     }
+
+    /// <summary>
+    /// §17.10 point 8 : le geste « Retoucher » est-il RÉELLEMENT utilisable ? Vrai
+    /// seulement quand une clé a été retenue, que <c>selectionRewrite.enabled</c> a été
+    /// écrit, et que <c>RegisterHotKey</c> a accepté la combinaison (§6.2). L'écran ⑥ s'en
+    /// sert pour décider d'afficher la ligne — un geste enseigné doit fonctionner, et un
+    /// contrôle grisé que personne ne sait expliquer coûte plus cher qu'un geste qu'on
+    /// découvrira le jour où il servira (§17.4, ⑥).
+    /// </summary>
+    public bool RetoucheActive { get; private set; }
 
     /// <summary>
     /// Les trois cartes, dans l'ordre de la maquette `Ia.dc.html`. Une table, et non trois
@@ -159,6 +178,14 @@ public sealed class OnboardingIa
     /// <summary>Fonction PURE — ce choix réclame-t-il une clé ? Seul « Plus tard » n'en
     /// demande pas, et c'est ce qui décide de l'ouverture du champ de saisie.</summary>
     public static bool DemandeUneCle(ChoixIa choix) => choix != ChoixIa.PlusTard;
+
+    /// <summary>
+    /// Fonction PURE — la clé a-t-elle DÉJÀ été retenue pour ce choix ? Le bouton
+    /// « Enregistrer » de l'écran ⑤ (§17.10) écrit tout de suite ; « Continuer » ne doit
+    /// alors pas réécrire le secret et les réglages une seconde fois pour rien.
+    /// </summary>
+    public static bool DejaRetenue(IaVerdict dernier, ChoixIa produitPar, ChoixIa demande)
+        => dernier == IaVerdict.CleRetenue && produitPar == demande;
 
     /// <summary>Fonction PURE — la clé de catalogue (§18.1) du message qui accompagne un
     /// verdict. Sentinelle vide pour « Plus tard » : il n'y a rien à dire quand rien n'a
@@ -234,8 +261,9 @@ public sealed class OnboardingIa
         }
 
         var ai = _reglages.Current.Ai;
+        var retouche = _reglages.Current.SelectionRewrite;
         var avant = (ai.Enabled, ai.Provider, ai.Compat.Preset, ai.Compat.BaseUrl,
-                     ai.Compat.Model, ai.Compat.FastModel, ai.Compat.Effort);
+                     ai.Compat.Model, ai.Compat.FastModel, ai.Compat.Effort, retouche.Enabled);
 
         ai.Provider = carte.Provider;
         if (carte.Preset.Length > 0) AppliquerLePrereglage(ai.Compat, carte.Preset);
@@ -243,6 +271,14 @@ public sealed class OnboardingIa
         // Le seul endroit du parcours qui arme `ai.enabled`, et seulement ici : une clé
         // vient d'être chiffrée sur cette machine (§7.12.1).
         ai.Enabled = true;
+
+        // §17.10 point 8 : la retouche de sélection s'arme DANS LA MÊME écriture. L'écran ⑥
+        // enseigne « Retoucher » dès qu'une IA est configurée (§17.4, ⑥) ; sans cette ligne,
+        // le geste enseigné ne partait pas — `selectionRewrite.enabled` restait faux et son
+        // raccourci n'avait jamais été enregistré. Ce n'est pas un consentement inventé
+        // (§17.9 point 5) : ce qui arme, c'est la saisie d'une clé, exactement comme pour
+        // `ai.enabled`. Même transaction, donc même retour arrière en cas d'échec.
+        retouche.Enabled = true;
 
         var ecriture = _reglages.Save();
         DerniereEcriture = ecriture;
@@ -253,7 +289,7 @@ public sealed class OnboardingIa
             // prochaine écriture réussie — celle d'un tout autre réglage — persisterait par
             // surprise une IA que l'utilisateur croit désactivée.
             (ai.Enabled, ai.Provider, ai.Compat.Preset, ai.Compat.BaseUrl,
-             ai.Compat.Model, ai.Compat.FastModel, ai.Compat.Effort) = avant;
+             ai.Compat.Model, ai.Compat.FastModel, ai.Compat.Effort, retouche.Enabled) = avant;
 
             ChoixRetenu = carte.Choix;
             _log.Warn("Parcours, écran ⑤ : réglages NON enregistrés — "
@@ -263,6 +299,17 @@ public sealed class OnboardingIa
 
         ChoixRetenu = carte.Choix;
         IaConfiguree = true;
+
+        // §17.10 point 8 : le raccourci du geste enseigné part MAINTENANT. S'il est refusé
+        // par Windows, la ligne « Retoucher » sera retirée de l'écran ⑥ (§17.3, troisième
+        // saut) : retirée, jamais promise puis muette.
+        RetoucheActive = _activerLaRetouche?.Invoke() ?? false;
+        if (!RetoucheActive)
+        {
+            _log.Warn("Parcours, écran ⑤ : le raccourci de retouche n'a pas été enregistré — "
+                      + "le geste ne sera pas enseigné à l'écran ⑥ (§17.10).");
+        }
+
         _log.Info($"Parcours, écran ⑤ : IA configurée — prestataire {carte.Provider}, "
                   + $"clé de {saisie.Length} caractères chiffrée (§7.18.7).");
         return DernierVerdict = IaVerdict.CleRetenue;

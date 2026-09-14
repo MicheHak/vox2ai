@@ -74,10 +74,15 @@ public enum OnboardingGesture
 /// l'écran de conflit remplace alors l'écran ③.</param>
 /// <param name="IaConfiguree">Une clé a réellement été saisie à l'écran ⑤ (§7.12.1) —
 /// sans elle, « Retoucher » disparaît de l'écran ⑥.</param>
+/// <param name="RetoucheActive">§17.10 point 8 : le raccourci de retouche (§7.13) a
+/// réellement été enregistré sur cette machine. Défaut <c>false</c> : qui ne dit rien ne
+/// promet rien — un geste enseigné doit fonctionner, et une construction qui n'en parle
+/// pas ne peut pas l'affirmer.</param>
 public readonly record struct OnboardingState(
     bool ModelePret,
     bool RaccourciEnConflit,
-    bool IaConfiguree);
+    bool IaConfiguree,
+    bool RetoucheActive = false);
 
 /// <summary>
 /// Ce que le démarrage ouvre (§17.8) — deux chemins qui ne se fondent jamais, plus le cas
@@ -226,9 +231,15 @@ public static class OnboardingFlow
     /// Les gestes enseignés à l'écran ⑥ (§17.4, ⑥) — le troisième saut conditionnel du
     /// §17.3 : sans IA configurée, « Retoucher » DISPARAÎT de la liste. Jamais un contrôle
     /// grisé que personne ne sait expliquer.
+    ///
+    /// <para>Révision du 14/09/2026 (§17.10 point 8) : une IA configurée ne suffit pas, il
+    /// faut aussi que le RACCOURCI de la retouche ait été enregistré. Le constat G08 : une
+    /// clé saisie armait `ai.enabled` et faisait apparaître la ligne « Retoucher », mais
+    /// `selectionRewrite.enabled` restait faux et son raccourci n'avait jamais été
+    /// enregistré — l'écran enseignait un geste qui ne produisait rien.</para>
     /// </summary>
     public static IReadOnlyList<OnboardingGesture> Gestes(OnboardingState etat)
-        => etat.IaConfiguree
+        => etat.IaConfiguree && etat.RetoucheActive
             ? new[] { OnboardingGesture.Dicter, OnboardingGesture.Retoucher }
             : new[] { OnboardingGesture.Dicter };
 

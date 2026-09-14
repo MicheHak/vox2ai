@@ -266,6 +266,44 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- §17.10 : le champ de CLÉ API de l'écran ⑤. Même verre que `Parcours.Capture`,
+             mais un `PasswordBox` : une clé API se colle devant quelqu'un, se photographie
+             en partage d'écran et se retrouve dans une capture — elle ne s'affiche pas en
+             clair. Le contenu est aligné à gauche, comme tout ce qui se colle. -->
+        <Style x:Key="Parcours.Secret" TargetType="PasswordBox">
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#F7F9FC" />
+            <Setter Property="CaretBrush" Value="#CCF7F9FC" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <glass:SquircleBorder CornerRadius="12"
+                                              Background="#0FFFFFFF"
+                                              BorderBrush="#29FFFFFF"
+                                              BorderThickness="1"
+                                              Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                        </glass:SquircleBorder>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Le libellé d'un champ : discret, aligné à gauche, au-dessus de sa saisie. -->
+        <Style x:Key="Parcours.Libelle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="2,14,0,0" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Foreground" Value="#9EF7F9FC" />
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" ClipToBounds="True">
