@@ -445,6 +445,7 @@ VoxLocal/
 │   ├── OnboardingFlow.cs        // navigation du parcours + StartupRoute, PURES (§17.3, §17.8)
 │   ├── OnboardingWelcome.cs     // écran ① : langue, puis départ du téléchargement (§17.4)
 │   ├── MicCheck.cs              // écran ② : le verdict du micro, fonction PURE (§17.4)
+│   ├── MicroDuParcours.cs       // écran ② : le port du micro + son adaptateur (§17.10)
 │   ├── OnboardingMicro.cs       // écran ② : anneau de mesures qui alimente MicCheck (§17.4)
 │   ├── OnboardingHotkey.cs      // écran ③ : capuchons + remplacement du raccourci (§17.4)
 │   ├── OnboardingDownload.cs    // écran ⟳ conditionnel et sa panne réseau (§17.4, §17.5)

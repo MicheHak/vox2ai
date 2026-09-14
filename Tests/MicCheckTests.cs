@@ -20,25 +20,44 @@
 
 using System.IO;
 using VoxLocal.Core;
+using VoxLocal.Models;
 using VoxLocal.Services;
 using Xunit;
 
 namespace VoxLocal.Tests;
 
-public class MicCheckTests
+public class MicCheckTests : IDisposable
 {
     /// <summary>Les extensions qu'un enregistrement audio porterait s'il en existait un.</summary>
     private static readonly string[] ExtensionsAudio = { "*.wav", "*.pcm", "*.raw" };
 
     /// <summary>Les appels par lesquels un fichier naîtrait — aucun n'a sa place sur le
-    /// chemin de la vérification du micro (§13).</summary>
+    /// chemin de la vérification du micro (§13). La persistance du périphérique choisi
+    /// (§17.10 point 4) n'en est pas une : elle passe par `SettingsService.Save()`, le
+    /// chemin à `PersistResult` du §9.7, et non par une écriture faite à la main.</summary>
     private static readonly string[] EcrituresInterdites =
     {
         "File.", "FileStream", "StreamWriter", "WaveFileWriter", "Directory.Create", "SaveTo",
     };
 
     private readonly Logger _log = TestLog.Create();
+    private readonly string _dir;
     private int _reglagesOuverts;
+
+    public MicCheckTests()
+    {
+        // §17.10 point 4 : l'écran ② RETIENT désormais le périphérique choisi (§9.7). Le
+        // service de réglages travaille donc sur un dossier jetable — jamais sur le vrai
+        // settings.json de qui lance la suite.
+        _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_dir);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { /* best-effort */ }
+        GC.SuppressFinalize(this);
+    }
 
     // ------------------------------------------------------------- le verdict (fonction pure)
 
@@ -133,11 +152,23 @@ public class MicCheckTests
         Assert.True(MicCheck.PanneAAfficher(captureOuverte: false, MicVerdict.Silencieux, fenetreComplete: false));
     }
 
+    /// <summary>
+    /// Révision du 14/09/2026 (§17.10 point 6) : seul « Entendu » referme l'issue. La
+    /// rédaction d'origine tenait `TropFaible` pour « ça répond, donc ce n'est pas une
+    /// panne » — mais un niveau durablement intermédiaire désarmait « Continuer » sans
+    /// jamais offrir de sortie, et pouvait tenir cette impasse sans limite.
+    /// </summary>
     [Fact]
     public void Un_micro_qui_repond_ne_montre_jamais_la_panne()
     {
         Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.Entendu, fenetreComplete: true));
-        Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.TropFaible, fenetreComplete: true));
+
+        // Tant que la fenêtre d'observation n'est pas pleine, on n'accuse personne : un
+        // flux normal est encore faible sur les premières mesures.
+        Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.TropFaible, fenetreComplete: false));
+
+        // Fenêtre pleine et toujours trop faible : l'issue s'ouvre (§17.10 point 6).
+        Assert.True(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.TropFaible, fenetreComplete: true));
     }
 
     [Fact]
@@ -166,7 +197,12 @@ public class MicCheckTests
 
         Assert.Equal(MicVerdict.TropFaible, ecran.Verdict);
         Assert.False(ecran.PeutContinuer);
-        Assert.False(ecran.EcranDePanne);   // ça répond : ce n'est pas une panne
+
+        // §17.10 point 6 (révision du 14/09/2026) : la fenêtre est PLEINE et l'on n'a
+        // toujours pas été entendu — l'issue s'ouvre. Avant, le bouton restait désarmé
+        // sans que rien ne propose de passer outre, et « Passer » abandonnait tout le
+        // reste de l'apprentissage.
+        Assert.True(ecran.EcranDePanne);
     }
 
     [Fact]
@@ -306,7 +342,10 @@ public class MicCheckTests
 
     // ---------------------------------------------------------------------- outillage
 
-    private OnboardingMicro Ecran() => new(_log, () => _reglagesOuverts++);
+    private OnboardingMicro Ecran() => new(Reglages(), _log, () => _reglagesOuverts++);
+
+    private SettingsService Reglages(IPersistentStore? stockage = null)
+        => new(_log, _dir, stockage);
 
     private static float[] Fenetre(int mesures, float niveau)
     {

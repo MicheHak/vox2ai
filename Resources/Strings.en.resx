@@ -1877,4 +1877,13 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Parcours_Dictee_Indisponible" xml:space="preserve">
     <value>Dictation could not start.</value>
   </data>
+  <data name="Parcours_Micro_Faible_Titre" xml:space="preserve">
+    <value>We can barely hear you</value>
+  </data>
+  <data name="Parcours_Micro_Faible_SousTitre" xml:space="preserve">
+    <value>Move closer, speak up, or try another microphone.</value>
+  </data>
+  <data name="Parcours_Micro_NonRetenu" xml:space="preserve">
+    <value>Microphone not saved — it will not survive a restart.</value>
+  </data>
 </root>

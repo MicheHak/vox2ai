@@ -37,22 +37,28 @@ public sealed class OnboardingMicro
 
     private readonly float[] _mesures = new float[FenetreMesures];
     private readonly Logger _log;
+    private readonly SettingsService _reglages;
     private readonly Action _ouvrirLesReglages;
 
     private int _prochaine;
     private int _remplies;
     private MicVerdict _journalise = MicVerdict.Silencieux;
 
+    /// <param name="reglages">Le service de réglages : c'est SON <c>Save()</c> qui rend le
+    /// <c>PersistResult</c> du §9.7 quand le périphérique choisi est retenu (§17.10
+    /// point 4) — jamais une écriture faite ici à la main.</param>
     /// <param name="log">Journal (§13) : le verdict et le nombre de mesures, jamais un
     /// échantillon audio — il n'y en a pas ici, et il n'y en aura jamais.</param>
     /// <param name="ouvrirLesReglages">L'ouverture de <c>ms-settings:privacy-microphone</c>
     /// (§17.5 point 1), c'est-à-dire un <c>Process.Start</c> en production. Injectée : la
     /// forme de la demande se prouve par <see cref="MicCheck.ReglagesDeConfidentialite"/>,
     /// son lancement ne se prouve pas dans une suite de tests.</param>
-    public OnboardingMicro(Logger log, Action ouvrirLesReglages)
+    public OnboardingMicro(SettingsService reglages, Logger log, Action ouvrirLesReglages)
     {
+        _reglages = reglages;
         _log = log;
         _ouvrirLesReglages = ouvrirLesReglages;
+        PeripheriqueRetenu = reglages.Current.Audio.DeviceId;
     }
 
     /// <summary>Les mesures retenues, dans l'ordre où elles ont été reçues tant que la
@@ -68,6 +74,19 @@ public sealed class OnboardingMicro
     /// <summary>« Continuer quand même » a été demandé (§17.5 point 1) : on n'enferme
     /// personne dont le micro ne répond pas — le reste du parcours se configure.</summary>
     public bool ContinuerQuandMemeDemande { get; private set; }
+
+    /// <summary>
+    /// §17.10 point 4 : le périphérique que le FICHIER porte (<c>audio.deviceId</c>) —
+    /// <c>null</c> = le défaut de Windows, rôle <c>Console</c> (§5.1.4). Il ne bouge
+    /// qu'après une écriture réussie (§9.7) : c'est la propriété qui interdit à l'écran
+    /// d'annoncer un micro retenu qui ne l'a pas été, et surtout qui garantit que le micro
+    /// validé ici est celui que <c>Resolve</c> (§5.1.3) ouvrira à l'écran ④.
+    /// </summary>
+    public string? PeripheriqueRetenu { get; private set; }
+
+    /// <summary>Le résultat de la DERNIÈRE écriture tentée (§10.1 contrat 1) — ce que
+    /// l'écran affiche quand elle a échoué.</summary>
+    public PersistResult DerniereEcriture { get; private set; } = PersistResult.Ok;
 
     /// <summary>Le verdict courant (§17.4, ②), entièrement déduit de la fenêtre.</summary>
     public MicVerdict Verdict => MicCheck.Verdict(Mesures);
@@ -125,6 +144,62 @@ public sealed class OnboardingMicro
     {
         CaptureOuverte = true;
         Reinitialiser();
+    }
+
+    /// <summary>
+    /// §17.10 point 5 : la capture s'est arrêtée SANS qu'on le demande — micro débranché,
+    /// pilote en erreur, session audio confisquée. Les mesures qu'elle a produites ne
+    /// disent plus rien du présent : la fenêtre repart de zéro, le verdict retombe, et
+    /// « On vous entend » disparaît. Sans cela, l'horloge de l'écran recopiait
+    /// indéfiniment le dernier niveau mesuré.
+    /// </summary>
+    public void CaptureInterrompue()
+    {
+        if (!CaptureOuverte) return;
+
+        CaptureOuverte = false;
+        Reinitialiser();
+        _log.Warn("Parcours, écran ② : la capture s'est arrêtée seule — mesures invalidées (§17.10).");
+    }
+
+    /// <summary>
+    /// §17.10 point 4 : retient le périphérique choisi dans <c>audio.deviceId</c> /
+    /// <c>audio.deviceName</c>, par le chemin qui rend un <c>PersistResult</c> (§9.7). Sans
+    /// cette écriture, le micro validé à l'écran ② n'était pas celui que <c>Resolve</c>
+    /// (§5.1.3) ouvrait à l'écran ④ : la démonstration se faisait sur un autre appareil que
+    /// le test, et sur un profil neuf c'était toujours le défaut de Windows.
+    ///
+    /// <para>Sur échec, la valeur en mémoire est REMISE à la précédente : sans ce retour,
+    /// le processus tournerait sur un périphérique que <c>settings.json</c> ne porte pas, et
+    /// la prochaine écriture réussie — celle d'un tout autre réglage — le persisterait par
+    /// surprise. Même patron qu'à l'écran ① (§17.4) et qu'à l'écran ③ (§17.5 point 2).</para>
+    /// </summary>
+    /// <param name="identifiant">L'ID WASAPI, ou <c>null</c> pour le défaut de Windows.</param>
+    /// <param name="nom">Le nom convivial — second champ de la persistance résiliente du
+    /// §5.1.3 : c'est lui qui retrouve un micro dont l'ID a changé.</param>
+    public PersistResult Retenir(string? identifiant, string? nom)
+    {
+        var audio = _reglages.Current.Audio;
+        var avant = (audio.DeviceId, audio.DeviceName);
+
+        audio.DeviceId = identifiant;
+        audio.DeviceName = nom;
+
+        var ecriture = _reglages.Save();
+        DerniereEcriture = ecriture;
+
+        if (!ecriture.Succeeded)
+        {
+            (audio.DeviceId, audio.DeviceName) = avant;
+            _log.Info("Parcours, écran ② : périphérique NON retenu — "
+                      + PersistResult.Describe(ecriture.Issue) + " (§9.7).");
+            return ecriture;
+        }
+
+        PeripheriqueRetenu = identifiant;
+        _log.Info("Parcours, écran ② : périphérique retenu — "
+                  + (identifiant is null ? "défaut de Windows" : "« " + nom + " »") + " (§5.1.3).");
+        return ecriture;
     }
 
     /// <summary>« Continuer quand même » (§17.5 point 1) : arme le bouton et referme

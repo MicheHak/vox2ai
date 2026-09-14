@@ -613,6 +613,11 @@ public partial class App : Application
         if (modelePresent) DemarrerLeChargementDuMoteur();
         else telechargement.Fini += (_, _) => { if (telechargement.ModelePret) DemarrerLeChargementDuMoteur(); };
 
+        // ② Le micro de l'écran ② (§17.4, ②) : de la transmission vers les briques
+        // existantes. Il est jeté avec le parcours — ses deux abonnements COM/audio ne
+        // doivent pas survivre à la fenêtre (§17.10 point 5).
+        using var micros = new MicroDuParcours(_devices!, _capture!, _log);
+
         var fenetre = new OnboardingWindow(etape)
         {
             // Les trois sauts conditionnels du §17.3 partent de l'état constaté, jamais
@@ -622,12 +627,13 @@ public partial class App : Application
                                        _settings.Current.Ai.Enabled),
             LibelleRaccourciDicter = _settings.Current.Hotkey.Display,
             LibelleRaccourciRetoucher = _settings.Current.SelectionRewrite.Hotkey.Display,
-            Appareils = _devices,
-            Capture = _capture,
+            // §17.4 ② : l'exacte surface dont l'écran ② a besoin du micro, servie par les
+            // vraies briques (§5.1.2, §5.2) — aucun chemin audio neuf (§17.10 points 5, 7).
+            Micros = micros,
             Accueil = new OnboardingWelcome(_settings, _log,
                                             langue => Loc.Appliquer(langue),
                                             () => telechargement.Demarrer()),
-            Micro = new OnboardingMicro(_log,
+            Micro = new OnboardingMicro(_settings, _log,
                                         () => System.Diagnostics.Process.Start(MicCheck.ReglagesDeConfidentialite())),
             Touche = new OnboardingHotkey(_settings, _log, EssayerDEnregistrerLeRaccourci,
                                           _conflitDeRaccourciAuDemarrage),

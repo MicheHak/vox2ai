@@ -1868,4 +1868,13 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Parcours_Dictee_Indisponible" xml:space="preserve">
     <value>La dictée n'a pas pu démarrer.</value>
   </data>
+  <data name="Parcours_Micro_Faible_Titre" xml:space="preserve">
+    <value>On vous entend à peine</value>
+  </data>
+  <data name="Parcours_Micro_Faible_SousTitre" xml:space="preserve">
+    <value>Rapprochez-vous, parlez plus fort, ou essayez un autre micro.</value>
+  </data>
+  <data name="Parcours_Micro_NonRetenu" xml:space="preserve">
+    <value>Micro non enregistré — il ne survivra pas au redémarrage.</value>
+  </data>
 </root>

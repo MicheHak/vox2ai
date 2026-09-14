@@ -41,11 +41,22 @@ public partial class OnboardingWindow : Window
     private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
     private bool _panneMicro;
 
-    // §17.10 point 7 : la capture ouverte par le TEST du micro, et elle seule, se referme
-    // avec l'écran ②. Sans ce drapeau, quitter n'importe quel écran coupait le flux sous
-    // une session de dictée vivante — `AudioCapture.Stop` détache l'événement d'arrêt, et
-    // la session restait `Listening` sans jamais recevoir l'échantillon qui la terminerait.
+    // §17.10 point 5 : l'écran ② est abonné à la vie du micro — liste des appareils et
+    // arrêt inattendu de la capture — tant qu'il est affiché, et pas une seconde de plus :
+    // un événement levé depuis un thread COM ou audio arriverait sinon sur un écran qui
+    // n'existe plus. La PROPRIÉTÉ de la capture, elle, vit dans `MicroDuParcours`
+    // (§17.10 point 7) : `Fermer` ne referme que ce que `Ouvrir` a ouvert.
+    private bool _abonneAuMicro;
+
+    // §17.10 point 7 : la capture a-t-elle été ouverte PAR CET ÉCRAN ? La vue ne demande
+    // la fermeture que dans ce cas. `MicroDuParcours` porte la même garde de son côté —
+    // deux verrous sur la même porte, parce que le défaut qu'ils ferment (couper le flux
+    // d'une session vivante, G07) est silencieux et ne se voit qu'au micro réel.
     private bool _captureDuTest;
+
+    // L'alerte d'un périphérique NON retenu (§17.10 point 4, §9.7) : construite masquée,
+    // elle ne s'efface jamais toute seule une fois montrée.
+    private TextBlock? _alerteMicro;
 
     // ③ Touche (§17.4, ③) : « Changer la touche » troque les capuchons contre le champ
     // de capture, SUR le même écran — le conflit du §17.5 point 2, lui, est un écran.
@@ -244,13 +255,15 @@ public partial class OnboardingWindow : Window
     /// </summary>
     internal OnboardingFin? Fin { get; set; }
 
-    /// <summary>Les périphériques de capture (§5.1) — ceux du test du micro des paramètres
-    /// (§5.1.7), aucun chemin audio neuf (§17.4, ②).</summary>
-    internal AudioDeviceManager? Appareils { get; set; }
-
-    /// <summary>La capture WASAPI (§5.2). L'écran ② n'en lit que le RMS déjà calculé sur le
-    /// thread audio : aucun octet audio ne quitte la mémoire (§13).</summary>
-    internal AudioCapture? Capture { get; set; }
+    /// <summary>
+    /// Le micro de l'écran ② (§17.4, ②) : l'exacte surface dont l'écran a besoin —
+    /// énumérer, ouvrir, fermer, lire un niveau, et être prévenu quand la liste change ou
+    /// que la capture s'arrête (§17.10 points 5 et 7). En production
+    /// <see cref="MicroDuParcours"/>, qui n'est que de la transmission vers
+    /// `AudioDeviceManager` et `AudioCapture` — aucun chemin audio neuf, aucun octet audio
+    /// sur disque (§13).
+    /// </summary>
+    internal IMicroDuParcours? Micros { get; set; }
 
     // --------------------------------------------------------------------- le gabarit
 
@@ -392,8 +405,70 @@ public partial class OnboardingWindow : Window
     {
         if (Micro is null) return;
 
+        // §17.10 point 4 : l'écran repart du périphérique que le FICHIER porte — une
+        // reprise à l'écran ② retrouve le micro déjà retenu, pas le défaut de Windows.
+        _microChoisi ??= Micro.PeripheriqueRetenu;
+
+        // §17.10 point 5 : la liste des appareils et la vie de la capture sont des
+        // ÉVÉNEMENTS. Sans eux, brancher un micro ne rafraîchissait rien et un
+        // débranchement laissait le dernier niveau mesuré à l'écran, avec son verdict.
+        if (Micros is not null && !_abonneAuMicro)
+        {
+            Micros.ListeChangee += OnListeDesMicrosChangee;
+            Micros.Arretee += OnCaptureInterrompue;
+            _abonneAuMicro = true;
+        }
+
         OuvrirLaCapture(_microChoisi);
         _horlogeMicro.Start();
+        AppliquerLEtatDuMicro(reconstruire: true);
+    }
+
+    /// <summary>§17.10 point 5 : un micro branché ou débranché. L'événement arrive d'un
+    /// thread COM : on marshale, comme tout abonné d'interface du dépôt.</summary>
+    private void OnListeDesMicrosChangee(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(RafraichirLesMicros));
+
+    /// <summary>§17.10 point 5 : la capture s'est arrêtée seule. L'événement arrive du
+    /// thread audio : on marshale.</summary>
+    private void OnCaptureInterrompue(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(TraiterLaCaptureInterrompue));
+
+    /// <summary>
+    /// La liste des périphériques a changé (§17.10 point 5). Deux effets, et pas un de
+    /// plus : le sélecteur se réénumère, et si plus rien ne tourne — le premier micro
+    /// vient d'être branché, ou celui qu'on écoutait a disparu — on retente l'ouverture.
+    /// </summary>
+    private void RafraichirLesMicros()
+    {
+        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+
+        if (Micros is not { EnCours: true })
+        {
+            // Le périphérique choisi peut avoir disparu : on repart du défaut de Windows
+            // plutôt que de réclamer un identifiant que plus personne ne porte (§5.1.4).
+            if (_microChoisi is not null && !Micros!.Lister().Any(m => m.Id == _microChoisi))
+                _microChoisi = null;
+
+            OuvrirLaCapture(_microChoisi);
+        }
+
+        AppliquerLEtatDuMicro(reconstruire: true);
+    }
+
+    /// <summary>§17.10 point 5 : la capture s'est arrêtée sans qu'on le demande. Les
+    /// mesures sont invalidées par <see cref="OnboardingMicro.CaptureInterrompue"/> — le
+    /// verdict retombe, et « On vous entend » disparaît.</summary>
+    private void TraiterLaCaptureInterrompue()
+    {
+        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+
+        Micro.CaptureInterrompue();
+
+        // La capture s'est arrêtée d'elle-même : il n'y a plus rien à fermer, et la
+        // prochaine sortie d'écran ne doit pas le demander (§17.10 point 7).
+        _captureDuTest = false;
+        if (_vumetre is not null) _vumetre.Level = 0;
         AppliquerLEtatDuMicro(reconstruire: true);
     }
 
@@ -409,10 +484,22 @@ public partial class OnboardingWindow : Window
         _horlogeMicro.Stop();
         if (_vumetre is not null) _vumetre.Level = 0;
 
+        if (Micros is not null && _abonneAuMicro)
+        {
+            Micros.ListeChangee -= OnListeDesMicrosChangee;
+            Micros.Arretee -= OnCaptureInterrompue;
+            _abonneAuMicro = false;
+        }
+
+        // §17.10 point 7 : on ne DEMANDE la fermeture que si l'on a ouvert. Le port refuse
+        // de toute façon de couper une capture qui n'est pas la sienne — mais la vue n'a
+        // aucune raison de le lui demander sur les six écrans qui n'ouvrent rien : une
+        // dictée en cours garde son flux, et la couper détacherait son événement d'arrêt,
+        // laissant la session vivante sans jamais recevoir de quoi se terminer (§5.6.1).
         if (!_captureDuTest) return;
 
         _captureDuTest = false;
-        if (Capture is { IsCapturing: true }) Capture.Stop();
+        Micros?.Fermer();
     }
 
     /// <summary>
@@ -422,31 +509,16 @@ public partial class OnboardingWindow : Window
     /// </summary>
     private void OuvrirLaCapture(string? identifiant)
     {
-        if (Micro is null || Capture is null || Appareils is null) return;
+        if (Micro is null || Micros is null) return;
 
-        try
+        if (Micros.Ouvrir(identifiant))
         {
-            var peripherique = identifiant is null
-                ? Appareils.GetDefaultCaptureDevice()
-                : Appareils.GetDeviceById(identifiant);
-
-            if (peripherique is null)
-            {
-                Micro.OuvertureRatee();
-                return;
-            }
-
-            // La capture PREND POSSESSION du wrapper COM (plan 25 §3.1) : ne plus le toucher.
-            Capture.Start(peripherique);
-
-            // §17.10 point 7 : à partir d'ici, et jusqu'à ce que l'écran ② soit quitté,
-            // cette capture est LA NÔTRE — c'est la seule que nous ayons le droit d'arrêter.
             _captureDuTest = true;
             Micro.OuvertureReussie();
         }
-        catch (Exception ex)
+        else
         {
-            Micro.OuvertureRatee(ex);
+            Micro.OuvertureRatee();
         }
     }
 
@@ -454,9 +526,18 @@ public partial class OnboardingWindow : Window
     /// échantillon : il n'y a rien à écrire, et c'est l'intention (§13).</summary>
     private void OnMesureDuMicro(object? sender, EventArgs e)
     {
-        if (Micro is null || Capture is null) return;
+        if (Micro is null || Micros is null) return;
 
-        var rms = Capture.RmsLevel;
+        // §17.10 point 5 : une mesure lue alors que la capture ne tourne plus ne dit rien
+        // du présent. C'est ici que se fermait le défaut G05 — l'horloge recopiait le
+        // dernier niveau d'un micro débranché, et le verdict « Entendu » restait affiché.
+        if (!Micros.EnCours)
+        {
+            TraiterLaCaptureInterrompue();
+            return;
+        }
+
+        var rms = Micros.Niveau;
         Micro.Mesurer(rms);
 
         // Même échelle qu'au test du micro des paramètres (§5.1.7) : le vumètre montre,
@@ -482,12 +563,21 @@ public partial class OnboardingWindow : Window
         if (reconstruire || panne != _panneMicro)
         {
             _panneMicro = panne;
-            TitreTexte.Text = Loc.T(panne ? "Parcours_Micro_Panne_Titre" : "Parcours_Micro_Titre");
-            SousTitreTexte.Text = Loc.T(panne ? "Parcours_Micro_Panne_SousTitre" : "Parcours_Micro_SousTitre");
+
+            // §17.10 point 6 : « On ne vous entend pas » serait faux devant un micro qu'on
+            // entend trop faiblement. Les deux clés viennent des fonctions pures.
+            TitreTexte.Text = Loc.T(panne
+                ? MicCheck.CleDuTitreDePanne(Micro.CaptureOuverte, Micro.Verdict)
+                : "Parcours_Micro_Titre");
+            SousTitreTexte.Text = Loc.T(panne
+                ? MicCheck.CleDuSousTitreDePanne(Micro.CaptureOuverte, Micro.Verdict)
+                : "Parcours_Micro_SousTitre");
             Contenu.Content = panne ? ConstruireLaPanneMicro() : ConstruireLEcranDuMicro();
         }
 
-        if (!panne && _verdictTexte is not null)
+        // Le verdict s'affiche sur les DEUX contenus depuis le §17.10 point 6 : l'écran de
+        // panne garde l'onde, donc il garde la ligne qui dit ce qu'on en entend.
+        if (_verdictTexte is not null)
             _verdictTexte.Text = Loc.T(CleDuVerdict(Micro.Verdict));
     }
 
@@ -520,7 +610,20 @@ public partial class OnboardingWindow : Window
         };
         panneau.Children.Add(_verdictTexte);
         panneau.Children.Add(ConstruireLeSelecteurDeMicro());
+        panneau.Children.Add(ConstruireLAlerteDuMicro());
         return panneau;
+    }
+
+    /// <summary>L'alerte d'écriture ratée de l'écran ② (§17.10 point 4, §9.7) : construite
+    /// masquée, elle ne s'efface jamais toute seule une fois montrée.</summary>
+    private TextBlock ConstruireLAlerteDuMicro()
+    {
+        _alerteMicro = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Alerte"),
+            Visibility = Visibility.Collapsed,
+        };
+        return _alerteMicro;
     }
 
     /// <summary>
@@ -529,11 +632,26 @@ public partial class OnboardingWindow : Window
     /// </summary>
     private StackPanel ConstruireLaPanneMicro()
     {
-        // Les éléments de la vue nominale n'existent plus : ne pas les mettre à jour.
-        _vumetre = null;
-        _verdictTexte = null;
-
         var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+        // §17.10 point 6 : l'onde RESTE. Un micro trop faible se répare en parlant plus
+        // fort ou en changeant d'appareil — retirer le seul retour qui dit si ça marche
+        // condamnerait l'utilisateur à essayer à l'aveugle, et le bouton se réarmerait
+        // sans que rien ne l'ait annoncé.
+        _vumetre = new LevelMeter
+        {
+            Width = 420,
+            Height = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        panneau.Children.Add(_vumetre);
+
+        _verdictTexte = new TextBlock
+        {
+            Style = (Style)FindResource("Parcours.Indication"),
+            Text = Loc.T(CleDuVerdict(Micro?.Verdict ?? MicVerdict.Silencieux)),
+        };
+        panneau.Children.Add(_verdictTexte);
 
         if (Micro is { CaptureOuverte: false })
         {
@@ -545,6 +663,7 @@ public partial class OnboardingWindow : Window
         }
 
         panneau.Children.Add(ConstruireLeSelecteurDeMicro());
+        panneau.Children.Add(ConstruireLAlerteDuMicro());
 
         var confidentialite = new Button
         {
@@ -570,7 +689,7 @@ public partial class OnboardingWindow : Window
     /// §5.1.2 — jamais par une liste écrite dans la vue.</summary>
     private FrameworkElement ConstruireLeSelecteurDeMicro()
     {
-        var peripheriques = Appareils?.EnumerateCaptureDevices() ?? new List<AudioDeviceInfo>();
+        var peripheriques = Micros?.Lister() ?? Array.Empty<AudioDeviceInfo>();
 
         if (peripheriques.Count == 0)
         {
@@ -604,6 +723,14 @@ public partial class OnboardingWindow : Window
         return liste;
     }
 
+    /// <summary>
+    /// Un périphérique choisi (§17.10 point 4). Il est RETENU dans <c>audio.deviceId</c>
+    /// par le chemin du §9.7 — sans quoi le micro validé ici ne serait pas celui que
+    /// <c>Resolve</c> (§5.1.3) ouvre à l'écran ④, et la démonstration se ferait sur un
+    /// autre appareil que le test. Une écriture ratée se DIT et ne s'annonce pas retenue :
+    /// la capture s'ouvre quand même sur le choix, mais l'écran prévient qu'il ne survivra
+    /// pas au redémarrage.
+    /// </summary>
     private void OnMicroChoisi(object sender, SelectionChangedEventArgs e)
     {
         if (sender is not ComboBox liste) return;
@@ -611,11 +738,22 @@ public partial class OnboardingWindow : Window
         if (string.Equals(peripherique.Id, _microChoisi, StringComparison.Ordinal)) return;
 
         _microChoisi = peripherique.Id;
-        if (Capture is { IsCapturing: true }) Capture.Stop();
+        var ecriture = Micro?.Retenir(peripherique.Id, peripherique.FriendlyName) ?? PersistResult.Ok;
+
+        if (_captureDuTest)
+        {
+            _captureDuTest = false;
+            Micros?.Fermer();
+        }
         OuvrirLaCapture(_microChoisi);
 
-        // La fenêtre de mesures est repartie de zéro (`OuvertureReussie`) : la vue suit.
+        // La fenêtre de mesures est repartie de zéro (`OuvertureReussie`) : la vue suit —
+        // et c'est cette reconstruction qui repose l'alerte, d'où son affectation après.
         AppliquerLEtatDuMicro(reconstruire: true);
+
+        if (_alerteMicro is null) return;
+        _alerteMicro.Text = Loc.T("Parcours_Micro_NonRetenu");
+        _alerteMicro.Visibility = ecriture.Succeeded ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnConfidentialiteClick(object sender, RoutedEventArgs e)

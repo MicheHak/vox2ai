@@ -95,16 +95,41 @@ public static class MicCheck
     }
 
     /// <summary>
-    /// L'écran de panne « On ne vous entend pas » (§17.5 point 1) s'affiche dans deux cas,
-    /// et deux seulement : la capture n'a pas pu s'ouvrir, ou la fenêtre d'observation est
-    /// COMPLÈTE et n'a rien entendu du tout. Fonction PURE.
+    /// L'écran de panne (§17.5 point 1) s'affiche dans deux cas, et deux seulement : la
+    /// capture n'a pas pu s'ouvrir, ou la fenêtre d'observation est COMPLÈTE sans qu'on
+    /// ait été entendu. Fonction PURE.
     ///
     /// <para>La complétude de la fenêtre est ce qui interdit d'accuser un micro avant de
     /// l'avoir écouté : sur les premières mesures, un flux normal est encore silencieux —
     /// personne n'a eu le temps de parler.</para>
+    ///
+    /// <para>Révision du 14/09/2026 (§17.10 point 6) : <see cref="MicVerdict.TropFaible"/>
+    /// y donne droit AUSSI. La rédaction d'origine ne comptait que le silence total : un
+    /// niveau durablement intermédiaire — micro de portable mal placé, gain système au
+    /// plancher — désarmait « Continuer » sans jamais offrir de sortie, et pouvait tenir
+    /// cette impasse sans limite. « Passer » n'était pas une issue : il abandonne tout le
+    /// reste de l'apprentissage.</para>
     /// </summary>
     public static bool PanneAAfficher(bool captureOuverte, MicVerdict verdict, bool fenetreComplete)
-        => !captureOuverte || (fenetreComplete && verdict == MicVerdict.Silencieux);
+        => !captureOuverte || (fenetreComplete && verdict != MicVerdict.Entendu);
+
+    /// <summary>
+    /// Le titre de l'écran de panne (§17.5 point 1, §17.10 point 6). Fonction PURE : « On
+    /// ne vous entend pas » serait faux devant un micro qu'on entend trop faiblement —
+    /// l'utilisateur irait chercher une panne d'accès là où il n'y a qu'un niveau bas, et
+    /// c'est exactement la fausse piste que le §17.5 refuse.
+    /// </summary>
+    public static string CleDuTitreDePanne(bool captureOuverte, MicVerdict verdict)
+        => captureOuverte && verdict == MicVerdict.TropFaible
+            ? "Parcours_Micro_Faible_Titre"
+            : "Parcours_Micro_Panne_Titre";
+
+    /// <summary>La ligne de sous-titre qui va avec <see cref="CleDuTitreDePanne"/>.
+    /// Fonction PURE, même raison.</summary>
+    public static string CleDuSousTitreDePanne(bool captureOuverte, MicVerdict verdict)
+        => captureOuverte && verdict == MicVerdict.TropFaible
+            ? "Parcours_Micro_Faible_SousTitre"
+            : "Parcours_Micro_Panne_SousTitre";
 
     /// <summary>
     /// L'invocation qui ouvre les réglages de confidentialité de Windows (§17.5 point 1) :
