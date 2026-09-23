@@ -84,6 +84,7 @@ public class OnboardingHotkeyTests : IDisposable
             VirtualKey = touche,
             Display = libelle,
         };
+        Assert.True(reglages.Save().Succeeded);
         return reglages;
     }
 

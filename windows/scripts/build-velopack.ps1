@@ -13,7 +13,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.3.2",
+    [string]$Version = "1.3.3",
     [string]$Configuration = "Release",
     [string]$OutputDir = "",     # defaut : installer\velopack-releases
     [string]$SignParams = ""     # parametres signtool transmis a vpk ; vide = non signe

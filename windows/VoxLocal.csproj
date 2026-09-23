@@ -20,7 +20,7 @@
          quelle que soit la version publiée (Velopack lit la sienne dans le paquet, pas
          dans l'assembly — d'où le décalage passé inaperçu). 1.1.0 : refonte visuelle
          Liquid Glass (§7.10) + schéma de paramètres v2. -->
-    <Version>1.3.2</Version>
+    <Version>1.3.3</Version>
     <!-- Lot 14 : point d'entrée explicite (Program.Main gère le mode MCP stdio
          avant WPF). Sans ça, WPF utiliserait le Main généré dans App.g.cs. -->
     <StartupObject>VoxLocal.Program</StartupObject>
