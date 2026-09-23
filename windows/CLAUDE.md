@@ -58,8 +58,8 @@ Get-CimInstance Win32_Process -Filter "Name='VoxLocal.exe'" | Select ProcessId, 
 Release : bumper la version (csproj + `.iss` + défaut de `build-velopack.ps1`), committer,
 puis pousser un tag strict `vX.Y.Z` sur ce commit. `.github/workflows/windows-release.yml`
 vérifie la concordance tag/projet, rejoue les tests, recharge l'historique Velopack depuis
-Laravel Object Storage, signe, empaquette et publie les chemins versionnés, le flux
-`/velopack/` et le pointeur `/latest/`. Le job utilise l'environnement GitHub
+Laravel Object Storage, signe lorsqu'un certificat est configuré, empaquette et publie les
+chemins versionnés, le flux `/velopack/` et le pointeur `/latest/`. Le job utilise l'environnement GitHub
 `windows-release` et ses quatre secrets de stockage : `DOWNLOADS_AWS_ACCESS_KEY_ID`,
 `DOWNLOADS_AWS_SECRET_ACCESS_KEY`, `DOWNLOADS_AWS_ENDPOINT`, `DOWNLOADS_AWS_BUCKET`.
 Un couple `WINDOWS_SIGNING_PFX_BASE64` / `WINDOWS_SIGNING_PFX_PASSWORD` peut signer si
@@ -69,6 +69,11 @@ prépublication non signée que si la CI reçoit elle-même un 401 de `https://w
 La retirer et intégrer le certificat Certum matériel/cloud avant d'ouvrir le site au public.
 Le déclenchement manuel du workflow ne publie rien : il vérifie seulement, en lecture seule,
 que les quatre secrets de stockage donnent accès au bucket.
+État vérifié le 23/09/2026 : les quatre secrets sont configurés, la clé Laravel Cloud active
+est `github_actions_2`, la clé d'essai `github_actions` a été supprimée, et le contrôle manuel
+GitHub Actions est vert (run `35922968197`). `DOWNLOADS_AWS_BUCKET` contient obligatoirement
+la valeur interne affichée après `AWS_BUCKET=` dans **View credentials**, jamais le nom visible
+`vox2ai_downloads`. Ne consigner aucune valeur de clé ou d'endpoint dans le dépôt.
 **Ne jamais vider le préfixe `velopack/` du bucket ni `installer\velopack-releases\`** :
 c'est l'historique des deltas. La recette réelle N ⇒ N+1 et rollback du §12.5 reste
 obligatoire avant d'annoncer le flux comme rétabli.

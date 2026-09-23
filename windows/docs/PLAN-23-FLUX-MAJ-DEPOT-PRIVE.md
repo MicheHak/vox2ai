@@ -22,8 +22,14 @@
 > immuables et pointeur `latest`. Les secrets restent dans l'environnement GitHub
 > `windows-release`. Une prépublication non signée est tolérée uniquement par opt-in et
 > tant que la CI vérifie que le site répond 401 ; l'ouverture publique exige l'intégration
-> du certificat Certum. Restent humains : fournir les secrets une fois, puis réussir la
-> recette N ⇒ N+1 et son rollback ; jusque-là le constat n'est pas fermé.
+> du certificat Certum. Les secrets ont depuis été fournis ; restent humains la première
+> publication, la recette N ⇒ N+1 et son rollback. Jusque-là le constat n'est pas fermé.
+
+> **État du 23/09/2026 au soir.** Les quatre secrets S3 ont été enregistrés dans
+> `windows-release`, avec la valeur interne `AWS_BUCKET` fournie par Laravel Cloud plutôt
+> que le nom d'affichage du bucket. Le déclenchement manuel en lecture seule est vert
+> (run `35922968197`). Il ne prouve encore ni l'écriture, ni le packaging distant, ni la
+> mise à jour N ⇒ N+1 : ces preuves commencent avec la première release 1.2.1.
 
 ---
 

@@ -197,6 +197,12 @@ mot de passe du site (réponse 401) ; toute diffusion publique exige une signatu
 Authenticode valide. Une nouvelle version Windows ne nécessite donc aucun
 changement ni redéploiement de la landing.
 
+État du 23/09/2026 : l'environnement GitHub `windows-release` contient les quatre
+secrets S3, et son diagnostic manuel a lu le bucket avec succès (run
+`35922968197`). Les valeurs restent exclusivement dans les secrets GitHub ; en
+particulier, `DOWNLOADS_AWS_BUCKET` reçoit l'identifiant interne `AWS_BUCKET`,
+pas le nom visible `vox2ai_downloads`.
+
 Le visiteur vient sur `vox2ai.com`, clique sur « Télécharger pour Windows »,
 puis la route du site le redirige vers le fichier public courant. Aucun compte
 GitHub n'est nécessaire. Le dépôt source reste privé. Une URL de release du
