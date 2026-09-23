@@ -13,7 +13,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.2.0",
+    [string]$Version = "1.3.0",
     [string]$Configuration = "Release",
     [string]$OutputDir = "",     # defaut : installer\velopack-releases
     [string]$SignParams = ""     # parametres signtool transmis a vpk ; vide = non signe
@@ -103,6 +103,7 @@ $packArgs = @(
     "--packVersion", $Version,
     "--packDir", $PubDir,
     "--mainExe", "VoxLocal.exe",
+    "--icon", (Join-Path $Root "Assets\Vox2AI.ico"),   # §11.3 : icône du Setup.exe
     "--outputDir", $OutputDir
 )
 if ($SignParams) { $packArgs += @("--signParams", $SignParams) }

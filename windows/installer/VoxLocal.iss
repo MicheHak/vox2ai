@@ -4,7 +4,7 @@
 ; téléchargé au premier lancement de l'application (installeur léger, ~77 Mo).
 
 #define AppName        "VoxLocal"
-#define AppVersion     "1.2.0"
+#define AppVersion     "1.3.0"
 #define AppPublisher   "VoxLocal"
 #define AppExeName     "VoxLocal.exe"
 #define PublishDir     "..\bin\Release\net8.0-windows\win-x64\publish"
@@ -17,6 +17,8 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
+; §11.3 : icône du Setup lui-même (celle de l'exe vient du csproj)
+SetupIconFile=..\Assets\Vox2AI.ico
 OutputDir=Output
 OutputBaseFilename={#AppName}-Setup-{#AppVersion}
 Compression=lzma2/max

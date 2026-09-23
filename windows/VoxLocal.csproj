@@ -20,13 +20,14 @@
          quelle que soit la version publiée (Velopack lit la sienne dans le paquet, pas
          dans l'assembly — d'où le décalage passé inaperçu). 1.1.0 : refonte visuelle
          Liquid Glass (§7.10) + schéma de paramètres v2. -->
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <!-- Lot 14 : point d'entrée explicite (Program.Main gère le mode MCP stdio
          avant WPF). Sans ça, WPF utiliserait le Main généré dans App.g.cs. -->
     <StartupObject>VoxLocal.Program</StartupObject>
-    <!-- Icône de l'application (barre des tâches, explorateur, installeur).
-         PLACEHOLDER temporaire (logo filigrané) — à remplacer par le logo définitif. -->
-    <ApplicationIcon>Assets\VoxLocal.ico</ApplicationIcon>
+    <!-- §11.3 : icône Vox2AI de l'exécutable (explorateur, barre des tâches, fenêtres
+         WPF sans Icon propre, raccourcis). Les icônes d'état du tray restent générées
+         à l'exécution (§11.1). Même fichier pour l'installeur Inno et le Setup Velopack. -->
+    <ApplicationIcon>Assets\Vox2AI.ico</ApplicationIcon>
     <!-- §18.1 (plan 31) : la culture NEUTRE de l'assembly est le FRANÇAIS. C'est ce
          qui fait que Resources\Strings.resx (sans suffixe de culture) EST le catalogue
          français et qu'une clé absente de l'anglais y retombe, au lieu de rendre une
