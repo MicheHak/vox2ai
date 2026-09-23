@@ -15,6 +15,14 @@
 > avec rollback**, sans laquelle AST-13 reste « préparé », jamais « corrigé ». Le §7 ci-dessous
 > n'est pas réécrit : il dit ce qui était vrai le 29/07.
 
+> **Décision (23/09/2026) — D-A est tranchée.** Le flux et les installateurs sont hébergés
+> dans le bucket public Laravel Object Storage `vox2ai_downloads` (Cloudflare R2). Le dépôt
+> source reste privé. La publication future est préparée par `.github/workflows/windows-release.yml` :
+> tag `vX.Y.Z`, tests, packaging avec historique distant, signature obligatoire, chemins
+> immuables et pointeur `latest`. Les secrets restent dans l'environnement GitHub
+> `windows-release`. Restent humains : fournir le certificat et les secrets une fois, puis
+> réussir la recette N ⇒ N+1 et son rollback ; jusque-là le constat n'est pas fermé.
+
 ---
 
 ## 1. Le constat — l'auto-update est mort, silencieusement

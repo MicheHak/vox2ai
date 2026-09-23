@@ -42,7 +42,7 @@
        NON SECRÈTE par construction : jamais un PAT, jamais un jeton en paramètre — le
        résolveur refuse l'adresse plutôt que d'embarquer un secret. -->
   <PropertyGroup>
-    <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == ''">https://github.com/MicheHak/SpeachToText/releases/latest/download</UpdateFeedUrl>
+    <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == ''">https://fls-a2d13828-6ca1-4a27-88cb-52fcc1d9ad8b.laravel.cloud/velopack</UpdateFeedUrl>
     <UpdateChannel Condition="'$(UpdateChannel)' == ''">stable</UpdateChannel>
   </PropertyGroup>
   <ItemGroup>

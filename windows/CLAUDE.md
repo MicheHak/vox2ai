@@ -55,7 +55,18 @@ Get-Content "$env:LOCALAPPDATA\VoxLocal\logs\voxlocal-$(Get-Date -Format 'yyyy-M
 Get-CimInstance Win32_Process -Filter "Name='VoxLocal.exe'" | Select ProcessId, CommandLine
 ```
 
-Release : bumper la version (csproj + `.iss` + `build-velopack.ps1`), `build-velopack.ps1`, puis `vpk upload github --outputDir installer\velopack-releases --repoUrl <voir TODO.md> --token (gh auth token) --tag vX.Y.Z --releaseName "VoxLocal X.Y.Z" --merge true --publish true`. **Ne jamais vider `installer\velopack-releases\`** (historique des deltas).
+Release : bumper la version (csproj + `.iss` + défaut de `build-velopack.ps1`), committer,
+puis pousser un tag strict `vX.Y.Z` sur ce commit. `.github/workflows/windows-release.yml`
+vérifie la concordance tag/projet, rejoue les tests, recharge l'historique Velopack depuis
+Laravel Object Storage, signe, empaquette et publie les chemins versionnés, le flux
+`/velopack/` et le pointeur `/latest/`. Le job utilise l'environnement GitHub
+`windows-release` et ses six secrets : `DOWNLOADS_AWS_ACCESS_KEY_ID`,
+`DOWNLOADS_AWS_SECRET_ACCESS_KEY`, `DOWNLOADS_AWS_ENDPOINT`, `DOWNLOADS_AWS_BUCKET`,
+`WINDOWS_SIGNING_PFX_BASE64`, `WINDOWS_SIGNING_PFX_PASSWORD`. Ne jamais les mettre dans
+le dépôt ni dans une URL. Une signature Authenticode invalide bloque toute publication.
+**Ne jamais vider le préfixe `velopack/` du bucket ni `installer\velopack-releases\`** :
+c'est l'historique des deltas. La recette réelle N ⇒ N+1 et rollback du §12.5 reste
+obligatoire avant d'annoncer le flux comme rétabli.
 
 Données : modèle `%LOCALAPPDATA%\VoxLocalData\models\` (hors git, **hors racine Velopack** — §3.2) ; réglages/historique/clé API chiffrée dans `%APPDATA%\VoxLocal\`.
 

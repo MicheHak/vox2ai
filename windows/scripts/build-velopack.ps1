@@ -15,7 +15,8 @@
 param(
     [string]$Version = "1.2.0",
     [string]$Configuration = "Release",
-    [string]$OutputDir = ""     # defaut : installer\velopack-releases
+    [string]$OutputDir = "",     # defaut : installer\velopack-releases
+    [string]$SignParams = ""     # parametres signtool transmis a vpk ; vide = non signe
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,9 +30,29 @@ function Write-Ok($m)   { Write-Host "    $m" -ForegroundColor Green }
 
 # --- Outils ----------------------------------------------------------------
 $dotnet = $null
-$cmd = Get-Command dotnet -ErrorAction SilentlyContinue
-if ($cmd) { $dotnet = $cmd.Source }
-elseif (Test-Path "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe") { $dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" }
+$dotnetCandidates = @(
+    Get-Command dotnet -All -ErrorAction SilentlyContinue | ForEach-Object Source
+    "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+foreach ($candidate in $dotnetCandidates) {
+    Push-Location $Root
+    try {
+        $sdkVersion = $null
+        $candidateExitCode = -1
+        try {
+            $sdkVersion = & $candidate --version 2>$null
+            $candidateExitCode = $LASTEXITCODE
+        }
+        catch {
+            $sdkVersion = $null
+        }
+        if ($candidateExitCode -eq 0 -and $sdkVersion) {
+            $dotnet = $candidate
+            break
+        }
+    }
+    finally { Pop-Location }
+}
 if (-not $dotnet) { throw "SDK .NET introuvable." }
 
 $vpk = $null
@@ -75,13 +96,18 @@ Write-Ok "Publie : $PubDir"
 # --- 2. vpk pack -----------------------------------------------------------
 Write-Step "vpk pack $Version -> $OutputDir"
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-& $vpk pack `
-    --packId VoxLocal `
-    --packTitle "VoxLocal" `
-    --packVersion $Version `
-    --packDir $PubDir `
-    --mainExe VoxLocal.exe `
-    --outputDir $OutputDir
+$packArgs = @(
+    "pack",
+    "--packId", "VoxLocal",
+    "--packTitle", "VoxLocal",
+    "--packVersion", $Version,
+    "--packDir", $PubDir,
+    "--mainExe", "VoxLocal.exe",
+    "--outputDir", $OutputDir
+)
+if ($SignParams) { $packArgs += @("--signParams", $SignParams) }
+
+& $vpk @packArgs
 if ($LASTEXITCODE -ne 0) { throw "Echec de vpk pack" }
 
 Write-Host ""
