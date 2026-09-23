@@ -8,8 +8,9 @@ documentation.
   `windows/CLAUDE.md` ; `windows/docs/SPEC.md` est normative pour ce produit.
 - `ios/` : emplacement réservé à l'application iOS. Aucune pile technique n'est
   encore arrêtée.
-- `landing-page/` : emplacement réservé au site public. Aucune pile technique
-  n'est encore arrêtée.
+- `landing-page/` : site public Laravel / Blade, Tailwind CSS, Alpine.js et
+  Motion, compilé avec Vite. Lire `landing-page/README.md` pour le lancement
+  local et les choix d'intégration.
 - `harness/` et `.claude/commands/` : outillage transversal du dépôt,
   actuellement configuré pour la campagne de l'application Windows.
 
