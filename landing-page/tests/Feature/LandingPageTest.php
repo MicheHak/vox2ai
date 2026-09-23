@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class LandingPageTest extends TestCase
@@ -51,9 +53,39 @@ class LandingPageTest extends TestCase
             ->assertSee('href="#telechargement"', false);
 
         config(['landing.windows_download_url' => 'https://example.com/vox2ai.exe']);
-        $this->get('/en')->assertSee('href="https://example.com/vox2ai.exe"', false)
+        $this->get('/en')->assertSee('href="/download/windows"', false)
             ->assertSee('public release of the app.')
             ->assertDontSee('Coming soon');
+    }
+
+    public function test_download_route_prefers_the_automated_latest_pointer(): void
+    {
+        $latestUrl = 'https://downloads.example.com/latest/VoxLocal-win-Setup.exe';
+        config([
+            'landing.windows_latest_url' => $latestUrl,
+            'landing.windows_download_url' => 'https://downloads.example.com/1.2.0/VoxLocal-win-Setup.exe',
+        ]);
+        Http::fake([$latestUrl => Http::response('', 200)]);
+
+        $response = $this->get('/download/windows')->assertRedirect($latestUrl);
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
+            && $request->url() === $latestUrl);
+    }
+
+    public function test_download_route_uses_the_known_good_version_until_latest_exists(): void
+    {
+        $latestUrl = 'https://downloads.example.com/latest/VoxLocal-win-Setup.exe';
+        $fallbackUrl = 'https://downloads.example.com/1.2.0/VoxLocal-win-Setup.exe';
+        config([
+            'landing.windows_latest_url' => $latestUrl,
+            'landing.windows_download_url' => $fallbackUrl,
+        ]);
+        Http::fake([$latestUrl => Http::response('', 404)]);
+
+        $response = $this->get('/download/windows')->assertRedirect($fallbackUrl);
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
     public function test_site_password_protects_pages_when_configured(): void

@@ -79,10 +79,13 @@ Une URL explicite prime toujours sur ce choix. Les autres langues renvoient 404.
 Chaque version possède sa canonical, ses liens `hreflang`, son attribut HTML
 `lang` et ses métadonnées Open Graph traduites.
 
-Renseigner `WINDOWS_DOWNLOAD_URL` dans `.env` avec l'URL publique HTTPS du
-programme d'installation. En son absence, les boutons conduisent à une section
-annonçant la préparation du téléchargement. Après changement d'une configuration
-mise en cache, exécuter `php artisan config:clear`.
+`WINDOWS_DOWNLOAD_URL` contient l'URL publique HTTPS de repli du programme
+d'installation. Le bouton passe par `/download/windows` : cette route choisit
+d'abord le pointeur public `latest` alimenté par la release Windows automatisée,
+puis revient à l'URL de repli si `latest` n'existe pas encore. En l'absence de
+repli, les boutons conduisent à une section annonçant la préparation du
+téléchargement. Après changement d'une configuration mise en cache, exécuter
+`php artisan config:clear`.
 
 ## Vérification
 
@@ -178,22 +181,24 @@ contrôler les langues, le fond vidéo et le téléchargement sur le domaine ré
 ### Distribution Windows
 
 Contrat entre produits : le produit Windows possède les binaires, leur version,
-la validation de l'installation et le flux de mise à jour. La landing consomme
-uniquement une URL publique HTTPS via `WINDOWS_DOWNLOAD_URL` ; son build ne
-compile pas Windows et ne copie pas de fichier depuis `windows/bin/`.
+la validation de l'installation et le flux de mise à jour. La landing ne compile
+pas Windows et ne copie aucun fichier depuis `windows/bin/`. Sa route
+`/download/windows` préfère l'URL publique stable
+`…/latest/VoxLocal-win-Setup.exe` et conserve `WINDOWS_DOWNLOAD_URL` comme repli
+tant que la première release automatisée n'a pas créé ce pointeur.
 
-Prévoir un bucket public Laravel Object Storage dédié aux fichiers distribuables.
-Après validation Windows, y déposer un installateur versionné, par exemple
-`windows/1.2.0/VoxLocal-win-Setup.exe`, avec le type
-`application/octet-stream` et une disposition `attachment`. Ne pas remplacer
-un objet versionné par un autre binaire. Vérifier le téléchargement sans
-authentification et son SHA-256 avant de renseigner son URL publique exacte
-dans `WINDOWS_DOWNLOAD_URL`, puis redéployer le site.
+Le bucket public Laravel Object Storage `vox2ai_downloads` porte les fichiers
+distribuables. `.github/workflows/windows-release.yml`, déclenché par un tag
+`vX.Y.Z`, publie un installateur versionné immuable, le flux `/velopack/`, puis
+le pointeur `/latest/VoxLocal-win-Setup.exe`. Le workflow refuse une version qui
+ne correspond pas au projet, des secrets manquants et une signature Authenticode
+invalide. Une nouvelle version Windows ne nécessite donc aucun changement ni
+redéploiement de la landing.
 
-Le bouton conduit directement au fichier public : le visiteur vient sur
-`vox2ai.com`, clique sur « Télécharger pour Windows », puis ouvre le `.exe`
-téléchargé sur son PC. Aucun compte GitHub n'est nécessaire. Le dépôt source
-reste privé. Une URL de release du dépôt privé ne convient pas aux visiteurs.
+Le visiteur vient sur `vox2ai.com`, clique sur « Télécharger pour Windows »,
+puis la route du site le redirige vers le fichier public courant. Aucun compte
+GitHub n'est nécessaire. Le dépôt source reste privé. Une URL de release du
+dépôt privé ne convient pas aux visiteurs.
 
 Ne pas stocker l'installateur manuellement sur le disque d'une instance Cloud.
 Un lien direct vers le bucket ne nécessite pas d'ajouter le SDK S3 au site.

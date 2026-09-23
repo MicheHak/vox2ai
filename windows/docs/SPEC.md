@@ -6636,8 +6636,9 @@ end;
 > **Décision du 23/09/2026 — Laravel Object Storage est le flux public.** Le bucket
 > `vox2ai_downloads`, hébergé par Laravel Cloud sur Cloudflare R2, possède une URL HTTPS
 > publique sans identité utilisateur. Le flux Velopack stable vit sous `/velopack/`, les
-> installateurs immuables sous `/{version}/VoxLocal-win-Setup.exe`, et le bouton du site
-> vise `/latest/VoxLocal-win-Setup.exe`. Une GitHub Action déclenchée par un tag strict
+> installateurs immuables sous `/{version}/VoxLocal-win-Setup.exe`, et la route de
+> téléchargement du site préfère `/latest/VoxLocal-win-Setup.exe` avec repli sur le
+> candidat 1.2.0 tant que ce pointeur n'existe pas. Une GitHub Action déclenchée par un tag strict
 > `vX.Y.Z` vérifie que ce tag égale `<Version>` du projet, exécute les tests, récupère
 > l'historique Velopack du bucket avant le packaging, exige une signature Authenticode
 > valide, publie le dossier de flux sans suppression, écrit la version immuable, puis
