@@ -60,10 +60,13 @@ puis pousser un tag strict `vX.Y.Z` sur ce commit. `.github/workflows/windows-re
 vérifie la concordance tag/projet, rejoue les tests, recharge l'historique Velopack depuis
 Laravel Object Storage, signe, empaquette et publie les chemins versionnés, le flux
 `/velopack/` et le pointeur `/latest/`. Le job utilise l'environnement GitHub
-`windows-release` et ses six secrets : `DOWNLOADS_AWS_ACCESS_KEY_ID`,
-`DOWNLOADS_AWS_SECRET_ACCESS_KEY`, `DOWNLOADS_AWS_ENDPOINT`, `DOWNLOADS_AWS_BUCKET`,
-`WINDOWS_SIGNING_PFX_BASE64`, `WINDOWS_SIGNING_PFX_PASSWORD`. Ne jamais les mettre dans
-le dépôt ni dans une URL. Une signature Authenticode invalide bloque toute publication.
+`windows-release` et ses quatre secrets de stockage : `DOWNLOADS_AWS_ACCESS_KEY_ID`,
+`DOWNLOADS_AWS_SECRET_ACCESS_KEY`, `DOWNLOADS_AWS_ENDPOINT`, `DOWNLOADS_AWS_BUCKET`.
+Un couple `WINDOWS_SIGNING_PFX_BASE64` / `WINDOWS_SIGNING_PFX_PASSWORD` peut signer si
+un certificat exportable existe ; ne jamais les mettre dans le dépôt ni dans une URL.
+La variable d'environnement GitHub `WINDOWS_ALLOW_UNSIGNED_RELEASES=true` ne tolère une
+prépublication non signée que si la CI reçoit elle-même un 401 de `https://www.vox2ai.com/fr`.
+La retirer et intégrer le certificat Certum matériel/cloud avant d'ouvrir le site au public.
 **Ne jamais vider le préfixe `velopack/` du bucket ni `installer\velopack-releases\`** :
 c'est l'historique des deltas. La recette réelle N ⇒ N+1 et rollback du §12.5 reste
 obligatoire avant d'annoncer le flux comme rétabli.

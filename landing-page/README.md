@@ -191,9 +191,11 @@ Le bucket public Laravel Object Storage `vox2ai_downloads` porte les fichiers
 distribuables. `.github/workflows/windows-release.yml`, déclenché par un tag
 `vX.Y.Z`, publie un installateur versionné immuable, le flux `/velopack/`, puis
 le pointeur `/latest/VoxLocal-win-Setup.exe`. Le workflow refuse une version qui
-ne correspond pas au projet, des secrets manquants et une signature Authenticode
-invalide. Une nouvelle version Windows ne nécessite donc aucun changement ni
-redéploiement de la landing.
+ne correspond pas au projet et des secrets manquants. Pendant la prépublication,
+un build non signé n'est permis que par opt-in et si la CI constate elle-même le
+mot de passe du site (réponse 401) ; toute diffusion publique exige une signature
+Authenticode valide. Une nouvelle version Windows ne nécessite donc aucun
+changement ni redéploiement de la landing.
 
 Le visiteur vient sur `vox2ai.com`, clique sur « Télécharger pour Windows »,
 puis la route du site le redirige vers le fichier public courant. Aucun compte

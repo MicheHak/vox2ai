@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Build, sign and publish
+    name: Build and publish
     runs-on: windows-latest
     environment: windows-release
     timeout-minutes: 45
@@ -25,13 +25,15 @@ jobs:
       DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
       WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
       WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+      WINDOWS_ALLOW_UNSIGNED_RELEASES: ${{ vars.WINDOWS_ALLOW_UNSIGNED_RELEASES }}
       AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       AWS_EC2_METADATA_DISABLED: 'true'
 
     steps:
-      - name: Vérifier les secrets de publication
+      - name: Vérifier le mode de publication
+        id: publication
         shell: pwsh
         run: |
           $required = @{
@@ -39,13 +41,44 @@ jobs:
             DOWNLOADS_AWS_SECRET_ACCESS_KEY = $env:DOWNLOADS_AWS_SECRET_ACCESS_KEY
             DOWNLOADS_AWS_ENDPOINT = $env:DOWNLOADS_AWS_ENDPOINT
             DOWNLOADS_AWS_BUCKET = $env:DOWNLOADS_AWS_BUCKET
-            WINDOWS_SIGNING_PFX_BASE64 = $env:WINDOWS_SIGNING_PFX_BASE64
-            WINDOWS_SIGNING_PFX_PASSWORD = $env:WINDOWS_SIGNING_PFX_PASSWORD
           }
           $missing = @($required.GetEnumerator() | Where-Object { [string]::IsNullOrWhiteSpace($_.Value) } | ForEach-Object Key)
           if ($missing.Count -gt 0) {
             throw "Secrets manquants dans l'environnement GitHub windows-release : $($missing -join ', ')"
           }
+
+          $hasPfx = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_BASE64)
+          $hasPfxPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_PASSWORD)
+          if ($hasPfx -ne $hasPfxPassword) {
+            throw 'Le certificat PFX et son mot de passe doivent être fournis ensemble.'
+          }
+
+          if ($hasPfx) {
+            'signed=true' >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+
+          if ($env:WINDOWS_ALLOW_UNSIGNED_RELEASES -ne 'true') {
+            throw 'Signature absente et prépublication non signée désactivée.'
+          }
+
+          $statusCode = 0
+          try {
+            $response = Invoke-WebRequest -Uri 'https://www.vox2ai.com/fr' -Method Head `
+              -MaximumRedirection 0 -TimeoutSec 15 -ErrorAction Stop
+            $statusCode = [int]$response.StatusCode
+          } catch {
+            if ($_.Exception.Response) {
+              $statusCode = [int]$_.Exception.Response.StatusCode
+            } else {
+              throw 'Impossible de vérifier que la prépublication Vox2AI est protégée.'
+            }
+          }
+          if ($statusCode -ne 401) {
+            throw "Une release non signée est interdite car www.vox2ai.com/fr répond $statusCode au lieu de 401."
+          }
+          'signed=false' >> $env:GITHUB_OUTPUT
+          '⚠️ Prépublication non signée autorisée uniquement parce que vox2ai.com est protégé.' >> $env:GITHUB_STEP_SUMMARY
 
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
@@ -59,7 +92,7 @@ jobs:
         id: release
         shell: pwsh
         run: |
-          $tag = '${{ github.ref_name }}'
+          $tag = $env:GITHUB_REF_NAME
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
             throw "Tag invalide : '$tag'. Format attendu : vX.Y.Z."
           }
@@ -83,7 +116,7 @@ jobs:
         shell: pwsh
         run: dotnet tool install --global vpk --version 1.2.0
 
-      - name: Préparer l'historique Velopack et le certificat
+      - name: Préparer l'historique Velopack et le certificat éventuel
         id: paths
         shell: pwsh
         run: |
@@ -93,31 +126,39 @@ jobs:
           aws s3 sync "s3://$env:DOWNLOADS_AWS_BUCKET/velopack/" $releaseDir `
             --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT --only-show-errors
           if ($LASTEXITCODE -ne 0) { throw 'Impossible de récupérer l historique Velopack.' }
-          try {
-            $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64)
-          } catch {
-            throw 'WINDOWS_SIGNING_PFX_BASE64 ne contient pas un PFX encodé en Base64 valide.'
+          if ('${{ steps.publication.outputs.signed }}' -eq 'true') {
+            try {
+              $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64)
+            } catch {
+              throw 'WINDOWS_SIGNING_PFX_BASE64 ne contient pas un PFX encodé en Base64 valide.'
+            }
+            [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
           }
-          [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
           "release_dir=$releaseDir" >> $env:GITHUB_OUTPUT
           "pfx_path=$pfxPath" >> $env:GITHUB_OUTPUT
 
-      - name: Construire et signer la release
+      - name: Construire la release
         shell: pwsh
         run: |
-          $signParams = "/fd SHA256 /f `"${{ steps.paths.outputs.pfx_path }}`" /p `"$env:WINDOWS_SIGNING_PFX_PASSWORD`" /tr http://timestamp.digicert.com /td SHA256"
-          ./windows/scripts/build-velopack.ps1 `
-            -Version '${{ steps.release.outputs.version }}' `
-            -OutputDir '${{ steps.paths.outputs.release_dir }}' `
-            -SignParams $signParams
+          $buildParams = @{
+            Version = '${{ steps.release.outputs.version }}'
+            OutputDir = '${{ steps.paths.outputs.release_dir }}'
+          }
+          if ('${{ steps.publication.outputs.signed }}' -eq 'true') {
+            $buildParams.SignParams = "/fd SHA256 /f `"${{ steps.paths.outputs.pfx_path }}`" /p `"$env:WINDOWS_SIGNING_PFX_PASSWORD`" /tr http://timestamp.digicert.com /td SHA256"
+          }
+          ./windows/scripts/build-velopack.ps1 @buildParams
 
-      - name: Refuser un installateur non signé
+      - name: Vérifier la signature attendue
         shell: pwsh
         run: |
           $setup = Join-Path '${{ steps.paths.outputs.release_dir }}' 'VoxLocal-win-Setup.exe'
           $signature = Get-AuthenticodeSignature -LiteralPath $setup
-          if ($signature.Status -ne 'Valid') {
+          if ('${{ steps.publication.outputs.signed }}' -eq 'true' -and $signature.Status -ne 'Valid') {
             throw "Signature Authenticode invalide : $($signature.Status) — $($signature.StatusMessage)"
+          }
+          if ('${{ steps.publication.outputs.signed }}' -eq 'false' -and $signature.Status -ne 'NotSigned') {
+            throw "État Authenticode inattendu pour la prépublication : $($signature.Status)."
           }
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           "SHA-256 : $hash" >> $env:GITHUB_STEP_SUMMARY

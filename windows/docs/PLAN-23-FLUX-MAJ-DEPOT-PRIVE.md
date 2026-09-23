@@ -20,8 +20,10 @@
 > source reste privé. La publication future est préparée par `.github/workflows/windows-release.yml` :
 > tag `vX.Y.Z`, tests, packaging avec historique distant, signature obligatoire, chemins
 > immuables et pointeur `latest`. Les secrets restent dans l'environnement GitHub
-> `windows-release`. Restent humains : fournir le certificat et les secrets une fois, puis
-> réussir la recette N ⇒ N+1 et son rollback ; jusque-là le constat n'est pas fermé.
+> `windows-release`. Une prépublication non signée est tolérée uniquement par opt-in et
+> tant que la CI vérifie que le site répond 401 ; l'ouverture publique exige l'intégration
+> du certificat Certum. Restent humains : fournir les secrets une fois, puis réussir la
+> recette N ⇒ N+1 et son rollback ; jusque-là le constat n'est pas fermé.
 
 ---
 
