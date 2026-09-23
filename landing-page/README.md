@@ -150,7 +150,7 @@ SESSION_DRIVER=cookie
 SESSION_SECURE_COOKIE=true
 CACHE_STORE=array
 QUEUE_CONNECTION=sync
-WINDOWS_DOWNLOAD_URL=
+WINDOWS_DOWNLOAD_URL=https://fls-a2d13828-6ca1-4a27-88cb-52fcc1d9ad8b.laravel.cloud/1.2.0/VoxLocal-win-Setup.exe
 SITE_ACCESS_USERNAME=vox2ai
 SITE_ACCESS_PASSWORD=
 ```
@@ -201,10 +201,12 @@ Ne rendre publics que les fichiers destinés à la distribution : un bucket
 public ne doit contenir aucun secret ni artefact interne.
 
 Le téléchargement initial et les mises à jour automatiques sont deux circuits
-distincts. Le candidat local 1.2.0 n'est pas une release publique validée :
-la recette réelle de l'installateur, la signature et le flux de mise à jour
-restent à traiter selon `windows/docs/SPEC.md`, section 12, et
-`windows/docs/TODO.md`. Laisser `WINDOWS_DOWNLOAD_URL` vide jusque-là.
+distincts. Le candidat 1.2.0 est disponible dans le bucket public pour la
+prépublication protégée par mot de passe. Son SHA-256 est
+`7520DD9FBF881569DA7C0111A1B72D5E19820080784DCEF96FFAE6E3D289A2C0`.
+Il n'est pas signé numériquement : la recette réelle de l'installateur, la
+signature et le flux de mise à jour restent à traiter avant l'ouverture au
+public, selon `windows/docs/SPEC.md`, section 12, et `windows/docs/TODO.md`.
 
 Références : [monorepos](https://laravel.com/cloud/docs/monorepos),
 [build et variables](https://laravel.com/cloud/docs/environments),
