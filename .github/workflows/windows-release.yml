@@ -213,11 +213,18 @@ jobs:
           $previousNativeErrorPreference = $PSNativeCommandUseErrorActionPreference
           $PSNativeCommandUseErrorActionPreference = $false
           try {
-            aws s3api head-object --bucket $env:DOWNLOADS_AWS_BUCKET --key $key `
-              --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT *> $null
-            $versionExists = $LASTEXITCODE -eq 0
+            $headResult = aws s3api head-object --bucket $env:DOWNLOADS_AWS_BUCKET --key $key `
+              --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT 2>&1
+            $headExitCode = $LASTEXITCODE
           } finally {
             $PSNativeCommandUseErrorActionPreference = $previousNativeErrorPreference
+          }
+          if ($headExitCode -eq 0) {
+            $versionExists = $true
+          } elseif (($headResult -join ' ') -match '(?i)(404|not found)') {
+            $versionExists = $false
+          } else {
+            throw "Impossible de vérifier l'immuabilité de la version (code AWS $headExitCode)."
           }
           if ($versionExists) {
             aws s3 cp "s3://$env:DOWNLOADS_AWS_BUCKET/$key" $existing `
@@ -230,6 +237,9 @@ jobs:
             }
             'Relance idempotente : le setup versionné existant est identique.' >> $env:GITHUB_STEP_SUMMARY
           }
+          # Une absence attendue rend 255 dans AWS CLI ; ne pas la laisser devenir le
+          # code de sortie de l'étape PowerShell après l'avoir qualifiée comme un 404.
+          exit 0
 
       - name: Publier la version, le flux et latest
         shell: pwsh
