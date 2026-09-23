@@ -79,8 +79,8 @@ Une URL explicite prime toujours sur ce choix. Les autres langues renvoient 404.
 Chaque version possède sa canonical, ses liens `hreflang`, son attribut HTML
 `lang` et ses métadonnées Open Graph traduites.
 
-`WINDOWS_DOWNLOAD_URL` contient l'URL publique HTTPS de repli du programme
-d'installation. Le bouton passe par `/download/windows` : cette route choisit
+`WINDOWS_DOWNLOAD_URL` peut remplacer l'URL publique HTTPS de repli du programme
+d'installation ; absente ou vide, elle conserve le candidat 1.2.0 connu. Le bouton passe par `/download/windows` : cette route choisit
 d'abord le pointeur public `latest` alimenté par la release Windows automatisée,
 puis revient à l'URL de repli si `latest` n'existe pas encore. En l'absence de
 repli, les boutons conduisent à une section annonçant la préparation du
