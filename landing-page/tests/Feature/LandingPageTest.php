@@ -55,4 +55,34 @@ class LandingPageTest extends TestCase
             ->assertSee('public release of the app.')
             ->assertDontSee('Coming soon');
     }
+
+    public function test_site_password_protects_pages_when_configured(): void
+    {
+        $this->withoutVite();
+        config([
+            'landing.site_access_username' => 'vox2ai',
+            'landing.site_access_password' => 'temporary-secret',
+        ]);
+
+        $this->get('/fr')
+            ->assertUnauthorized()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('WWW-Authenticate', 'Basic realm="Vox2AI preview", charset="UTF-8"');
+
+        $this->withBasicAuth('vox2ai', 'wrong-password')
+            ->get('/fr')
+            ->assertUnauthorized();
+
+        $this->withBasicAuth('vox2ai', 'temporary-secret')
+            ->get('/fr')
+            ->assertOk()
+            ->assertSee('Parlez.');
+    }
+
+    public function test_health_check_stays_available_when_site_is_protected(): void
+    {
+        config(['landing.site_access_password' => 'temporary-secret']);
+
+        $this->get('/up')->assertOk();
+    }
 }

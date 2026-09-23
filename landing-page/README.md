@@ -111,6 +111,102 @@ Les comptes, abonnements, factures et licences seront ajoutés ultérieurement.
 Le site est indépendant des applications Windows et iOS ; aucun couplage à leurs
 sources ou à leurs builds n'est introduit.
 
-L'hébergement et le déploiement restent à choisir. En production, servir
-uniquement `public/`, construire les assets avec `npm ci` puis `npm run build`,
-configurer `APP_URL`, `APP_ENV=production`, `APP_DEBUG=false` et une clé dédiée.
+### Laravel Cloud et vox2ai.com
+
+Hébergement retenu : Laravel Cloud. Domaine prévu : `vox2ai.com`.
+Ces réglages préparent la mise en ligne ; ils ne signifient pas que le site
+ou le téléchargement sont déjà publiés.
+
+Importer le dépôt privé `MicheHak/SpeachToText`, branche `main`, et sélectionner
+`landing-page` comme racine de l'application (support monorepo de Cloud).
+Utiliser PHP 8.5 et Node.js 24 ; la racine web est `public/`.
+La landing actuelle ne nécessite ni base de données ni worker.
+
+Commandes de **build**, exécutées depuis cette racine :
+
+```sh
+composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+npm ci
+npm run build
+php artisan optimize
+```
+
+Laisser les commandes de **deploy** vides pour cette landing : aucune migration
+n'est nécessaire. Les caches de configuration et de vues se construisent
+pendant le build, pas dans une commande de deploy.
+
+Variables de production à configurer dans Cloud :
+
+```dotenv
+APP_NAME=Vox2AI
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://vox2ai.com
+APP_LOCALE=fr
+APP_FALLBACK_LOCALE=fr
+LOG_CHANNEL=stderr
+LOG_LEVEL=warning
+SESSION_DRIVER=cookie
+SESSION_SECURE_COOKIE=true
+CACHE_STORE=array
+QUEUE_CONNECTION=sync
+WINDOWS_DOWNLOAD_URL=
+SITE_ACCESS_USERNAME=vox2ai
+SITE_ACCESS_PASSWORD=
+```
+
+Conserver une `APP_KEY` de production dédiée dans les secrets de Cloud, stable
+entre les déploiements ; ne pas réutiliser ni committer la clé locale.
+Les sessions cookie et le cache non persistant suffisent à la landing actuelle
+et évitent de dépendre du disque d'une instance. Revoir ces choix lors de
+l'ajout des comptes et de la facturation.
+
+Pendant la prépublication, renseigner `SITE_ACCESS_PASSWORD` avec une valeur
+secrète dans les variables de l'environnement Cloud. Le navigateur demandera
+alors l'identifiant `SITE_ACCESS_USERNAME` (par défaut `vox2ai`) et ce mot de
+passe avant d'afficher les pages. Ne jamais committer le mot de passe. La route
+de santé `/up` reste publique pour Laravel Cloud. Pour ouvrir le site au public,
+vider `SITE_ACCESS_PASSWORD` puis redéployer.
+
+Vérifier d'abord `/up`, `/fr`, `/en` et les assets sur l'adresse de préproduction
+fournie par Cloud. Ajouter ensuite `vox2ai.com` dans les domaines de
+l'environnement et recopier **les valeurs DNS indiquées par Cloud** chez le
+gestionnaire du domaine. Ajouter `www.vox2ai.com` avec redirection vers le
+domaine principal si souhaité. Attendre la validation DNS et HTTPS, puis
+contrôler les langues, le fond vidéo et le téléchargement sur le domaine réel.
+
+### Distribution Windows
+
+Contrat entre produits : le produit Windows possède les binaires, leur version,
+la validation de l'installation et le flux de mise à jour. La landing consomme
+uniquement une URL publique HTTPS via `WINDOWS_DOWNLOAD_URL` ; son build ne
+compile pas Windows et ne copie pas de fichier depuis `windows/bin/`.
+
+Prévoir un bucket public Laravel Object Storage dédié aux fichiers distribuables.
+Après validation Windows, y déposer un installateur versionné, par exemple
+`windows/1.2.0/VoxLocal-win-Setup.exe`, avec le type
+`application/octet-stream` et une disposition `attachment`. Ne pas remplacer
+un objet versionné par un autre binaire. Vérifier le téléchargement sans
+authentification et son SHA-256 avant de renseigner son URL publique exacte
+dans `WINDOWS_DOWNLOAD_URL`, puis redéployer le site.
+
+Le bouton conduit directement au fichier public : le visiteur vient sur
+`vox2ai.com`, clique sur « Télécharger pour Windows », puis ouvre le `.exe`
+téléchargé sur son PC. Aucun compte GitHub n'est nécessaire. Le dépôt source
+reste privé. Une URL de release du dépôt privé ne convient pas aux visiteurs.
+
+Ne pas stocker l'installateur manuellement sur le disque d'une instance Cloud.
+Un lien direct vers le bucket ne nécessite pas d'ajouter le SDK S3 au site.
+Ne rendre publics que les fichiers destinés à la distribution : un bucket
+public ne doit contenir aucun secret ni artefact interne.
+
+Le téléchargement initial et les mises à jour automatiques sont deux circuits
+distincts. Le candidat local 1.2.0 n'est pas une release publique validée :
+la recette réelle de l'installateur, la signature et le flux de mise à jour
+restent à traiter selon `windows/docs/SPEC.md`, section 12, et
+`windows/docs/TODO.md`. Laisser `WINDOWS_DOWNLOAD_URL` vide jusque-là.
+
+Références : [monorepos](https://laravel.com/cloud/docs/monorepos),
+[build et variables](https://laravel.com/cloud/docs/environments),
+[domaines](https://laravel.com/cloud/docs/domains),
+[stockage objet](https://laravel.com/cloud/docs/resources/object-storage).
