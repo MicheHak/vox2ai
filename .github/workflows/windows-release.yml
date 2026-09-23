@@ -47,12 +47,11 @@ jobs:
       - name: Check read access to the bucket
         shell: pwsh
         run: |
-          aws s3api head-bucket --bucket $env:DOWNLOADS_AWS_BUCKET `
-            --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT *> $null
-          if ($LASTEXITCODE -ne 0) { throw 'Impossible d accéder au bucket.' }
-          aws s3api list-objects-v2 --bucket $env:DOWNLOADS_AWS_BUCKET `
-            --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT --max-items 1 *> $null
-          if ($LASTEXITCODE -ne 0) { throw 'Impossible de lire le contenu du bucket.' }
+          $result = aws s3api list-objects-v2 --bucket $env:DOWNLOADS_AWS_BUCKET `
+            --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT --max-items 1 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            throw "Impossible de lire le contenu du bucket : $($result -join ' ')"
+          }
           'Accès en lecture au bucket vérifié.' >> $env:GITHUB_STEP_SUMMARY
 
   publish:
