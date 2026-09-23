@@ -29,6 +29,27 @@ class LandingPageTest extends TestCase
         }
     }
 
+    public function test_brand_icons_are_declared_and_published(): void
+    {
+        $this->withoutVite();
+
+        $this->get('/fr')->assertOk()
+            ->assertSee('favicon.ico', false)
+            ->assertSee('favicon-32x32.png', false)
+            ->assertSee('rel="apple-touch-icon"', false)
+            ->assertSee('rel="manifest"', false)
+            ->assertDontSee('favicon.svg', false);
+
+        $manifest = json_decode((string) file_get_contents(public_path('site.webmanifest')), true);
+        $this->assertSame('Vox2AI', $manifest['name']);
+        foreach ($manifest['icons'] as $icon) {
+            $this->assertFileExists(public_path($icon['src']));
+        }
+        foreach (['favicon.ico', 'favicon-16x16.png', 'favicon-48x48.png', 'apple-touch-icon.png'] as $file) {
+            $this->assertFileExists(public_path($file));
+        }
+    }
+
     public function test_returning_visitors_keep_their_language_but_can_override_it(): void
     {
         $this->withoutVite();

@@ -18,7 +18,12 @@
     <link rel="alternate" hreflang="x-default" href="{{ route('landing.home', ['locale' => 'fr']) }}">
     <meta property="og:locale" content="{{ __('landing.meta.locale') }}">
     <meta property="og:image" content="{{ asset('images/voice-wave.webp') }}">
-    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="16x16 32x32 48x48">
+    @foreach ([16, 32, 48] as $size)
+        <link rel="icon" type="image/png" sizes="{{ $size }}x{{ $size }}" href="{{ asset("favicon-{$size}x{$size}.png") }}">
+    @endforeach
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ asset('site.webmanifest') }}">
     <link rel="preload" as="image" href="{{ asset('images/voice-wave-poster.webp') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>

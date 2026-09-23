@@ -45,6 +45,10 @@ données, aucun worker ni service externe n'est requis à ce stade.
   1920 × 1080, 24 images/s, sans audio, environ 3,1 Mo. Version 1080p retenue
   pour sa netteté et son poids (la source 4K pèse environ 16,9 Mo). Remuxage
   `faststart` sans réencodage pour préserver la qualité et démarrer rapidement.
+- `public/favicon.ico`, `favicon-*.png`, `apple-touch-icon.png`, `android-chrome-*.png`
+  et `site.webmanifest` : icônes de marque Vox2AI, copiées sans retouche du dossier
+  `web/` du pack d'icônes du 23/09/2026 (celle de l'app Windows vient du même pack).
+  L'image de partage `og:image` reste le visuel large `voice-wave.webp`.
 - `public/images/voice-wave-poster.webp` : première image de la vidéo, environ
   60 Ko, pour un passage doux du fond fixe à la vidéo.
 
