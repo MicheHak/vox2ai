@@ -224,8 +224,8 @@ public class SpeechAnswerTests
             reglages.Current.Ai.Enabled = true;
             var cles = new CredentialStore(log, dossier);
 
-            IAiProvider anthropic = new AnthropicApiProvider(log, reglages, cles);
-            IAiProvider compat = new OpenAiCompatProvider(log, reglages, cles);
+            var anthropic = new AnthropicApiProvider(log, reglages, cles);
+            var compat = new OpenAiCompatProvider(log, reglages, cles);
 
             // Un fait, pas une prudence : Anthropic ne publie aucune API de synthèse.
             Assert.False(anthropic.Capabilities.SupportsSpeech);
