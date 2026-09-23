@@ -39,7 +39,7 @@ public static class HesitationFilter
     /// <summary>Retire les hésitations isolées et nettoie les artefacts résiduels.</summary>
     public static string Apply(string text, out int removed)
     {
-        removed = CountRegex.Matches(text).Count;
+        removed = CountRegex.Count(text);
         if (removed == 0) return text;
 
         var cleaned = HesitationRegex.Replace(text, "");
