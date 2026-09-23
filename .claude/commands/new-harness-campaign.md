@@ -1,6 +1,6 @@
 ---
 description: Reconfigure le harness pour une NOUVELLE campagne (objectif gelé, TODO neuf, archivage de l'ancien), sans toucher au moteur
-argument-hint: [document de référence, ex. docs/PLAN-XX.md, ou une description de l'objectif]
+argument-hint: [document de référence, ex. windows/docs/PLAN-XX.md, ou une description de l'objectif]
 ---
 
 Tu prépares le harness pour une nouvelle campagne. Document de référence proposé : `$ARGUMENTS` (si vide, demande : un plan, un audit, un ticket, ou une description de l'objectif).

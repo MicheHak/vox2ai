@@ -1,6 +1,6 @@
 ---
 description: Convertit un plan ou un document de référence en lot de tâches compatibles avec la boucle du harness
-argument-hint: <chemin du document, ex. docs/PLAN-XX.md>
+argument-hint: <chemin du document, ex. windows/docs/PLAN-XX.md>
 ---
 
 Tu convertis un document du dépôt (plan, audit, ticket) en lot de tâches exécutables par la boucle autonome du harness. Document visé : `$ARGUMENTS` (si vide : liste les candidats plausibles du dépôt et demande lequel préparer).

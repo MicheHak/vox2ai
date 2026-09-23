@@ -5,15 +5,28 @@ obj/
 *.suo
 .vs/
 
-# Modèle IA — 650 Mo, trop lourd pour Git
-installer/payload/models/
+# Modèle IA Windows — 650 Mo, trop lourd pour Git
+windows/installer/payload/models/
 *.onnx
 *.tar
 *.tar.bz2
 
 # Sortie Inno Setup
-installer/Output/
-installer/velopack-releases/
+windows/installer/Output/
+windows/installer/velopack-releases/
+
+# iOS / Xcode
+DerivedData/
+*.xcuserdata/
+.build/
+
+# Landing page
+node_modules/
+dist/
+.next/
+.env
+.env.*
+!.env.example
 
 # Divers
 *.log

@@ -2,11 +2,11 @@
 #
 # Volontairement MINIMAL (§6 lot L, étape 1) :
 #  - aucune règle de sévérité d'analyseur (dotnet_diagnostic.*) — les analyseurs
-#    viennent de Directory.Build.props ; les fixer ici changerait le décompte des
+#    viennent de windows/Directory.Build.props ; les fixer ici changerait le décompte des
 #    54 sites mesuré au §2-H1 ;
 #  - aucune fin de ligne imposée : le dépôt mêle LF (fichiers UTF-8 avec BOM) et
 #    CRLF (fichiers sans BOM). On respecte l'existant, on ne réécrit rien
-#    (les *.ps1/*.iss exigent un BOM UTF-8 + CRLF — CLAUDE.md).
+#    (les *.ps1/*.iss exigent un BOM UTF-8 + CRLF — windows/CLAUDE.md).
 root = true
 
 [*]

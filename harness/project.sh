@@ -79,6 +79,7 @@ CODEX_WRITABLE_DIRS=()
 CODEX_DISABLED_MCP_SERVERS=()
 CLAUDE_EXTRA_ARGS=()
 CLAUDE_REVIEW_EXTRA_ARGS=()
+CONTEXT_FILES=("windows/CLAUDE.md")
 
 # Préfixe des messages de commit que la BOUCLE écrit elle-même (sauvetages,
 # dette de relecture) — pour qu'ils se rangent dans la convention du dépôt.
@@ -95,11 +96,11 @@ DOTNET="${DOTNET:-$LOCALAPPDATA/Microsoft/dotnet/dotnet.exe}"
 # Jouer la suite de tests : code de sortie 0 = tout vert. C'est ce qui autorise
 # un sauvetage, ce qui vérifie chaque tour, et ce qui tranche une revendication
 # de fin de campagne. Injectée telle quelle dans la consigne de l'agent.
-TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --nologo -v q}"
+TEST_CMD="${TEST_CMD:-$STOP_APP; \"$DOTNET\" test windows/Tests/VoxLocal.Tests.csproj --nologo -v q}"
 
 # Compilation SEULE, facultative : sert uniquement à être citée dans la consigne
 # (`dotnet test` compile déjà). Laisser vide si les tests suffisent.
-BUILD_CMD="${BUILD_CMD:-$STOP_APP; \"$DOTNET\" build VoxLocal.csproj -c Release --no-restore}"
+BUILD_CMD="${BUILD_CMD:-$STOP_APP; \"$DOTNET\" build windows/VoxLocal.csproj -c Release --no-restore}"
 
 # Texte libre ajouté à la consigne de CHAQUE tour : les contraintes que l'agent
 # doit connaître sans avoir à les découvrir. Garder court — c'est du contexte
@@ -144,7 +145,7 @@ fi
 
 # LISTER les tests sans les jouer, pour le garde-fou « leur nombre ne descend
 # jamais » (la triche la plus fréquente d'un agent : supprimer un test gênant).
-COLLECT_CMD="${COLLECT_CMD:-$STOP_APP; \"$DOTNET\" test Tests/VoxLocal.Tests.csproj --list-tests --nologo}"
+COLLECT_CMD="${COLLECT_CMD:-$STOP_APP; \"$DOTNET\" test windows/Tests/VoxLocal.Tests.csproj --list-tests --nologo}"
 
 # Une ligne de la sortie ci-dessus = UN test. Le réglage le plus délicat d'un
 # portage : ancré ici sur l'indentation de 4 espaces de `--list-tests`, sans
@@ -172,16 +173,16 @@ CODE_PATHS_RE="${CODE_PATHS_RE:-\\.(cs|xaml)$}"
 
 # L'objectif GELÉ : réécrit par l'agent ⇒ arrêt immédiat (code 2). Le sha de
 # l'ensemble est pris au démarrage et comparé après chaque tour.
-PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md docs/PLAN-31-ONBOARDING.md}"
+PROTECTED_FILES="${PROTECTED_FILES:-harness/SPEC.md windows/docs/PLAN-31-ONBOARDING.md}"
 
 # Fichiers fragiles à BOM UTF-8 obligatoire (code 8 si le BOM saute). Piège
 # PROPRE À CE DÉPÔT : les outils d'édition retirent le BOM, et sans lui
 # `build.ps1` et l'installeur Inno cassent. Laisser VIDE sur un projet qui n'a
 # pas ce problème — le garde-fou se désactive alors de lui-même.
-BOM_REQUIRED_FILES="${BOM_REQUIRED_FILES:-scripts/build.ps1 scripts/build-velopack.ps1 installer/VoxLocal.iss}"
+BOM_REQUIRED_FILES="${BOM_REQUIRED_FILES:-windows/scripts/build.ps1 windows/scripts/build-velopack.ps1 windows/installer/VoxLocal.iss}"
 
 # Rappel affiché quand la campagne se termine (l'app a été tuée à chaque tour).
-FINISH_HINT="${FINISH_HINT:-Pense à relancer VoxLocal : bin/Release/net8.0-windows/win-x64/VoxLocal.exe}"
+FINISH_HINT="${FINISH_HINT:-Pense à relancer VoxLocal : windows/bin/Release/net8.0-windows/win-x64/VoxLocal.exe}"
 
 # Vérifications de préflight propres au projet — appelée par loop.sh si elle
 # existe. Utiliser `die "message"` pour refuser le démarrage. Facultative : la
