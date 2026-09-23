@@ -67,6 +67,8 @@ un certificat exportable existe ; ne jamais les mettre dans le dépôt ni dans u
 La variable d'environnement GitHub `WINDOWS_ALLOW_UNSIGNED_RELEASES=true` ne tolère une
 prépublication non signée que si la CI reçoit elle-même un 401 de `https://www.vox2ai.com/fr`.
 La retirer et intégrer le certificat Certum matériel/cloud avant d'ouvrir le site au public.
+Le déclenchement manuel du workflow ne publie rien : il vérifie seulement, en lecture seule,
+que les quatre secrets de stockage donnent accès au bucket.
 **Ne jamais vider le préfixe `velopack/` du bucket ni `installer\velopack-releases\`** :
 c'est l'historique des deltas. La recette réelle N ⇒ N+1 et rollback du §12.5 reste
 obligatoire avant d'annoncer le flux comme rétabli.
