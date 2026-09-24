@@ -128,28 +128,51 @@ public class UpdateFeedTests
             _ => flux, () => Instant);
 
     [Fact]
-    public async Task FluxJoignableEtPaquetTelechargeRendUneVersionPrete()
+    public async Task FluxJoignableProposePuisTelechargeLaVersionAcceptee()
     {
         var flux = new FauxFlux { Candidat = new UpdateCandidate("1.3.0", Payload: null) };
         var service = Service(flux);
         var annonces = new List<UpdateCheckState>();
         service.StatusChanged += annonces.Add;
+        var disponibles = new List<string>();
+        service.UpdateAvailable += disponibles.Add;
         var prete = 0;
         service.UpdateDownloaded += () => prete++;
 
-        await service.CheckAndDownloadAsync();
+        await service.CheckForUpdateAsync();
 
+        Assert.Equal(UpdateCheckOutcome.UpdateAvailable, service.Status.Outcome);
+        Assert.Equal("1.3.0", service.Status.ReadyVersion);
+        Assert.True(service.HasAvailableUpdate);
+        Assert.False(service.HasPendingUpdate);
+        Assert.Single(disponibles);
+        Assert.Equal("1.3.0", disponibles[0]);
+        Assert.Equal(0, flux.Telechargements);
+
+        var progression = new ProgressionSynchrone();
+        var resultat = await service.DownloadAvailableAsync(progression);
+
+        Assert.Equal(UpdateDownloadOutcome.Ready, resultat);
         Assert.Equal(UpdateCheckOutcome.UpdateReady, service.Status.Outcome);
         Assert.Equal("1.3.0", service.Status.ReadyVersion);
         Assert.Equal(Instant, service.Status.LastAttempt);
+        Assert.False(service.HasAvailableUpdate);
         Assert.True(service.HasPendingUpdate);
         Assert.Equal(1, prete);
-        Assert.Single(annonces);
+        Assert.Equal(3, annonces.Count);
+        Assert.Equal(
+            new[] { UpdateCheckOutcome.UpdateAvailable, UpdateCheckOutcome.Downloading, UpdateCheckOutcome.UpdateReady },
+            annonces.Select(a => a.Outcome));
         Assert.Equal(1, flux.Telechargements);
+        Assert.Collection(
+            progression.Valeurs,
+            valeur => Assert.Equal(0, valeur),
+            valeur => Assert.Equal(100, valeur));
 
-        // Et l'installation différée passe bien par CE flux, avec CE candidat (§12.5).
-        service.ApplyPendingOnExit();
+        // L'accord applique bien CE candidat et demande sa relance (§12.5).
+        service.ApplyPendingOnExit(restart: true);
         Assert.Same(flux.Candidat, flux.Applique);
+        Assert.True(flux.Relance);
     }
 
     [Fact]
@@ -158,7 +181,7 @@ public class UpdateFeedTests
         var flux = new FauxFlux { Candidat = null };
         var service = Service(flux);
 
-        await service.CheckAndDownloadAsync();
+        await service.CheckForUpdateAsync();
 
         Assert.Equal(UpdateCheckOutcome.UpToDate, service.Status.Outcome);
         Assert.Null(service.Status.ReadyVersion);
@@ -177,7 +200,7 @@ public class UpdateFeedTests
         var flux = new FauxFlux { EchecVerification = new HttpRequestException("404 (test)") };
         var service = Service(flux);
 
-        await service.CheckAndDownloadAsync();   // ne doit pas lever
+        await service.CheckForUpdateAsync();   // ne doit pas lever
 
         Assert.Equal(UpdateCheckOutcome.Unavailable, service.Status.Outcome);
         Assert.Equal(Instant, service.Status.LastAttempt);
@@ -206,8 +229,10 @@ public class UpdateFeedTests
         var prete = 0;
         service.UpdateDownloaded += () => prete++;
 
-        await service.CheckAndDownloadAsync();
+        await service.CheckForUpdateAsync();
+        var resultat = await service.DownloadAvailableAsync(progress: null);
 
+        Assert.Equal(UpdateDownloadOutcome.Failed, resultat);
         Assert.Equal(UpdateCheckOutcome.PackageRejected, service.Status.Outcome);
         Assert.Equal("1.3.0", service.Status.ReadyVersion);
         Assert.False(service.HasPendingUpdate);
@@ -223,7 +248,7 @@ public class UpdateFeedTests
         var flux = new FauxFlux { IsInstalled = false, Candidat = new UpdateCandidate("1.3.0", null) };
         var service = Service(flux);
 
-        await service.CheckAndDownloadAsync();
+        await service.CheckForUpdateAsync();
 
         Assert.Equal(UpdateCheckOutcome.NotApplicable, service.Status.Outcome);
         Assert.Equal(0, flux.Verifications);
@@ -240,7 +265,7 @@ public class UpdateFeedTests
             _ => { fabriques++; return new FauxFlux(); },
             () => Instant);
 
-        await service.CheckAndDownloadAsync();
+        await service.CheckForUpdateAsync();
 
         Assert.Equal(0, fabriques);
         Assert.Equal(UpdateCheckOutcome.NotConfigured, service.Status.Outcome);
@@ -261,6 +286,14 @@ public class UpdateFeedTests
             new UpdateCheckState(UpdateCheckOutcome.UpToDate, Instant, null), fr);
         Assert.Contains("à jour", aJour, StringComparison.Ordinal);
 
+        var disponible = UpdateStatusPresenter.Describe(
+            new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, Instant, "1.3.0"), fr);
+        Assert.Contains("1.3.0", disponible, StringComparison.Ordinal);
+
+        var telechargement = UpdateStatusPresenter.Describe(
+            new UpdateCheckState(UpdateCheckOutcome.Downloading, Instant, "1.3.0"), fr);
+        Assert.Contains("Téléchargement", telechargement, StringComparison.Ordinal);
+
         var prete = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.UpdateReady, Instant, "1.3.0"), fr);
         Assert.Contains("1.3.0", prete, StringComparison.Ordinal);
@@ -278,11 +311,28 @@ public class UpdateFeedTests
         Assert.Contains("1.3.0", paquet, StringComparison.Ordinal);
 
         // Aucune formule d'alerte : c'est une information consultable (§7.13.5).
-        foreach (var texte in new[] { jamais, aJour, prete, indisponible, paquet })
+        foreach (var texte in new[] { jamais, aJour, disponible, telechargement, prete, indisponible, paquet })
         {
             Assert.DoesNotContain("Erreur", texte, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("échec", texte, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    [Fact]
+    public async Task AnnulerLeTelechargementConserveLaProposition()
+    {
+        var flux = new FauxFlux { Candidat = new UpdateCandidate("1.3.0", Payload: null) };
+        var service = Service(flux);
+        await service.CheckForUpdateAsync();
+        using var annulation = new CancellationTokenSource();
+        annulation.Cancel();
+
+        var resultat = await service.DownloadAvailableAsync(progress: null, annulation.Token);
+
+        Assert.Equal(UpdateDownloadOutcome.Canceled, resultat);
+        Assert.Equal(UpdateCheckOutcome.UpdateAvailable, service.Status.Outcome);
+        Assert.True(service.HasAvailableUpdate);
+        Assert.False(service.HasPendingUpdate);
     }
 
     /// <summary>Faux flux : ni Velopack, ni réseau, ni disque.</summary>
@@ -295,6 +345,7 @@ public class UpdateFeedTests
         public int Verifications { get; private set; }
         public int Telechargements { get; private set; }
         public UpdateCandidate? Applique { get; private set; }
+        public bool Relance { get; private set; }
 
         public Task<UpdateCandidate?> CheckAsync()
         {
@@ -303,14 +354,32 @@ public class UpdateFeedTests
             return Task.FromResult(Candidat);
         }
 
-        public Task DownloadAsync(UpdateCandidate candidate)
+        public Task DownloadAsync(
+            UpdateCandidate candidate,
+            IProgress<int>? progress,
+            CancellationToken cancellationToken)
         {
             Telechargements++;
+            if (cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled(cancellationToken);
+            progress?.Report(0);
+            progress?.Report(100);
             return EchecTelechargement is not null
                 ? Task.FromException(EchecTelechargement)
                 : Task.CompletedTask;
         }
 
-        public void ApplyOnExit(UpdateCandidate candidate) => Applique = candidate;
+        public void ApplyOnExit(UpdateCandidate candidate, bool restart)
+        {
+            Applique = candidate;
+            Relance = restart;
+        }
+    }
+
+    private sealed class ProgressionSynchrone : IProgress<int>
+    {
+        public List<int> Valeurs { get; } = [];
+
+        public void Report(int value) => Valeurs.Add(value);
     }
 }

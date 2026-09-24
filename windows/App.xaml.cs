@@ -76,6 +76,10 @@ public partial class App : Application
     private FavoritesService? _favorites;        // §7.17.2 : messages épinglés
     private FavoritesWindow? _favoritesWindow;
     private SettingsWindow? _settingsWindow;
+    private UpdateWindow? _updateWindow;
+    private string? _updateAvailableVersion;
+    private bool _updatePromptShown;
+    private bool _restartAfterUpdate;
 
     // §17.5 point 2 : la cause du refus de `RegisterHotKey` au démarrage, retenue pour
     // l'écran de conflit du parcours — null quand le raccourci a bien été pris.
@@ -187,7 +191,11 @@ public partial class App : Application
 
         CreateTrayIcon();
         _state.StateChanged += (_, args) =>
-            Dispatcher.BeginInvoke(new Action(() => UpdateTrayForState(args.To)));
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                UpdateTrayForState(args.To);
+                if (args.To == AppState.Idle) TryShowUpdatePrompt();
+            }));
 
         // Lot 17 (§7.12) : retouche IA. Le magasin de clés et le service d'appel sont
         // créés même quand la fonctionnalité est désactivée — ils ne coûtent rien tant
@@ -380,8 +388,8 @@ public partial class App : Application
         // chargement du modèle (voir StartModelLoad) et seulement si activée dans les réglages.
         _updateService = new UpdateService(
             _log!, UpdateFeedResolver.FromAssembly(typeof(App).Assembly, FallbackUpdateFeedUrl));
-        _updateService.UpdateDownloaded += () => Dispatcher.BeginInvoke(new Action(() =>
-            ShowTrayNotification(Loc.T("App_Notif_MajPrete"))));
+        _updateService.UpdateAvailable += version => Dispatcher.BeginInvoke(
+            new Action(() => OnUpdateAvailable(version)));
 
         // §7.16.4 : Ctrl+Alt+molette PARTOUT. Contrairement au hook d'Échap, celui-ci vit
         // toute la session : le geste doit valoir à tout instant, pas seulement pendant une
@@ -890,7 +898,7 @@ public partial class App : Application
                     // (§17.9 point 1). La décision est une fonction pure, testée.
                     if (OnboardingFlow.VerificationDeMajAutorisee(
                             _settings!.Current.Behavior.CheckForUpdates, _settings.Current.Onboarding))
-                        _ = _updateService!.CheckAndDownloadAsync();
+                        _ = _updateService!.CheckForUpdateAsync();
                 }
                 else
                 {
@@ -1968,6 +1976,37 @@ public partial class App : Application
         _settingsWindow.Show();
     }
 
+    /// <summary>§12.5 : retient la version annoncée sur le fil d'interface, puis ouvre la
+    /// proposition immédiatement si l'application est au repos. Sinon, le prochain passage
+    /// à <see cref="AppState.Idle"/> la présentera — jamais au milieu d'une dictée.</summary>
+    private void OnUpdateAvailable(string version)
+    {
+        _updateAvailableVersion = version;
+        TryShowUpdatePrompt();
+    }
+
+    private void TryShowUpdatePrompt()
+    {
+        if (_teardownDone || _updatePromptShown || _updateWindow is not null ||
+            _parcours is not null || _state?.State != AppState.Idle ||
+            string.IsNullOrWhiteSpace(_updateAvailableVersion) || _updateService is null)
+            return;
+
+        _updatePromptShown = true;
+        _updateWindow = new UpdateWindow(
+            _updateService,
+            _updateAvailableVersion,
+            restartRequested: () =>
+            {
+                _restartAfterUpdate = true;
+                _log?.Info("Mises à jour : redémarrage accepté par l'utilisateur.");
+                ExitApplication();
+            });
+        _updateWindow.Closed += (_, _) => _updateWindow = null;
+        _updateWindow.Show();
+        _updateWindow.Activate();
+    }
+
     private void ExitApplication()
     {
         _log?.Info("— Arrêt de VoxLocal — (menu Quitter)");
@@ -1992,13 +2031,16 @@ public partial class App : Application
         // deviendrait « global et parfois persistant ».
         _aiPower?.Flush();
         // §12.5 : si une mise à jour a été téléchargée, l'installer après la fermeture.
-        _updateService?.ApplyPendingOnExit();
+        // Seul le bouton « Mettre à jour » demande une relance ; une extinction Windows
+        // applique le paquet sans rouvrir l'application.
+        _updateService?.ApplyPendingOnExit(_restartAfterUpdate);
         // C5 (audit 29/07, §7.14.4) : tuer tout arbre d'agent cmd→node→CLI encore vivant.
         // Sans ce vidage, quitter pendant une action de 10-112 s laisse le CLI et ses
         // connecteurs MCP orphelins. Statique, donc sans `?.` : aucune instance à sonder.
         ClaudeCodeAgent.KillLiveProcesses();
         _settingsWindow?.Close();
         _favoritesWindow?.Close();      // §7.17.3 : palette éventuellement ouverte
+        _updateWindow?.Close();         // §12.5 : proposition éventuellement ouverte
         PowerHudWindow.CloseShared();   // §7.16.5 : instance partagée, créée à la demande
         _bubbles?.CloseAll();   // §7.9.6 : aucune persistance, l'historique joue ce rôle
         CloseAttachmentPreview();   // §7.13.9 : aperçu éventuellement ouvert

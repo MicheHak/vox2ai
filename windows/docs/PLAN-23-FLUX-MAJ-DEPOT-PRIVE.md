@@ -31,6 +31,12 @@
 > (run `35922968197`). Il ne prouve encore ni l'écriture, ni le packaging distant, ni la
 > mise à jour N ⇒ N+1 : ces preuves commencent avec la première release 1.2.1.
 
+> **État du 24/09/2026.** La première publication réelle est acquise : le tag `v1.3.4`
+> a produit le run vert `35928161332`, publié les chemins immuables, `/velopack/` et
+> `/latest/`, puis relu le paquet avec contrôle SHA-256. L'écriture et le packaging distant
+> sont donc prouvés. La recette applicative N ⇒ N+1 et son rollback restent les deux preuves
+> nécessaires avant de fermer AST-13.
+
 ---
 
 ## 1. Le constat — l'auto-update est mort, silencieusement

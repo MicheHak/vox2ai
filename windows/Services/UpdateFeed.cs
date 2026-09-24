@@ -28,11 +28,17 @@ public interface IUpdateFeed
     /// <summary>Interroge le flux. <c>null</c> = déjà à jour. Peut lever (flux injoignable).</summary>
     Task<UpdateCandidate?> CheckAsync();
 
-    /// <summary>Télécharge le paquet. Peut lever (paquet invalide, disque, réseau coupé).</summary>
-    Task DownloadAsync(UpdateCandidate candidate);
+    /// <summary>Télécharge le paquet. La progression va de 0 à 100 ; le jeton permet
+    /// d'annuler depuis la fenêtre de mise à jour. Peut lever (paquet invalide, disque,
+    /// réseau coupé).</summary>
+    Task DownloadAsync(
+        UpdateCandidate candidate,
+        IProgress<int>? progress,
+        CancellationToken cancellationToken);
 
-    /// <summary>Programme l'installation APRÈS la fermeture, sans redémarrage (§12.5).</summary>
-    void ApplyOnExit(UpdateCandidate candidate);
+    /// <summary>Programme l'installation APRÈS la fermeture. Le redémarrage n'est demandé
+    /// que lorsque l'utilisateur vient de cliquer sur « Mettre à jour » (§12.5).</summary>
+    void ApplyOnExit(UpdateCandidate candidate, bool restart);
 }
 
 /// <summary>Issue de la dernière vérification, telle qu'exposée dans les Paramètres.</summary>
@@ -49,6 +55,12 @@ public enum UpdateCheckOutcome
 
     /// <summary>Flux joignable, aucune version plus récente.</summary>
     UpToDate,
+
+    /// <summary>Version trouvée, en attente du choix de l'utilisateur.</summary>
+    UpdateAvailable,
+
+    /// <summary>Paquet en cours de téléchargement à la demande de l'utilisateur.</summary>
+    Downloading,
 
     /// <summary>Version téléchargée, prête à s'installer à la fermeture.</summary>
     UpdateReady,
@@ -97,6 +109,10 @@ public static class UpdateStatusPresenter
                 "Mises à jour : gérées hors de l'application pour cette installation.",
             UpdateCheckOutcome.UpToDate =>
                 $"VoxLocal est à jour — vérifié le {quand}.",
+            UpdateCheckOutcome.UpdateAvailable =>
+                $"Version {state.ReadyVersion} disponible — en attente de votre choix.",
+            UpdateCheckOutcome.Downloading =>
+                $"Téléchargement de la version {state.ReadyVersion} en cours…",
             UpdateCheckOutcome.UpdateReady =>
                 $"Version {state.ReadyVersion} prête : elle s'installera à la fermeture (vérifié le {quand}).",
             UpdateCheckOutcome.PackageRejected =>
@@ -134,16 +150,22 @@ internal sealed class VelopackUpdateFeed : IUpdateFeed
             : new UpdateCandidate(info.TargetFullRelease.Version.ToString(), info);
     }
 
-    public Task DownloadAsync(UpdateCandidate candidate)
+    public Task DownloadAsync(
+        UpdateCandidate candidate,
+        IProgress<int>? progress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        return _manager.DownloadUpdatesAsync((UpdateInfo)candidate.Payload!);
+        return _manager.DownloadUpdatesAsync(
+            (UpdateInfo)candidate.Payload!,
+            value => progress?.Report(value),
+            cancellationToken);
     }
 
-    public void ApplyOnExit(UpdateCandidate candidate)
+    public void ApplyOnExit(UpdateCandidate candidate, bool restart)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         _manager.WaitExitThenApplyUpdates(
-            ((UpdateInfo)candidate.Payload!).TargetFullRelease, silent: true, restart: false);
+            ((UpdateInfo)candidate.Payload!).TargetFullRelease, silent: true, restart: restart);
     }
 }

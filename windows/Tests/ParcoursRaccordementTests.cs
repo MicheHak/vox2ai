@@ -166,16 +166,16 @@ public class ParcoursRaccordementTests : IDisposable
     /// Le raccordement lui-même : <c>App</c> n'est pas instanciable dans une suite de
     /// tests (une seule <see cref="Application"/> par AppDomain, et son démarrage ouvre le
     /// micro, le moteur et la zone de notification). La garde lit donc le SEUL appel à
-    /// <c>CheckAndDownloadAsync</c> du produit et exige qu'il soit sous la fonction pure.
+    /// <c>CheckForUpdateAsync</c> du produit et exige qu'il soit sous la fonction pure.
     /// Elle rougit sur la mutation exacte du constat B02 — retirer la condition.
     /// </summary>
     [Fact]
     public void L_appel_de_verification_des_mises_a_jour_est_sous_la_fonction_pure()
     {
         var code = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
-        var position = code.IndexOf("CheckAndDownloadAsync", StringComparison.Ordinal);
-        Assert.True(position > 0, "App.xaml.cs n'appelle plus CheckAndDownloadAsync");
-        Assert.Equal(-1, code.IndexOf("CheckAndDownloadAsync", position + 1, StringComparison.Ordinal));
+        var position = code.IndexOf("CheckForUpdateAsync", StringComparison.Ordinal);
+        Assert.True(position > 0, "App.xaml.cs n'appelle plus CheckForUpdateAsync");
+        Assert.Equal(-1, code.IndexOf("CheckForUpdateAsync", position + 1, StringComparison.Ordinal));
 
         // Les 400 caractères qui précèdent l'appel portent la condition qui l'autorise.
         var avant = code.Substring(Math.Max(0, position - 400), Math.Min(400, position));

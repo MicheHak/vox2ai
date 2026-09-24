@@ -1,0 +1,43 @@
+<Window x:Class="VoxLocal.UI.UpdateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:VoxLocal.Resources"
+        Title="{loc:T Update_Titre}"
+        Width="520" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True"
+        FontFamily="{StaticResource Glass.Font}"
+        FontSize="{StaticResource Glass.Size.Body}"
+        Foreground="{DynamicResource Glass.Text.Primary}"
+        Background="{DynamicResource Glass.Window.Solid}">
+    <!-- §12.5 : proposition explicite, affichée une seule fois et seulement au repos.
+         Le téléchargement ne commence qu'après l'accord de l'utilisateur. -->
+    <Grid x:Name="Root">
+        <StackPanel Margin="28,24,28,24">
+            <TextBlock Text="{loc:T Update_TitrePrincipal}"
+                       FontFamily="{StaticResource Glass.Font.Display}"
+                       FontSize="{StaticResource Glass.Size.Title}"
+                       FontWeight="SemiBold" Margin="0,0,0,10" />
+            <TextBlock x:Name="VersionText" TextWrapping="Wrap"
+                       FontSize="{StaticResource Glass.Size.Callout}"
+                       Foreground="{DynamicResource Glass.Text.Secondary}" />
+            <TextBlock Text="{loc:T Update_Explication}" TextWrapping="Wrap"
+                       Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" />
+
+            <ProgressBar x:Name="Progress" Margin="0,22,0,0"
+                         Minimum="0" Maximum="100" Visibility="Collapsed" />
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,0"
+                       FontSize="{StaticResource Glass.Size.Callout}"
+                       Foreground="{DynamicResource Glass.Text.Secondary}"
+                       Visibility="Collapsed" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+                <Button x:Name="LaterButton" Content="{loc:T Update_PlusTard_Bouton}"
+                        Margin="0,0,12,0" Click="OnLaterClick" />
+                <Button x:Name="UpdateButton" Content="{loc:T Update_MettreAJour_Bouton}"
+                        Style="{StaticResource Glass.Button.Accent}" Click="OnUpdateClick" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

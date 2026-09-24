@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-VoxLocal — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.1.0 ; `main` contient des lots non publiés (§7.11 à §7.16).
+VoxLocal — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.3.4 ; `main` prépare la 1.4.0.
 
 Ce fichier s'applique à tout le dossier `windows/`. Les commandes et les chemins
 ci-dessous sont relatifs à ce dossier ; depuis la racine du monorepo, commencer
@@ -11,7 +11,7 @@ par `Set-Location windows`.
 Où chercher le reste :
 
 - **Détail d'une fonctionnalité** : SPEC `§x.y` + `docs/PLAN-*.md` / `docs/LOT*-JOURNAL.md`. ⚠ `PLAN-19` : décision D1 **caduque** (lire l'encadré de tête) ; `PLAN-LOT14` : **déjà livré**, ne pas re-suivre.
-- **Reste à faire** : `docs/TODO.md`. ⚠ **Auto-update toujours HORS SERVICE** (dépôt privé → 404, §12.5) : la part **code** est faite (adresse du flux configurée au build et injectable, état de vérification observable dans les Paramètres — la panne n'est plus muette) ; ce qui reste est **humain** — trancher l'hébergement puis la recette N ⇒ N+1, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`. Ce n'est plus le *seul* blocage de distribution : le nettoyage Inno destructeur en est un autre (AST-04, point 3 du TODO).
+- **Reste à faire** : `docs/TODO.md`. Le flux Laravel Object Storage et la publication automatisée sont opérationnels : la release 1.3.4 a été publiée de bout en bout par le run `35928161332`. La recette réelle **N ⇒ N+1 dans l'application**, son rollback et la signature Authenticode avant ouverture publique restent à valider (§12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`). Le nettoyage Inno destructeur reste un blocage distinct (AST-04, point 3 du TODO).
 - **Campagne d'audit en cours** : `harness/CLAUDE.md` ; le moteur de la boucle
   autonome (générique, portable sur un autre projet) : `harness/README.md`.
   Dernière en date, **« audit Astra »** (branche `campagne-astra`, plan gelé
@@ -34,7 +34,7 @@ $dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
 Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 & $dotnet build VoxLocal.csproj -c Release --no-restore
 
-& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 1087 tests (le compte bouge : cette commande fait foi)
+& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 1526 tests (le compte bouge : cette commande fait foi)
 
 .\scripts\build.ps1                               # exe single-file + installeur Inno léger (§3.2)
 .\scripts\build-velopack.ps1 -Version X.Y.Z       # packaging auto-update (§12.5), publie EN DOSSIER

@@ -201,9 +201,6 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
   <data name="App_Notif_IaIndisponible" xml:space="preserve">
     <value>Activez la retouche IA et enregistrez une clé API (Paramètres → IA).</value>
   </data>
-  <data name="App_Notif_MajPrete" xml:space="preserve">
-    <value>Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture.</value>
-  </data>
   <data name="App_Notif_ModeleCharge" xml:space="preserve">
     <value>Le modèle se charge encore — réessayez dans quelques secondes.</value>
   </data>
@@ -1954,5 +1951,44 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Parcours_Pret_Capsule" xml:space="preserve">
     <value>Prêt à écouter</value>
+  </data>
+  <data name="Update_Titre" xml:space="preserve">
+    <value>Mise à jour de VoxLocal</value>
+  </data>
+  <data name="Update_TitrePrincipal" xml:space="preserve">
+    <value>Une nouvelle version est disponible</value>
+  </data>
+  <data name="Update_VersionDisponible_Format" xml:space="preserve">
+    <value>La version {0} de VoxLocal peut être téléchargée.</value>
+  </data>
+  <data name="Update_Explication" xml:space="preserve">
+    <value>Vous pouvez continuer plus tard, ou lancer la mise à jour maintenant. VoxLocal redémarrera automatiquement une fois l’installation terminée.</value>
+  </data>
+  <data name="Update_PlusTard_Bouton" xml:space="preserve">
+    <value>Plus tard</value>
+  </data>
+  <data name="Update_MettreAJour_Bouton" xml:space="preserve">
+    <value>Mettre à jour</value>
+  </data>
+  <data name="Update_Annuler_Bouton" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="Update_Reessayer_Bouton" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
+  <data name="Update_Telechargement_Format" xml:space="preserve">
+    <value>Téléchargement de la mise à jour… {0} %</value>
+  </data>
+  <data name="Update_Redemarrage" xml:space="preserve">
+    <value>Installation de la mise à jour et redémarrage…</value>
+  </data>
+  <data name="Update_Annulee" xml:space="preserve">
+    <value>Téléchargement annulé. La mise à jour pourra être relancée plus tard.</value>
+  </data>
+  <data name="Update_Echec" xml:space="preserve">
+    <value>La mise à jour n’a pas pu être téléchargée. VoxLocal continue de fonctionner normalement.</value>
+  </data>
+  <data name="Update_Indisponible" xml:space="preserve">
+    <value>Cette mise à jour n’est plus disponible. Elle sera vérifiée au prochain démarrage.</value>
   </data>
 </root>

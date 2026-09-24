@@ -116,8 +116,6 @@ public class AppAndBubbleLocalisationTests
             @"Dictée impossible."),
         ("App_Notif_IaIndisponible",
             @"Activez la retouche IA et enregistrez une clé API (Paramètres → IA)."),
-        ("App_Notif_MajPrete",
-            @"Une mise à jour de VoxLocal est prête : elle s'installera à la fermeture."),
         ("App_Notif_ModeleCharge",
             @"Le modèle se charge encore — réessayez dans quelques secondes."),
         ("App_Notif_ModeleIntrouvable",

@@ -4,7 +4,7 @@
 ; téléchargé au premier lancement de l'application (installeur léger, ~77 Mo).
 
 #define AppName        "VoxLocal"
-#define AppVersion     "1.3.4"
+#define AppVersion     "1.4.0"
 #define AppPublisher   "VoxLocal"
 #define AppExeName     "VoxLocal.exe"
 #define PublishDir     "..\bin\Release\net8.0-windows\win-x64\publish"

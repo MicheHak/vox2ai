@@ -284,8 +284,8 @@ public class SettingsWindowSmokeTests
             TestLog.Create(),
             UpdateFeedResolver.Resolve("https://exemple.test/flux", "stable"),
             _ => flux);
-        await service.CheckAndDownloadAsync();
-        Assert.Equal(UpdateCheckOutcome.UpdateReady, service.Status.Outcome);
+        await service.CheckForUpdateAsync();
+        Assert.Equal(UpdateCheckOutcome.UpdateAvailable, service.Status.Outcome);
 
         RunOnStaThread(() =>
         {
@@ -315,9 +315,38 @@ public class SettingsWindowSmokeTests
         public Task<UpdateCandidate?> CheckAsync() =>
             Task.FromResult<UpdateCandidate?>(new UpdateCandidate("9.9.9", Payload: null));
 
-        public Task DownloadAsync(UpdateCandidate candidate) => Task.CompletedTask;
+        public Task DownloadAsync(
+            UpdateCandidate candidate,
+            IProgress<int>? progress,
+            CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public void ApplyOnExit(UpdateCandidate candidate) { }
+        public void ApplyOnExit(UpdateCandidate candidate, bool restart) { }
+    }
+
+    [Fact]
+    public void LaFenetreDeMiseAJourAfficheLaVersionEtLesDeuxChoix()
+    {
+        var service = new UpdateService(
+            TestLog.Create(),
+            UpdateFeedResolver.Resolve("https://exemple.test/flux", "stable"),
+            _ => new FauxFluxDeMiseAJour());
+
+        RunOnStaThread(() =>
+        {
+            var redemarrages = 0;
+            var window = new UpdateWindow(service, "9.9.9", () => redemarrages++);
+            window.Show();
+            window.UpdateLayout();
+
+            Assert.Contains("9.9.9", ((TextBlock)window.FindName("VersionText")).Text,
+                StringComparison.Ordinal);
+            Assert.Equal(VoxLocal.Resources.Loc.T("Update_PlusTard_Bouton"),
+                ((Button)window.FindName("LaterButton")).Content);
+            Assert.Equal(VoxLocal.Resources.Loc.T("Update_MettreAJour_Bouton"),
+                ((Button)window.FindName("UpdateButton")).Content);
+            Assert.Equal(0, redemarrages);
+            window.Close();
+        });
     }
 
     [Fact]

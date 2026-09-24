@@ -1,7 +1,8 @@
 // Services/UpdateService.cs — mises à jour automatiques du logiciel (§12.5, Phase 2).
-// Politique : au démarrage, vérifier + télécharger en arrière-plan ; appliquer À LA
-// FERMETURE sans redémarrage forcé (l'utilisateur n'est jamais interrompu en pleine
-// dictée). Ne fonctionne que sur une application réellement installée par Velopack
+// Politique : au démarrage, vérifier seulement ; proposer le téléchargement quand l'app
+// est au repos, puis afficher sa progression. « Plus tard » ne touche à rien ; une mise à
+// jour acceptée est appliquée après un démontage propre et relance l'application. Ne
+// fonctionne que sur une application réellement installée par Velopack
 // (IsInstalled) : sur un build de développement ou installé par Inno Setup, no-op.
 //
 // Révision « audit Astra » (11/09/2026, AST-13) — deux changements, aucun réseau en plus :
@@ -11,8 +12,8 @@
 //   2. l'issue de la dernière vérification devient un ÉTAT OBSERVABLE (date, issue,
 //      version prête) au lieu d'une simple ligne de journal — c'est ce qui manquait
 //      depuis juillet pour que l'utilisateur sache qu'il ne se met plus à jour.
-// Le fail-open du §13 est inchangé et reste strict : cette classe ne lève jamais, ne
-// bloque rien, et n'ouvre aucune modale.
+// Le fail-open du §13 est inchangé et reste strict : cette classe ne bloque jamais la
+// dictée et n'ouvre elle-même aucune fenêtre.
 namespace VoxLocal.Services;
 
 public sealed class UpdateService
@@ -24,7 +25,9 @@ public sealed class UpdateService
     private readonly object _gate = new();
 
     private IUpdateFeed? _used;
+    private UpdateCandidate? _available;
     private UpdateCandidate? _pending;
+    private bool _downloading;
     private UpdateCheckState _status = UpdateCheckState.Never;
 
     /// <param name="feed">Flux résolu pour ce build (<see cref="UpdateFeedResolver"/>) ;
@@ -44,6 +47,10 @@ public sealed class UpdateService
         _clock = clock ?? (() => DateTimeOffset.Now);
     }
 
+    /// <summary>Levé (sur un thread de fond) quand une version est trouvée, avant tout
+    /// téléchargement. L'application décide quand afficher la proposition (§12.5).</summary>
+    public event Action<string>? UpdateAvailable;
+
     /// <summary>Levé (sur un thread de fond) quand une mise à jour est téléchargée et prête.</summary>
     public event Action? UpdateDownloaded;
 
@@ -53,6 +60,11 @@ public sealed class UpdateService
     public bool HasPendingUpdate
     {
         get { lock (_gate) return _pending is not null; }
+    }
+
+    public bool HasAvailableUpdate
+    {
+        get { lock (_gate) return _available is not null; }
     }
 
     /// <summary>État de vérification observable (§12.5 point 3).</summary>
@@ -65,10 +77,10 @@ public sealed class UpdateService
     public string? Channel => _feed.Configuration?.Channel;
 
     /// <summary>
-    /// Vérifie puis télécharge une éventuelle mise à jour, en arrière-plan.
+    /// Vérifie la disponibilité d'une mise à jour, sans la télécharger.
     /// Ne lève jamais : une mise à jour ne doit pas empêcher l'application de tourner (§13).
     /// </summary>
-    public async Task CheckAndDownloadAsync()
+    public async Task CheckForUpdateAsync()
     {
         var configuration = _feed.Configuration;
         if (configuration is null)
@@ -98,30 +110,15 @@ public sealed class UpdateService
                 return;
             }
 
-            _log.Info($"Mises à jour : version {candidat.Version} disponible — téléchargement…");
-            try
-            {
-                await flux.DownloadAsync(candidat);
-            }
-            catch (Exception ex)
-            {
-                // Un paquet inutilisable n'est PAS un flux injoignable : l'utilisateur doit
-                // pouvoir distinguer « je ne vois plus les mises à jour » de « la mise à
-                // jour vue ne s'installe pas ». L'installation courante reste entière.
-                _log.Warn("Mises à jour : paquet inutilisable", ex);
-                Publish(new UpdateCheckState(UpdateCheckOutcome.PackageRejected, _clock(), candidat.Version));
-                return;
-            }
-
             lock (_gate)
             {
                 _used = flux;
-                _pending = candidat;
+                _available = candidat;
             }
 
-            _log.Info("Mises à jour : nouvelle version téléchargée, sera installée à la fermeture.");
-            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateReady, _clock(), candidat.Version));
-            UpdateDownloaded?.Invoke();
+            _log.Info($"Mises à jour : version {candidat.Version} disponible — en attente du choix utilisateur.");
+            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidat.Version));
+            UpdateAvailable?.Invoke(candidat.Version);
         }
         catch (Exception ex)
         {
@@ -134,10 +131,69 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Programme l'installation de la mise à jour téléchargée APRÈS la fermeture de
-    /// l'application, sans la relancer (§12.5). À appeler juste avant l'arrêt.
+    /// Télécharge la version précédemment détectée. L'annulation rend la proposition à
+    /// nouveau disponible ; toute autre erreur devient « paquet inutilisable ». Ne lève
+    /// jamais vers l'interface (§12.5, §13).
     /// </summary>
-    public void ApplyPendingOnExit()
+    public async Task<UpdateDownloadOutcome> DownloadAvailableAsync(
+        IProgress<int>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        IUpdateFeed? flux;
+        UpdateCandidate? candidat;
+        lock (_gate)
+        {
+            if (_downloading) return UpdateDownloadOutcome.AlreadyDownloading;
+            flux = _used;
+            candidat = _available;
+            if (flux is null || candidat is null) return UpdateDownloadOutcome.NotAvailable;
+            _downloading = true;
+        }
+
+        Publish(new UpdateCheckState(UpdateCheckOutcome.Downloading, _clock(), candidat.Version));
+        _log.Info($"Mises à jour : téléchargement de la version {candidat.Version} demandé.");
+
+        try
+        {
+            await flux.DownloadAsync(candidat, progress, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _log.Info("Mises à jour : téléchargement annulé par l'utilisateur.");
+            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidat.Version));
+            return UpdateDownloadOutcome.Canceled;
+        }
+        catch (Exception ex)
+        {
+            // Un paquet inutilisable n'est PAS un flux injoignable : l'utilisateur doit
+            // pouvoir distinguer « je ne vois plus les mises à jour » de « la mise à
+            // jour vue ne s'installe pas ». L'installation courante reste entière.
+            _log.Warn("Mises à jour : paquet inutilisable", ex);
+            Publish(new UpdateCheckState(UpdateCheckOutcome.PackageRejected, _clock(), candidat.Version));
+            return UpdateDownloadOutcome.Failed;
+        }
+        finally
+        {
+            lock (_gate) _downloading = false;
+        }
+
+        lock (_gate)
+        {
+            _available = null;
+            _pending = candidat;
+        }
+
+        _log.Info("Mises à jour : nouvelle version téléchargée, prête à être installée.");
+        Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateReady, _clock(), candidat.Version));
+        UpdateDownloaded?.Invoke();
+        return UpdateDownloadOutcome.Ready;
+    }
+
+    /// <summary>
+    /// Programme l'installation de la mise à jour téléchargée APRÈS la fermeture de
+    /// l'application. La relance est demandée après un accord explicite (§12.5).
+    /// </summary>
+    public void ApplyPendingOnExit(bool restart = false)
     {
         IUpdateFeed? flux;
         UpdateCandidate? candidat;
@@ -150,8 +206,10 @@ public sealed class UpdateService
         if (flux is null || candidat is null) return;
         try
         {
-            flux.ApplyOnExit(candidat);
-            _log.Info("Mises à jour : installation programmée à la fermeture.");
+            flux.ApplyOnExit(candidat, restart);
+            _log.Info(restart
+                ? "Mises à jour : installation et redémarrage programmés à la fermeture."
+                : "Mises à jour : installation programmée à la fermeture.");
         }
         catch (Exception ex)
         {
@@ -164,4 +222,13 @@ public sealed class UpdateService
         lock (_gate) _status = state;
         StatusChanged?.Invoke(state);
     }
+}
+
+public enum UpdateDownloadOutcome
+{
+    Ready,
+    Canceled,
+    Failed,
+    NotAvailable,
+    AlreadyDownloading,
 }
