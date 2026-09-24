@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Vox2AI — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.4.1 ; `main` prépare la 1.4.2.
+Vox2AI — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.4.2.
 
 Ce fichier s'applique à tout le dossier `windows/`. Les commandes et les chemins
 ci-dessous sont relatifs à ce dossier ; depuis la racine du monorepo, commencer
