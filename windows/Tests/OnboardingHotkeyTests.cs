@@ -214,7 +214,7 @@ public class OnboardingHotkeyTests : IDisposable
     [Fact]
     public void Un_remplacant_refuse_par_windows_ne_sannonce_pas_comme_reussi()
     {
-        _refus = "Cette combinaison est déjà utilisée par VoxLocal pour la retouche.";
+        _refus = "Cette combinaison est déjà utilisée par Vox2AI pour la retouche.";
         var reglages = Reglages();
         var touche = Touche(reglages, MessageDuGestionnaire);
 

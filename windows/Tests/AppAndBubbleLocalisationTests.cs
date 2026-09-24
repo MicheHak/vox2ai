@@ -59,15 +59,16 @@ public class AppAndBubbleLocalisationTests
     private static readonly string[] CleesEmprunteesAuXaml =
     {
         "Note_Bandeau_Pret",   // le bandeau de repos, déjà migré avec NoteBubbleWindow.xaml
+        "Parcours_Bandeau_Produit", // le même nom de marque sert au menu et aux notifications
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
     private static readonly (string Cle, string Francais)[] Reference =
     {
         ("App_APropos_Corps",
-            @"VoxLocal — dictée vocale 100 % locale." + "\n" + @"Parakeet TDT v3 via sherpa-onnx." + "\n" + @"" + "\n" + @"En cours de développement — lots 1-3 : socle, périphériques, capture."),
+            @"Vox2AI — dictée vocale 100 % locale." + "\n" + @"Parakeet TDT v3 via sherpa-onnx." + "\n" + @"" + "\n" + @"En cours de développement — lots 1-3 : socle, périphériques, capture."),
         ("App_APropos_Titre",
-            @"À propos de VoxLocal"),
+            @"À propos de Vox2AI"),
         ("App_Badge_AucunTexteSelectionne",
             @"Aucun texte sélectionné"),
         ("App_Badge_Lecture",
@@ -141,21 +142,21 @@ public class AppAndBubbleLocalisationTests
         ("App_Notif_TexteCopie",
             @"Texte copié dans le presse-papiers."),
         ("App_Tray_Chargement",
-            @"VoxLocal — Chargement du modèle…"),
+            @"Vox2AI — Chargement du modèle…"),
         ("App_Tray_Demarrage",
-            @"VoxLocal — Chargement…"),
+            @"Vox2AI — Chargement…"),
         ("App_Tray_Ecoute",
-            @"VoxLocal — À l'écoute…"),
+            @"Vox2AI — À l'écoute…"),
         ("App_Tray_Erreur",
-            @"VoxLocal — Erreur"),
+            @"Vox2AI — Erreur"),
         ("App_Tray_Insertion",
-            @"VoxLocal — Insertion du texte"),
+            @"Vox2AI — Insertion du texte"),
         ("App_Tray_Parole",
-            @"VoxLocal — Parole détectée"),
+            @"Vox2AI — Parole détectée"),
         ("App_Tray_Repos",
-            @"VoxLocal — Au repos"),
+            @"Vox2AI — Au repos"),
         ("App_Tray_Transcription",
-            @"VoxLocal — Transcription…"),
+            @"Vox2AI — Transcription…"),
         ("Favoris_Compte_AucunResultat",
             @"aucun résultat"),
         ("Favoris_Compte_Favoris_Format",
@@ -422,7 +423,7 @@ public class AppAndBubbleLocalisationTests
     /// </summary>
     private static readonly string[] ListeBlanche =
     {
-        "VoxLocal",     // nom du produit — il ne se traduit pas
+        "Vox2AI",     // nom du produit — il ne se traduit pas
         "Ctrl Ctrl",    // le geste, écrit avec le nom de la touche Windows
     };
 

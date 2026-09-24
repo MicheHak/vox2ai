@@ -82,7 +82,7 @@
     <value>Attention : l'agent n'a pas envoyé ce que vous aviez confirmé pour : {0}.</value>
   </data>
   <data name="Actions_EcritureIndisponible_Format" xml:space="preserve">
-    <value>« {0} » modifierait des données chez un service tiers, et c'est désormais indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
+    <value>« {0} » modifierait des données chez un service tiers, et c'est désormais indisponible : Vox2AI ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
   </data>
   <data name="Actions_EffetAcquis" xml:space="preserve">
     <value>L'action a bien été exécutée ; l'agent s'est terminé anormalement ensuite — ne la relancez pas.</value>
@@ -121,13 +121,13 @@
     <value>Rien à exécuter.</value>
   </data>
   <data name="App_APropos_Corps" xml:space="preserve">
-    <value>VoxLocal — dictée vocale 100 % locale.
+    <value>Vox2AI — dictée vocale 100 % locale.
 Parakeet TDT v3 via sherpa-onnx.
 
 En cours de développement — lots 1-3 : socle, périphériques, capture.</value>
   </data>
   <data name="App_APropos_Titre" xml:space="preserve">
-    <value>À propos de VoxLocal</value>
+    <value>À propos de Vox2AI</value>
   </data>
   <data name="App_Badge_AucunTexteSelectionne" xml:space="preserve">
     <value>Aucun texte sélectionné</value>
@@ -238,28 +238,28 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
     <value>Texte copié dans le presse-papiers.</value>
   </data>
   <data name="App_Tray_Chargement" xml:space="preserve">
-    <value>VoxLocal — Chargement du modèle…</value>
+    <value>Vox2AI — Chargement du modèle…</value>
   </data>
   <data name="App_Tray_Demarrage" xml:space="preserve">
-    <value>VoxLocal — Chargement…</value>
+    <value>Vox2AI — Chargement…</value>
   </data>
   <data name="App_Tray_Ecoute" xml:space="preserve">
-    <value>VoxLocal — À l'écoute…</value>
+    <value>Vox2AI — À l'écoute…</value>
   </data>
   <data name="App_Tray_Erreur" xml:space="preserve">
-    <value>VoxLocal — Erreur</value>
+    <value>Vox2AI — Erreur</value>
   </data>
   <data name="App_Tray_Insertion" xml:space="preserve">
-    <value>VoxLocal — Insertion du texte</value>
+    <value>Vox2AI — Insertion du texte</value>
   </data>
   <data name="App_Tray_Parole" xml:space="preserve">
-    <value>VoxLocal — Parole détectée</value>
+    <value>Vox2AI — Parole détectée</value>
   </data>
   <data name="App_Tray_Repos" xml:space="preserve">
-    <value>VoxLocal — Au repos</value>
+    <value>Vox2AI — Au repos</value>
   </data>
   <data name="App_Tray_Transcription" xml:space="preserve">
-    <value>VoxLocal — Transcription…</value>
+    <value>Vox2AI — Transcription…</value>
   </data>
   <data name="Badge_Continue_Arreter_Infobulle" xml:space="preserve">
     <value>Arrêter la dictée continue</value>
@@ -274,7 +274,7 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
     <value>Retirer l'image — la question partira seule</value>
   </data>
   <data name="Badge_Titre" xml:space="preserve">
-    <value>VoxLocal Badge</value>
+    <value>Vox2AI Badge</value>
   </data>
   <data name="Commun_Annuler" xml:space="preserve">
     <value>Annuler</value>
@@ -409,10 +409,10 @@ En cours de développement — lots 1-3 : socle, périphériques, capture.</valu
     <value>Rechercher un favori…</value>
   </data>
   <data name="Favoris_Surtitre" xml:space="preserve">
-    <value>BUREAU · VOXLOCAL</value>
+    <value>BUREAU · VOX2AI</value>
   </data>
   <data name="Favoris_Titre" xml:space="preserve">
-    <value>VoxLocal — Favoris</value>
+    <value>Vox2AI — Favoris</value>
   </data>
   <data name="Favoris_Toast_AucuneCible" xml:space="preserve">
     <value>Aucune fenêtre cible — texte copié dans le presse-papiers.</value>
@@ -597,7 +597,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Annuler</value>
   </data>
   <data name="Modele_Bienvenue" xml:space="preserve">
-    <value>Bienvenue dans VoxLocal</value>
+    <value>Bienvenue dans Vox2AI</value>
   </data>
   <data name="Modele_Cause_AlreadyRunning" xml:space="preserve">
     <value>Une installation du modèle est déjà en cours.</value>
@@ -654,7 +654,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Réessayer</value>
   </data>
   <data name="Modele_Titre" xml:space="preserve">
-    <value>VoxLocal — Installation du modèle</value>
+    <value>Vox2AI — Installation du modèle</value>
   </data>
   <data name="Note_Action_AConfirmer" xml:space="preserve">
     <value>⏸ RIEN N'EST ENCORE FAIT — à confirmer :</value>
@@ -813,7 +813,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Texte inséré.</value>
   </data>
   <data name="Note_Titre" xml:space="preserve">
-    <value>VoxLocal Note</value>
+    <value>Vox2AI Note</value>
   </data>
   <data name="Param_Actions_Activer" xml:space="preserve">
     <value>Activer les actions</value>
@@ -822,7 +822,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Désactivé, aucun bouton « Agir » n'apparaît et aucune requête n'est possible.</value>
   </data>
   <data name="Param_Actions_Aide" xml:space="preserve">
-    <value>Jusqu'ici, l'IA de VoxLocal transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service. VoxLocal s'appuie sur Claude Code, déjà installé sur ce poste, et donc sur les connecteurs que vous y avez autorisés — il ne vous demande aucun jeton et n'en conserve aucun. Quatre choses à savoir avant d'activer : ce que le service renvoie transite par Anthropic ; une opération exécutée n'est pas annulable depuis VoxLocal ; ce trafic n'est pas couvert par la rétention zéro ; et un processus Claude Code est lancé sur cette machine, bridé aux seuls outils que vous autorisez ci-dessous. Rien ne s'exécute sans votre confirmation, à chaque fois.</value>
+    <value>Jusqu'ici, l'IA de Vox2AI transformait du texte. Ici elle agit : « crée un ticket pour ça » exécute réellement l'opération dans votre service. Vox2AI s'appuie sur Claude Code, déjà installé sur ce poste, et donc sur les connecteurs que vous y avez autorisés — il ne vous demande aucun jeton et n'en conserve aucun. Quatre choses à savoir avant d'activer : ce que le service renvoie transite par Anthropic ; une opération exécutée n'est pas annulable depuis Vox2AI ; ce trafic n'est pas couvert par la rétention zéro ; et un processus Claude Code est lancé sur cette machine, bridé aux seuls outils que vous autorisez ci-dessous. Rien ne s'exécute sans votre confirmation, à chaque fois.</value>
   </data>
   <data name="Param_Actions_Bouton_Decouvrir" xml:space="preserve">
     <value>Découvrir les outils</value>
@@ -840,7 +840,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Claude Code</value>
   </data>
   <data name="Param_Actions_ClaudeDetecte" xml:space="preserve">
-    <value>Claude Code est détecté sur ce poste. VoxLocal l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA.</value>
+    <value>Claude Code est détecté sur ce poste. Vox2AI l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA.</value>
   </data>
   <data name="Param_Actions_ClaudeIntrouvable" xml:space="preserve">
     <value>Claude Code est introuvable sur ce poste. Les actions en dépendent : installez-le, puis cliquez sur « Actualiser ».</value>
@@ -870,7 +870,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>hors service</value>
   </data>
   <data name="Param_Actions_Etat_Actif" xml:space="preserve">
-    <value>Dictez une demande depuis une bulle, confirmez, VoxLocal exécute.</value>
+    <value>Dictez une demande depuis une bulle, confirmez, Vox2AI exécute.</value>
   </data>
   <data name="Param_Actions_Etat_AucunOutilAutorise" xml:space="preserve">
     <value>Autorisez d'abord au moins un outil ci-dessous : sans lui, il n'y a rien à activer.</value>
@@ -891,7 +891,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Écriture</value>
   </data>
   <data name="Param_Actions_Mode_EcritureIndispo" xml:space="preserve">
-    <value>Indisponible : VoxLocal ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
+    <value>Indisponible : Vox2AI ne peut pas garantir que l'opération exécutée serait exactement celle que vous auriez confirmée. La lecture reste entière.</value>
   </data>
   <data name="Param_Actions_Mode_Lecture" xml:space="preserve">
     <value>Lecture</value>
@@ -954,7 +954,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>À l'écoute…</value>
   </data>
   <data name="Param_Apparence_Aura_Aide" xml:space="preserve">
-    <value>Le halo respire au rythme de votre voix pendant la dictée, puis passe au cycle complet pendant le décodage. Il s'éteint dès que VoxLocal ne fait rien — aucune animation au repos.</value>
+    <value>Le halo respire au rythme de votre voix pendant la dictée, puis passe au cycle complet pendant le décodage. Il s'éteint dès que Vox2AI ne fait rien — aucune animation au repos.</value>
   </data>
   <data name="Param_Apparence_Aura_Case" xml:space="preserve">
     <value>Halo coloré autour du badge et des bulles</value>
@@ -1011,7 +1011,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Taille du texte</value>
   </data>
   <data name="Param_Apparence_Theme_Aide" xml:space="preserve">
-    <value>Ne concerne que les fenêtres de VoxLocal.</value>
+    <value>Ne concerne que les fenêtres de Vox2AI.</value>
   </data>
   <data name="Param_Apparence_Theme_Clair" xml:space="preserve">
     <value>Clair</value>
@@ -1038,7 +1038,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Désactivés — surfaces opaques</value>
   </data>
   <data name="Param_Apparence_Verre_Inactif" xml:space="preserve">
-    <value>Verre inactif — les effets de transparence sont désactivés dans Windows (Paramètres → Personnalisation → Couleurs). Choisissez « Toujours activés » pour les conserver dans VoxLocal uniquement.</value>
+    <value>Verre inactif — les effets de transparence sont désactivés dans Windows (Paramètres → Personnalisation → Couleurs). Choisissez « Toujours activés » pour les conserver dans Vox2AI uniquement.</value>
   </data>
   <data name="Param_Apparence_Verre_Titre" xml:space="preserve">
     <value>Effets de verre</value>
@@ -1185,7 +1185,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Complétez d'abord le prestataire en haut de cet onglet : sans base URL ni modèle, aucune correction n'est possible.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — correction automatique</value>
+    <value>Vox2AI — correction automatique</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Inactif" xml:space="preserve">
     <value>Décoché, rien ne change : vos dictées restent exactement telles que le moteur local les produit.</value>
@@ -1218,10 +1218,10 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Clé API du prestataire</value>
   </data>
   <data name="Param_Ia_Cle_Aide" xml:space="preserve">
-    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
+    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur Vox2AI. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Anthropic" xml:space="preserve">
-    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur VoxLocal. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
+    <value>À créer sur console.anthropic.com. Les appels sont facturés sur VOTRE compte Anthropic, pas sur Vox2AI. La clé est chiffrée sur ce poste, pour votre compte Windows uniquement : elle ne sera pas lisible depuis une autre session ni après restauration sur une autre machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Compat" xml:space="preserve">
     <value>À créer chez le fournisseur choisi ci-dessus. Elle est FACULTATIVE pour un service tournant sur cette machine (Ollama) : sans clé, aucun en-tête d'autorisation n'est envoyé. Elle est chiffrée sur ce poste, pour votre compte Windows uniquement, dans un fichier distinct de celle d'Anthropic — changer de prestataire n'efface ni ne dévoile l'autre.</value>
@@ -1287,7 +1287,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Activer la correction automatique ?&#10;&#10;Tant que ce réglage est activé, CHAQUE dictée sera envoyée à {0} pour être corrigée, sans autre confirmation et sans que vous ayez rien à cliquer.&#10;&#10;La transcription elle-même reste entièrement sur cette machine : c'est le texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.</value>
   </data>
   <data name="Param_Ia_Consentement_Images" xml:space="preserve">
-    <value>Joindre une image de votre presse-papiers à vos questions ?&#10;&#10;Jusqu'ici, seul du texte déjà transcrit quittait cette machine. Une fois ce réglage activé, quand vous poserez une question sans rien avoir sélectionné, l'image présente dans votre presse-papiers — une capture d'écran, une figure, une photo — sera envoyée à {0} avec votre question : ce sont des PIXELS qui partent, et plus seulement du texte.&#10;&#10;Une image copiée depuis moins d'une minute est jointe d'office — un aperçu vous la montre pendant que vous dictez, et une croix la retire ; plus ancienne, elle attend un clic. VoxLocal ne l'écrit jamais sur le disque, ni dans son historique, ni dans son journal. Vos dictées ordinaires et la correction automatique n'y touchent jamais. Les appels sont facturés sur votre clé API.</value>
+    <value>Joindre une image de votre presse-papiers à vos questions ?&#10;&#10;Jusqu'ici, seul du texte déjà transcrit quittait cette machine. Une fois ce réglage activé, quand vous poserez une question sans rien avoir sélectionné, l'image présente dans votre presse-papiers — une capture d'écran, une figure, une photo — sera envoyée à {0} avec votre question : ce sont des PIXELS qui partent, et plus seulement du texte.&#10;&#10;Une image copiée depuis moins d'une minute est jointe d'office — un aperçu vous la montre pendant que vous dictez, et une croix la retire ; plus ancienne, elle attend un clic. Vox2AI ne l'écrit jamais sur le disque, ni dans son historique, ni dans son journal. Vos dictées ordinaires et la correction automatique n'y touchent jamais. Les appels sont facturés sur votre clé API.</value>
   </data>
   <data name="Param_Ia_Consentement_Retouche" xml:space="preserve">
     <value>Activer la retouche IA ?&#10;&#10;Une fois la retouche activée, quand vous cliquerez le bouton IA d'une bulle (ou lancerez une retouche de la sélection), le texte concerné et l'instruction que vous dictez seront envoyés à {0} pour être retouchés. Rien ne part automatiquement : il faut cliquer, à chaque fois.&#10;&#10;La transcription elle-même reste entièrement sur cette machine : c'est le texte déjà transcrit qui est relu. Les appels sont facturés sur votre clé API.</value>
@@ -1296,7 +1296,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Corriger chaque dictée par l'IA</value>
   </data>
   <data name="Param_Ia_Correction_Aide" xml:space="preserve">
-    <value>La reconnaissance vocale entend parfois « voit sur » pour « vois-tu », ou se trompe de temps et de pronom. Activé, ce mode fait relire chaque dictée par Claude juste avant qu'elle ne soit insérée : orthographe, homophones, accords, ponctuation et noms propres sont corrigés, sans rien reformuler. C'est la seule fonctionnalité de VoxLocal qui envoie du texte sans que vous ayez rien à cliquer — tant qu'elle est active, TOUT ce que vous dictez part chez Anthropic.</value>
+    <value>La reconnaissance vocale entend parfois « voit sur » pour « vois-tu », ou se trompe de temps et de pronom. Activé, ce mode fait relire chaque dictée par Claude juste avant qu'elle ne soit insérée : orthographe, homophones, accords, ponctuation et noms propres sont corrigés, sans rien reformuler. C'est la seule fonctionnalité de Vox2AI qui envoie du texte sans que vous ayez rien à cliquer — tant qu'elle est active, TOUT ce que vous dictez part chez Anthropic.</value>
   </data>
   <data name="Param_Ia_Correction_Delai_Aide" xml:space="preserve">
     <value>Passé ce délai — ou sans connexion, ou en cas d'erreur — votre texte est inséré tel que le moteur local l'a produit, sans message et sans perte. Ici vous attendez votre texte au curseur : un texte brut tout de suite vaut mieux qu'un texte parfait en retard.</value>
@@ -1314,7 +1314,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Corriger automatiquement chaque dictée</value>
   </data>
   <data name="Param_Ia_Dialogue_Titre_Retouche" xml:space="preserve">
-    <value>VoxLocal — retouche IA</value>
+    <value>Vox2AI — retouche IA</value>
   </data>
   <data name="Param_Ia_Echelle_Claude" xml:space="preserve">
     <value>Cinq crans, du plus rapide au plus soigné : Haiku 4.5 (corrections mécaniques uniquement, aucune réécriture) · Sonnet 5 en effort faible, puis moyen — c'est le réglage par défaut et le meilleur compromis · Opus 5 en effort moyen, puis élevé, le plus capable sur une reformulation ou une traduction, mais aussi le plus lent et le plus cher. Une retouche de phrase coûte une fraction de centime aux crans bas ; monter la puissance monte la facture et l'attente.</value>
@@ -1329,13 +1329,13 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Mon modèle accepte les images</value>
   </data>
   <data name="Param_Ia_Image_Attestation_Aide" xml:space="preserve">
-    <value>VoxLocal ne peut pas le vérifier pour ce prestataire : aucune documentation de fournisseur n'a été confrontée ici. Ne cochez que si vous savez le modèle configuré capable de lire une image — sinon l'appel échouera, et VoxLocal le refera une fois sans l'image. Cette attestation est effacée dès que vous changez de préréglage ou de modèle.</value>
+    <value>Vox2AI ne peut pas le vérifier pour ce prestataire : aucune documentation de fournisseur n'a été confrontée ici. Ne cochez que si vous savez le modèle configuré capable de lire une image — sinon l'appel échouera, et Vox2AI le refera une fois sans l'image. Cette attestation est effacée dès que vous changez de préréglage ou de modèle.</value>
   </data>
   <data name="Param_Ia_Image_CochezDabord" xml:space="preserve">
     <value>Cochez d'abord « Sans sélection, poser une question à l'IA » ci-dessus : c'est la seule chose à laquelle une image se joint.</value>
   </data>
   <data name="Param_Ia_Image_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — image jointe aux questions</value>
+    <value>Vox2AI — image jointe aux questions</value>
   </data>
   <data name="Param_Ia_Image_Inactif" xml:space="preserve">
     <value>Décoché, vos questions restent strictement textuelles : aucun pixel ne quitte cette machine.</value>
@@ -1344,7 +1344,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Joindre une image du presse-papiers à la question</value>
   </data>
   <data name="Param_Ia_Legende_Images" xml:space="preserve">
-    <value>Coché, l'image de votre presse-papiers part avec la question chez {0} — ce que vous avez sous les yeux, sans avoir à le décrire. Copiée depuis moins d'une minute : jointe d'office, avec un aperçu et une croix pour la retirer ; plus ancienne ou d'âge inconnu, l'aperçu reste grisé tant que vous ne cliquez pas « Joindre ». L'image n'est écrite ni sur le disque, ni dans l'historique de VoxLocal, ni dans le journal — mais elle est déjà dans l'historique du presse-papiers de Windows (Win+V), où VoxLocal ne l'a pas mise et ne peut pas l'en retirer.</value>
+    <value>Coché, l'image de votre presse-papiers part avec la question chez {0} — ce que vous avez sous les yeux, sans avoir à le décrire. Copiée depuis moins d'une minute : jointe d'office, avec un aperçu et une croix pour la retirer ; plus ancienne ou d'âge inconnu, l'aperçu reste grisé tant que vous ne cliquez pas « Joindre ». L'image n'est écrite ni sur le disque, ni dans l'historique de Vox2AI, ni dans le journal — mais elle est déjà dans l'historique du presse-papiers de Windows (Win+V), où Vox2AI ne l'a pas mise et ne peut pas l'en retirer.</value>
   </data>
   <data name="Param_Ia_Legende_Retouche" xml:space="preserve">
     <value>La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à {0} pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.</value>
@@ -1362,7 +1362,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Modèle</value>
   </data>
   <data name="Param_Ia_Molette_Aide" xml:space="preserve">
-    <value>Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif VoxLocal se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge.</value>
+    <value>Tournez la molette en tenant Ctrl + Alt dans n'importe quelle application : une petite bulle affiche le cran atteint puis disparaît. Ctrl + Alt plutôt que Ctrl seul parce que Ctrl + molette est le zoom dans la plupart des logiciels — cette combinaison-ci n'est presque jamais utilisée, mais tant que le réglage est actif Vox2AI se la réserve. Décoché, le geste ne vaut plus qu'au survol d'une bulle de note ou du badge.</value>
   </data>
   <data name="Param_Ia_Molette_Titre" xml:space="preserve">
     <value>Régler la puissance à Ctrl + Alt + molette, partout</value>
@@ -1443,7 +1443,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Aide" xml:space="preserve">
-    <value>Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, VoxLocal refuse donc d'y capturer la sélection.</value>
+    <value>Au-delà, la retouche est refusée avec un message plutôt que tronquée : remplacer un courriel par sa moitié retouchée serait pire que ne rien faire. Ce raccourci ne fonctionne pas dans un terminal — Ctrl+C y interrompt le programme en cours, Vox2AI refuse donc d'y capturer la sélection.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Titre" xml:space="preserve">
     <value>Longueur maximale de la sélection</value>
@@ -1533,7 +1533,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Parlez — {0}</value>
   </data>
   <data name="Param_Titre" xml:space="preserve">
-    <value>VoxLocal — Paramètres</value>
+    <value>Vox2AI — Paramètres</value>
   </data>
   <data name="Param_Transcription_AfficherApercus" xml:space="preserve">
     <value>Afficher le texte provisoire pendant la dictée</value>
@@ -1545,7 +1545,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Dictée continue</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Aide" xml:space="preserve">
-    <value>Armée, VoxLocal écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — dans la fenêtre active au moment où vous parlez, avec un son au début et à la fin de chaque phrase. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. La durée de silence ci-dessus délimite les phrases, même si l'arrêt automatique est décoché. Le micro reste ouvert tant que l'écoute est armée. Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
+    <value>Armée, Vox2AI écrit chaque phrase dès que vous marquez une pause, puis se remet à écouter — dans la fenêtre active au moment où vous parlez, avec un son au début et à la fin de chaque phrase. Le même raccourci, celui de la dictée, celui de la retouche ou Échap arrêtent l'écoute. La durée de silence ci-dessus délimite les phrases, même si l'arrêt automatique est décoché. Le micro reste ouvert tant que l'écoute est armée. Décoché, le raccourci n'est pas enregistré du tout : la combinaison reste libre pour vos autres applications.</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Libelle" xml:space="preserve">
     <value>Dictée continue — {0} arme et désarme l'écoute</value>
@@ -1641,13 +1641,13 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Aucun terme technique. La correction approximative est inactive.</value>
   </data>
   <data name="Puissance_Titre" xml:space="preserve">
-    <value>VoxLocal Puissance</value>
+    <value>Vox2AI Puissance</value>
   </data>
   <data name="Parcours_Titre" xml:space="preserve">
-    <value>VoxLocal — Premier lancement</value>
+    <value>Vox2AI — Premier lancement</value>
   </data>
   <data name="Parcours_Bandeau_Produit" xml:space="preserve">
-    <value>VoxLocal</value>
+    <value>Vox2AI</value>
   </data>
   <data name="Parcours_Passer" xml:space="preserve">
     <value>Passer</value>
@@ -1896,7 +1896,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Elle est chiffrée sur cette machine et n'est envoyée nulle part maintenant.</value>
   </data>
   <data name="Hotkey_ConflitInterne_Format" xml:space="preserve">
-    <value>Cette combinaison est déjà utilisée par VoxLocal pour {0}.</value>
+    <value>Cette combinaison est déjà utilisée par Vox2AI pour {0}.</value>
   </data>
   <data name="Hotkey_DejaPris" xml:space="preserve">
     <value>Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre.</value>
@@ -1953,16 +1953,16 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Prêt à écouter</value>
   </data>
   <data name="Update_Titre" xml:space="preserve">
-    <value>Mise à jour de VoxLocal</value>
+    <value>Mise à jour de Vox2AI</value>
   </data>
   <data name="Update_TitrePrincipal" xml:space="preserve">
     <value>Une nouvelle version est disponible</value>
   </data>
   <data name="Update_VersionDisponible_Format" xml:space="preserve">
-    <value>La version {0} de VoxLocal peut être téléchargée.</value>
+    <value>La version {0} de Vox2AI peut être téléchargée.</value>
   </data>
   <data name="Update_Explication" xml:space="preserve">
-    <value>Vous pouvez continuer plus tard, ou lancer la mise à jour maintenant. VoxLocal redémarrera automatiquement une fois l’installation terminée.</value>
+    <value>Vous pouvez continuer plus tard, ou lancer la mise à jour maintenant. Vox2AI redémarrera automatiquement une fois l’installation terminée.</value>
   </data>
   <data name="Update_PlusTard_Bouton" xml:space="preserve">
     <value>Plus tard</value>
@@ -1986,7 +1986,7 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
     <value>Téléchargement annulé. La mise à jour pourra être relancée plus tard.</value>
   </data>
   <data name="Update_Echec" xml:space="preserve">
-    <value>La mise à jour n’a pas pu être téléchargée. VoxLocal continue de fonctionner normalement.</value>
+    <value>La mise à jour n’a pas pu être téléchargée. Vox2AI continue de fonctionner normalement.</value>
   </data>
   <data name="Update_Indisponible" xml:space="preserve">
     <value>Cette mise à jour n’est plus disponible. Elle sera vérifiée au prochain démarrage.</value>

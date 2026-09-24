@@ -1,4 +1,4 @@
-﻿﻿// App.xaml.cs — démarrage : instance unique (§2.5), journal, paramètres,
+﻿// App.xaml.cs — démarrage : instance unique (§2.5), journal, paramètres,
 // machine à états, périphériques, icône de zone de notification (§11).
 using System.IO;
 using System.Windows;
@@ -148,7 +148,7 @@ public partial class App : Application
         }
 
         _log = new Logger();
-        _log.Info("— Démarrage de VoxLocal —");
+        _log.Info("— Démarrage de Vox2AI —");
         InstallExceptionHandlers();
 
         // §7.10 : langage visuel Liquid Glass. À poser AVANT toute fenêtre — les
@@ -1046,14 +1046,14 @@ public partial class App : Application
         //                                   une CONCLUSION au lieu d'une supposition.
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            _log?.Info("— Arrêt de VoxLocal — (sortie du processus)");
+            _log?.Info("— Arrêt de Vox2AI — (sortie du processus)");
             _log?.Dispose();
             _log = null;
         };
 
         SessionEnding += (_, args) =>
         {
-            _log?.Info($"— Arrêt de VoxLocal — (fin de session Windows : {args.ReasonSessionEnding})");
+            _log?.Info($"— Arrêt de Vox2AI — (fin de session Windows : {args.ReasonSessionEnding})");
             // C3 (audit 29/07) : `ShutdownMode="OnExplicitShutdown"` ne déclenche pas
             // `ExitApplication` sur un arrêt de Windows. On rejoue donc le démontage ici, avant
             // qu'`OnExit` ne suive — sinon cran de puissance et MAJ Velopack seraient perdus.
@@ -1111,7 +1111,7 @@ public partial class App : Application
     {
         var menu = new ContextMenu();
 
-        menu.Items.Add(new MenuItem { Header = "VoxLocal", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        menu.Items.Add(new MenuItem { Header = Loc.T("Parcours_Bandeau_Produit"), IsEnabled = false, FontWeight = FontWeights.SemiBold });
         menu.Items.Add(new Separator());
 
         _dictateMenuItem = new MenuItem
@@ -1863,7 +1863,7 @@ public partial class App : Application
                 AppState.Processing => Loc.T("App_Tray_Transcription"),
                 AppState.Injecting => Loc.T("App_Tray_Insertion"),
                 AppState.Error => Loc.T("App_Tray_Erreur"),
-                _ => "VoxLocal",
+                _ => Loc.T("Parcours_Bandeau_Produit"),
             };
         }
         catch (Exception ex)
@@ -1878,7 +1878,7 @@ public partial class App : Application
     {
         try
         {
-            _tray?.ShowNotification("VoxLocal", message);
+            _tray?.ShowNotification(Loc.T("Parcours_Bandeau_Produit"), message);
         }
         catch (Exception ex)
         {
@@ -2009,7 +2009,7 @@ public partial class App : Application
 
     private void ExitApplication()
     {
-        _log?.Info("— Arrêt de VoxLocal — (menu Quitter)");
+        _log?.Info("— Arrêt de Vox2AI — (menu Quitter)");
         TeardownOnce();
         Shutdown(0);
     }
@@ -2074,7 +2074,7 @@ public partial class App : Application
         // Filet de sécurité si l'arrêt vient d'ailleurs que du menu Quitter.
         // `ExitApplication` a déjà mis `_log` à null après l'avoir vidé : cette ligne
         // n'apparaît donc QUE si l'arrêt est passé à côté de lui (§10.3).
-        _log?.Info($"— Arrêt de VoxLocal — (sortie par OnExit, code {e.ApplicationExitCode})");
+        _log?.Info($"— Arrêt de Vox2AI — (sortie par OnExit, code {e.ApplicationExitCode})");
         // C3 (audit 29/07) : rejouer le démontage complet si aucune autre porte ne l'a fait
         // (le drapeau le neutralise sinon). Avant, OnExit ne disposait que `_tray` et `_log`,
         // laissant capture, hooks, cran de puissance et MAJ Velopack en plan sur un arrêt

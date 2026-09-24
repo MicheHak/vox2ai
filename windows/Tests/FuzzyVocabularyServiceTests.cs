@@ -9,7 +9,7 @@ public class FuzzyVocabularyServiceTests
 {
     private static readonly List<string> Seed = new()
     {
-        "TypeScript", "JavaScript", "Parakeet", "VoxLocal",
+        "TypeScript", "JavaScript", "Parakeet", "Vox2AI",
         "useState", "Kubernetes", "rebase",
     };
 
@@ -31,7 +31,7 @@ public class FuzzyVocabularyServiceTests
 
     [Theory]
     [InlineData("typescript", "TypeScript")]     // casse seule (distance 0 normalisée)
-    [InlineData("voxlocal", "VoxLocal")]
+    [InlineData("vox2ai", "Vox2AI")]
     [InlineData("kubernetes", "Kubernetes")]
     public void NormaliseLaCasseDUnTermeDejaCorrect(string input, string expected)
     {

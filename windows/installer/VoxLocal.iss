@@ -1,11 +1,11 @@
-﻿; VoxLocal — script d'installation Inno Setup 6
+﻿; Vox2AI — script d'installation Inno Setup 6
 ; Compilation : ISCC.exe VoxLocal.iss
 ; Prérequis : dotnet publish effectué. Le modèle N'EST PLUS embarqué (§3.2) :
 ; téléchargé au premier lancement de l'application (installeur léger, ~77 Mo).
 
-#define AppName        "VoxLocal"
-#define AppVersion     "1.4.1"
-#define AppPublisher   "VoxLocal"
+#define AppName        "Vox2AI"
+#define AppVersion     "1.4.2"
+#define AppPublisher   "Vox2AI"
 #define AppExeName     "VoxLocal.exe"
 #define PublishDir     "..\bin\Release\net8.0-windows\win-x64\publish"
 
@@ -14,7 +14,7 @@ AppId={{7E3A9C41-5B82-4D16-A9F7-2C8E4B1D6F03}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={autopf}\VoxLocal
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 ; §11.3 : icône du Setup lui-même (celle de l'exe vient du csproj)
@@ -50,7 +50,7 @@ Name: "{autodesktop}\{#AppName}";          Filename: "{app}\{#AppExeName}"; Task
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "{#AppName}"; \
+    ValueType: string; ValueName: "VoxLocal"; \
     ValueData: """{app}\{#AppExeName}"""; \
     Flags: uninsdeletevalue; Tasks: startup
 

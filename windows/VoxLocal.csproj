@@ -15,12 +15,15 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>VoxLocal</AssemblyName>
+    <Title>Vox2AI</Title>
+    <Product>Vox2AI</Product>
+    <Company>Vox2AI</Company>
     <RootNamespace>VoxLocal</RootNamespace>
     <!-- Version du produit. Jusqu'ici absente : l'exécutable s'annonçait en 1.0.0.0
          quelle que soit la version publiée (Velopack lit la sienne dans le paquet, pas
          dans l'assembly — d'où le décalage passé inaperçu). 1.1.0 : refonte visuelle
          Liquid Glass (§7.10) + schéma de paramètres v2. -->
-    <Version>1.4.1</Version>
+    <Version>1.4.2</Version>
     <!-- Lot 14 : point d'entrée explicite (Program.Main gère le mode MCP stdio
          avant WPF). Sans ça, WPF utiliserait le Main généré dans App.g.cs. -->
     <StartupObject>VoxLocal.Program</StartupObject>

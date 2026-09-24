@@ -8,7 +8,7 @@
     joué par `LocalisationTests`.
 
     La QUALITÉ de l'anglais n'est pas garantie par les tests : c'est une
-    relecture humaine (§18.6). Les noms propres du produit (VoxLocal, Parakeet,
+    relecture humaine (§18.6). Les noms propres du produit (Vox2AI, Parakeet,
     Claude, ChatGPT, libellés de touches) ne se traduisent pas.
   -->
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
@@ -76,7 +76,7 @@
     <value>Warning: the agent did not send what you had confirmed for: {0}.</value>
   </data>
   <data name="Actions_EcritureIndisponible_Format" xml:space="preserve">
-    <value>“{0}” would modify data in a third-party service, and that is now unavailable: VoxLocal cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
+    <value>“{0}” would modify data in a third-party service, and that is now unavailable: Vox2AI cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
   </data>
   <data name="Actions_EffetAcquis" xml:space="preserve">
     <value>The action was carried out; the agent then terminated abnormally — do not run it again.</value>
@@ -115,13 +115,13 @@
     <value>Nothing to carry out.</value>
   </data>
   <data name="App_APropos_Corps" xml:space="preserve">
-    <value>VoxLocal — 100 % local voice dictation.
+    <value>Vox2AI — 100 % local voice dictation.
 Parakeet TDT v3 via sherpa-onnx.
 
 Under development — batches 1-3: foundation, devices, capture.</value>
   </data>
   <data name="App_APropos_Titre" xml:space="preserve">
-    <value>About VoxLocal</value>
+    <value>About Vox2AI</value>
   </data>
   <data name="App_Badge_AucunTexteSelectionne" xml:space="preserve">
     <value>No text selected</value>
@@ -232,28 +232,28 @@ Under development — batches 1-3: foundation, devices, capture.</value>
     <value>Text copied to the clipboard.</value>
   </data>
   <data name="App_Tray_Chargement" xml:space="preserve">
-    <value>VoxLocal — Loading the model…</value>
+    <value>Vox2AI — Loading the model…</value>
   </data>
   <data name="App_Tray_Demarrage" xml:space="preserve">
-    <value>VoxLocal — Loading…</value>
+    <value>Vox2AI — Loading…</value>
   </data>
   <data name="App_Tray_Ecoute" xml:space="preserve">
-    <value>VoxLocal — Listening…</value>
+    <value>Vox2AI — Listening…</value>
   </data>
   <data name="App_Tray_Erreur" xml:space="preserve">
-    <value>VoxLocal — Error</value>
+    <value>Vox2AI — Error</value>
   </data>
   <data name="App_Tray_Insertion" xml:space="preserve">
-    <value>VoxLocal — Inserting the text</value>
+    <value>Vox2AI — Inserting the text</value>
   </data>
   <data name="App_Tray_Parole" xml:space="preserve">
-    <value>VoxLocal — Speech detected</value>
+    <value>Vox2AI — Speech detected</value>
   </data>
   <data name="App_Tray_Repos" xml:space="preserve">
-    <value>VoxLocal — Idle</value>
+    <value>Vox2AI — Idle</value>
   </data>
   <data name="App_Tray_Transcription" xml:space="preserve">
-    <value>VoxLocal — Transcribing…</value>
+    <value>Vox2AI — Transcribing…</value>
   </data>
   <data name="Badge_Continue_Arreter_Infobulle" xml:space="preserve">
     <value>Stop continuous dictation</value>
@@ -268,7 +268,7 @@ Under development — batches 1-3: foundation, devices, capture.</value>
     <value>Remove the image — the question will be sent on its own</value>
   </data>
   <data name="Badge_Titre" xml:space="preserve">
-    <value>VoxLocal Badge</value>
+    <value>Vox2AI Badge</value>
   </data>
   <data name="Commun_Annuler" xml:space="preserve">
     <value>Cancel</value>
@@ -403,10 +403,10 @@ Under development — batches 1-3: foundation, devices, capture.</value>
     <value>Search for a favorite…</value>
   </data>
   <data name="Favoris_Surtitre" xml:space="preserve">
-    <value>DESKTOP · VOXLOCAL</value>
+    <value>DESKTOP · VOX2AI</value>
   </data>
   <data name="Favoris_Titre" xml:space="preserve">
-    <value>VoxLocal — Favorites</value>
+    <value>Vox2AI — Favorites</value>
   </data>
   <data name="Favoris_Toast_AucuneCible" xml:space="preserve">
     <value>No target window — text copied to the clipboard.</value>
@@ -591,7 +591,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Cancel</value>
   </data>
   <data name="Modele_Bienvenue" xml:space="preserve">
-    <value>Welcome to VoxLocal</value>
+    <value>Welcome to Vox2AI</value>
   </data>
   <data name="Modele_Cause_AlreadyRunning" xml:space="preserve">
     <value>A model installation is already in progress.</value>
@@ -648,7 +648,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Retry</value>
   </data>
   <data name="Modele_Titre" xml:space="preserve">
-    <value>VoxLocal — Model installation</value>
+    <value>Vox2AI — Model installation</value>
   </data>
   <data name="Note_Action_AConfirmer" xml:space="preserve">
     <value>⏸ NOTHING HAS BEEN DONE YET — to be confirmed:</value>
@@ -807,7 +807,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Text inserted.</value>
   </data>
   <data name="Note_Titre" xml:space="preserve">
-    <value>VoxLocal Note</value>
+    <value>Vox2AI Note</value>
   </data>
   <data name="Param_Actions_Activer" xml:space="preserve">
     <value>Enable the actions</value>
@@ -816,7 +816,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>When disabled, no “Act” button appears and no request is possible.</value>
   </data>
   <data name="Param_Actions_Aide" xml:space="preserve">
-    <value>Until now, VoxLocal's AI transformed text. Here it acts: “create a ticket for that” really carries the operation out in your service. VoxLocal relies on Claude Code, already installed on this computer, and therefore on the connectors you have authorized there — it asks you for no token and keeps none. Four things to know before enabling it: what the service returns passes through Anthropic; an operation once carried out cannot be undone from VoxLocal; this traffic is not covered by zero retention; and a Claude Code process is started on this machine, restricted to the tools you authorize below. Nothing runs without your confirmation, every single time.</value>
+    <value>Until now, Vox2AI's AI transformed text. Here it acts: “create a ticket for that” really carries the operation out in your service. Vox2AI relies on Claude Code, already installed on this computer, and therefore on the connectors you have authorized there — it asks you for no token and keeps none. Four things to know before enabling it: what the service returns passes through Anthropic; an operation once carried out cannot be undone from Vox2AI; this traffic is not covered by zero retention; and a Claude Code process is started on this machine, restricted to the tools you authorize below. Nothing runs without your confirmation, every single time.</value>
   </data>
   <data name="Param_Actions_Bouton_Decouvrir" xml:space="preserve">
     <value>Discover the tools</value>
@@ -834,7 +834,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Claude Code</value>
   </data>
   <data name="Param_Actions_ClaudeDetecte" xml:space="preserve">
-    <value>Claude Code is detected on this computer. VoxLocal uses it with the connectors you have already authorized there — it stores no token and does not use the API key from the AI tab.</value>
+    <value>Claude Code is detected on this computer. Vox2AI uses it with the connectors you have already authorized there — it stores no token and does not use the API key from the AI tab.</value>
   </data>
   <data name="Param_Actions_ClaudeIntrouvable" xml:space="preserve">
     <value>Claude Code cannot be found on this computer. The actions depend on it: install it, then click “Refresh”.</value>
@@ -864,7 +864,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>out of service</value>
   </data>
   <data name="Param_Actions_Etat_Actif" xml:space="preserve">
-    <value>Dictate a request from a bubble, confirm, and VoxLocal carries it out.</value>
+    <value>Dictate a request from a bubble, confirm, and Vox2AI carries it out.</value>
   </data>
   <data name="Param_Actions_Etat_AucunOutilAutorise" xml:space="preserve">
     <value>Authorize at least one tool below first: without one, there is nothing to enable.</value>
@@ -885,7 +885,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Write</value>
   </data>
   <data name="Param_Actions_Mode_EcritureIndispo" xml:space="preserve">
-    <value>Unavailable: VoxLocal cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
+    <value>Unavailable: Vox2AI cannot guarantee that the operation carried out would be exactly the one you confirmed. Reading remains fully available.</value>
   </data>
   <data name="Param_Actions_Mode_Lecture" xml:space="preserve">
     <value>Read</value>
@@ -949,7 +949,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Listening…</value>
   </data>
   <data name="Param_Apparence_Aura_Aide" xml:space="preserve">
-    <value>The halo breathes to the rhythm of your voice while you dictate, then switches to its full cycle while decoding. It goes out as soon as VoxLocal is doing nothing — no animation at rest.</value>
+    <value>The halo breathes to the rhythm of your voice while you dictate, then switches to its full cycle while decoding. It goes out as soon as Vox2AI is doing nothing — no animation at rest.</value>
   </data>
   <data name="Param_Apparence_Aura_Case" xml:space="preserve">
     <value>Colored halo around the badge and the bubbles</value>
@@ -1006,7 +1006,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Text size</value>
   </data>
   <data name="Param_Apparence_Theme_Aide" xml:space="preserve">
-    <value>Only affects VoxLocal's own windows.</value>
+    <value>Only affects Vox2AI's own windows.</value>
   </data>
   <data name="Param_Apparence_Theme_Clair" xml:space="preserve">
     <value>Light</value>
@@ -1033,7 +1033,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Disabled — opaque surfaces</value>
   </data>
   <data name="Param_Apparence_Verre_Inactif" xml:space="preserve">
-    <value>Glass inactive — transparency effects are turned off in Windows (Settings → Personalization → Colors). Choose “Always on” to keep them in VoxLocal only.</value>
+    <value>Glass inactive — transparency effects are turned off in Windows (Settings → Personalization → Colors). Choose “Always on” to keep them in Vox2AI only.</value>
   </data>
   <data name="Param_Apparence_Verre_Titre" xml:space="preserve">
     <value>Glass effects</value>
@@ -1180,7 +1180,7 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Complete the provider at the top of this tab first: with no base URL and no model, no correction is possible.</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — automatic correction</value>
+    <value>Vox2AI — automatic correction</value>
   </data>
   <data name="Param_Ia_AutoCorrect_Inactif" xml:space="preserve">
     <value>Unticked, nothing changes: your dictations stay exactly as the local engine produces them.</value>
@@ -1213,10 +1213,10 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
     <value>Provider API key</value>
   </data>
   <data name="Param_Ia_Cle_Aide" xml:space="preserve">
-    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to VoxLocal. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
+    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to Vox2AI. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Anthropic" xml:space="preserve">
-    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to VoxLocal. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
+    <value>To be created on console.anthropic.com. The calls are billed to YOUR Anthropic account, not to Vox2AI. The key is encrypted on this computer, for your Windows account only: it will not be readable from another session, nor after being restored on another machine.</value>
   </data>
   <data name="Param_Ia_Cle_Aide_Compat" xml:space="preserve">
     <value>To be created with the provider chosen above. It is OPTIONAL for a service running on this machine (Ollama): with no key, no authorization header is sent. It is encrypted on this computer, for your Windows account only, in a file separate from the Anthropic one — changing provider neither erases nor reveals the other.</value>
@@ -1290,7 +1290,7 @@ The transcription itself stays entirely on this machine: it is the already trans
 
 Until now, only already transcribed text left this machine. Once this setting is on, when you ask a question without having selected anything, the image sitting in your clipboard — a screenshot, a figure, a photo — will be sent to {0} with your question: what leaves are PIXELS, and no longer text alone.
 
-An image copied less than a minute ago is attached as a matter of course — a preview shows it to you while you dictate, and a cross removes it; older than that, it waits for a click. VoxLocal never writes it to the disk, nor to its history, nor to its log. Your ordinary dictations and the automatic correction never touch it. The calls are billed to your API key.</value>
+An image copied less than a minute ago is attached as a matter of course — a preview shows it to you while you dictate, and a cross removes it; older than that, it waits for a click. Vox2AI never writes it to the disk, nor to its history, nor to its log. Your ordinary dictations and the automatic correction never touch it. The calls are billed to your API key.</value>
   </data>
   <data name="Param_Ia_Consentement_Retouche" xml:space="preserve">
     <value>Enable AI rewriting?
@@ -1303,7 +1303,7 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>Correct every dictation with the AI</value>
   </data>
   <data name="Param_Ia_Correction_Aide" xml:space="preserve">
-    <value>Speech recognition sometimes hears “their” for “there”, or gets the tense and the pronoun wrong. When enabled, this mode has Claude proofread every dictation just before it is inserted: spelling, homophones, agreement, punctuation and proper nouns are corrected, without rephrasing anything. It is the only VoxLocal feature that sends text without you having to click anything — as long as it is on, EVERYTHING you dictate goes to Anthropic.</value>
+    <value>Speech recognition sometimes hears “their” for “there”, or gets the tense and the pronoun wrong. When enabled, this mode has Claude proofread every dictation just before it is inserted: spelling, homophones, agreement, punctuation and proper nouns are corrected, without rephrasing anything. It is the only Vox2AI feature that sends text without you having to click anything — as long as it is on, EVERYTHING you dictate goes to Anthropic.</value>
   </data>
   <data name="Param_Ia_Correction_Delai_Aide" xml:space="preserve">
     <value>Past that delay — or with no connection, or in case of an error — your text is inserted just as the local engine produced it, with no message and no loss. Here you are waiting for your text at the cursor: raw text right away is worth more than perfect text late.</value>
@@ -1321,7 +1321,7 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>Automatically correct every dictation</value>
   </data>
   <data name="Param_Ia_Dialogue_Titre_Retouche" xml:space="preserve">
-    <value>VoxLocal — AI rewriting</value>
+    <value>Vox2AI — AI rewriting</value>
   </data>
   <data name="Param_Ia_Echelle_Claude" xml:space="preserve">
     <value>Five notches, from the fastest to the most careful: Haiku 4.5 (mechanical corrections only, no rewriting) · Sonnet 5 at low effort, then medium — this is the default setting and the best compromise · Opus 5 at medium effort, then high, the most capable on a rephrasing or a translation, but also the slowest and the most expensive. Rewriting a sentence costs a fraction of a cent at the low notches; raising the power raises the bill and the wait.</value>
@@ -1336,13 +1336,13 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>My model accepts images</value>
   </data>
   <data name="Param_Ia_Image_Attestation_Aide" xml:space="preserve">
-    <value>VoxLocal cannot check this for this provider: no provider documentation has been consulted here. Only tick this if you know the configured model is able to read an image — otherwise the call will fail, and VoxLocal will make it once more without the image. This attestation is erased as soon as you change preset or model.</value>
+    <value>Vox2AI cannot check this for this provider: no provider documentation has been consulted here. Only tick this if you know the configured model is able to read an image — otherwise the call will fail, and Vox2AI will make it once more without the image. This attestation is erased as soon as you change preset or model.</value>
   </data>
   <data name="Param_Ia_Image_CochezDabord" xml:space="preserve">
     <value>Tick “With no selection, ask the AI a question” above first: that is the only thing an image attaches to.</value>
   </data>
   <data name="Param_Ia_Image_Dialogue_Titre" xml:space="preserve">
-    <value>VoxLocal — image attached to questions</value>
+    <value>Vox2AI — image attached to questions</value>
   </data>
   <data name="Param_Ia_Image_Inactif" xml:space="preserve">
     <value>Unticked, your questions stay strictly textual: no pixel leaves this machine.</value>
@@ -1351,7 +1351,7 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>Attach an image from the clipboard to the question</value>
   </data>
   <data name="Param_Ia_Legende_Images" xml:space="preserve">
-    <value>Ticked, the image from your clipboard goes with the question to {0} — what you have in front of you, without having to describe it. Copied less than a minute ago: attached as a matter of course, with a preview and a cross to remove it; older or of unknown age, the preview stays greyed out until you click “Attach”. The image is written neither to the disk, nor to VoxLocal's history, nor to the log — but it is already in the Windows clipboard history (Win+V), where VoxLocal did not put it and cannot remove it.</value>
+    <value>Ticked, the image from your clipboard goes with the question to {0} — what you have in front of you, without having to describe it. Copied less than a minute ago: attached as a matter of course, with a preview and a cross to remove it; older or of unknown age, the preview stays greyed out until you click “Attach”. The image is written neither to the disk, nor to Vox2AI's history, nor to the log — but it is already in the Windows clipboard history (Win+V), where Vox2AI did not put it and cannot remove it.</value>
   </data>
   <data name="Param_Ia_Legende_Retouche" xml:space="preserve">
     <value>Transcription stays 100 % offline, as always. This feature is the only exception: when you ask for a rewrite from a note bubble, the text of the bubble and the instruction you dictate are sent to {0} to be processed. Nothing else ever leaves, and nothing goes until you click the AI button of a bubble.</value>
@@ -1369,7 +1369,7 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>Model</value>
   </data>
   <data name="Param_Ia_Molette_Aide" xml:space="preserve">
-    <value>Turn the wheel while holding Ctrl + Alt in any application: a small bubble shows the notch reached, then disappears. Ctrl + Alt rather than Ctrl alone because Ctrl + wheel is zoom in most software — this combination is almost never used, but as long as the setting is on VoxLocal reserves it for itself. Unticked, the gesture only counts while hovering over a note bubble or the badge.</value>
+    <value>Turn the wheel while holding Ctrl + Alt in any application: a small bubble shows the notch reached, then disappears. Ctrl + Alt rather than Ctrl alone because Ctrl + wheel is zoom in most software — this combination is almost never used, but as long as the setting is on Vox2AI reserves it for itself. Unticked, the gesture only counts while hovering over a note bubble or the badge.</value>
   </data>
   <data name="Param_Ia_Molette_Titre" xml:space="preserve">
     <value>Set the power with Ctrl + Alt + wheel, everywhere</value>
@@ -1450,7 +1450,7 @@ The transcription itself stays entirely on this machine: it is the already trans
     <value>Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Aide" xml:space="preserve">
-    <value>Beyond that, the rewrite is refused with a message rather than truncated: replacing an email with its rewritten half would be worse than doing nothing. This shortcut does not work in a terminal — Ctrl+C interrupts the running program there, so VoxLocal refuses to capture the selection.</value>
+    <value>Beyond that, the rewrite is refused with a message rather than truncated: replacing an email with its rewritten half would be worse than doing nothing. This shortcut does not work in a terminal — Ctrl+C interrupts the running program there, so Vox2AI refuses to capture the selection.</value>
   </data>
   <data name="Param_Ia_Selection_Longueur_Titre" xml:space="preserve">
     <value>Maximum length of the selection</value>
@@ -1542,7 +1542,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>Speak — {0}</value>
   </data>
   <data name="Param_Titre" xml:space="preserve">
-    <value>VoxLocal — Settings</value>
+    <value>Vox2AI — Settings</value>
   </data>
   <data name="Param_Transcription_AfficherApercus" xml:space="preserve">
     <value>Show the provisional text while dictating</value>
@@ -1554,7 +1554,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>Continuous dictation</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Aide" xml:space="preserve">
-    <value>Once armed, VoxLocal writes each sentence as soon as you pause, then goes back to listening — into the window that was active when you spoke, with a sound at the start and at the end of each sentence. The same shortcut, the dictation one, the rewriting one or Esc stop the listening. The silence duration above delimits the sentences, even if the automatic stop is unticked. The microphone stays open as long as the listening is armed. Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
+    <value>Once armed, Vox2AI writes each sentence as soon as you pause, then goes back to listening — into the window that was active when you spoke, with a sound at the start and at the end of each sentence. The same shortcut, the dictation one, the rewriting one or Esc stop the listening. The silence duration above delimits the sentences, even if the automatic stop is unticked. The microphone stays open as long as the listening is armed. Unticked, the shortcut is not registered at all: the combination stays free for your other applications.</value>
   </data>
   <data name="Param_Transcription_DicteeContinue_Libelle" xml:space="preserve">
     <value>Continuous dictation — {0} arms and disarms the listening</value>
@@ -1650,13 +1650,13 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>No technical term. Fuzzy correction is inactive.</value>
   </data>
   <data name="Puissance_Titre" xml:space="preserve">
-    <value>VoxLocal Power</value>
+    <value>Vox2AI Power</value>
   </data>
   <data name="Parcours_Titre" xml:space="preserve">
-    <value>VoxLocal — First run</value>
+    <value>Vox2AI — First run</value>
   </data>
   <data name="Parcours_Bandeau_Produit" xml:space="preserve">
-    <value>VoxLocal</value>
+    <value>Vox2AI</value>
   </data>
   <data name="Parcours_Passer" xml:space="preserve">
     <value>Skip</value>
@@ -1905,7 +1905,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>It is encrypted on this machine and sent nowhere right now.</value>
   </data>
   <data name="Hotkey_ConflitInterne_Format" xml:space="preserve">
-    <value>This combination is already used by VoxLocal for {0}.</value>
+    <value>This combination is already used by Vox2AI for {0}.</value>
   </data>
   <data name="Hotkey_DejaPris" xml:space="preserve">
     <value>This shortcut is already used by another application. Please choose another one.</value>
@@ -1962,16 +1962,16 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>Ready to listen</value>
   </data>
   <data name="Update_Titre" xml:space="preserve">
-    <value>VoxLocal update</value>
+    <value>Vox2AI update</value>
   </data>
   <data name="Update_TitrePrincipal" xml:space="preserve">
     <value>A new version is available</value>
   </data>
   <data name="Update_VersionDisponible_Format" xml:space="preserve">
-    <value>VoxLocal version {0} is ready to download.</value>
+    <value>Vox2AI version {0} is ready to download.</value>
   </data>
   <data name="Update_Explication" xml:space="preserve">
-    <value>You can continue later or start the update now. VoxLocal will restart automatically once installation is complete.</value>
+    <value>You can continue later or start the update now. Vox2AI will restart automatically once installation is complete.</value>
   </data>
   <data name="Update_PlusTard_Bouton" xml:space="preserve">
     <value>Later</value>
@@ -1995,7 +1995,7 @@ The engine will be unavailable during the operation, then reloaded.</value>
     <value>Download cancelled. You can start the update again later.</value>
   </data>
   <data name="Update_Echec" xml:space="preserve">
-    <value>The update could not be downloaded. VoxLocal continues to work normally.</value>
+    <value>The update could not be downloaded. Vox2AI continues to work normally.</value>
   </data>
   <data name="Update_Indisponible" xml:space="preserve">
     <value>This update is no longer available. It will be checked again at the next startup.</value>

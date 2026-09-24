@@ -196,6 +196,18 @@ public class LocalisationTests
     }
 
     [Fact]
+    public void La_marque_visible_est_Vox2AI_dans_les_deux_catalogues()
+    {
+        foreach (var culture in new[] { Neutre, Anglais })
+        {
+            var catalogue = Loc.Instantane(culture);
+            Assert.Equal("Vox2AI", catalogue["Parcours_Bandeau_Produit"]);
+            Assert.DoesNotContain(catalogue,
+                entree => entree.Value?.Contains("VoxLocal", StringComparison.OrdinalIgnoreCase) == true);
+        }
+    }
+
+    [Fact]
     public void T_rend_le_francais_pour_la_culture_neutre_et_l_anglais_pour_en()
     {
         Assert.Equal("Continuer", Loc.TDans("Commun_Continuer", Neutre));

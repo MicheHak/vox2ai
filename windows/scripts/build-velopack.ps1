@@ -13,7 +13,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.4.1",
+    [string]$Version = "1.4.2",
     [string]$Configuration = "Release",
     [string]$OutputDir = "",     # defaut : installer\velopack-releases
     [string]$SignParams = ""     # parametres signtool transmis a vpk ; vide = non signe
@@ -99,7 +99,7 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $packArgs = @(
     "pack",
     "--packId", "VoxLocal",
-    "--packTitle", "VoxLocal",
+    "--packTitle", "Vox2AI",
     "--packVersion", $Version,
     "--packDir", $PubDir,
     "--mainExe", "VoxLocal.exe",

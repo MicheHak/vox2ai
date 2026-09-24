@@ -59,7 +59,7 @@ public sealed class Settings
         s.Vocabulary.TechnicalTerms = new List<string>
         {
             // Projet
-            "Parakeet", "VoxLocal",
+            "Parakeet", "Vox2AI",
             // Langages & runtimes
             "TypeScript", "JavaScript", "Python", "Kotlin", "Golang", "Elixir", "Haskell", "Scala",
             // Front

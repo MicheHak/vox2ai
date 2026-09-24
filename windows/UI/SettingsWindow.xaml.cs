@@ -890,7 +890,7 @@ public partial class SettingsWindow : Window
 
     private void OnClearHistoryClick(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(Loc.T("Param_Historique_Effacer_Question"), "VoxLocal",
+        if (MessageBox.Show(Loc.T("Param_Historique_Effacer_Question"), Loc.T("Parcours_Bandeau_Produit"),
                 MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             _history.Clear();
     }
@@ -951,7 +951,7 @@ public partial class SettingsWindow : Window
         if (_session.IsActive || _downloadCts is not null) return;
         if (MessageBox.Show(
                 Loc.T("Param_Modele_Retelecharger_Question"),
-                "VoxLocal", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                Loc.T("Parcours_Bandeau_Produit"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
         // §3.4, C2 (audit 29/07/2026) : le MessageBox pompe la boucle de messages — une

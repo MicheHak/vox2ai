@@ -50,7 +50,7 @@ public class XamlLocalisationTests
     // Table de référence — fichier, attribut, clé du catalogue, puis le français d'AVANT.
     private static readonly (string Fichier, string Attribut, string Cle, string Francais)[] Reference =
     {
-        ("UI/NoteBubbleWindow.xaml", "Title", "Note_Titre", "VoxLocal Note"),
+        ("UI/NoteBubbleWindow.xaml", "Title", "Note_Titre", "Vox2AI Note"),
         ("UI/NoteBubbleWindow.xaml", "ToolTip", "Note_Deplacer_Infobulle", "Glisser n'importe où sur la carte pour la déplacer"),
         ("UI/NoteBubbleWindow.xaml", "Text", "Note_Bandeau_Pret", "TRANSCRIPTION PRÊTE"),
         ("UI/NoteBubbleWindow.xaml", "Content", "Note_Ia_Bouton", "✨ IA"),
@@ -69,11 +69,11 @@ public class XamlLocalisationTests
         ("UI/NoteBubbleWindow.xaml", "Content", "Note_Copier_Bouton", "Copier"),
         ("UI/NoteBubbleWindow.xaml", "ToolTip", "Note_Copier_Infobulle", "Copier dans le presse-papiers"),
         ("UI/NoteBubbleWindow.xaml", "ToolTip", "Note_Fermer_Infobulle", "Fermer — le texte reste dans l'historique"),
-        ("UI/FavoritesWindow.xaml", "Title", "Favoris_Titre", "VoxLocal — Favoris"),
+        ("UI/FavoritesWindow.xaml", "Title", "Favoris_Titre", "Vox2AI — Favoris"),
         ("UI/FavoritesWindow.xaml", "Text", "Favoris_Depot_Invite", "Déposer ici"),
         ("UI/FavoritesWindow.xaml", "ToolTip", "Favoris_Carte_Copier_Infobulle", "Copier dans le presse-papiers"),
         ("UI/FavoritesWindow.xaml", "ToolTip", "Favoris_Carte_Retirer_Infobulle", "Retirer des favoris"),
-        ("UI/FavoritesWindow.xaml", "Text", "Favoris_Surtitre", "BUREAU · VOXLOCAL"),
+        ("UI/FavoritesWindow.xaml", "Text", "Favoris_Surtitre", "BUREAU · VOX2AI"),
         ("UI/FavoritesWindow.xaml", "Text", "Favoris_GrandTitre", "Bibliothèque de favoris"),
         ("UI/FavoritesWindow.xaml", "Text", "Favoris_Recherche_Invite", "Rechercher un favori…"),
         ("UI/FavoritesWindow.xaml", "ToolTip", "Favoris_Recherche_Effacer_Infobulle", "Effacer la recherche"),
@@ -82,19 +82,19 @@ public class XamlLocalisationTests
         ("UI/FavoritesWindow.xaml", "Text", "Favoris_Aide_Pied", "Clic : insérer  ·  Glisser une carte : la ranger ailleurs  ·  Échap : fermer"),
         ("UI/FavoritesWindow.xaml", "Content", "Favoris_EpinglerPressePapiers_Bouton", "★  Épingler le presse-papiers"),
         ("UI/FavoritesWindow.xaml", "ToolTip", "Favoris_EpinglerPressePapiers_Infobulle", "Ajouter le texte actuellement copié à vos favoris"),
-        ("UI/ModelDownloadWindow.xaml", "Title", "Modele_Titre", "VoxLocal — Installation du modèle"),
-        ("UI/ModelDownloadWindow.xaml", "Text", "Modele_Bienvenue", "Bienvenue dans VoxLocal"),
+        ("UI/ModelDownloadWindow.xaml", "Title", "Modele_Titre", "Vox2AI — Installation du modèle"),
+        ("UI/ModelDownloadWindow.xaml", "Text", "Modele_Bienvenue", "Bienvenue dans Vox2AI"),
         ("UI/ModelDownloadWindow.xaml", "Text", "Modele_Explication", "Téléchargement du modèle de reconnaissance vocale (~460 Mo). Cette opération n'a lieu qu'une seule fois ; le modèle est ensuite conservé sur votre ordinateur. Aucune donnée n'est envoyée : seul le modèle public est téléchargé."),
         ("UI/ModelDownloadWindow.xaml", "Text", "Modele_Etat_Preparation", "Préparation…"),
         ("UI/ModelDownloadWindow.xaml", "Content", "Modele_Reessayer_Bouton", "Réessayer"),
         ("UI/ModelDownloadWindow.xaml", "Content", "Modele_Fermer_Bouton", "Fermer"),
         ("UI/ModelDownloadWindow.xaml", "Content", "Modele_Annuler_Bouton", "Annuler"),
-        ("UI/BadgeWindow.xaml", "Title", "Badge_Titre", "VoxLocal Badge"),
+        ("UI/BadgeWindow.xaml", "Title", "Badge_Titre", "Vox2AI Badge"),
         ("UI/BadgeWindow.xaml", "Content", "Badge_Image_Joindre_Bouton", "Joindre"),
         ("UI/BadgeWindow.xaml", "ToolTip", "Badge_Image_Joindre_Infobulle", "Joindre cette image à la question"),
         ("UI/BadgeWindow.xaml", "ToolTip", "Badge_Image_Retirer_Infobulle", "Retirer l'image — la question partira seule"),
         ("UI/BadgeWindow.xaml", "ToolTip", "Badge_Continue_Arreter_Infobulle", "Arrêter la dictée continue"),
-        ("UI/PowerHudWindow.xaml", "Title", "Puissance_Titre", "VoxLocal Puissance"),
+        ("UI/PowerHudWindow.xaml", "Title", "Puissance_Titre", "Vox2AI Puissance"),
     };
 
     // ------------------------------------------------------------------- la garde (b)

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Ce dépôt est le monorepo de VoxLocal. Chaque produit vit dans un dossier de
+Ce dépôt est le monorepo de Vox2AI. Chaque produit vit dans un dossier de
 premier niveau et conserve ses propres choix techniques, commandes et
 documentation.
 

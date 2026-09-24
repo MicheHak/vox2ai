@@ -6531,6 +6531,20 @@ L'exécutable porte l'icône de marque **Vox2AI** (`Assets/Vox2AI.ico`, conteneu
 
 Les **icônes d'état** de la zone de notification ne changent pas : elles restent les pastilles générées à l'exécution du §11.1, parce que la couleur de l'état y porte l'information.
 
+### 11.4 Nom de marque et identité technique
+
+Le nom présenté à l'utilisateur est **Vox2AI** partout : infobulle et menu de la zone de
+notification, titres de fenêtres, dialogues, premier lancement, textes d'aide, notifications,
+raccourcis et nom affiché par l'installeur. Le français et l'anglais emploient la même casse
+`Vox2AI` ; c'est un nom propre, jamais traduit.
+
+Les identifiants techniques déjà distribués restent **VoxLocal** pour préserver les mises à
+jour et les données existantes : assembly et `VoxLocal.exe`, espace de noms, `packId`
+Velopack, dossier `%LOCALAPPDATA%\VoxLocal`, dossier `%APPDATA%\VoxLocal`, mutex, clés de
+registre et noms des paquets du flux. Les renommer créerait une seconde application, un
+second profil et romprait le chemin 1.4.1 ⇒ version suivante. `packTitle`, lui, vaut
+**Vox2AI** : il est purement visible et ne porte pas l'identité du paquet.
+
 ---
 
 ## 12. Installeur
@@ -6547,11 +6561,11 @@ Les **icônes d'état** de la zone de notification ne changent pas : elles reste
 
 ```pascal
 [Setup]
-AppName=VoxLocal
+AppName=Vox2AI
 AppVersion=1.0.0
-AppPublisher=VoxLocal
-DefaultDirName={autopf}\VoxLocal
-DefaultGroupName=VoxLocal
+AppPublisher=Vox2AI
+DefaultDirName={autopf}\VoxLocal  ; identité technique conservée (§11.4)
+DefaultGroupName=Vox2AI
 UninstallDisplayIcon={app}\VoxLocal.exe
 OutputBaseFilename=VoxLocal-Setup-1.0.0
 Compression=lzma2/max
@@ -7746,6 +7760,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 189 | **L'icône provisoire cède la place à la marque Vox2AI (23/09/2026).** `Assets/VoxLocal.ico`, un placeholder au logo filigrané, est remplacé par `Assets/Vox2AI.ico`, issu du pack de marque (16 à 256 px). Il sert à l'exécutable, au Setup Inno et au `Setup.exe` Velopack, qui gardait jusque-là l'icône par défaut de Velopack. Le §11.1 et l'entrée « aucun binaire dans le dépôt » de la v1.2 ne visaient que les icônes d'état de la zone de notification. Celles-ci restent générées à l'exécution, puisque leur couleur porte l'état. Le nom du produit (`VoxLocal`, identifiants Velopack et Inno) n'est pas modifié par ce changement | §11.3, §11.1, §12 |
 | 190 | **Une mise à jour disponible ne doit pas surprendre l'utilisateur après sa fermeture (24/09/2026).** Le téléchargement silencieux de §12.5 faisait apparaître une notification puis remplaçait l'application au prochain arrêt, sans offrir de moment clair pour accepter, différer ou suivre l'opération. Le flux est désormais scindé en deux décisions : la vérification au démarrage ne télécharge rien ; une version trouvée ouvre, lorsque l'application est `Idle`, une fenêtre qui nomme la version et propose **Plus tard** ou **Mettre à jour**. Le second choix affiche la progression Velopack de 0 à 100 %, transforme **Plus tard** en **Annuler**, puis ferme proprement l'application, applique le paquet et la relance. Un refus, la croix ou une annulation conserve la version installée et reporte la proposition au prochain démarrage. L'échec reste fail-open. Le service porte les états `UpdateAvailable` et `Downloading`, tandis que la fenêtre porte exclusivement le consentement et la progression ; cette séparation permet de tester la décision sans réseau et de charger le vrai XAML sur un thread STA. Enseignement : une automatisation de distribution est plus fiable quand elle automatise la mécanique tout en laissant à l'utilisateur la décision du moment | §12.5 |
 | 191 | **La recette montante quitte enfin le domaine des doubles (24/09/2026).** La 1.4.0 a été installée depuis son URL publique sur l'installation Velopack 1.2.0, puis la release 1.4.1 a été publiée par le run `35967750687`. Au redémarrage, la vraie application a détecté 1.4.1, ouvert la fenêtre bilingue, affiché la progression du téléchargement, appliqué le delta et redémarré sur `1.4.1+4f323982…`. Le flux `/velopack/`, la décision utilisateur, le téléchargement, le démontage propre et la relance sont donc éprouvés ensemble. Le rollback reste à tester avant de clore entièrement le plan de distribution ; il ne remet pas en cause la disponibilité des mises à jour montantes | §12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md` |
+| 192 | **L'icône disait Vox2AI, l'application disait encore VoxLocal (24/09/2026).** Le remplacement graphique de l'entrée 189 avait explicitement laissé le nom produit intact ; l'infobulle de la zone de notification rendait donc « VoxLocal — Idle » sous l'icône Vox2AI, et la même incohérence parcourait les titres, dialogues, notifications, premier lancement et installateurs. La marque visible devient **Vox2AI** sur toute la surface française et anglaise. La correction ne renomme aucun identifiant distribué : `VoxLocal.exe`, l'assembly, le `packId`, les dossiers de données et les clés de registre restent stables, faute de quoi une retouche cosmétique casserait précisément l'auto-update validé à l'entrée 191. `packTitle=Vox2AI` sépare désormais le nom affiché de l'identité Velopack. Enseignement : une marque possède deux noms dans un logiciel déjà livré — celui que lit l'utilisateur et celui qui garantit la continuité ; le premier se corrige partout, le second ne se renomme qu'avec une migration | §11.4, §12 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
