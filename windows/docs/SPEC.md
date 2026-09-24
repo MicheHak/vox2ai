@@ -36,6 +36,17 @@
 | **Ne vole jamais le focus** | Aucune fenêtre de l'application ne doit prendre le focus clavier. |
 | **Robuste par défaut** | Aucune erreur ne doit provoquer un plantage. Tout échec a un chemin de reprise. |
 
+> **Révision (plan 33, 24/09/2026) — l'IA devient un service Vox2AI, la transcription ne
+> bouge pas.** À partir des lots A1 à A6, les fonctions IA optionnelles (retouche, question,
+> correction, voix, tuteur) ne partent plus chez un prestataire choisi avec la clé de
+> l'utilisateur : elles passent par le **serveur Vox2AI**, puis par ses prestataires, sur un
+> compte créé seulement à l'activation de l'IA et décompté en crédits d'abonnement (§7.22).
+> Formulation produit : « Dictée locale gratuite, sans compte ; fonctions IA optionnelles via
+> Vox2AI et ses prestataires. » Ce qui ne change pas : la transcription reste locale, rien
+> ne part sans activation ni consentement par fonction, et jamais l'audio du micro. Le
+> principe **« 100 % gratuit »** porte sur la dictée et les dépendances ; l'IA incluse est
+> payante (§7.22).
+
 ### 1.2 Périmètre de la version 1.0
 
 **Inclus :** capture micro avec sélection de périphérique, VAD, transcription pseudo-streaming, badge flottant déplaçable, raccourci global configurable, injection de texte, historique local, fenêtre de paramètres, installeur Windows.
@@ -2304,6 +2315,14 @@ battement : assez marqué pour se voir, jamais éteint.
 
 ### 7.12 Retouche IA d'une bulle de note (lot 17)
 
+> **Révision (plan 33, 24/09/2026) — destinataire et clé.** Partout où cette section dit
+> « l'API », « la clé » ou « le prestataire », lire, à partir du lot A1 : le **serveur
+> Vox2AI** (opération `rewrite`), avec le **jeton d'appareil** (§7.22.3). Sans compte, le
+> bouton IA ne disparaît plus : il propose l'activation (§7.22.2). Le consentement du
+> §7.12.1 est conservé et nomme Vox2AI. Les refus suivent le §7.22.5. Le reste (frontière
+> de confidentialité, discipline de prompt, gardes de lecture) est inchangé, à ceci près
+> que le prompt vit sur le serveur (§7.22.1).
+
 Une bulle de note (§7.9) porte un texte qui n'a pas encore trouvé sa destination.
 C'est le seul moment du parcours où l'utilisateur **regarde** son texte avant de s'en
 servir — donc le seul moment où « change-moi ça » a un sens. Un bouton **IA** y
@@ -2547,6 +2566,12 @@ identifiants de requête, parfois un fragment de la requête elle-même.
 ---
 
 ### 7.13 Retouche de la sélection au raccourci (lot 18)
+
+> **Révision (plan 33, 24/09/2026).** À partir du lot A1, la retouche passe par l'opération
+> `rewrite` et la question (§7.13.7) par `ask` du serveur Vox2AI (§7.22) ; l'image jointe
+> du §7.13.9 voyage dans `ask` si `capabilities.images` est vrai, sous le même réglage et le
+> même consentement image. Sans compte, le raccourci ouvre la modale d'activation
+> (§7.22.2) ; les refus suivent le §7.22.5. La molette choisit le niveau 1 à 5 (§7.16).
 
 Le §7.12 retouche un texte que VoxLocal vient de dicter. Le lot 18 étend le geste à
 **n'importe quel texte déjà à l'écran** : on sélectionne un paragraphe dans Outlook, on
@@ -3876,6 +3901,16 @@ c'est la confirmation.
 
 ### 7.15 Correction IA automatique des dictées (lot 20)
 
+> **Révision (plan 33, 24/09/2026).** À partir du lot A1, la correction passe par
+> l'opération `correct` du serveur Vox2AI (§7.22), **hors molette** (`level` nul) : c'est
+> le serveur qui choisit un modèle rapide, et `ModelForCorrection` disparaît avec les
+> anciens prestataires. Le **fail-open silencieux** est inchangé : crédits épuisés, plafond
+> du jour ou service indisponible livrent le texte brut, et le badge le dit une fois par
+> session (§7.22.5). `ShouldAutoCorrect` teste la présence d'un jeton valide et la
+> présence de `correct` dans `capabilities.operations`. Le consentement
+> `ai.autoCorrectConsentGiven` est conservé et nomme Vox2AI ; il est **redemandé** au parc
+> existant, puisque le destinataire change. Le délai dédié 5..30 s reste le plafond.
+
 Les §7.12 et §7.13 attendent un geste : cliquer un bouton, presser un raccourci. Le
 lot 20 supprime le geste — **chaque dictée, une fois transcrite localement, est relue par
 Claude avant d'être livrée**. Orthographe, homophones, accords, pronoms, temps et noms
@@ -4141,6 +4176,14 @@ un micro et des mains. Le protocole détaillé vit dans
 ---
 
 ### 7.16 Puissance de l'IA à la molette (lot 22)
+
+> **Révision (plan 33, 24/09/2026) — la molette choisit un niveau de qualité.** À partir du
+> lot A5, les cinq crans ne désignent plus un couple modèle + effort connu de
+> l'application : ils envoient un **niveau de 1 à 5** au serveur Vox2AI, dont le routeur
+> décide du modèle (§7.22.1). Plus de qualité consomme plus de crédits ; l'application ne
+> le chiffre pas. Le cran n'est toujours **pas persisté**, et la correction automatique
+> reste hors molette. Les identifiants de modèle des tableaux ci-dessous deviennent une
+> référence historique, jamais une constante du binaire.
 
 Jusqu'ici, arbitrer la qualité contre le coût et la latence demandait d'ouvrir les
 Paramètres et de dérouler une liste de modèles — et l'**effort de raisonnement**, lui,
@@ -4822,6 +4865,15 @@ exécutions, et le chargement réel du XAML du plateau.
 
 ### 7.18 Prestataire d'IA enfichable (plan 27)
 
+> **Révision (plan 33, 24/09/2026) — le contrat enfichable reste, le choix disparaît.**
+> `IAiProvider`, les capacités et la façade `AiRewriteService` sont conservés : c'est grâce à
+> eux que `Vox2AiProvider` s'ajoute sans toucher les consommateurs (§7.22.1). En revanche,
+> au lot A3, `AnthropicApiProvider`, `OpenAiCompatProvider`, le sélecteur de prestataire,
+> les préréglages, la saisie de clé et de modèle (§7.18.4 à §7.18.7, §7.18.11) sont
+> **retirés du produit**, et les fichiers de clé effacés (§7.22.6). Les règles de transport
+> du §7.18.4.1 et du §7.18.4.2 restent. La règle du §7.18.6 (aucun identifiant de modèle non
+> vérifié en dur) s'applique désormais à la table du routeur, sur le serveur.
+
 > **Correction (plan 27, 28/08/2026).** Les trois chemins de texte de l'IA — retouche
 > d'une bulle (§7.12), retouche et question sur la sélection (§7.13), correction
 > automatique des dictées (§7.15) — étaient câblés en dur sur **un seul** prestataire :
@@ -5451,6 +5503,17 @@ est un sous-produit du cycle, pas un mécanisme.
 
 ### 7.20 Réponse lue à voix haute (lot 30)
 
+> **Révision (plan 33, 24/09/2026).** À partir du lot A6, `SpeechService` ne lit plus la
+> clé OpenAI et n'appelle plus le prestataire lui-même : il passe par l'opération `speak` du
+> serveur Vox2AI (§7.22.1). La voix n'est donc plus réservée au préréglage OpenAI :
+> `SupportsSpeech` suit la présence de `speak` dans `capabilities.operations`. La promesse
+> « même prestataire que la réponse, aucun nouveau destinataire » devient « la voix vient
+> de Vox2AI », dont le routeur choisit le prestataire de synthèse. **V1 sans diffusion en
+> continu** : le serveur rend l'audio entier, le premier son arrive donc plus tard qu'avec la
+> diffusion décrite ci-dessous ; recul assumé pour simplifier. Le demi-duplex, l'audio en
+> mémoire seulement et l'arrêt de la voix sont inchangés. Crédits épuisés : la lecture ne
+> démarre pas (§7.22.5).
+
 *Ajouté le 02/09/2026 (demande utilisateur : « que quand je parle à l'IA, elle me réponde en vocal »).*
 
 Le §7.13.7 fait du geste sans sélection une **question**, et sa réponse arrive en bulle.
@@ -5746,6 +5809,128 @@ Trois raisons techniques s'y ajoutent, chacune suffisante :
 
 Ce qui **reste ouvert**, et se mesurera à l'usage : si l'attente résiduelle gêne encore,
 c'est le pré-remplissage qu'on baisse, pas le texte qu'on diffuse.
+
+### 7.22 L'IA incluse : compte Vox2AI et crédits (plan 33)
+
+*Ajouté le 24/09/2026 (décisions de l'utilisateur, `docs/PLAN-33-IA-INCLUSE-CREDITS.md`,
+gelé). Le §7.21 est réservé au tuteur du plan 32.*
+
+> **Statut : contrat normatif en avance sur le code.** Cette section décrit la cible des
+> lots A1 à A6 du plan 33. Tant qu'un lot n'est pas livré, le code suit les sections qu'il
+> révise (§7.12, §7.13, §7.15, §7.16, §7.18, §7.20, §9.8, §10.4, §17.4), dont chacune porte
+> un encadré « Révision (plan 33) » qui renvoie ici. Annexe D 195.
+
+**Ce qui change, en une phrase : l'utilisateur ne fournit plus de clé.** Toute l'IA passe
+par le serveur Vox2AI, qui détient les clés des prestataires, choisit le modèle et décompte
+un abonnement en crédits. La transcription reste 100 % locale, gratuite et sans compte ;
+une panne du serveur ne la touche jamais.
+
+Le **format de tout ce qui traverse le réseau** (routes, champs, plafonds, statuts, délais)
+est fixé par `../docs/CONTRAT-API-IA.md` à la racine du dépôt, qui **fait foi** sur ce
+point. Cette section ne fixe que ce qui est propre à l'application.
+
+#### 7.22.1 Un seul prestataire : `Vox2AiProvider`
+
+- `Vox2AiProvider` implémente `IAiProvider` (§7.18.1) en appelant les opérations `correct`,
+  `rewrite`, `ask` et `tutor-step` du serveur. Ses **capacités** viennent de `GET /me`
+  (`capabilities`), jamais d'une constante : c'est le serveur qui sait ce que son routeur sert.
+  `SupportsPowerScale` devient vrai (niveaux 1 à 5, §7.22.5) ; `SupportsImages` suit
+  `capabilities.images` ; `SupportsSpeech` suit la présence de `speak`.
+- `AnthropicApiProvider` et `OpenAiCompatProvider` sont **retirés du produit** (lot A3),
+  ainsi que le sélecteur de prestataire de l'onglet IA. Plus de clé, plus de base URL, plus
+  de modèle saisi.
+- **Les consignes (prompts système) vivent sur le serveur.** L'application envoie les
+  données de l'utilisateur telles quelles ; le serveur ajoute ses consignes, choisit le
+  modèle et fixe les plafonds, pour qu'une application modifiée ne puisse pas faire du
+  serveur un relais vers le modèle le plus cher. Les **fonctions pures de lecture et de
+  garde** (`TryReadOutput`, `IsPlausibleCorrection`, et celles du plan 32) **restent dans
+  l'application** : elle ne fait pas confiance à ce qu'elle reçoit.
+- Les **règles de transport** du §7.18.4.1 et du §7.18.4.2 restent en vigueur : HTTPS,
+  redirections refusées, réponse plafonnée à 4 MiB.
+- **La voix** (§7.20) passe par l'opération `speak` du même serveur (lot A6), sans
+  diffusion en continu en v1.
+- **Exception unique : les actions via Claude Code (§7.14)**, qui utilisent le compte Claude
+  de l'utilisateur. Elles restent inchangées, hors forfait, hors des gardes de connexion et
+  de quota de cette section.
+
+#### 7.22.2 L'activation de l'IA : le seul point d'entrée
+
+Le compte ne se crée **que** lorsque l'utilisateur active l'IA. La modale « Activer
+l'IA » est proposée à trois endroits : l'écran ⑤ du premier lancement (§17.4), l'onglet IA
+des Paramètres (§9.8), et **tout geste IA tenté sans compte** (bouton IA d'une bulle,
+raccourci de retouche ou de question, tuteur). Ce dernier point remplace la règle actuelle,
+où un geste IA sans prestataire disponible est invisible ou refusé.
+
+Parcours de la modale : ce qui sort (« Vos textes, et pour le tuteur une capture de la
+fenêtre, sont envoyés à Vox2AI et à ses prestataires. La dictée reste 100 % locale. ») ;
+les conditions à accepter (CGU, confidentialité, liste des prestataires) ; puis la
+connexion d'appareil par le navigateur (contrat §3). À la réussite : « IA activée. »
+
+Les **consentements par fonction** (§7.12.1, §7.15.4, §7.13.9, plan 32) sont **conservés** :
+se connecter n'active ni la correction automatique ni le tuteur. Leur texte nomme désormais
+« Vox2AI » comme destinataire.
+
+#### 7.22.3 Le jeton d'appareil
+
+- Stocké par **DPAPI** (portée `CurrentUser`) dans `%APPDATA%\VoxLocal\vox2ai-session.dat`,
+  écriture atomique comme au §10.4. Ce nom est **distinct** des anciens fichiers de clé :
+  aucun motif d'effacement de la migration (§7.22.6) ne peut l'atteindre.
+- Jamais dans `settings.json`, jamais au journal ; ni le `device_code`, ni le `user_code`
+  (§13).
+- Un déchiffrement raté vaut « pas de jeton » (même règle qu'au §7.12.2), jamais une
+  exception.
+- « Se déconnecter » appelle `POST /device/logout` puis efface le fichier, **même si
+  l'appel échoue**.
+
+#### 7.22.4 Le quota : une barre, rien d'autre
+
+L'utilisateur ne voit **ni le prix d'une demande, ni le modèle**. Il voit :
+
+- dans l'onglet IA : une barre « Crédits » (consommé sur enveloppe de la période), la date
+  de renouvellement, le palier, et « Gérer mon compte » qui ouvre le site ;
+- dans le menu de la zone de notification : « Crédits : 64 % restants » ;
+- à **20 %** puis à **5 %** restants, un message **sur le badge** (§7.13.5), une seule fois
+  par seuil et par période. Jamais une notification Windows.
+
+La barre se met à jour avec l'objet `quota` de chaque réponse, et par `GET /me/quota` à
+l'ouverture de l'onglet. Un `quota` dont la `revision` n'est pas plus récente que celle
+affichée est **ignoré**. `used` peut dépasser `limit` du montant de la dernière demande :
+la barre plafonne à 100 %. La décision d'affichage est une **fonction pure** testée.
+
+#### 7.22.5 Crédits épuisés : une information, pas une erreur
+
+Les refus du serveur se traduisent en statuts de l'application : `NotSignedIn`,
+`SessionExpired`, `QuotaExhausted`, `DailyCapReached`, `RateLimited`, `AccountBlocked`,
+`OperationDisabled`, `ServiceUnavailable`. Ils remplacent `NoKey`, qui ne décrit plus
+rien. Chacun a son texte FR/EN (§18), rendu par l'application, jamais par le serveur.
+
+| Fonction | Crédits épuisés ou plafond du jour |
+|---|---|
+| Correction automatique (§7.15) | texte brut livré (fail-open inchangé) ; le badge l'indique **une fois par session** : « Crédits épuisés — correction en pause jusqu'au {date} » ou « … jusqu'à demain » |
+| Retouche, question (§7.12, §7.13) | pas d'envoi ; même message sur le badge |
+| Voix (§7.20) | la lecture ne démarre pas, sans message |
+| Tuteur (plan 32) | l'étape en cours se termine, puis « Vous pourrez relancer le tuteur le {date} » |
+
+`NotSignedIn` et `SessionExpired` ouvrent la modale d'activation (§7.22.2) au lieu d'un
+refus. `OperationDisabled` masque la fonction concernée. La molette de puissance (§7.16)
+choisit désormais un **niveau de qualité** de 1 à 5, envoyé tel quel au serveur ; la
+correction automatique reste **hors molette** (`level` nul).
+
+#### 7.22.6 La migration des installations existantes
+
+À la première exécution de la version qui livre le lot A3 :
+
+- les fichiers `credentials.dat` et `credentials-*.dat` de `%APPDATA%\VoxLocal\` sont
+  **effacés** ; les réglages de prestataire deviennent sans effet ;
+- le marqueur `ai.migratedToVox2Ai` (vrai) empêche de rejouer la migration ; un effacement
+  qui échoue est retenté au lancement suivant et consigné au journal, sans contenu ;
+- **aucun transfert silencieux** : les fonctions IA sont suspendues jusqu'au passage par la
+  modale d'activation ;
+- une notification unique : « L'IA de Vox2AI remplace votre clé personnelle. Activez-la
+  pour continuer. »
+
+Un retour à une version antérieure ne trouve plus de clé et en redemande une : c'est
+accepté, on ne garde pas un secret devenu inutile.
 
 ## 8. Injection du texte
 
@@ -6055,6 +6240,15 @@ pour gagner 6 unités de hauteur.
 vide) plutôt qu'en info-bulle — une info-bulle ne se lit qu'après avoir hésité.
 
 ### 9.8 Onglet « IA » (lot 17)
+
+> **Révision (plan 33, 24/09/2026) — l'onglet devient celui du compte.** À partir du lot
+> A3 : sans compte, l'onglet présente la modale « Activer l'IA » (§7.22.2) ; avec un
+> compte, il montre la barre « Crédits », la date de renouvellement, le palier, « Gérer mon
+> compte » (ouvre le site) et « Se déconnecter » (§7.22.3, §7.22.4), puis les réglages
+> par fonction (correction, voix, tuteur) avec leurs consentements. Le sélecteur de
+> prestataire, les préréglages, la clé, la base URL et les modèles saisis disparaissent
+> (§7.18). L'onglet continue de s'ouvrir sur ce qui sort et vers qui : « Vox2AI et ses
+> prestataires ».
 
 Réglages de la retouche IA (§7.12). L'onglet **s'ouvre sur ce qui sort et vers qui**,
 avant tout réglage : c'est le seul endroit de VoxLocal où quelque chose part sur le
@@ -6440,6 +6634,12 @@ même engagement — du texte, jamais d'audio.
 
 ### 10.4 Clé API Claude (lot 17)
 
+> **Révision (plan 33, 24/09/2026).** Au lot A3, `credentials.dat` et
+> `credentials-{id}.dat` sont **effacés** par la migration (§7.22.6) et plus jamais lus. Le
+> seul secret que l'application garde est le **jeton d'appareil** Vox2AI, dans
+> `vox2ai-session.dat`, avec le même chiffrement DPAPI et la même écriture atomique que
+> ci-dessous (§7.22.3).
+
 `%APPDATA%\VoxLocal\credentials.dat` — clé API Anthropic chiffrée par **DPAPI**
 (`ProtectedData`, portée `CurrentUser`), stockée en Base64. Écriture atomique, même
 schéma que §10.1 (`File.Replace`, `File.Move` à la première écriture).
@@ -6483,6 +6683,11 @@ l'onglet IA invite à ressaisir la clé, plutôt que de jeter une exception au d
 > journal (§13). Annexe D 162.
 
 ### 10.5 Aucun secret tiers côté VoxLocal (lot 19)
+
+> **Révision (plan 33, 24/09/2026).** Le principe se renforce : après le lot A3,
+> l'application ne détient **plus aucune clé de prestataire d'IA** non plus. Les clés
+> vivent sur le serveur Vox2AI ; l'application ne garde que son jeton d'appareil (§7.22.3),
+> révocable depuis la page du compte.
 
 **VoxLocal ne détient aucun identifiant de service tiers.** C'est la conséquence la plus
 nette de la décision D1′ (§7.14.1) : les autorisations Linear, Sentry, higgsfield… vivent
@@ -6756,6 +6961,12 @@ end;
 ---
 
 ## 13. Gestion des erreurs
+
+> **Révision (plan 33, 24/09/2026).** Les refus du serveur Vox2AI et leur présentation sont
+> fixés au §7.22.5 et au contrat racine (`docs/CONTRAT-API-IA.md`, §6) : ce ne sont pas des
+> erreurs, et aucun ne passe par une notification Windows. Le journal n'écrit jamais le
+> jeton d'appareil, le `device_code`, le `user_code` ni le contenu d'une requête ; seuls
+> `request_id`, l'opération, le niveau, les tailles, les durées et le statut y figurent.
 
 | Situation | Comportement attendu |
 |---|---|
@@ -7070,6 +7281,16 @@ Pendant cet écran, `OnboardingWindow` est activable et au premier plan. Rien de
 nécessaire, et rien de ceci ne doit être « simplifié » : `RegisterHotKey` est global et part
 quand même (§6.2), le badge est `WS_EX_NOACTIVATE` et ne vole pas le focus (§7.2), et le hook
 Échap n'est posé que pendant `Speaking` (§7.19).
+
+> **Révision (plan 33, 24/09/2026) — l'écran ⑤ propose d'activer l'IA, sans clé.** À
+> partir du lot A3, les deux cartes de prestataires et la saisie de clé disparaissent.
+> L'écran présente l'IA de Vox2AI et deux choix aussi visibles l'un que l'autre :
+> **« Activer l'IA »**, qui ouvre la modale du §7.22.2 (conditions, puis compte ou connexion
+> dans le navigateur), et **« Plus tard »**, qui reste le défaut. Seule l'activation déclenche
+> un appel réseau, puisque l'utilisateur la demande explicitement ; la règle « aucun appel
+> réseau depuis le parcours » ci-dessous vaut pour tout le reste. La phrase de frontière
+> devient : « Du texte déjà transcrit peut sortir, vers Vox2AI et ses prestataires. Votre
+> voix, jamais. » « Retoucher » disparaît de l'écran ⑥ si l'IA n'a pas été activée.
 
 **⑤ IA et saisie de la clé.** Deux cartes — Claude (`anthropic`) et ChatGPT
 (`openai-compat` + préréglage `openai`) — dont la marque est peinte par
@@ -7762,6 +7983,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 191 | **La recette montante quitte enfin le domaine des doubles (24/09/2026).** La 1.4.0 a été installée depuis son URL publique sur l'installation Velopack 1.2.0, puis la release 1.4.1 a été publiée par le run `35967750687`. Au redémarrage, la vraie application a détecté 1.4.1, ouvert la fenêtre bilingue, affiché la progression du téléchargement, appliqué le delta et redémarré sur `1.4.1+4f323982…`. Le flux `/velopack/`, la décision utilisateur, le téléchargement, le démontage propre et la relance sont donc éprouvés ensemble. Le rollback reste à tester avant de clore entièrement le plan de distribution ; il ne remet pas en cause la disponibilité des mises à jour montantes | §12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md` |
 | 192 | **L'icône disait Vox2AI, l'application disait encore VoxLocal (24/09/2026).** Le remplacement graphique de l'entrée 189 avait explicitement laissé le nom produit intact ; l'infobulle de la zone de notification rendait donc « VoxLocal — Idle » sous l'icône Vox2AI, et la même incohérence parcourait les titres, dialogues, notifications, premier lancement et installateurs. La marque visible devient **Vox2AI** sur toute la surface française et anglaise. La correction ne renomme aucun identifiant distribué : `VoxLocal.exe`, l'assembly, le `packId`, les dossiers de données et les clés de registre restent stables, faute de quoi une retouche cosmétique casserait précisément l'auto-update validé à l'entrée 191. `packTitle=Vox2AI` sépare désormais le nom affiché de l'identité Velopack. Enseignement : une marque possède deux noms dans un logiciel déjà livré — celui que lit l'utilisateur et celui qui garantit la continuité ; le premier se corrige partout, le second ne se renomme qu'avec une migration | §11.4, §12 |
 | 193 | **La migration visible Vox2AI est livrée par le canal existant (24/09/2026).** La release 1.4.2 a été publiée par le run `35969399973`, puis l'installation réelle 1.4.1 l'a détectée, téléchargée, appliquée et relancée. L'exécutable installé annonce `ProductName=Vox2AI`, `ProductVersion=1.4.2+ba455e1…` ; ses ressources neutre et anglaise contiennent respectivement « Vox2AI — Au repos » et « Vox2AI — Idle », sans l'ancien libellé. Le maintien de `packId=VoxLocal` a donc conservé la continuité de mise à jour tout en corrigeant toute la marque visible | §11.4, §12.5 |
+| 195 | **« Trop compliqué pour les utilisateurs de mettre leur propre clé » : l'IA devient un service Vox2AI (plan 33, 24/09/2026).** Le cap « utilisateur non technique » acté le 28/08 (encadré de `PLAN-26`) rendait la clé personnelle intenable : créer un compte chez un prestataire, saisir une carte, coller une clé. Décisions de l'utilisateur, gelées : dictée locale gratuite sans compte ; toute l'IA par le serveur Vox2AI, qui détient les clés, route vers le modèle adapté et décompte un abonnement mensuel en crédits ; prix = coût du prestataire × un coefficient serveur, calculé après la réponse ; l'utilisateur ne voit qu'une barre ; compte créé seulement à l'activation de l'IA ; clés personnelles retirées ; actions Claude Code laissées en exception. La spec s'écrit **avant** le code (règle n° 1) : nouvelle section §7.22 et encadrés « Révision (plan 33) » aux §1.1, §7.12, §7.13, §7.15, §7.16, §7.18, §7.20, §9.8, §10.4, §10.5, §13 et §17.4, qui décrivent la cible des lots A1 à A6 ; tant qu'un lot n'est pas livré, le code suit le texte révisé. Le format des échanges est fixé hors de cette spec, par le **premier contrat transversal du monorepo** (`docs/CONTRAT-API-IA.md`, propriétaire : le serveur), avec des exemples JSON que les tests des deux produits doivent traiter à l'identique. Trois points arbitrés au passage, chacun contre une solution plus « naturelle » : (a) **les prompts passent côté serveur**, sinon une application modifiée fait du serveur un relais vers le modèle le plus cher, aux frais de Vox2AI ; les fonctions pures de lecture restent dans l'application, qui ne fait pas plus confiance au serveur qu'avant au prestataire ; (b) **se connecter n'active aucune fonction** : les consentements par fonction restent, et celui de la correction est redemandé puisque le destinataire change ; (c) **la voix perd sa diffusion en continu en v1**, recul assumé pour n'avoir qu'un format de réponse et un règlement unique. Deux revues contradictoires avec Codex (plans 32 et 33) ont fait tomber, avant toute ligne de code, une capture de moniteur entier, un schéma strict hors du sous-ensemble accepté, un arrondi qui facturait dix fois le coût d'une petite demande et une voix que le plan ne raccordait nulle part. Enseignement : **« on attend le prix dans la réponse » est une intention juste et une implémentation fausse** — les API renvoient une consommation, pas un prix, et le prix se calcule avec un barème ; les rapports de coûts en dollars existent, mais par jour et par organisation, bons pour le rapprochement, inutilisables pour débiter un utilisateur. L'entrée 194 est réservée au tuteur du plan 32 | §1.1, §7.12, §7.13, §7.15, §7.16, §7.18, §7.20, §7.22, §9.8, §10.4, §10.5, §13, §17.4 |
 
 ## Annexe E — Positionnement face à Superwhisper
 
