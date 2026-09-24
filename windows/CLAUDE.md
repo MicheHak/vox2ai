@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-VoxLocal — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.4.0 ; `main` prépare la 1.4.1.
+VoxLocal — application Windows (C# 12 / .NET 8 / WPF) de dictée vocale, **transcription 100 % hors ligne** (Parakeet TDT 0.6B v3 int8 via sherpa-onnx). Publiée : 1.4.1.
 
 Ce fichier s'applique à tout le dossier `windows/`. Les commandes et les chemins
 ci-dessous sont relatifs à ce dossier ; depuis la racine du monorepo, commencer
@@ -11,7 +11,7 @@ par `Set-Location windows`.
 Où chercher le reste :
 
 - **Détail d'une fonctionnalité** : SPEC `§x.y` + `docs/PLAN-*.md` / `docs/LOT*-JOURNAL.md`. ⚠ `PLAN-19` : décision D1 **caduque** (lire l'encadré de tête) ; `PLAN-LOT14` : **déjà livré**, ne pas re-suivre.
-- **Reste à faire** : `docs/TODO.md`. Le flux Laravel Object Storage et la publication automatisée sont opérationnels : la release 1.3.4 a été publiée de bout en bout par le run `35928161332`. La recette réelle **N ⇒ N+1 dans l'application**, son rollback et la signature Authenticode avant ouverture publique restent à valider (§12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`). Le nettoyage Inno destructeur reste un blocage distinct (AST-04, point 3 du TODO).
+- **Reste à faire** : `docs/TODO.md`. Le flux Laravel Object Storage, la publication automatisée et la recette réelle **1.4.0 ⇒ 1.4.1** sont opérationnels : proposition, progression, application et redémarrage ont été vérifiés le 24/09/2026 (run `35967750687`). Restent le rollback et la signature Authenticode avant ouverture publique (§12.5, `docs/PLAN-23-FLUX-MAJ-DEPOT-PRIVE.md`). Le nettoyage Inno destructeur reste un blocage distinct (AST-04, point 3 du TODO).
 - **Campagne d'audit en cours** : `harness/CLAUDE.md` ; le moteur de la boucle
   autonome (générique, portable sur un autre projet) : `harness/README.md`.
   Dernière en date, **« audit Astra »** (branche `campagne-astra`, plan gelé

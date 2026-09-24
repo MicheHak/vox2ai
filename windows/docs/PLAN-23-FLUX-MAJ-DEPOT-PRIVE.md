@@ -37,6 +37,12 @@
 > sont donc prouvés. La recette applicative N ⇒ N+1 et son rollback restent les deux preuves
 > nécessaires avant de fermer AST-13.
 
+> **Recette montante du 24/09/2026 : VERTE.** L'installeur public 1.4.0 a remplacé
+> l'installation 1.2.0, puis la 1.4.0 a détecté la release 1.4.1 publiée par le run
+> `35967750687`. La vraie fenêtre a affiché la version, les deux choix et la progression ;
+> le paquet delta a été appliqué, VoxLocal a redémarré, et l'exécutable actif portait
+> `1.4.1+4f323982…`. Il reste à éprouver le rollback ; lui seul maintient ce plan ouvert.
+
 ---
 
 ## 1. Le constat — l'auto-update est mort, silencieusement
