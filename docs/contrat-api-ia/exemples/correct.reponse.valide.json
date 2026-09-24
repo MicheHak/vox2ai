@@ -1,0 +1,11 @@
+{
+  "request_id": "3f1c2a9e-6b1d-4c1e-9a55-2f0d8c7b1a42",
+  "result": { "text": "J'ai mangé une pizza hier soir avec Paul." },
+  "quota": {
+    "used_micro_eur": 12840000,
+    "limit_micro_eur": 20000000,
+    "period_end": "2026-10-24T00:00:00+02:00",
+    "daily_remaining_micro_eur": 3100000,
+    "revision": 418
+  }
+}
