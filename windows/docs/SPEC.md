@@ -6427,7 +6427,7 @@ processus tiers est lancé sur la machine.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "hotkey": { "modifiers": 2, "virtualKey": 222, "display": "Ctrl + ²" },
   "audio": {
     "deviceId": null,
