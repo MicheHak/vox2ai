@@ -3,7 +3,7 @@
 Press a hotkey, speak, and the text is typed into whatever application has focus.
 Speech recognition runs entirely on your PC; AI rewriting is an opt-in extra.
 
-[![CI](https://github.com/MicheHak/SpeachToText/actions/workflows/ci.yml/badge.svg)](https://github.com/MicheHak/SpeachToText/actions/workflows/ci.yml)
+[![CI](https://github.com/MicheHak/vox2ai/actions/workflows/ci.yml/badge.svg)](https://github.com/MicheHak/vox2ai/actions/workflows/ci.yml)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-blue)](LICENSE)
 
 <!-- TODO: add demo GIF at docs/media/demo.gif -->

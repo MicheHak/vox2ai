@@ -103,7 +103,7 @@ public partial class App : Application
     // surchargeables par `-p:UpdateFeedUrl=… -p:UpdateChannel=…` (UpdateFeedResolver).
     // Ce qui suit n'est plus qu'un REPLI, pour un build qui n'aurait pas posé ses
     // métadonnées ; aucun secret n'y figure, jamais (§12.5 point 2).
-    private const string FallbackUpdateFeedUrl = "https://github.com/MicheHak/SpeachToText/releases/latest/download";
+    private const string FallbackUpdateFeedUrl = "https://github.com/MicheHak/vox2ai/releases/latest/download";
 
     protected override void OnStartup(StartupEventArgs e)
     {
