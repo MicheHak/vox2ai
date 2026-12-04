@@ -96,7 +96,7 @@ Règles pour l'application :
 Requête :
 
 ```json
-{ "client": "windows", "device_name": "PC-de-Michel" }
+{ "client": "windows", "device_name": "PC-bureau" }
 ```
 
 - `device_name` : 1 à 64 caractères, affiché dans la liste des appareils du compte.
