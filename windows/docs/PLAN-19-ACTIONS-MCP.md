@@ -8,7 +8,7 @@
 > l'utilisateur.
 >
 > **Motif** : le connector impose que *VoxLocal* détienne un identifiant par service, alors que
-> Linear, Sentry, higgsfield et Gmail sont **déjà autorisés** côté compte — deux surfaces
+> les connecteurs MCP tiers de l'utilisateur sont **déjà autorisés** côté compte — deux surfaces
 > d'autorisation disjointes, un lot OAuth complet à écrire, et une seconde autorisation à
 > demander par service. `claude mcp list` rend ces mêmes serveurs `✔ Connected`.
 >
@@ -509,7 +509,7 @@ on compare au tableau et on corrige la spec.
 | [`Tests/NoteBubbleSmokeTests.cs`](../Tests/NoteBubbleSmokeTests.cs) + nouveaux tests | Géométrie à 5 boutons ; tracker ; allowlist ; classificateur. |
 | [`docs/SPEC.md`](SPEC.md) | Voir §10. |
 | [`CLAUDE.md`](../CLAUDE.md) | Corriger « seul chemin réseau » et « pas de suite de tests » ; passer de deux à **trois** fonctionnalités réseau. |
-| [`docs/COMMERCIALISATION.md`](COMMERCIALISATION.md) | Reformuler « 100 % hors ligne » (déjà en retard depuis le lot 17). |
+| notes de commercialisation (hors dépôt) | Reformuler « 100 % hors ligne » (déjà en retard depuis le lot 17). |
 
 `Core/ActivityTracker.cs` est le seul fichier hors §4.1 tel qu'écrit — et le §4.1 étant déjà
 périmé de sept fichiers, il est remis à jour dans le même lot.

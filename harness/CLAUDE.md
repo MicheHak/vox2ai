@@ -145,8 +145,8 @@ Voir `README.md` et `PORTAGE.md`. En trois gestes : copier le dossier,
 **Monter de version ici** (le moteur vit dans son propre dépôt, cf. règle 3) :
 
 ```bash
-bash /c/Users/miche/Desktop/skill_agent_harness-/harness-loop/init.sh \
-     --export /c/Users/miche/Desktop/SpeachToText/harness
+bash <clone-du-moteur>/harness-loop/init.sh \
+     --export <repo>/harness
 ./harness/lint.sh && ./harness/selftest.sh && ./harness/loop.sh --check
 ```
 

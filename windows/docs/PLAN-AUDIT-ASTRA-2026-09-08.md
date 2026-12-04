@@ -70,7 +70,7 @@ et ne pas refaire les correctifs livrés.
 
 - Le `dotnet` du PATH ne trouvait pas le SDK demandé par `global.json`.
 - Le SDK utilisateur fonctionne :
-  `C:/Users/miche/AppData/Local/Microsoft/dotnet/dotnet.exe`, SDK `8.0.423`.
+  `%LOCALAPPDATA%/Microsoft/dotnet/dotnet.exe`, SDK `8.0.423`.
 - Le premier build Release a échoué car `bin/Release/.../VoxLocal.exe` était utilisé.
   L'application n'a pas été arrêtée : compilation dans un autre dossier.
 - Compilation Release réussie avec `BaseOutputPath=bin/Audit/`.
@@ -102,7 +102,7 @@ une autre session. Les compteurs ci-dessus suffisent à conserver la baseline hi
 Depuis la racine, en PowerShell :
 
 ```powershell
-$auditDotnet = 'C:/Users/miche/AppData/Local/Microsoft/dotnet/dotnet.exe'
+$auditDotnet = "$env:LOCALAPPDATA/Microsoft/dotnet/dotnet.exe"
 & $auditDotnet test Tests/VoxLocal.Tests.csproj -c Release --no-restore `
   -p:BaseOutputPath=bin/Audit/ --verbosity minimal `
   --logger 'trx;LogFileName=astra-baseline.trx' `
@@ -119,7 +119,7 @@ Git peut refuser le dépôt pour ownership différent dans le bac à sable. Empl
 besoin une exception limitée à la commande, sans modifier la configuration globale :
 
 ```powershell
-git -c safe.directory=C:/Users/miche/Desktop/SpeachToText status --short
+git -c safe.directory=<repo> status --short
 ```
 
 ### 2.3 Discipline de correction

@@ -7,11 +7,11 @@
 > le compte rendu va dans `PROGRESS.md` et le message de commit. Chaque tour
 > futur relit ce fichier : le garder maigre.
 >
-> Document de référence : `docs/PLAN-31-ONBOARDING.md`. Lire le **§2** (les
+> Document de référence : `windows/docs/PLAN-31-ONBOARDING.md`. Lire le **§2** (les
 > décisions GELÉES, elles priment), le **§ que la tâche cite**, le **§4** (ce
 > qui a été écarté — ne pas y revenir) et le **§5** (points durs) — et rien
 > d'autre. Le plan est GELÉ : aucune tâche ne l'écrit. Les maquettes font foi
-> sur le rendu : `docs/maquettes/onboarding/`.
+> sur le rendu : `windows/docs/maquettes/onboarding/`.
 >
 > Les **quatre décisions de l'utilisateur** (langue réellement localisée,
 > écran ④ par écoute de session, saisie de clé sans appel réseau, reprise
@@ -27,7 +27,7 @@
 >
 > ⚠ Base de départ : **1087 tests, 0 échec, 0 avertissement** (13/09/2026).
 
-- [x] **[S1]** Amender `docs/SPEC.md` AVANT tout code : **§17** neuf — parcours de premier lancement (sept écrans + attente conditionnelle + trois pannes, gabarit commun, « Passer », reprise à l'étape, les deux chemins distincts du §2.10) ; **§18** neuf — langues de l'interface (`fr` neutre + `en`, ce qui NE se localise pas : journaux, commentaires, commits, noms de tests, rapports d'autotest ; résolution à la construction, redémarrage annoncé pour un changement depuis les Paramètres) ; **exception bornée au §7.10** pour le fond sombre sans chrome du parcours, et elle seule ; **§3.4** — contrat de reprise `Range` avec le partiel hors des stagings ; **§10.1** — nœud `onboarding` (`completed`, `step`) et sa fabrique de réparation. Une entrée d'**Annexe D** au prochain numéro RÉELLEMENT libre, vérifié dans l'Annexe D elle-même (184 est prise). **Aucun code.**
+- [x] **[S1]** Amender `windows/docs/SPEC.md` AVANT tout code : **§17** neuf — parcours de premier lancement (sept écrans + attente conditionnelle + trois pannes, gabarit commun, « Passer », reprise à l'étape, les deux chemins distincts du §2.10) ; **§18** neuf — langues de l'interface (`fr` neutre + `en`, ce qui NE se localise pas : journaux, commentaires, commits, noms de tests, rapports d'autotest ; résolution à la construction, redémarrage annoncé pour un changement depuis les Paramètres) ; **exception bornée au §7.10** pour le fond sombre sans chrome du parcours, et elle seule ; **§3.4** — contrat de reprise `Range` avec le partiel hors des stagings ; **§10.1** — nœud `onboarding` (`completed`, `step`) et sa fabrique de réparation. Une entrée d'**Annexe D** au prochain numéro RÉELLEMENT libre, vérifié dans l'Annexe D elle-même (184 est prise). **Aucun code.**
 
 - [x] **[L1]** Infrastructure de localisation (§18, §2.2 du plan) : `Resources/Strings.resx` (culture **neutre = français**) et `Resources/Strings.en.resx`, un accès statique `Loc.T(cle)` et une extension de balisage `{loc:T Cle}` utilisable en XAML, la culture appliquée au démarrage depuis `appearance.language` (défaut : culture Windows si `fr`, sinon `en`). Ne migrer AUCUNE chaîne existante dans cette tâche — seulement l'infrastructure et une poignée de clés témoins. Preuve : tests du catalogue PUR — clé absente d'une culture, clé orpheline, valeur vide, culture inconnue retombant sur le neutre, `Loc.T` d'une clé inexistante ne jetant pas.
 
@@ -65,6 +65,6 @@
 
 - [x] **[O10]** Brancher le parcours dans `App.xaml.cs` (§2.10 du plan) : `!onboarding.completed` ⇒ `OnboardingWindow`, qui pilote elle-même le téléchargement ; parcours terminé **mais modèle absent** (§3.5 échoue) ⇒ le chemin actuel `ModelDownloadWindow`, **inchangé**. Les deux chemins ne se fondent pas. Le choix est une fonction **PURE** (`StartupRoute`), et l'état reste `Loading` pendant l'opération comme aujourd'hui. Preuve : tests de la fonction pure — installation neuve, installation terminée avec modèle présent, installation terminée avec modèle absent, parcours interrompu à l'étape 3 avec modèle présent ; et un test prouvant qu'une installation déjà faite ne revoit jamais les sept écrans.
 
-- [x] **[Z1]** La documentation dit ce que le code fait : `docs/SPEC.md` §4.1 (arborescence — `Resources/`, `UI/OnboardingWindow.*`, les fonctions pures neuves), et `CLAUDE.md` à la racine — la convention « tout en français » devient « tout en français **sauf les chaînes visibles de l'interface**, qui vivent dans `Resources/` » (§5.1 du plan). Vérifier qu'aucune section de la spec ne contredit le §17, le §18 ni l'exception du §7.10. Aucun changement de comportement.
+- [x] **[Z1]** La documentation dit ce que le code fait : `windows/docs/SPEC.md` §4.1 (arborescence — `Resources/`, `UI/OnboardingWindow.*`, les fonctions pures neuves), et `CLAUDE.md` à la racine — la convention « tout en français » devient « tout en français **sauf les chaînes visibles de l'interface**, qui vivent dans `Resources/` » (§5.1 du plan). Vérifier qu'aucune section de la spec ne contredit le §17, le §18 ni l'exception du §7.10. Aucun changement de comportement.
 
 - [x] **[Z2]** Vérifier le fini **critère par critère** contre `harness/SPEC.md` (les dix), en consignant pour chacun sa preuve dans `PROGRESS.md` : compte de tests strictement supérieur à 1087, zéro avertissement Release, les deux tests-gardes de localisation présents et discriminants, chaque écran fermé par un test qui échoue sans son code, aucun appel réseau ni clé réelle, la spec à jour avec son entrée d'Annexe D, les deux chemins de démarrage distincts, `completed` jamais écrit sans `PersistResult`. Ne cocher `COMPLETE` qu'ensuite.

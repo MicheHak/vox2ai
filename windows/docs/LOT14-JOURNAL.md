@@ -194,7 +194,7 @@ Tous passés. Scripts dans le scratchpad de session (non versionnés).
    l'agent » (`isError:true`).
 7. **Non-régression WPF** : `VoxLocal.exe` sans argument démarre normalement,
    charge le modèle (`Loading → Idle` en ~6,7 s) et journalise « Serveur MCP
-   démarré — pipe voxlocal-mcp-miche, 4 instances ». Le point d'entrée custom
+   démarré — pipe voxlocal-mcp-<user>, 4 instances ». Le point d'entrée custom
    (`Program.Main`) n'a pas cassé le démarrage de l'app ni le mode `--transcribe`.
 
 **Non testé cette nuit (exige micro + voix humaine + Claude Code réel) :** la
@@ -254,7 +254,7 @@ Atténuation : parler en phrases, ou règle de vocabulaire (§9.6) pour erreurs 
 un simple double-clic sur l'app, ou en dev :
 
 ```powershell
-& "C:\Users\miche\Desktop\SpeachToText\bin\Release\net8.0-windows\win-x64\VoxLocal.exe"
+& "<repo>\windows\bin\Release\net8.0-windows\win-x64\VoxLocal.exe"
 ```
 
 Attendre que l'icône passe au repos (modèle chargé). Le journal doit afficher
@@ -264,7 +264,7 @@ Attendre que l'icône passe au repos (modèle chargé). Le journal doit afficher
 l'option `--mcp-stdio`) :
 
 ```bash
-claude mcp add voxlocal -- "C:\Users\miche\Desktop\SpeachToText\bin\Release\net8.0-windows\win-x64\VoxLocal.exe" --mcp-stdio
+claude mcp add voxlocal -- "<repo>\windows\bin\Release\net8.0-windows\win-x64\VoxLocal.exe" --mcp-stdio
 ```
 
 *(Pour l'app installée, remplacer par le chemin d'installation, p. ex.

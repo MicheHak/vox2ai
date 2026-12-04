@@ -54,7 +54,7 @@ L'ordre d'implémentation est le §7 du plan :
   s'étonner de voir plusieurs processus VoxLocal : un seul est l'app, le mutex
   fonctionne.
 - À la fin, **relancer l'app** :
-  `Start-Process "C:\Users\miche\Desktop\SpeachToText\bin\Release\net8.0-windows\win-x64\VoxLocal.exe"`.
+  `Start-Process "<repo>\windows\bin\Release\net8.0-windows\win-x64\VoxLocal.exe"`.
 
 ## Déjà fait, à ne PAS refaire
 

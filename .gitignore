@@ -43,3 +43,10 @@ desktop.ini
 # sans cette ligne, le « git add -A » de l'agent les commiterait.
 harness/.lock/
 harness/logs/
+
+# Matériel de signature (certificats, clés privées) : jamais dans le dépôt
+*.pfx
+*.p12
+*.snk
+*.pem
+*.key

@@ -23,7 +23,7 @@
 <!-- # lint-ignore-end -->
 
 > Le **reste-à-faire humain** des campagnes antérieures n'est pas repris ici : il
-> vit dans `docs/TODO.md` (auto-update et hébergement, AST-04 et le parc
+> vit dans `windows/docs/TODO.md` (auto-update et hébergement, AST-04 et le parc
 > installé, empreintes officielles du modèle, recette Windows du plan Astra).
 > Ne pas le dupliquer — l'y laisser. Les **défauts hors tâche**, eux, n'étaient
 > consignés nulle part ailleurs : ils sont reportés ci-dessous.
@@ -77,7 +77,7 @@ ils sont signalés comme tels aux tâches concernées.
       l'utilisateur ne peut pas reconstituer hors ligne : **décision produit**
       (migration explicite, ou nettoyage proposé), pas un effet de bord.
       ⚠ **Touche le périmètre de [R1]** : ne pas en profiter pour purger au passage.
-- [ ] **Trois numéros d'Annexe D sont pris deux fois** (`docs/SPEC.md` : **61, 121,
+- [ ] **Trois numéros d'Annexe D sont pris deux fois** (`windows/docs/SPEC.md` : **61, 121,
       130**) — relevé en [Z2], antérieur à la campagne Astra. Une citation
       « Annexe D 121 » est donc ambiguë, et le dépôt en fait beaucoup. Renuméroter
       casserait les renvois déjà écrits : décision humaine (suffixer `121bis`, ou
@@ -163,7 +163,7 @@ ils sont signalés comme tels aux tâches concernées.
 - [ ] **Le rendu, à l'œil.** Les maquettes sont du HTML, la cible est WPF : le dégradé
       animé à quatre masses, les capuchons de touche, l'onde du micro et le ruban
       d'attente ne se transposent pas tout seuls. Comparer écran par écran avec
-      `docs/maquettes/onboarding/preview.html`. Vérifier aussi le mode dégradé (§7.10)
+      `windows/docs/maquettes/onboarding/preview.html`. Vérifier aussi le mode dégradé (§7.10)
       quand DWM refuse la transparence, et le rendu sur écran non HiDPI.
 - [ ] **Un utilisateur existant met à jour** : vérifier qu'il ne revoit PAS le parcours
       (nœud `onboarding` absent de son `settings.json` ⇒ réparé en « terminé », §O1).
@@ -190,13 +190,13 @@ ils sont signalés comme tels aux tâches concernées.
       WPF au premier rendu après compilation), pas de deux tests nommés. Hors campagne :
       rien de la bulle n'a été touché ici.
 - [ ] **La maquette de la panne réseau annonce que la reprise n'existe pas**
-      (docs/maquettes/onboarding/PanneReseau.dc.html) — la note « Un nouvel essai repartira
+      (windows/docs/maquettes/onboarding/PanneReseau.dc.html) — la note « Un nouvel essai repartira
       du début — la reprise n'existe pas encore » est devenue FAUSSE avec la tâche [R1]
       (reprise `Range`, §3.4). Elle n'a donc pas été transposée au tour [O6] : afficher une
       phrase fausse coûterait plus cher que l'absence de note. La maquette est gelée, sa
       retouche est humaine.
 - [ ] **La maquette de la fin porte un « Démarrer avec Windows » que le §17.4 ⑦ ne
-      demande pas** (docs/maquettes/onboarding/Fin.dc.html) — ni la spec ni le §2.9 du
+      demande pas** (windows/docs/maquettes/onboarding/Fin.dc.html) — ni la spec ni le §2.9 du
       plan ne mentionnent ce réglage sur l'écran ⑦ ; il n'a donc pas été transposé au
       tour [O9]. L'ajouter toucherait le démarrage Windows (stub Velopack), hors
       périmètre de la campagne : décision produit, humaine.

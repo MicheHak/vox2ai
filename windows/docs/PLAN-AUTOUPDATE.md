@@ -121,7 +121,7 @@ Installeur Velopack (~77 Mo, code seul)
    - **VC++ Redist** ([`.iss:63-94`](../installer/VoxLocal.iss#L63-L94)) : soit vérifier/installer au 1ᵉʳ lancement de l'app, soit s'assurer que les libs ONNX embarquées n'en dépendent pas. **À valider par test.**
    - **« Démarrer avec Windows »** ([`.iss:50-53`](../installer/VoxLocal.iss#L50-L53)) : déplacer dans l'app (un réglage qui écrit/retire la clé de registre `Run` — cf. SPEC §943).
    - **Nettoyage du modèle à la désinstallation** ([`.iss:98-115`](../installer/VoxLocal.iss#L98-L115)) : via un hook de désinstallation Velopack, ou laisser le modèle (l'utilisateur peut le supprimer manuellement).
-6. **Signer** le `Setup.exe` et les paquets de mise à jour (certificat du §2 de [`COMMERCIALISATION.md`](COMMERCIALISATION.md)). Velopack vérifie l'intégrité avant d'appliquer une MAJ → protège d'une fausse mise à jour.
+6. **Signer** le `Setup.exe` et les paquets de mise à jour (certificat prévu dans les notes de commercialisation, hors dépôt). Velopack vérifie l'intégrité avant d'appliquer une MAJ → protège d'une fausse mise à jour.
 7. **Recette manuelle** : installer la v1.0 ; publier une v1.1 sur le flux ; ouvrir l'app deux fois ; vérifier qu'elle passe en 1.1 toute seule, sans retélécharger le modèle.
 
 ### Phase 3 — (Optionnel) Héberger le modèle + MAJ du modèle à distance — *décision D3 requise*
@@ -129,7 +129,7 @@ Installeur Velopack (~77 Mo, code seul)
 1. **Héberger** l'archive du modèle chez vous (Hugging Face recommandé — gratuit, prévu pour ça, compatible CC-BY).
 2. **Manifeste** `model-manifest.json` : `{ "version": "3.1", "url": "...", "sha256": "..." }`.
 3. **Code** : au démarrage, comparer la version installée au manifeste ; si plus récent → télécharger, **vérifier le sha256**, remplacer. Réutilise le pipeline de [`Services/ModelDownloader.cs`](../Services/ModelDownloader.cs).
-4. **Licence** : comme vous redistribuez le modèle, joindre l'attribution CC-BY à côté du fichier hébergé (voir §1.5 de [`COMMERCIALISATION.md`](COMMERCIALISATION.md)).
+4. **Licence** : comme vous redistribuez le modèle, joindre l'attribution CC-BY à côté du fichier hébergé (voir les notes de commercialisation, hors dépôt).
 
 ---
 

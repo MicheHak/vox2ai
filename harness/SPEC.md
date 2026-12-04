@@ -5,7 +5,7 @@
 
 ## Périmètre
 
-Livrer le **parcours de premier lancement** de `docs/PLAN-31-ONBOARDING.md` — sept
+Livrer le **parcours de premier lancement** de `windows/docs/PLAN-31-ONBOARDING.md` — sept
 écrans plus un écran d'attente conditionnel et trois écrans de panne — et, avec lui,
 la **localisation réelle de l'interface en français et en anglais**, ainsi que la
 **reprise par en-tête `Range`** d'un téléchargement de modèle interrompu.
@@ -14,7 +14,7 @@ Le plan est **GELÉ**. Lire, et rien d'autre : son **§2** (les décisions, elle
 sur toute meilleure idée trouvée en route), le **§ de la fiche que la tâche cite**, le
 **§4** (ce qui a été écarté — ne pas y revenir), le **§5** (les points durs) et le
 **§7** (ce que le plan ne fait pas). Les maquettes font foi sur le rendu :
-`docs/maquettes/onboarding/`.
+`windows/docs/maquettes/onboarding/`.
 
 **Quatre décisions ont été tranchées par l'utilisateur le 13/09/2026, avant le premier
 tour. Elles priment sur tout :**
@@ -53,7 +53,7 @@ tour. Elles priment sur tout :**
 6. **Aucun appel réseau, aucun téléchargement réel, aucune écriture chez un tiers** :
    les transports passent par des doubles. Aucune clé API réelle dans une fixture, un
    test, un journal ou un commit.
-7. `docs/SPEC.md` porte les contrats définitifs — **§17** (parcours de premier
+7. `windows/docs/SPEC.md` porte les contrats définitifs — **§17** (parcours de premier
    lancement), **§18** (langues de l'interface), l'**exception bornée** au langage
    Glass du §7.10, le contrat de reprise au §3.4, le nœud `onboarding` au §10.1 — et
    une entrée neuve en **Annexe D**, au prochain numéro **réellement libre**, vérifié

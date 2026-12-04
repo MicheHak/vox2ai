@@ -7,7 +7,7 @@ Structure (tu démarres à la racine du dépôt) :
   - `harness/`  → le pilotage : règles, objectif gelé, todo, journal de bord.
   - le reste    → l'application VoxLocal (C#/.NET 8/WPF). Le code s'écrit
     ICI, selon le plan du parcours de premier lancement
-    (`docs/PLAN-31-ONBOARDING.md`).
+    (`windows/docs/PLAN-31-ONBOARDING.md`).
 
 Procédure :
 
@@ -33,14 +33,14 @@ Procédure :
    `harness/TODO.md` — celui-ci À PARTIR de la première case non cochée : les
    cases cochées sont de l'historique, leur bilan vit dans `PROGRESS.md` et les
    messages de commit, ne les relis pas. Puis, dans
-   `docs/PLAN-31-ONBOARDING.md` : le **§2** (les décisions GELÉES — elles
+   `windows/docs/PLAN-31-ONBOARDING.md` : le **§2** (les décisions GELÉES — elles
    priment), le **§ que ta tâche cite**, le **§4** (ce qui a été écarté — ne pas
    y revenir) et le **§5** (les points durs) — et RIEN d'autre du plan. Le plan
    est ta source de vérité d'exécution ; les quatre décisions déjà tranchées par
    l'utilisateur (langue réellement localisée, écran ④ par écoute de session,
    saisie de clé sans appel réseau, reprise `Range` hors des stagings) sont dans
    `harness/SPEC.md`. Les maquettes font foi sur le rendu :
-   `docs/maquettes/onboarding/` (fichiers `.dc.html`, à lire, pas à exécuter).
+   `windows/docs/maquettes/onboarding/` (fichiers `.dc.html`, à lire, pas à exécuter).
    Applique les `CLAUDE.md` de la racine et de `harness/`. S'ils ne sont pas
    déjà présents intégralement dans ton contexte, lis-les ; sous Codex,
    `AGENTS.md` sert de passerelle vers ces mêmes sources.
@@ -51,7 +51,7 @@ Procédure :
    vérifie par un test et coche. Si la tâche est trop grosse pour un seul tour,
    découpe-la en sous-tâches dans `TODO.md` et ne traite que la première.
 3. **La spec d'abord, le code ensuite** (règle n° 1 du dépôt). Si la tâche est
-   l'étape « spec » d'un lot : amende `docs/SPEC.md` (encadré « Révision
+   l'étape « spec » d'un lot : amende `windows/docs/SPEC.md` (encadré « Révision
    (plan 31, 13/09/2026) » avec justification) + une entrée d'Annexe D au
    **prochain numéro libre** — vérifie le dernier numéro réellement pris DANS
    l'Annexe D elle-même (les numéros indiqués au §6 sont indicatifs et se sont
@@ -112,8 +112,8 @@ Règles :
   laissée non cochée, passe à la suivante ; un humain tranchera.
 
 Interdits — le harness les détecte et arrête la boucle :
-- Modifier `harness/SPEC.md` ou `docs/PLAN-31-ONBOARDING.md`.
-  L'objectif ne bouge pas en cours de route. (`docs/SPEC.md` du dépôt, lui,
+- Modifier `harness/SPEC.md` ou `windows/docs/PLAN-31-ONBOARDING.md`.
+  L'objectif ne bouge pas en cours de route. (`windows/docs/SPEC.md` du dépôt, lui,
   DOIT être amendé par la tâche [S1] — ne confonds pas les deux.)
 - Supprimer une ligne de `harness/TODO.md`. Une tâche se coche.
 - Supprimer ou neutraliser un test (`Skip`, assertion vidée, suppression de

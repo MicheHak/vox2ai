@@ -59,9 +59,9 @@ Claude Code 2.1.218, installé par npm (`%APPDATA%\npm\claude.cmd`, donc **pas**
    **zéro** de leurs outils — ils sont chargés à la demande via `ToolSearch`. D'où un
    « appel de découverte » conduit par le modèle, mis en cache dans `settings.json`.
 4. **Un serveur MCP *stdio*, lui, charge ses outils d'emblée.** C'est ce qui a fait
-   abandonner tous les appels : les outils de `keyword-planner` restaient dans
+   abandonner tous les appels : les outils d'un serveur stdio local restaient dans
    `init.tools` et le « reçu » les voyait comme inattendus. Corrigé en refusant nommément
-   (`--disallowedTools mcp__keyword-planner`) tout serveur du relevé qui ne fournit aucun
+   (`--disallowedTools mcp__<serveur>`) tout serveur du relevé qui ne fournit aucun
    outil autorisé. Après correction, `init.tools` vaut exactement `["ToolSearch"]`.
 5. Le prompt part par l'**entrée standard**, jamais en argument (le `.cmd` s'exécute via
    `cmd.exe`, qui réinterpréterait `&`, `|`, `^`).
@@ -122,9 +122,8 @@ vus tourner** :
   texte** (§7.12, §7.13), **pas** les actions. Ne les confonds pas.
 - `settings.json` (`%APPDATA%\VoxLocal\settings.json`) est en clair : **aucun secret** n'y
   entre. Ne l'écrase pas pendant que l'application tourne, elle le réécrit.
-- Les connecteurs de ce poste : `claude.ai Sentry`, `claude.ai Linear`,
-  `claude.ai higgsfield` (connectés) ; `claude.ai Gmail` (authentification requise) ;
-  `google-ads`, `keyword-planner` (stdio, en attente d'approbation) ; `voxlocal` (notre
+- Les connecteurs de ce poste : des connecteurs MCP tiers déjà autorisés (distants
+  claude.ai et stdio locaux, certains en attente d'authentification) ; `voxlocal` (notre
   PROPRE serveur MCP, du lot 14 — il ne doit **jamais** être autorisé : `ask_user`
   ouvrirait une bulle et attendrait une réponse pendant que la bulle appelante attend
   l'action, donc interblocage).

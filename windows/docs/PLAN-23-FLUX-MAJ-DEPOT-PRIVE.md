@@ -1,5 +1,9 @@
 # PLAN 23 — Flux de mise à jour après le passage du dépôt en privé, et protection du binaire
 
+> **Note de publication.** Le dépôt source a depuis été rendu public sous licence
+> source-available ; les mentions « privé » ci-dessous décrivent l'état à la date de
+> chaque entrée. Le flux de mise à jour, lui, ne dépend plus de la visibilité du dépôt.
+
 > **Statut au 29/07/2026 : DIAGNOSTIC FAIT, MESURÉ, RIEN DE CODÉ.** Aucune ligne modifiée, aucun dépôt créé.
 > Deux décisions attendent l'utilisateur (§4). Ce document est autoportant : il ne suppose pas d'avoir lu la conversation d'origine.
 
@@ -17,7 +21,7 @@
 
 > **Décision (23/09/2026) — D-A est tranchée.** Le flux et les installateurs sont hébergés
 > dans le bucket public Laravel Object Storage `vox2ai_downloads` (Cloudflare R2). Le dépôt
-> source reste privé. La publication future est préparée par `.github/workflows/windows-release.yml` :
+> source n'héberge plus le flux. La publication future est préparée par `.github/workflows/windows-release.yml` :
 > tag `vX.Y.Z`, tests, packaging avec historique distant, signature obligatoire, chemins
 > immuables et pointeur `latest`. Les secrets restent dans l'environnement GitHub
 > `windows-release`. Une prépublication non signée est tolérée uniquement par opt-in et
@@ -111,7 +115,7 @@ private const string UpdateFeedUrl = "https://github.com/MicheHak/SpeachToText/r
 
 **Le seul chemin de fuite est humain** : un `git push` lancé vers le mauvais dépôt. Parade structurelle — **ne jamais ajouter le dépôt de flux comme remote du clone de travail** ; il n'a même pas besoin d'être cloné. `origin` reste `SpeachToText` (privé), `vpk` parle à l'autre dépôt en HTTPS avec le jeton.
 
-> **Point commercial à trancher consciemment** : « téléchargeable publiquement » ≠ « gratuit ». Le verrou d'un logiciel payant est la **clé de licence dans l'app** (cf. [`COMMERCIALISATION.md`](COMMERCIALISATION.md), `Standard.Licensing`), pas la difficulté de télécharger l'installeur — modèle d'Obsidian, Sublime Text, WinRAR. Le seul cas qui imposerait (b) avec URLs signées, c'est vouloir réserver **l'installeur lui-même** aux acheteurs ; le flux de MAJ, lui, doit rester joignable par les clients installés de toute façon.
+> **Point commercial à trancher consciemment** : « téléchargeable publiquement » ≠ « gratuit ». Le verrou d'un logiciel payant est la **clé de licence dans l'app** (cf. notes de commercialisation hors dépôt, `Standard.Licensing`), pas la difficulté de télécharger l'installeur — modèle d'Obsidian, Sublime Text, WinRAR. Le seul cas qui imposerait (b) avec URLs signées, c'est vouloir réserver **l'installeur lui-même** aux acheteurs ; le flux de MAJ, lui, doit rester joignable par les clients installés de toute façon.
 
 ### D-B — Retirer le PDB du paquet ? (indépendant de D-A)
 
@@ -166,7 +170,7 @@ Question posée le 29/07 : « c'est compliqué de faire de l'obfuscation ? » R�
 
 **Gain modeste** : `de4dot` défait le renommage des obfuscateurs gratuits en une commande. On achète des heures à quelqu'un de motivé, pas de la sécurité.
 
-**Verdict** : à traiter comme un lot à part, quand la vente approchera. Ordre de ce qui protège réellement un logiciel payant : **EULA** (le seul avec des dents) → **signature de code** (Certum, déjà prévu, [`COMMERCIALISATION.md`](COMMERCIALISATION.md) §2) → **clé de licence** → obfuscation, loin derrière.
+**Verdict** : à traiter comme un lot à part, quand la vente approchera. Ordre de ce qui protège réellement un logiciel payant : **EULA** (le seul avec des dents) → **signature de code** (Certum, déjà prévu dans les notes de commercialisation hors dépôt) → **clé de licence** → obfuscation, loin derrière.
 
 ---
 

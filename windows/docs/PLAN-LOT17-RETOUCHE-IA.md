@@ -22,7 +22,7 @@ remplacé → Insérer / Copier / glisser-déposer utilisent la version retouch�
 ## 2. Le point de positionnement à trancher AVANT le code
 
 VoxLocal est vendu comme **« 100 % hors ligne »** — première phrase de `CLAUDE.md`, SPEC §1,
-argumentaire de `docs/COMMERCIALISATION.md`, et §13 promet que « le journal ne contient jamais
+argumentaire des notes de commercialisation (hors dépôt), et §13 promet que « le journal ne contient jamais
 de texte transcrit ». Envoyer un transcript à `api.anthropic.com` **contredit frontalement
 cette promesse**. Ce n'est pas une raison de renoncer, c'est une raison de cadrer :
 
@@ -32,7 +32,7 @@ cette promesse**. Ce n'est pas une raison de renoncer, c'est une raison de cadre
 | **Consentement explicite** | Au **premier** envoi seulement, une confirmation nomme ce qui part (le texte de la bulle + l'instruction) et vers qui (Anthropic). Mémorisé dans `Ai.ConsentGiven`. |
 | **Marqueur visuel** | Une bulle retouchée le dit dans son bandeau de statut (« RETOUCHÉ PAR IA »), avec une pastille de couleur distincte du vert « prête ». Aucune ambiguïté sur ce qui a quitté la machine. |
 | **Journal muet** | Règle §13 inchangée : on journalise longueurs, modèle, durée, tokens, code d'erreur — **jamais** le texte, **jamais** l'instruction, **jamais** la clé. |
-| **Promesse reformulée** | « **Transcription** 100 % hors ligne ; retouche IA optionnelle, opt-in, désactivée par défaut. » À propager dans SPEC §1, `CLAUDE.md`, `COMMERCIALISATION.md`. |
+| **Promesse reformulée** | « **Transcription** 100 % hors ligne ; retouche IA optionnelle, opt-in, désactivée par défaut. » À propager dans SPEC §1, `CLAUDE.md`, notes de commercialisation (hors dépôt). |
 
 Superwhisper fait exactement ce compromis (transcription locale + retouche cloud optionnelle) :
 c'est donc aussi un argument commercial, à condition d'être honnête sur la frontière.
@@ -276,7 +276,7 @@ retouchée écrase la version intermédiaire (pas de pile d'annulation — sur-i
 | `docs/SPEC.md` §13 | Erreurs réseau et API ; confirmer que le journal reste muet. |
 | `docs/SPEC.md` Annexe D | Journal des corrections issues du test terrain. |
 | `CLAUDE.md` | Phrase d'ouverture + section « État actuel » + commandes (nouveau NuGet). |
-| `docs/COMMERCIALISATION.md` | Licence du SDK Anthropic (MIT) ; positionnement vs Superwhisper ; le fait que la facturation IA est celle **du client**, pas la nôtre. |
+| notes de commercialisation (hors dépôt) | Licence du SDK Anthropic (MIT) ; positionnement vs Superwhisper ; le fait que la facturation IA est celle **du client**, pas la nôtre. |
 
 ---
 
