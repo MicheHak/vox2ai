@@ -21,16 +21,16 @@ public class ProviderBrandTests
 
     /// <summary>Le seul préréglage dont le logo a été vérifié (§7.18.6). En allonger la
     /// liste est une décision de spec, pas une retouche de test.</summary>
-    private static readonly string[] SeulPrereglageAvecLogoVerifie = { "openai" };
+    private static readonly string[] OnlyPresetWithVerifiedLogo = { "openai" };
 
     // ─── Le prestataire de référence, et le repli qui le protège ─────────────
 
     [Fact]
     public void Anthropic_Donne_Claude()
     {
-        var marque = ProviderBrand.Of(AnthropicApiProvider.ProviderId, null);
-        Assert.Equal(BrandKind.Claude, marque.Kind);
-        Assert.Equal("Claude", marque.Name);
+        var brand = ProviderBrand.Of(AnthropicApiProvider.ProviderId, null);
+        Assert.Equal(BrandKind.Claude, brand.Kind);
+        Assert.Equal("Claude", brand.Name);
     }
 
     /// <summary>§7.18.2 : un <c>settings.json</c> qui ignore <c>ai.provider</c> est une
@@ -61,9 +61,9 @@ public class ProviderBrandTests
     [Fact]
     public void Compatible_Sur_Prereglage_OpenAI_Donne_OpenAI()
     {
-        var marque = ProviderBrand.Of(Compat, "openai");
-        Assert.Equal(BrandKind.OpenAi, marque.Kind);
-        Assert.Equal("OpenAI", marque.Name);
+        var brand = ProviderBrand.Of(Compat, "openai");
+        Assert.Equal(BrandKind.OpenAi, brand.Kind);
+        Assert.Equal("OpenAI", brand.Name);
     }
 
     /// <summary>LE test de la révision : quatre préréglages sur six ne sont pas OpenAI, et
@@ -74,13 +74,13 @@ public class ProviderBrandTests
     [InlineData("openrouter", "OpenRouter", "O")]
     [InlineData("ollama", "Ollama (local)", "O")]
     [InlineData("custom", "Personnalisé", "P")]
-    public void Compatible_Hors_OpenAI_Donne_Le_Repli_Neutre(string preset, string nom, string initiale)
+    public void Compatible_Hors_OpenAI_Donne_Le_Repli_Neutre(string preset, string name, string initial)
     {
-        var marque = ProviderBrand.Of(Compat, preset);
-        Assert.Equal(BrandKind.Neutre, marque.Kind);
-        Assert.Equal(nom, marque.Name);
-        Assert.Equal(initiale, marque.Initial);
-        Assert.Null(marque.Glyph);      // aucun tracé : un logo non vérifié ne s'invente pas
+        var brand = ProviderBrand.Of(Compat, preset);
+        Assert.Equal(BrandKind.Neutral, brand.Kind);
+        Assert.Equal(name, brand.Name);
+        Assert.Equal(initial, brand.Initial);
+        Assert.Null(brand.Glyph);      // aucun tracé : un logo non vérifié ne s'invente pas
     }
 
     [Theory]
@@ -90,9 +90,9 @@ public class ProviderBrandTests
     [InlineData("OPENAI")]   // casse inattendue : ordinale, donc PAS le préréglage OpenAI
     public void Compatible_Sur_Prereglage_Inconnu_Retombe_Sur_Personnalise(string? preset)
     {
-        var marque = ProviderBrand.Of(Compat, preset);
-        Assert.Equal(BrandKind.Neutre, marque.Kind);
-        Assert.Equal(SettingsBounds.CompatPresetCustomLabel, marque.Name);
+        var brand = ProviderBrand.Of(Compat, preset);
+        Assert.Equal(BrandKind.Neutral, brand.Kind);
+        Assert.Equal(SettingsBounds.CompatPresetCustomLabel, brand.Name);
     }
 
     /// <summary>§2-O3 : la marque lit le libellé dans la MÊME table que la liste déroulante.
@@ -110,11 +110,11 @@ public class ProviderBrandTests
     [Fact]
     public void Un_Seul_Prereglage_Porte_La_Marque_OpenAI()
     {
-        var avecGlyphe = SettingsBounds.CompatPresets
-            .Where(p => ProviderBrand.Of(Compat, p.Id).Kind != BrandKind.Neutre)
+        var withGlyph = SettingsBounds.CompatPresets
+            .Where(p => ProviderBrand.Of(Compat, p.Id).Kind != BrandKind.Neutral)
             .Select(p => p.Id)
             .ToList();
-        Assert.Equal(SeulPrereglageAvecLogoVerifie, avecGlyphe);
+        Assert.Equal(OnlyPresetWithVerifiedLogo, withGlyph);
     }
 
     // ─── Les tracés ──────────────────────────────────────────────────────────
@@ -127,10 +127,10 @@ public class ProviderBrandTests
     [InlineData("openai-compat", "openai")]
     public void Les_Marques_Connues_Ont_Un_Trace_Utilisable(string provider, string? preset)
     {
-        var glyphe = ProviderBrand.Of(provider, preset).Glyph;
-        Assert.NotNull(glyphe);
-        Assert.True(glyphe!.Bounds.Width > 0, "tracé de largeur nulle");
-        Assert.True(glyphe.Bounds.Height > 0, "tracé de hauteur nulle");
+        var glyph = ProviderBrand.Of(provider, preset).Glyph;
+        Assert.NotNull(glyph);
+        Assert.True(glyph!.Bounds.Width > 0, "tracé de largeur nulle");
+        Assert.True(glyph.Bounds.Height > 0, "tracé de hauteur nulle");
     }
 
     /// <summary>Gelés : ces tracés sont partagés par des fenêtres qui ne vivent pas toutes

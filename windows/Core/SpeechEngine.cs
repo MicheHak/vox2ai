@@ -160,9 +160,9 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
                 // §3.5 (AST-09b) : les noms réservés — tentative en cours, ensemble
                 // versionné — ne sont JAMAIS élus par le balayage, sans quoi un
                 // téléchargement à moitié fini remplacerait un modèle qui marche.
-                var nom = Path.GetFileName(sub);
-                if (nom.Equals("test_wavs", StringComparison.OrdinalIgnoreCase)
-                    || ModelSetLayout.IsReservedName(nom))
+                var name = Path.GetFileName(sub);
+                if (name.Equals("test_wavs", StringComparison.OrdinalIgnoreCase)
+                    || ModelSetLayout.IsReservedName(name))
                     continue;
                 paths = ResolveModelPaths(sub);
                 if (paths is not null)
@@ -215,7 +215,7 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
         // moteur d'abord — l'invariant devient vrai par construction, sans dépendre de
         // l'appelant. IsLoaded suit : sans instance native, se dire chargé serait un mensonge.
         IsLoaded = false;
-        LibererReconnaisseurs();
+        ReleaseRecognizers();
 
         try
         {
@@ -280,7 +280,7 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
             // abonné de LoadCompleted(true) qui lève passerait par ce catch après l'avoir
             // mis à vrai, et se dirait chargé sans instance.
             IsLoaded = false;
-            LibererReconnaisseurs();
+            ReleaseRecognizers();
             // §3.4 point 6 (AST-09b) : des fichiers valides par motif ne prouvent pas
             // qu'`OfflineRecognizer` les acceptera — retour à l'ensemble précédent.
             ModelSetLayout.AfterLoad(ModelsRoot, loaded: false, Validate, _log);
@@ -394,7 +394,7 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
     public void Dispose()
     {
         IsLoaded = false;
-        LibererReconnaisseurs();
+        ReleaseRecognizers();
     }
 
     /// <summary>
@@ -402,7 +402,7 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
     /// champs à null. Partagé par <see cref="Dispose"/> et par <see cref="Load"/> (entrée et
     /// échec, plan 25 §3.6.2) : une même séquence, un seul endroit à relire.
     /// </summary>
-    private void LibererReconnaisseurs()
+    private void ReleaseRecognizers()
     {
         // §C1 (Annexe D 144) : libérer chaque instance native SOUS son verrou de
         // décodage — hors verrou, on tirerait le recognizer natif sous les pieds d'un

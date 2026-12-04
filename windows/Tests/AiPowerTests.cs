@@ -105,9 +105,9 @@ public class AiPowerTests
     [InlineData("xhigh")]
     [InlineData(null)]
     [InlineData("")]
-    public void Le_cran_1_omet_toujours_le_reglage_d_effort(string? stocke)
+    public void Le_cran_1_omet_toujours_le_reglage_d_effort(string? stored)
     {
-        Assert.Null(AiPower.EffortFor("claude-haiku-4-5", stocke));
+        Assert.Null(AiPower.EffortFor("claude-haiku-4-5", stored));
         // Recoupement avec la garde historique : les deux doivent dire la même chose.
         Assert.False(AiRewriteService.SupportsEffort("claude-haiku-4-5"));
     }
@@ -143,11 +143,11 @@ public class AiPowerTests
     [Fact]
     public void Les_cinq_crans_sont_dans_le_catalogue_et_monotones()
     {
-        var rangModele = new Dictionary<string, int>
+        var modelRank = new Dictionary<string, int>
         {
             ["claude-haiku-4-5"] = 0, ["claude-sonnet-5"] = 1, ["claude-opus-5"] = 2,
         };
-        var precedent = -1;
+        var previous = -1;
         for (var n = AiPower.MinLevel; n <= AiPower.MaxLevel; n++)
         {
             var r = AiPower.Rung(n);
@@ -155,8 +155,8 @@ public class AiPowerTests
             Assert.Contains(AiSettings.AvailableModels, m => m.Id == r.Model);
             Assert.False(string.IsNullOrWhiteSpace(r.Label));
             Assert.False(string.IsNullOrWhiteSpace(r.ShortLabel));
-            Assert.True(rangModele[r.Model] >= precedent, $"le cran {n} recule de modèle");
-            precedent = rangModele[r.Model];
+            Assert.True(modelRank[r.Model] >= previous, $"le cran {n} recule de modèle");
+            previous = modelRank[r.Model];
         }
     }
 
@@ -191,8 +191,8 @@ public class AiPowerTests
     [InlineData(5, true)]
     [InlineData(-7, false)]  // hors bornes : borné, jamais d'exception
     [InlineData(99, true)]
-    public void Le_raisonnement_de_la_question_suit_le_cran(int niveau, bool attendu)
-        => Assert.Equal(attendu, AiPower.ThinksAt(niveau));
+    public void Le_raisonnement_de_la_question_suit_le_cran(int level, bool expected)
+        => Assert.Equal(expected, AiPower.ThinksAt(level));
 
     /// <summary>L'échelle est un chemin, pas une cage : une paire écrite à la main reste
     /// servie telle quelle, l'indicateur montre le cran le plus proche. À égalité, le plus
@@ -205,8 +205,8 @@ public class AiPowerTests
     [InlineData(null, null, 3)]
     [InlineData("", "  ", 3)]
     public void Une_paire_hors_echelle_retombe_sur_le_cran_le_plus_proche(
-        string? model, string? effort, int attendu)
-        => Assert.Equal(attendu, AiPower.LevelOf(model, effort));
+        string? model, string? effort, int expected)
+        => Assert.Equal(expected, AiPower.LevelOf(model, effort));
 
     [Theory]
     [InlineData(0, 1)]
@@ -214,8 +214,8 @@ public class AiPowerTests
     [InlineData(99, 5)]
     [InlineData(int.MinValue, 1)]
     [InlineData(int.MaxValue, 5)]
-    public void Le_cran_est_borne_et_ne_leve_jamais(int demande, int attendu)
-        => Assert.Equal(attendu, AiPower.Rung(demande).Level);
+    public void Le_cran_est_borne_et_ne_leve_jamais(int requested, int expected)
+        => Assert.Equal(expected, AiPower.Rung(requested).Level);
 
     /// <summary>Une rafale d'inertie de pavé tactile peut présenter un nombre de crans
     /// absurde : le pas doit saturer, jamais déborder ni repartir dans l'autre sens.</summary>
@@ -227,8 +227,8 @@ public class AiPowerTests
     [InlineData(5, 1, 5)]
     [InlineData(3, int.MaxValue, 5)]
     [InlineData(3, int.MinValue, 1)]
-    public void Le_pas_sature_aux_deux_bouts(int depart, int crans, int attendu)
-        => Assert.Equal(attendu, AiPower.Step(depart, crans));
+    public void Le_pas_sature_aux_deux_bouts(int start, int notches, int expected)
+        => Assert.Equal(expected, AiPower.Step(start, notches));
 
     // ─── L'assainissement ───────────────────────────────────────────────────
 
@@ -244,14 +244,14 @@ public class AiPowerTests
     [InlineData("gpt", "medium")]
     [InlineData(null, "medium")]
     [InlineData("", "medium")]
-    public void L_effort_est_assaini_contre_un_fichier_bricole(string? brut, string attendu)
+    public void L_effort_est_assaini_contre_un_fichier_bricole(string? raw, string expected)
     {
         var s = Settings.CreateDefault();
-        s.Ai.Effort = brut!;
+        s.Ai.Effort = raw!;
 
         SettingsService.Sanitize(s);
 
-        Assert.Equal(attendu, s.Ai.Effort);
+        Assert.Equal(expected, s.Ai.Effort);
     }
 
     /// <summary>L'assainissement borne le VOCABULAIRE ; il ne ramène pas la paire sur un
@@ -280,13 +280,13 @@ public class AiPowerTests
     {
         Assert.True(new AiSettings().PowerWheelGlobal);
 
-        const string avantLeLot = """
+        const string beforeTheBatch = """
             { "version": 2, "ai": { "enabled": true, "model": "claude-sonnet-5" } }
             """;
-        var ancien = JsonSerializer.Deserialize<Settings>(avantLeLot, JsonOpts);
-        Assert.NotNull(ancien);
-        SettingsService.Sanitize(ancien!);
-        Assert.True(ancien!.Ai.PowerWheelGlobal);
+        var old = JsonSerializer.Deserialize<Settings>(beforeTheBatch, JsonOpts);
+        Assert.NotNull(old);
+        SettingsService.Sanitize(old!);
+        Assert.True(old!.Ai.PowerWheelGlobal);
 
         var s = Settings.CreateDefault();
         s.Ai.PowerWheelGlobal = false;
@@ -318,8 +318,8 @@ public class AiPowerTests
     [InlineData("low", 8192)]
     [InlineData("medium", 8192)]
     [InlineData("high", 16384)]
-    public void Le_plafond_de_jetons_monte_avec_l_effort(string? effort, int attendu)
-        => Assert.Equal(attendu, AiPower.MaxTokensFor(effort));
+    public void Le_plafond_de_jetons_monte_avec_l_effort(string? effort, int expected)
+        => Assert.Equal(expected, AiPower.MaxTokensFor(effort));
 
     /// <summary>Annexe D 121 : sans plancher, monter la molette rendrait un « La retouche
     /// a pris trop de temps ». Mais le plancher ne doit JAMAIS raccourcir un réglage de
@@ -333,8 +333,8 @@ public class AiPowerTests
     [InlineData(5, 5, 1, 5)]
     [InlineData(999, 999, 5, 120)]  // borne dure du client
     public void Le_plancher_de_delai_ne_raccourcit_jamais_un_reglage(
-        int retouche, int correction, int cran, int attendu)
-        => Assert.Equal(attendu, AiPower.ClientTimeoutSeconds(retouche, correction, cran));
+        int rewrite, int correction, int notch, int expected)
+        => Assert.Equal(expected, AiPower.ClientTimeoutSeconds(rewrite, correction, notch));
 
     // ─── Le pare-feu du §7.15 ───────────────────────────────────────────────
 
@@ -380,8 +380,8 @@ public class AiPowerTests
     [InlineData(0, -120, -1, 0)]
     [InlineData(0, 240, 2, 0)]
     public void Une_molette_a_crans_fait_un_cran_par_encoche(
-        int residu, int delta, int crans, int reste)
-        => Assert.Equal((crans, reste), WheelNotch.Accumulate(residu, delta, reprise: false));
+        int remainder, int delta, int notches, int rest)
+        => Assert.Equal((notches, rest), WheelNotch.Accumulate(remainder, delta, resume: false));
 
     /// <summary>Un pavé tactile de précision envoie des deltas partiels : ils doivent
     /// s'accumuler, sinon soit rien ne bouge, soit tout bouge d'un coup.</summary>
@@ -391,8 +391,8 @@ public class AiPowerTests
     [InlineData(80, 40, 1, 0)]
     [InlineData(0, -40, 0, -40)]
     [InlineData(-80, -40, -1, 0)]
-    public void Les_deltas_partiels_s_accumulent(int residu, int delta, int crans, int reste)
-        => Assert.Equal((crans, reste), WheelNotch.Accumulate(residu, delta, reprise: false));
+    public void Les_deltas_partiels_s_accumulent(int remainder, int delta, int notches, int rest)
+        => Assert.Equal((notches, rest), WheelNotch.Accumulate(remainder, delta, resume: false));
 
     /// <summary>Hésiter puis repartir dans l'autre sens ne doit pas franchir un cran :
     /// la troncature vers zéro de C# rend exactement ce comportement.</summary>
@@ -401,16 +401,16 @@ public class AiPowerTests
     [InlineData(100, -120, 0, -20)]
     [InlineData(-100, 120, 0, 20)]
     public void Un_changement_de_sens_ne_saute_pas_de_cran(
-        int residu, int delta, int crans, int reste)
-        => Assert.Equal((crans, reste), WheelNotch.Accumulate(residu, delta, reprise: false));
+        int remainder, int delta, int notches, int rest)
+        => Assert.Equal((notches, rest), WheelNotch.Accumulate(remainder, delta, resume: false));
 
     /// <summary>Sans cela, 119 accumulés il y a cinq minutes plus une pichenette feraient
     /// un cran — et une facture.</summary>
     [Fact]
     public void Un_geste_repris_apres_une_pause_jette_le_residu()
     {
-        Assert.Equal((0, 40), WheelNotch.Accumulate(119, 40, reprise: true));
-        Assert.Equal((1, 39), WheelNotch.Accumulate(119, 40, reprise: false));
+        Assert.Equal((0, 40), WheelNotch.Accumulate(119, 40, resume: true));
+        Assert.Equal((1, 39), WheelNotch.Accumulate(119, 40, resume: false));
     }
 
     /// <summary>Une traîne d'inertie ne doit pas pouvoir déborder et repartir dans l'autre
@@ -418,14 +418,14 @@ public class AiPowerTests
     [Fact]
     public void Une_rafale_ne_deborde_pas()
     {
-        var (crans, reste) = WheelNotch.Accumulate(0, 600, reprise: false);
-        Assert.Equal(5, crans);
-        Assert.Equal(0, reste);
-        Assert.Equal(5, AiPower.Step(1, crans));
+        var (notches, rest) = WheelNotch.Accumulate(0, 600, resume: false);
+        Assert.Equal(5, notches);
+        Assert.Equal(0, rest);
+        Assert.Equal(5, AiPower.Step(1, notches));
 
         // Le pire cas d'un pilote qui s'emballe.
-        var (enorme, _) = WheelNotch.Accumulate(int.MaxValue, int.MaxValue, reprise: false);
-        Assert.Equal(5, AiPower.Step(3, enorme));
+        var (huge, _) = WheelNotch.Accumulate(int.MaxValue, int.MaxValue, resume: false);
+        Assert.Equal(5, AiPower.Step(3, huge));
     }
 
     // ─── §7.18.8 (plan 27) : la molette et les libellés suivent le prestataire ───
@@ -441,30 +441,30 @@ public class AiPowerTests
     /// incomplet — et ne prouverait rien de la CAPACITÉ, qui est la seule chose testée
     /// ici.</para>
     /// </summary>
-    private static (SettingsService Reglages, IAiProvider Anthropic, IAiProvider Compat, string Dossier)
-        Prestataires()
+    private static (SettingsService Settings, IAiProvider Anthropic, IAiProvider Compat, string Folder)
+        Providers()
     {
-        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dossier);
+        var folder = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
 
         var log = TestLog.Create();
-        var reglages = new SettingsService(log, dossier);
-        reglages.Current.Ai.Enabled = true;
-        reglages.Current.Ai.Compat.BaseUrl = "http://localhost:11434/v1";
-        reglages.Current.Ai.Compat.Model = "modele-local";   // §7.18.6 : jamais d'identifiant tiers en dur
+        var settings = new SettingsService(log, folder);
+        settings.Current.Ai.Enabled = true;
+        settings.Current.Ai.Compat.BaseUrl = "http://localhost:11434/v1";
+        settings.Current.Ai.Compat.Model = "modele-local";   // §7.18.6 : jamais d'identifiant tiers en dur
 
-        var cles = new CredentialStore(log, dossier);
-        cles.Save("sk-ant-api03-EXEMPLE-pour-le-test-0123456789");
+        var keys = new CredentialStore(log, folder);
+        keys.Save("sk-ant-api03-EXEMPLE-pour-le-test-0123456789");
 
-        return (reglages,
-                new AnthropicApiProvider(log, reglages, cles),
-                new OpenAiCompatProvider(log, reglages, cles),
-                dossier);
+        return (settings,
+                new AnthropicApiProvider(log, settings, keys),
+                new OpenAiCompatProvider(log, settings, keys),
+                folder);
     }
 
-    private static void Nettoyer(string dossier)
+    private static void Cleanup(string folder)
     {
-        try { Directory.Delete(dossier, recursive: true); } catch { /* best-effort */ }
+        try { Directory.Delete(folder, recursive: true); } catch { /* best-effort */ }
     }
 
     /// <summary>
@@ -477,23 +477,23 @@ public class AiPowerTests
     [Fact]
     public void La_molette_ne_s_applique_qu_au_prestataire_qui_porte_l_echelle()
     {
-        var (reglages, anthropic, compat, dossier) = Prestataires();
+        var (settings, anthropic, compat, folder) = Providers();
         try
         {
             // Les deux sont DISPONIBLES : ce qui suit ne peut donc parler que de capacité.
             Assert.True(anthropic.IsAvailable);
             Assert.True(compat.IsAvailable);
 
-            Assert.True(AiPowerController.WheelApplies(reglages.Current, anthropic));
-            Assert.False(AiPowerController.WheelApplies(reglages.Current, compat));
+            Assert.True(AiPowerController.WheelApplies(settings.Current, anthropic));
+            Assert.False(AiPowerController.WheelApplies(settings.Current, compat));
             // Aucun prestataire (service pas encore construit) : on ne confisque rien.
-            Assert.False(AiPowerController.WheelApplies(reglages.Current, null));
+            Assert.False(AiPowerController.WheelApplies(settings.Current, null));
 
             // §7.16.4 : le réglage global reste le premier terme — le couper suffit.
-            reglages.Current.Ai.PowerWheelGlobal = false;
-            Assert.False(AiPowerController.WheelApplies(reglages.Current, anthropic));
+            settings.Current.Ai.PowerWheelGlobal = false;
+            Assert.False(AiPowerController.WheelApplies(settings.Current, anthropic));
         }
-        finally { Nettoyer(dossier); }
+        finally { Cleanup(folder); }
     }
 
     /// <summary>§7.12.1 — un prestataire indisponible n'a pas de puissance à régler, quelle
@@ -501,18 +501,18 @@ public class AiPowerTests
     [Fact]
     public void La_molette_ne_s_applique_pas_sans_prestataire_disponible()
     {
-        var (reglages, _, _, dossier) = Prestataires();
+        var (settings, _, _, folder) = Providers();
         try
         {
             var log = TestLog.Create();
-            var eteint = new SettingsService(log, dossier);
-            eteint.Current.Ai.Enabled = false;          // retouche IA non activée
-            var anthropic = new AnthropicApiProvider(log, eteint, new CredentialStore(log, dossier));
+            var off = new SettingsService(log, folder);
+            off.Current.Ai.Enabled = false;          // retouche IA non activée
+            var anthropic = new AnthropicApiProvider(log, off, new CredentialStore(log, folder));
 
             Assert.False(anthropic.IsAvailable);
-            Assert.False(AiPowerController.WheelApplies(reglages.Current, anthropic));
+            Assert.False(AiPowerController.WheelApplies(settings.Current, anthropic));
         }
-        finally { Nettoyer(dossier); }
+        finally { Cleanup(folder); }
     }
 
     /// <summary>
@@ -525,29 +525,29 @@ public class AiPowerTests
     public void Les_libelles_de_consentement_nomment_le_prestataire_choisi()
     {
         const string claude = AnthropicApiProvider.ProviderDisplayName;
-        const string autre = OpenAiCompatProvider.ProviderDisplayName;
+        const string other = OpenAiCompatProvider.ProviderDisplayName;
 
-        foreach (var texte in new[]
+        foreach (var text in new[]
                  {
-                     SettingsWindow.TexteConsentementRetouche(AnthropicApiProvider.ProviderId),
-                     SettingsWindow.TexteConsentementCorrection(AnthropicApiProvider.ProviderId),
-                     SettingsWindow.LegendeRetouche(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.RewriteConsentText(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.CorrectionConsentText(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.RewriteCaption(AnthropicApiProvider.ProviderId),
                  })
         {
-            Assert.Contains(claude, texte, StringComparison.Ordinal);
-            Assert.DoesNotContain(autre, texte, StringComparison.Ordinal);
+            Assert.Contains(claude, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(other, text, StringComparison.Ordinal);
         }
 
-        foreach (var texte in new[]
+        foreach (var text in new[]
                  {
-                     SettingsWindow.TexteConsentementRetouche(OpenAiCompatProvider.ProviderId),
-                     SettingsWindow.TexteConsentementCorrection(OpenAiCompatProvider.ProviderId),
-                     SettingsWindow.LegendeRetouche(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.RewriteConsentText(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.CorrectionConsentText(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.RewriteCaption(OpenAiCompatProvider.ProviderId),
                  })
         {
-            Assert.Contains(autre, texte, StringComparison.Ordinal);
+            Assert.Contains(other, text, StringComparison.Ordinal);
             // Le point qui compte : plus une trace du destinataire d'origine.
-            Assert.DoesNotContain("Anthropic", texte, StringComparison.Ordinal);
+            Assert.DoesNotContain("Anthropic", text, StringComparison.Ordinal);
         }
     }
 
@@ -560,9 +560,9 @@ public class AiPowerTests
         foreach (var id in new string?[] { null, "", "  ", "ANTHROPIC", "inconnu" })
         {
             Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
-                SettingsWindow.TexteConsentementRetouche(id), StringComparison.Ordinal);
+                SettingsWindow.RewriteConsentText(id), StringComparison.Ordinal);
             Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
-                SettingsWindow.TexteConsentementCorrection(id), StringComparison.Ordinal);
+                SettingsWindow.CorrectionConsentText(id), StringComparison.Ordinal);
         }
     }
 }

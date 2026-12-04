@@ -14,9 +14,9 @@ public class SettingsBoundsTests
     /// <summary>CA1861/CA1869 : les valeurs attendues et les options de désérialisation
     /// sont hissées en champs — un tableau littéral ou un `JsonSerializerOptions` neuf à
     /// chaque appel est refusé par les analyseurs (le build reste à 0 avertissement).</summary>
-    private static readonly string[] IdentifiantsDesPrereglages =
+    private static readonly string[] PresetIds =
         { "openai", "mistral", "groq", "openrouter", "ollama" };
-    private static readonly string[] LeSeulPrereglageEnBoucleLocale = { "ollama" };
+    private static readonly string[] OnlyLoopbackPreset = { "ollama" };
     private static readonly JsonSerializerOptions JsonCamel =
         new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -28,8 +28,8 @@ public class SettingsBoundsTests
     [InlineData("Moyenne", 14.0)]   // libellé « moyenne » explicite
     [InlineData("", 14.0)]          // inconnu → défaut
     [InlineData(null, 14.0)]        // null → défaut
-    public void BadgeFontSize_mappe_chaque_libelle(string? libelle, double attendu)
-        => Assert.Equal(attendu, SettingsBounds.BadgeFontSize(libelle));
+    public void BadgeFontSize_mappe_chaque_libelle(string? label, double expected)
+        => Assert.Equal(expected, SettingsBounds.BadgeFontSize(label));
 
     // ─── §4.4 : plancher de l'arrêt automatique (deux appelants : Sanitize + fenêtre) ───
 
@@ -49,8 +49,8 @@ public class SettingsBoundsTests
     [InlineData(5, 5)]      // dans la plage
     [InlineData(12, 12)]
     [InlineData(999, 12)]   // au-dessus de la borne haute
-    public void ClampMaxVisible_borne_entre_1_et_12(int entree, int attendu)
-        => Assert.Equal(attendu, SettingsBounds.ClampMaxVisible(entree));
+    public void ClampMaxVisible_borne_entre_1_et_12(int entry, int expected)
+        => Assert.Equal(expected, SettingsBounds.ClampMaxVisible(entry));
 
     // ─── §7.12/§7.15 : modèles par défaut, déclarés une fois ───
 
@@ -98,7 +98,7 @@ public class SettingsBoundsTests
         // SEULE donnée de fournisseur écrite en dur du lot (§7.18.6 interdit les modèles),
         // et l'agent qui les a posées n'avait pas le réseau pour les vérifier.
         Assert.Equal(5, SettingsBounds.CompatPresets.Length);
-        Assert.Equal(IdentifiantsDesPrereglages, SettingsBounds.CompatPresets.Select(p => p.Id));
+        Assert.Equal(PresetIds, SettingsBounds.CompatPresets.Select(p => p.Id));
         Assert.Equal("https://api.openai.com/v1", SettingsBounds.CompatPresetBaseUrl("openai"));
         Assert.Equal("https://api.mistral.ai/v1", SettingsBounds.CompatPresetBaseUrl("mistral"));
         Assert.Equal("https://api.groq.com/openai/v1", SettingsBounds.CompatPresetBaseUrl("groq"));
@@ -117,7 +117,7 @@ public class SettingsBoundsTests
         // Seul Ollama est en boucle locale : c'est ce terme qui autorise l'absence de clé
         // (§7.18.4.2). Un préréglage distant qui y tomberait ouvrirait un envoi nu.
         Assert.Equal(
-            LeSeulPrereglageEnBoucleLocale,
+            OnlyLoopbackPreset,
             SettingsBounds.CompatPresets.Where(p => OpenAiCompatProvider.IsLoopbackBase(p.BaseUrl))
                                         .Select(p => p.Id));
     }
@@ -135,8 +135,8 @@ public class SettingsBoundsTests
     [InlineData("  mon-modele  ", "mon-modele")]
     [InlineData("", "")]
     [InlineData(null, "")]
-    public void ClampCompatModel_trime(string? entree, string attendu)
-        => Assert.Equal(attendu, SettingsBounds.ClampCompatModel(entree));
+    public void ClampCompatModel_trime(string? entry, string expected)
+        => Assert.Equal(expected, SettingsBounds.ClampCompatModel(entry));
 
     [Fact]
     public void ClampCompatModel_plafonne_a_cent_caracteres()
@@ -213,15 +213,15 @@ public class SettingsBoundsTests
     [InlineData("http://localhost.exemple.tld/v1", "")]
     [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1")]
     [InlineData("https://api.exemple.tld/v1", "https://api.exemple.tld/v1")]
-    public void Sanitize_vide_une_adresse_compatible_dangereuse(string saisie, string attendu)
+    public void Sanitize_vide_une_adresse_compatible_dangereuse(string input, string expected)
     {
         var s = Settings.CreateDefault();
         s.Ai.Compat.Preset = SettingsBounds.CompatPresetCustom;
-        s.Ai.Compat.BaseUrl = saisie;
+        s.Ai.Compat.BaseUrl = input;
 
         SettingsService.Sanitize(s);
 
-        Assert.Equal(attendu, s.Ai.Compat.BaseUrl);
+        Assert.Equal(expected, s.Ai.Compat.BaseUrl);
     }
 
     // ─── §7.18.4.1 : Sanitize borne le prestataire compatible ───
@@ -261,13 +261,13 @@ public class SettingsBoundsTests
     [InlineData("ftp://exemple.test/v1", "")]                               // schéma exotique
     [InlineData("file:///C:/v1", "")]
     [InlineData("", "")]
-    public void Sanitize_vide_une_base_url_qui_n_est_pas_http_absolue(string saisie, string attendue)
+    public void Sanitize_vide_une_base_url_qui_n_est_pas_http_absolue(string input, string expected)
     {
         var s = Settings.CreateDefault();
         s.Ai.Compat.Preset = SettingsBounds.CompatPresetCustom;
-        s.Ai.Compat.BaseUrl = saisie;
+        s.Ai.Compat.BaseUrl = input;
         SettingsService.Sanitize(s);
-        Assert.Equal(attendue, s.Ai.Compat.BaseUrl);
+        Assert.Equal(expected, s.Ai.Compat.BaseUrl);
     }
 
     [Fact]

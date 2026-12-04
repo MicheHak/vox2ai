@@ -47,11 +47,11 @@ public class SelectionRewriteSettingsTests
     {
         Assert.False(Settings.CreateDefault().SelectionRewrite.AskWhenNoSelection);
 
-        var ancien = JsonSerializer.Deserialize<Settings>(
+        var old = JsonSerializer.Deserialize<Settings>(
             """{"selectionRewrite":{"enabled":true,"maxCharacters":20000}}""", JsonOpts)!;
 
-        Assert.True(ancien.SelectionRewrite.Enabled);
-        Assert.False(ancien.SelectionRewrite.AskWhenNoSelection);
+        Assert.True(old.SelectionRewrite.Enabled);
+        Assert.False(old.SelectionRewrite.AskWhenNoSelection);
     }
 
     /// <summary>
@@ -67,8 +67,8 @@ public class SelectionRewriteSettingsTests
     [InlineData(SelectionCaptureStatus.ClipboardUnavailable, true, false)]
     [InlineData(SelectionCaptureStatus.Ok, true, false)]
     public void LaQuestionNeSOuvreQueSurUneSelectionVide(
-        SelectionCaptureStatus status, bool reglage, bool attendu)
-        => Assert.Equal(attendu, SelectionCaptureResult.ShouldAskInstead(status, reglage));
+        SelectionCaptureStatus status, bool setting, bool expected)
+        => Assert.Equal(expected, SelectionCaptureResult.ShouldAskInstead(status, setting));
 
     /// <summary>
     /// Non-régression du défaut trouvé à la relecture du 28/07 : `NonTextual` et

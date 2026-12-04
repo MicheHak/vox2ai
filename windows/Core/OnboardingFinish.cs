@@ -1,4 +1,4 @@
-// Core/OnboardingFin.cs — l'écran ⑦ du parcours de premier lancement (§17.4, ⑦) :
+// Core/OnboardingFinish.cs — l'écran ⑦ du parcours de premier lancement (§17.4, ⑦) :
 // « C'est prêt », et l'écriture de `onboarding.completed`.
 //
 // Un seul contrat, et il vaut tout le fichier : `onboarding.completed` s'écrit par un
@@ -25,57 +25,57 @@ namespace VoxLocal.Core;
 /// <summary>Ce qu'a produit la validation de l'écran ⑦ (§17.4, ⑦). Deux issues, sans
 /// défaut optimiste : « rien n'a échoué » n'est jamais déduit, il est rendu
 /// (§7.14.9).</summary>
-public enum FinVerdict
+public enum FinishVerdict
 {
     /// <summary>Rien n'a encore été tenté — l'état de l'écran à son ouverture.</summary>
-    EnAttente = 0,
+    Pending = 0,
 
     /// <summary>`onboarding.completed` est VRAI sur le disque : le parcours est fini.</summary>
-    Termine = 1,
+    Done = 1,
 
     /// <summary><c>settings.json</c> n'a pas pu être écrit (§9.7) : `completed` reste
     /// faux, l'écran le dit et propose de réessayer — le parcours se rejouera au
     /// prochain démarrage, et c'est la vérité.</summary>
-    EchecDEcriture = 2,
+    WriteFailed = 2,
 }
 
 /// <summary>
 /// L'écran ⑦ « C'est prêt » (§17.4, ⑦). Sans fenêtre : ce qui décide est éprouvé par la
 /// suite de tests, l'écriture par un stockage capricieux.
 /// </summary>
-public sealed class OnboardingFin
+public sealed class OnboardingFinish
 {
-    private readonly SettingsService _reglages;
+    private readonly SettingsService _settings;
     private readonly Logger _log;
 
     /// <param name="reglages">Le service de réglages : c'est SON <c>Save()</c> qui rend le
     /// <c>PersistResult</c> du §9.7 — jamais une écriture faite ici à la main.</param>
     /// <param name="log">Journal (§13) : un verdict et une cause, jamais de texte
     /// utilisateur.</param>
-    public OnboardingFin(SettingsService reglages, Logger log)
+    public OnboardingFinish(SettingsService settings, Logger log)
     {
-        _reglages = reglages;
+        _settings = settings;
         _log = log;
     }
 
     /// <summary>Le verdict de la dernière tentative — ce que l'écran DIT.</summary>
-    public FinVerdict Verdict { get; private set; } = FinVerdict.EnAttente;
+    public FinishVerdict Verdict { get; private set; } = FinishVerdict.Pending;
 
     /// <summary>Le résultat de la dernière écriture tentée (§10.1 contrat 1).</summary>
-    public PersistResult DerniereEcriture { get; private set; } = PersistResult.Ok;
+    public PersistResult LastWrite { get; private set; } = PersistResult.Ok;
 
     /// <summary>Fonction PURE — la clé de catalogue (§18.1) du message qui accompagne un
     /// verdict. Sentinelle vide quand il n'y a rien à dire : sur le chemin nominal,
     /// l'écran ⑦ n'a pas de message, il a un bouton (<c>Loc.T("")</c> rend le vide).</summary>
-    public static string CleDuMessage(FinVerdict verdict) => verdict switch
+    public static string MessageKey(FinishVerdict verdict) => verdict switch
     {
-        FinVerdict.EchecDEcriture => "Parcours_Pret_EchecEcriture",
+        FinishVerdict.WriteFailed => "Parcours_Pret_EchecEcriture",
         _ => "",
     };
 
     /// <summary>Fonction PURE — le verdict est-il un ÉCHEC ? L'écran s'en sert pour choisir
     /// entre l'alerte, qui reste affichée (§9.7), et le silence.</summary>
-    public static bool EstUnEchec(FinVerdict verdict) => verdict == FinVerdict.EchecDEcriture;
+    public static bool IsFailure(FinishVerdict verdict) => verdict == FinishVerdict.WriteFailed;
 
     /// <summary>
     /// Fonction PURE — le TITRE et la ligne de sous-titre de l'écran ⑦ (§17.10 point 9).
@@ -91,12 +91,12 @@ public sealed class OnboardingFin
     /// enregistré ; l'écriture a été refusée.</para>
     /// </summary>
     /// <param name="verdict">Ce que la dernière tentative a rendu.</param>
-    /// <param name="modelePret">Le modèle est installé et valide (§3.5).</param>
-    public static (string Titre, string SousTitre) Entete(FinVerdict verdict, bool modelePret) => verdict switch
+    /// <param name="modelReady">Le modèle est installé et valide (§3.5).</param>
+    public static (string Title, string Subtitle) Header(FinishVerdict verdict, bool modelReady) => verdict switch
     {
-        FinVerdict.Termine => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format"),
-        FinVerdict.EchecDEcriture => ("Parcours_Pret_Echec_Titre", "Parcours_Pret_Echec_SousTitre"),
-        _ when !modelePret => ("Parcours_Pret_SansModele_Titre", "Parcours_Pret_SansModele_SousTitre"),
+        FinishVerdict.Done => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format"),
+        FinishVerdict.WriteFailed => ("Parcours_Pret_Echec_Titre", "Parcours_Pret_Echec_SousTitre"),
+        _ when !modelReady => ("Parcours_Pret_SansModele_Titre", "Parcours_Pret_SansModele_SousTitre"),
         _ => ("Parcours_Pret_Avant_Titre", "Parcours_Pret_SousTitre_Format"),
     };
 
@@ -104,36 +104,36 @@ public sealed class OnboardingFin
     /// « Commencer » mais « Réessayer » : proposer de réessayer fait partie du contrat du
     /// §17.4 ⑦, et un bouton qui promet de commencer alors que rien n'est enregistré
     /// mentirait une seconde fois.</summary>
-    public static string CleDuBouton(FinVerdict verdict)
-        => EstUnEchec(verdict) ? "Commun_Reessayer" : "Parcours_Commencer";
+    public static string ButtonKey(FinishVerdict verdict)
+        => IsFailure(verdict) ? "Commun_Reessayer" : "Parcours_Commencer";
 
     /// <summary>
     /// Termine le parcours (§17.4, ⑦) : écrit <c>onboarding.completed</c>, puis annonce
     /// d'après le <c>PersistResult</c> — jamais avant (§9.7). Rejouable telle quelle :
     /// « Réessayer » n'est rien d'autre qu'un second appel.
     /// </summary>
-    public FinVerdict Terminer()
+    public FinishVerdict Complete()
     {
-        var onboarding = _reglages.Current.Onboarding;
-        var avant = onboarding.Completed;
+        var onboarding = _settings.Current.Onboarding;
+        var before = onboarding.Completed;
 
         onboarding.Completed = true;
-        var ecriture = _reglages.Save();
-        DerniereEcriture = ecriture;
+        var write = _settings.Save();
+        LastWrite = write;
 
-        if (!ecriture.Succeeded)
+        if (!write.Succeeded)
         {
             // §9.7 : la mémoire revient à ce que le fichier porte. Le parcours se rejouera
             // au prochain démarrage — désagréable, mais vrai.
-            onboarding.Completed = avant;
+            onboarding.Completed = before;
 
             _log.Warn("Parcours, écran ⑦ : fin NON enregistrée — "
-                      + PersistResult.Describe(ecriture.Issue)
+                      + PersistResult.Describe(write.Issue)
                       + " ; le parcours se rejouera au prochain démarrage (§17.4).");
-            return Verdict = FinVerdict.EchecDEcriture;
+            return Verdict = FinishVerdict.WriteFailed;
         }
 
         _log.Info("Parcours, écran ⑦ : terminé — onboarding.completed enregistré (§17.7).");
-        return Verdict = FinVerdict.Termine;
+        return Verdict = FinishVerdict.Done;
     }
 }

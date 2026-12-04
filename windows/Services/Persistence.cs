@@ -154,13 +154,13 @@ internal static class AtomicWrite
     /// l'UI (§10.1 contrat 1). <paramref name="quoi"/> nomme le fichier dans le journal —
     /// jamais son chemin complet (§13).</summary>
     public static PersistResult Write(
-        IPersistentStore store, string path, Func<string> serialize, Logger log, string quoi)
+        IPersistentStore store, string path, Func<string> serialize, Logger log, string what)
     {
         try
         {
-            var contenu = serialize();
+            var content = serialize();
             var tmp = path + ".tmp";
-            store.WriteAllText(tmp, contenu);
+            store.WriteAllText(tmp, content);
             // `File.Replace` échoue si la destination n'existe pas — première écriture.
             if (store.Exists(path)) store.Replace(tmp, path);
             else store.Move(tmp, path);
@@ -169,7 +169,7 @@ internal static class AtomicWrite
         catch (Exception ex)
         {
             var cause = Classify(ex);
-            log.Error("Échec d'écriture de " + quoi + " — " + PersistResult.Describe(cause), ex);
+            log.Error("Échec d'écriture de " + what + " — " + PersistResult.Describe(cause), ex);
             return PersistResult.Failed(cause);
         }
     }
@@ -195,8 +195,8 @@ internal static class AtomicWrite
     /// enveloppe dans le <c>HResult</c> d'une <see cref="IOException"/>.</summary>
     private static bool IsDiskFull(IOException ex)
     {
-        const int DisquePlein = unchecked((int)0x8007_0070);
-        const int PoigneeDisquePlein = unchecked((int)0x8007_0027);
-        return ex.HResult == DisquePlein || ex.HResult == PoigneeDisquePlein;
+        const int DiskFull = unchecked((int)0x8007_0070);
+        const int DiskFullHandle = unchecked((int)0x8007_0027);
+        return ex.HResult == DiskFull || ex.HResult == DiskFullHandle;
     }
 }

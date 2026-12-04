@@ -267,9 +267,9 @@ public partial class NoteBubbleWindow : Window
     private void ApplyActionResult(string text, string label, string? notice,
                                    GlassTheme.AuraPalette? palette = null)
     {
-        bool echec = palette is not null;
+        bool failure = palette is not null;
         if (text.Length > 0) SetText(text);
-        SetStage(label, echec ? "Glass.State.Error" : "Glass.State.Processing", null);
+        SetStage(label, failure ? "Glass.State.Error" : "Glass.State.Processing", null);
         SetAura(palette ?? GlassTheme.AuraSuccess, 0.95, 240);
 
         // Retombée DIFFÉRÉE : deux Glow() enchaînés dans la même passe se remplacent

@@ -25,12 +25,12 @@ namespace VoxLocal.Tests;
 
 public class McpPipeSendBoundsTests
 {
-    private const string Requete = "{\"op\":\"dictate\",\"reason\":\"question\",\"timeoutMs\":120000}";
-    private const string Reponse = "{\"ok\":true,\"text\":\"bonjour\"}";
+    private const string Request = "{\"op\":\"dictate\",\"reason\":\"question\",\"timeoutMs\":120000}";
+    private const string Response = "{\"ok\":true,\"text\":\"bonjour\"}";
 
     /// <summary>La borne d'émission des tests : courte, pour que l'expiration soit une
     /// seconde et non dix. La production emploie <see cref="McpPipeServer.SendTimeout"/>.</summary>
-    private static readonly TimeSpan Borne = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan Bound = TimeSpan.FromMilliseconds(300);
 
     /// <summary>Au-delà, le test a échoué : une attente non bornée ne doit pas se traduire
     /// par une suite qui reste en l'air, mais par un test ROUGE.</summary>
@@ -40,18 +40,18 @@ public class McpPipeSendBoundsTests
     /// l'écriture, le vidage. Et RIEN après (contrat 2).</summary>
     private static readonly string[] CycleNominal = { "Read", "Read", "Write", "Flush" };
 
-    private static Task<string> TraitementImmediat(string ligne, CancellationToken ct) =>
-        Task.FromResult(Reponse);
+    private static Task<string> ImmediateHandler(string line, CancellationToken ct) =>
+        Task.FromResult(Response);
 
-    private static async Task<string> TraitementSansFin(string ligne, CancellationToken ct)
+    private static async Task<string> EndlessHandler(string line, CancellationToken ct)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
-        return Reponse;
+        return Response;
     }
 
-    private static Task<McpPipeServer.SendOutcome> Connexion(
-        FluxClient flux, Func<string, CancellationToken, Task<string>> traitement, CancellationToken ct) =>
-        McpPipeServer.HandleConnectionCoreAsync(flux, traitement, Borne, TestLog.Create(), ct);
+    private static Task<McpPipeServer.SendOutcome> Connection(
+        FakeClientStream feed, Func<string, CancellationToken, Task<string>> handler, CancellationToken ct) =>
+        McpPipeServer.HandleConnectionCoreAsync(feed, handler, Bound, TestLog.Create(), ct);
 
     // ─── La borne d'écriture elle-même ───────────────────────────────────────
 
@@ -62,13 +62,13 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Un_client_qui_ne_lit_pas_fait_expirer_l_emission_et_libere_la_boucle()
     {
-        using var flux = FluxClient.QuiNeLitPas();
+        using var feed = FakeClientStream.ThatNeverReads();
 
-        var issue = await McpPipeServer.WriteResponseAsync(flux, Reponse, Borne, TestLog.Create(), CancellationToken.None)
+        var issue = await McpPipeServer.WriteResponseAsync(feed, Response, Bound, TestLog.Create(), CancellationToken.None)
             .WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.TimedOut, issue);
-        Assert.Equal(0, flux.OperationsEnVol);   // contrat 2 : rien ne survit à l'appel
+        Assert.Equal(0, feed.OperationsInFlight);   // contrat 2 : rien ne survit à l'appel
     }
 
     /// <summary>La borne est un PLAFOND, pas une interdiction : un client qui lit lentement,
@@ -76,13 +76,13 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Un_client_qui_lit_lentement_est_servi_dans_la_borne()
     {
-        using var flux = FluxClient.QuiLitEn(TimeSpan.FromMilliseconds(50));
+        using var feed = FakeClientStream.ThatReadsIn(TimeSpan.FromMilliseconds(50));
 
-        var issue = await McpPipeServer.WriteResponseAsync(flux, Reponse, Borne, TestLog.Create(), CancellationToken.None)
+        var issue = await McpPipeServer.WriteResponseAsync(feed, Response, Bound, TestLog.Create(), CancellationToken.None)
             .WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Delivered, issue);
-        Assert.Equal(Reponse + "\n", flux.Recu());
+        Assert.Equal(Response + "\n", feed.Received());
     }
 
     /// <summary>Une réponse longue (une dictée de plusieurs minutes) n'est ni tronquée ni
@@ -91,14 +91,14 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Une_reponse_longue_est_delivree_entierement()
     {
-        string longue = "{\"ok\":true,\"text\":\"" + new string('a', 200_000) + "\"}";
-        using var flux = FluxClient.QuiLitEn(TimeSpan.FromMilliseconds(20));
+        string longLine = "{\"ok\":true,\"text\":\"" + new string('a', 200_000) + "\"}";
+        using var feed = FakeClientStream.ThatReadsIn(TimeSpan.FromMilliseconds(20));
 
-        var issue = await McpPipeServer.WriteResponseAsync(flux, longue, Borne, TestLog.Create(), CancellationToken.None)
+        var issue = await McpPipeServer.WriteResponseAsync(feed, longLine, Bound, TestLog.Create(), CancellationToken.None)
             .WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Delivered, issue);
-        Assert.Equal(longue.Length + 1, flux.Recu().Length);
+        Assert.Equal(longLine.Length + 1, feed.Received().Length);
     }
 
     /// <summary>Le jeton d'émission est LIÉ à l'arrêt global (contrat 1) : quand le serveur
@@ -108,12 +108,12 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task L_arret_du_serveur_coupe_l_emission_sans_attendre_la_borne()
     {
-        using var flux = FluxClient.QuiNeLitPas();
-        using var arret = new CancellationTokenSource();
-        arret.CancelAfter(TimeSpan.FromMilliseconds(100));
+        using var feed = FakeClientStream.ThatNeverReads();
+        using var stop = new CancellationTokenSource();
+        stop.CancelAfter(TimeSpan.FromMilliseconds(100));
 
         var issue = await McpPipeServer
-            .WriteResponseAsync(flux, Reponse, TimeSpan.FromSeconds(30), TestLog.Create(), arret.Token)
+            .WriteResponseAsync(feed, Response, TimeSpan.FromSeconds(30), TestLog.Create(), stop.Token)
             .WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Aborted, issue);
@@ -124,9 +124,9 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Un_tube_casse_pendant_l_ecriture_rend_une_issue_et_ne_leve_pas()
     {
-        using var flux = FluxClient.Cassee();
+        using var feed = FakeClientStream.Broken();
 
-        var issue = await McpPipeServer.WriteResponseAsync(flux, Reponse, Borne, TestLog.Create(), CancellationToken.None)
+        var issue = await McpPipeServer.WriteResponseAsync(feed, Response, Bound, TestLog.Create(), CancellationToken.None)
             .WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Broken, issue);
@@ -140,13 +140,13 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Le_cycle_nominal_se_termine_sur_le_vidage_sans_aucun_drainage()
     {
-        using var flux = FluxClient.Nominal();
+        using var feed = FakeClientStream.Nominal();
 
-        var issue = await Connexion(flux, TraitementImmediat, CancellationToken.None).WaitAsync(Patience);
+        var issue = await Connection(feed, ImmediateHandler, CancellationToken.None).WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Delivered, issue);
-        Assert.Equal(CycleNominal, flux.Journal());
-        Assert.Equal(0, flux.OperationsEnVol);
+        Assert.Equal(CycleNominal, feed.Journal());
+        Assert.Equal(0, feed.OperationsInFlight);
     }
 
     /// <summary>Contrat 4 : le guetteur de déconnexion LIT le tube. Il doit avoir rendu la main
@@ -155,11 +155,11 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Aucune_lecture_n_est_en_vol_quand_l_ecriture_commence()
     {
-        using var flux = FluxClient.Nominal();
+        using var feed = FakeClientStream.Nominal();
 
-        await Connexion(flux, TraitementImmediat, CancellationToken.None).WaitAsync(Patience);
+        await Connection(feed, ImmediateHandler, CancellationToken.None).WaitAsync(Patience);
 
-        Assert.Equal(0, flux.LecturesEnVolAuPremierWrite);
+        Assert.Equal(0, feed.ReadsInFlightAtFirstWrite);
     }
 
     /// <summary>Contrat 1, seconde moitié : la FIN DE CONNEXION est bornée elle aussi. Un flux
@@ -168,9 +168,9 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Un_guetteur_qui_ignore_l_annulation_ne_retient_pas_la_connexion()
     {
-        using var flux = FluxClient.DontLaLectureIgnoreLAnnulation();
+        using var feed = FakeClientStream.WhoseReadIgnoresCancellation();
 
-        var issue = await Connexion(flux, TraitementImmediat, CancellationToken.None).WaitAsync(Patience);
+        var issue = await Connection(feed, ImmediateHandler, CancellationToken.None).WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Delivered, issue);
     }
@@ -181,12 +181,12 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task Un_client_parti_pendant_la_dictee_n_entraine_aucune_ecriture()
     {
-        using var flux = FluxClient.QuiFerme();
+        using var feed = FakeClientStream.ThatCloses();
 
-        var issue = await Connexion(flux, TraitementSansFin, CancellationToken.None).WaitAsync(Patience);
+        var issue = await Connection(feed, EndlessHandler, CancellationToken.None).WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Nothing, issue);
-        Assert.Equal(0, flux.EcrituresTentees);
+        Assert.Equal(0, feed.WritesAttempted);
     }
 
     // ─── Le critère de fermeture : la capacité retrouvée (contrat 6) ─────────
@@ -199,36 +199,36 @@ public class McpPipeSendBoundsTests
     public async Task Quatre_clients_non_lecteurs_puis_un_client_valide_la_capacite_est_retrouvee()
     {
         using var places = new SemaphoreSlim(4, 4);   // les quatre boucles d'acceptation
-        var sourds = new List<FluxClient>();
-        var connexions = new List<Task<McpPipeServer.SendOutcome>>();
+        var deafClients = new List<FakeClientStream>();
+        var connections = new List<Task<McpPipeServer.SendOutcome>>();
 
-        async Task<McpPipeServer.SendOutcome> SurUnePlace(FluxClient flux)
+        async Task<McpPipeServer.SendOutcome> OnOneSlot(FakeClientStream feed)
         {
             await places.WaitAsync().ConfigureAwait(false);
-            try { return await Connexion(flux, TraitementImmediat, CancellationToken.None).ConfigureAwait(false); }
+            try { return await Connection(feed, ImmediateHandler, CancellationToken.None).ConfigureAwait(false); }
             finally { places.Release(); }
         }
 
         for (int i = 0; i < 4; i++)
         {
-            var flux = FluxClient.QuiNeLitPas();
-            sourds.Add(flux);
-            connexions.Add(SurUnePlace(flux));
+            var feed = FakeClientStream.ThatNeverReads();
+            deafClients.Add(feed);
+            connections.Add(OnOneSlot(feed));
         }
 
         // Les quatre places sont réellement prises quand les quatre écritures ont commencé.
-        foreach (var flux in sourds)
-            await flux.EcritureCommencee.WaitAsync(Patience);
+        foreach (var feed in deafClients)
+            await feed.WriteStarted.WaitAsync(Patience);
         Assert.Equal(0, places.CurrentCount);
 
-        using var valide = FluxClient.Nominal();
-        var issue = await SurUnePlace(valide).WaitAsync(Patience);
+        using var valid = FakeClientStream.Nominal();
+        var issue = await OnOneSlot(valid).WaitAsync(Patience);
 
         Assert.Equal(McpPipeServer.SendOutcome.Delivered, issue);
-        Assert.Equal(Reponse + "\n", valide.Recu());
-        foreach (var t in connexions)
+        Assert.Equal(Response + "\n", valid.Received());
+        foreach (var t in connections)
             Assert.Equal(McpPipeServer.SendOutcome.TimedOut, await t.WaitAsync(Patience));
-        foreach (var flux in sourds) flux.Dispose();
+        foreach (var feed in deafClients) feed.Dispose();
     }
 
     /// <summary>Contrat 2, la preuve par répétition : rejouer le scénario du constat ne laisse
@@ -238,117 +238,117 @@ public class McpPipeSendBoundsTests
     [Fact]
     public async Task La_repetition_du_scenario_ne_laisse_aucune_operation_en_vol()
     {
-        var flux = new List<FluxClient>();
+        var feed = new List<FakeClientStream>();
         try
         {
             for (int i = 0; i < 6; i++)
             {
-                var client = FluxClient.QuiNeLitPas();
-                flux.Add(client);
-                var issue = await Connexion(client, TraitementImmediat, CancellationToken.None).WaitAsync(Patience);
+                var client = FakeClientStream.ThatNeverReads();
+                feed.Add(client);
+                var issue = await Connection(client, ImmediateHandler, CancellationToken.None).WaitAsync(Patience);
                 Assert.Equal(McpPipeServer.SendOutcome.TimedOut, issue);
-                Assert.Equal(0, client.OperationsEnVol);
+                Assert.Equal(0, client.OperationsInFlight);
             }
 
-            foreach (var client in flux)
+            foreach (var client in feed)
             {
-                Assert.Equal(0, client.OperationsEnVol);
+                Assert.Equal(0, client.OperationsInFlight);
                 Assert.DoesNotContain("Drain", client.Journal());
             }
         }
         finally
         {
-            foreach (var client in flux) client.Dispose();
+            foreach (var client in feed) client.Dispose();
         }
     }
 
     // ─── Le flux simulé ──────────────────────────────────────────────────────
 
-    private enum ApresLaRequete { BloqueEnHonorantLAnnulation, Ferme, IgnoreLAnnulation }
+    private enum AfterRequest { BlockHonoringCancellation, Close, IgnoreCancellation }
 
-    private enum Emission { Immediate, Lente, Bloquee, Cassee }
+    private enum Emission { Immediate, Slow, Blocked, Broken }
 
     /// <summary>Un client de tube simulé : il sert UNE ligne de requête, puis se comporte selon
-    /// <see cref="ApresLaRequete"/> pour le guetteur de déconnexion, et selon
+    /// <see cref="AfterRequest"/> pour le guetteur de déconnexion, et selon
     /// <see cref="Emission"/> pour la réponse. Il compte ses opérations EN VOL — c'est la seule
     /// façon de prouver qu'aucune attente ne survit à la connexion.</summary>
-    private sealed class FluxClient : Stream
+    private sealed class FakeClientStream : Stream
     {
-        private readonly byte[] _requete = Encoding.UTF8.GetBytes(Requete + "\n");
-        private readonly ApresLaRequete _apres;
+        private readonly byte[] _request = Encoding.UTF8.GetBytes(Request + "\n");
+        private readonly AfterRequest _after;
         private readonly Emission _emission;
-        private readonly TimeSpan _delai;
-        private readonly TaskCompletionSource _liberation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _ecritureCommencee = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly MemoryStream _recu = new();
+        private readonly TimeSpan _delay;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _writeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly MemoryStream _received = new();
         private readonly List<string> _journal = new();
-        private readonly object _verrou = new();
+        private readonly object _lock = new();
         private int _position;
-        private int _operationsEnVol;
-        private int _lecturesEnVol;
-        private int _lecturesEnVolAuPremierWrite = -1;
+        private int _operationsInFlight;
+        private int _readsInFlight;
+        private int _readsInFlightAtFirstWrite = -1;
 
-        private FluxClient(ApresLaRequete apres, Emission emission, TimeSpan delai)
+        private FakeClientStream(AfterRequest after, Emission emission, TimeSpan delay)
         {
-            _apres = apres;
+            _after = after;
             _emission = emission;
-            _delai = delai;
+            _delay = delay;
         }
 
-        public static FluxClient Nominal() =>
-            new(ApresLaRequete.BloqueEnHonorantLAnnulation, Emission.Immediate, TimeSpan.Zero);
+        public static FakeClientStream Nominal() =>
+            new(AfterRequest.BlockHonoringCancellation, Emission.Immediate, TimeSpan.Zero);
 
-        public static FluxClient QuiNeLitPas() =>
-            new(ApresLaRequete.BloqueEnHonorantLAnnulation, Emission.Bloquee, TimeSpan.Zero);
+        public static FakeClientStream ThatNeverReads() =>
+            new(AfterRequest.BlockHonoringCancellation, Emission.Blocked, TimeSpan.Zero);
 
-        public static FluxClient QuiLitEn(TimeSpan delai) =>
-            new(ApresLaRequete.BloqueEnHonorantLAnnulation, Emission.Lente, delai);
+        public static FakeClientStream ThatReadsIn(TimeSpan delay) =>
+            new(AfterRequest.BlockHonoringCancellation, Emission.Slow, delay);
 
-        public static FluxClient Cassee() =>
-            new(ApresLaRequete.BloqueEnHonorantLAnnulation, Emission.Cassee, TimeSpan.Zero);
+        public static FakeClientStream Broken() =>
+            new(AfterRequest.BlockHonoringCancellation, Emission.Broken, TimeSpan.Zero);
 
-        public static FluxClient QuiFerme() =>
-            new(ApresLaRequete.Ferme, Emission.Immediate, TimeSpan.Zero);
+        public static FakeClientStream ThatCloses() =>
+            new(AfterRequest.Close, Emission.Immediate, TimeSpan.Zero);
 
-        public static FluxClient DontLaLectureIgnoreLAnnulation() =>
-            new(ApresLaRequete.IgnoreLAnnulation, Emission.Immediate, TimeSpan.Zero);
+        public static FakeClientStream WhoseReadIgnoresCancellation() =>
+            new(AfterRequest.IgnoreCancellation, Emission.Immediate, TimeSpan.Zero);
 
-        public int OperationsEnVol => Volatile.Read(ref _operationsEnVol);
+        public int OperationsInFlight => Volatile.Read(ref _operationsInFlight);
 
-        public int LecturesEnVolAuPremierWrite => Volatile.Read(ref _lecturesEnVolAuPremierWrite);
+        public int ReadsInFlightAtFirstWrite => Volatile.Read(ref _readsInFlightAtFirstWrite);
 
-        public int EcrituresTentees { get; private set; }
+        public int WritesAttempted { get; private set; }
 
-        public Task EcritureCommencee => _ecritureCommencee.Task;
+        public Task WriteStarted => _writeStarted.Task;
 
-        public string Recu() { lock (_verrou) { return Encoding.UTF8.GetString(_recu.ToArray()); } }
+        public string Received() { lock (_lock) { return Encoding.UTF8.GetString(_received.ToArray()); } }
 
-        public string[] Journal() { lock (_verrou) { return _journal.ToArray(); } }
+        public string[] Journal() { lock (_lock) { return _journal.ToArray(); } }
 
-        private void Noter(string operation) { lock (_verrou) { _journal.Add(operation); } }
+        private void Record(string operation) { lock (_lock) { _journal.Add(operation); } }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct)
         {
-            Noter("Read");
-            Interlocked.Increment(ref _operationsEnVol);
-            Interlocked.Increment(ref _lecturesEnVol);
+            Record("Read");
+            Interlocked.Increment(ref _operationsInFlight);
+            Interlocked.Increment(ref _readsInFlight);
             try
             {
-                if (_position < _requete.Length)
+                if (_position < _request.Length)
                 {
-                    int n = Math.Min(buffer.Length, _requete.Length - _position);
-                    _requete.AsMemory(_position, n).CopyTo(buffer);
+                    int n = Math.Min(buffer.Length, _request.Length - _position);
+                    _request.AsMemory(_position, n).CopyTo(buffer);
                     _position += n;
                     return n;
                 }
 
                 // Au-delà de la requête, c'est le guetteur de déconnexion qui lit.
-                switch (_apres)
+                switch (_after)
                 {
-                    case ApresLaRequete.Ferme:
+                    case AfterRequest.Close:
                         return 0;
-                    case ApresLaRequete.IgnoreLAnnulation:
-                        await _liberation.Task.ConfigureAwait(false);   // sourd à `ct`, comme un read natif déjà parti
+                    case AfterRequest.IgnoreCancellation:
+                        await _release.Task.ConfigureAwait(false);   // sourd à `ct`, comme un read natif déjà parti
                         return 0;
                     default:
                         await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
@@ -357,43 +357,43 @@ public class McpPipeSendBoundsTests
             }
             finally
             {
-                Interlocked.Decrement(ref _lecturesEnVol);
-                Interlocked.Decrement(ref _operationsEnVol);
+                Interlocked.Decrement(ref _readsInFlight);
+                Interlocked.Decrement(ref _operationsInFlight);
             }
         }
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct)
         {
-            Noter("Write");
-            Interlocked.Increment(ref _operationsEnVol);
-            Interlocked.CompareExchange(ref _lecturesEnVolAuPremierWrite, Volatile.Read(ref _lecturesEnVol), -1);
-            lock (_verrou) { EcrituresTentees++; }
-            _ecritureCommencee.TrySetResult();
+            Record("Write");
+            Interlocked.Increment(ref _operationsInFlight);
+            Interlocked.CompareExchange(ref _readsInFlightAtFirstWrite, Volatile.Read(ref _readsInFlight), -1);
+            lock (_lock) { WritesAttempted++; }
+            _writeStarted.TrySetResult();
             try
             {
                 switch (_emission)
                 {
-                    case Emission.Bloquee:
+                    case Emission.Blocked:
                         await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
                         break;
-                    case Emission.Lente:
-                        await Task.Delay(_delai, ct).ConfigureAwait(false);
+                    case Emission.Slow:
+                        await Task.Delay(_delay, ct).ConfigureAwait(false);
                         break;
-                    case Emission.Cassee:
+                    case Emission.Broken:
                         throw new IOException("tube cassé");
                 }
 
-                lock (_verrou) { _recu.Write(buffer.Span); }
+                lock (_lock) { _received.Write(buffer.Span); }
             }
             finally
             {
-                Interlocked.Decrement(ref _operationsEnVol);
+                Interlocked.Decrement(ref _operationsInFlight);
             }
         }
 
         public override Task FlushAsync(CancellationToken ct)
         {
-            Noter("Flush");
+            Record("Flush");
             return Task.CompletedTask;
         }
 
@@ -401,8 +401,8 @@ public class McpPipeSendBoundsTests
         {
             if (disposing)
             {
-                _liberation.TrySetResult();
-                _recu.Dispose();
+                _release.TrySetResult();
+                _received.Dispose();
             }
 
             base.Dispose(disposing);
@@ -413,7 +413,7 @@ public class McpPipeSendBoundsTests
         public override bool CanWrite => true;
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() => Noter("Flush");
+        public override void Flush() => Record("Flush");
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();

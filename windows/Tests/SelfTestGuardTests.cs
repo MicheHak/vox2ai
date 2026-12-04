@@ -41,7 +41,7 @@ public class SelfTestGuardTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private string Rapport(string nom) => Path.Combine(_dir, nom);
+    private string Report(string name) => Path.Combine(_dir, name);
 
     // ─── §7.18.8 : la garde pure, sur les deux prestataires ──────────────────
 
@@ -78,12 +78,12 @@ public class SelfTestGuardTests : IDisposable
     {
         _settings.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
         _settings.Current.Ai.Enabled = true;
-        var chemin = Rapport("correction.md");
+        var path = Report("correction.md");
 
-        var code = CorrectionSelfTest.Run(_facade, _settings, _credentials, chemin);
+        var code = CorrectionSelfTest.Run(_facade, _settings, _credentials, path);
 
         Assert.Equal(2, code);
-        Assert.Contains(SelfTestGuard.MessageRefus, File.ReadAllText(chemin), StringComparison.Ordinal);
+        Assert.Contains(SelfTestGuard.RefusalMessage, File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -91,12 +91,12 @@ public class SelfTestGuardTests : IDisposable
     {
         _settings.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
         _settings.Current.Ai.Enabled = true;
-        var chemin = Rapport("puissance.md");
+        var path = Report("puissance.md");
 
-        var code = PowerSelfTest.Run(_facade, _settings, _credentials, chemin);
+        var code = PowerSelfTest.Run(_facade, _settings, _credentials, path);
 
         Assert.Equal(2, code);
-        Assert.Contains(SelfTestGuard.MessageRefus, File.ReadAllText(chemin), StringComparison.Ordinal);
+        Assert.Contains(SelfTestGuard.RefusalMessage, File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class SelfTestGuardTests : IDisposable
     {
         // « un message d'une ligne » (§7.18.8) : le rapport se lit dans une console, pas
         // dans un éditeur. Un retour à la ligne dans le message le couperait en deux.
-        Assert.DoesNotContain(SelfTestGuard.MessageRefus, char.IsControl);
+        Assert.DoesNotContain(SelfTestGuard.RefusalMessage, char.IsControl);
     }
 
     [Fact]
@@ -115,13 +115,13 @@ public class SelfTestGuardTests : IDisposable
         // cette assertion, une garde qui refuserait TOUT passerait les tests ci-dessus.
         _settings.Current.Ai.Provider = AnthropicApiProvider.ProviderId;
         _settings.Current.Ai.Enabled = true;
-        var chemin = Rapport("anthropic.md");
+        var path = Report("anthropic.md");
 
-        var code = CorrectionSelfTest.Run(_facade, _settings, _credentials, chemin);
-        var rapport = File.ReadAllText(chemin);
+        var code = CorrectionSelfTest.Run(_facade, _settings, _credentials, path);
+        var report = File.ReadAllText(path);
 
         Assert.Equal(2, code);
-        Assert.DoesNotContain(SelfTestGuard.MessageRefus, rapport, StringComparison.Ordinal);
-        Assert.Contains("Aucune clé API", rapport, StringComparison.Ordinal);
+        Assert.DoesNotContain(SelfTestGuard.RefusalMessage, report, StringComparison.Ordinal);
+        Assert.Contains("Aucune clé API", report, StringComparison.Ordinal);
     }
 }

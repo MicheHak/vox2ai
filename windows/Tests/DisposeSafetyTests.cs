@@ -32,26 +32,26 @@ public class DisposeSafetyTests
 
         // Un décodage final tient _finalGate — sur SON propre thread, pour que le nôtre
         // reste libre d'attendre en async (un Monitor ne franchit pas un `await`).
-        using var tenu = new ManualResetEventSlim(false);
-        using var relacher = new ManualResetEventSlim(false);
-        var detenteur = Task.Run(() =>
+        using var held = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var holder = Task.Run(() =>
         {
             lock (gate)          // == Monitor.Enter(_finalGate), ce que fait `lock` dans Dispose
             {
-                tenu.Set();
-                relacher.Wait();
+                held.Set();
+                release.Wait();
             }
         });
-        tenu.Wait();
+        held.Wait();
 
         var dispose = Task.Run(() => engine.Dispose());
         // Sans le `lock (_finalGate)` dans Dispose, `dispose` se termine tout de suite et gagne.
         Assert.NotSame(dispose, await Task.WhenAny(dispose, Task.Delay(300)));
 
-        relacher.Set();          // le détenteur relâche _finalGate
+        release.Set();          // le détenteur relâche _finalGate
         Assert.Same(dispose, await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(2))));
         await dispose;           // propage toute exception éventuelle
-        await detenteur;
+        await holder;
     }
 
     [Fact]
@@ -91,27 +91,27 @@ public class DisposeSafetyTests
             .GetField("_finalGate", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(engine)!;
 
-        using var tenu = new ManualResetEventSlim(false);
-        using var relacher = new ManualResetEventSlim(false);
-        var detenteur = Task.Run(() =>
+        using var held = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var holder = Task.Run(() =>
         {
             lock (gate)
             {
-                tenu.Set();
-                relacher.Wait();
+                held.Set();
+                release.Wait();
             }
         });
-        tenu.Wait();
+        held.Wait();
 
-        var decodage = Task.Run(() => Record.Exception(() => engine.DecodeFinal(new float[512])));
+        var decoding = Task.Run(() => Record.Exception(() => engine.DecodeFinal(new float[512])));
         // Sans la lecture sous verrou, `decodage` lève aussitôt et gagne.
-        Assert.NotSame(decodage, await Task.WhenAny(decodage, Task.Delay(300)));
+        Assert.NotSame(decoding, await Task.WhenAny(decoding, Task.Delay(300)));
 
-        relacher.Set();
-        Assert.Same(decodage, await Task.WhenAny(decodage, Task.Delay(TimeSpan.FromSeconds(2))));
-        var ex = Assert.IsType<InvalidOperationException>(await decodage);
+        release.Set();
+        Assert.Same(decoding, await Task.WhenAny(decoding, Task.Delay(TimeSpan.FromSeconds(2))));
+        var ex = Assert.IsType<InvalidOperationException>(await decoding);
         Assert.Contains("Moteur non chargé", ex.Message);
-        await detenteur;
+        await holder;
     }
 
     // Idem côté partiel : moteur absent ⇒ null (l'appelant n'affiche pas d'aperçu, §5.5.1),
@@ -124,25 +124,25 @@ public class DisposeSafetyTests
             .GetField("_partialGate", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(engine)!;
 
-        using var tenu = new ManualResetEventSlim(false);
-        using var relacher = new ManualResetEventSlim(false);
-        var detenteur = Task.Run(() =>
+        using var held = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var holder = Task.Run(() =>
         {
             lock (gate)
             {
-                tenu.Set();
-                relacher.Wait();
+                held.Set();
+                release.Wait();
             }
         });
-        tenu.Wait();
+        held.Wait();
 
-        var decodage = Task.Run(() => engine.DecodePartial(new float[512]));
+        var decoding = Task.Run(() => engine.DecodePartial(new float[512]));
         // Sans la lecture sous verrou, `decodage` rend null aussitôt et gagne.
-        Assert.NotSame(decodage, await Task.WhenAny(decodage, Task.Delay(300)));
+        Assert.NotSame(decoding, await Task.WhenAny(decoding, Task.Delay(300)));
 
-        relacher.Set();
-        Assert.Same(decodage, await Task.WhenAny(decodage, Task.Delay(TimeSpan.FromSeconds(2))));
-        Assert.Null(await decodage);
-        await detenteur;
+        release.Set();
+        Assert.Same(decoding, await Task.WhenAny(decoding, Task.Delay(TimeSpan.FromSeconds(2))));
+        Assert.Null(await decoding);
+        await holder;
     }
 }

@@ -1,4 +1,4 @@
-// Tests/DefautsHorsTacheTests.cs — les défauts que l'agent de campagne a RELEVÉS sans
+// Tests/OutOfScopeDefectsTests.cs — les défauts que l'agent de campagne a RELEVÉS sans
 // les corriger (harness/BUGS.md), traités le 30/07/2026. Chacun était hors du périmètre
 // de la tâche du tour où il a été vu ; aucun n'était couvert par un test.
 //
@@ -16,21 +16,21 @@ using Xunit;
 
 namespace VoxLocal.Tests;
 
-public class DefautsHorsTacheTests
+public class OutOfScopeDefectsTests
 {
     // ─── Vocabulaire : appariement de casse invariant (découvert en L2b) ─────
 
     /// <summary>Joue une action sous une culture donnée, puis restaure. La culture est
     /// propre au thread : xUnit peut paralléliser, donc on ne la laisse jamais posée.</summary>
-    private static void SousCulture(string nom, Action action)
+    private static void UnderCulture(string name, Action action)
     {
-        var avant = CultureInfo.CurrentCulture;
+        var before = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = new CultureInfo(nom);
+            CultureInfo.CurrentCulture = new CultureInfo(name);
             action();
         }
-        finally { CultureInfo.CurrentCulture = avant; }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 
     [Theory]
@@ -44,13 +44,13 @@ public class DefautsHorsTacheTests
         // En turc, « I » majuscule correspond à « ı » (sans point) et non à « i » : la
         // règle ci-dessous ne matchait donc PAS « Ix » sur une machine turque. Le test
         // L2b avait dû CONTOURNER le problème en choisissant un mot sans « i ».
-        var regles = new List<VocabularyRule> { new() { From = "ix", To = "IX" } };
+        var rules = new List<VocabularyRule> { new() { From = "ix", To = "IX" } };
 
-        SousCulture(culture, () =>
+        UnderCulture(culture, () =>
         {
-            string sortie = VocabularyService.Apply("Ix et ix", regles, out int n);
+            string output = VocabularyService.Apply("Ix et ix", rules, out int n);
             Assert.Equal(2, n);
-            Assert.Equal("IX et IX", sortie);
+            Assert.Equal("IX et IX", output);
         });
     }
 
@@ -59,11 +59,11 @@ public class DefautsHorsTacheTests
     {
         // Non-régression du CA1304 déjà traité en L2b : la majuscule initiale rendue
         // quand la source en portait une ne doit pas non plus dépendre de la locale.
-        var regles = new List<VocabularyRule> { new() { From = "marge", To = "merge" } };
-        SousCulture("tr-TR", () =>
+        var rules = new List<VocabularyRule> { new() { From = "marge", To = "merge" } };
+        UnderCulture("tr-TR", () =>
         {
-            Assert.Equal("Merge", VocabularyService.Apply("Marge", regles, out _));
-            Assert.Equal("merge", VocabularyService.Apply("marge", regles, out _));
+            Assert.Equal("Merge", VocabularyService.Apply("Marge", rules, out _));
+            Assert.Equal("merge", VocabularyService.Apply("marge", rules, out _));
         });
     }
 
@@ -82,13 +82,13 @@ public class DefautsHorsTacheTests
     [Theory]
     [InlineData("le texte dicté de l'utilisateur")]
     [InlineData("réponse brute d'une API")]
-    public void Une_famille_non_sure_ne_laisse_que_son_type(string messageSensible)
+    public void Une_famille_non_sure_ne_laisse_que_son_type(string sensitiveMessage)
     {
         // Tout le reste : les chemins où le texte est EN VOL. Le type suffit à
         // diagnostiquer, le message pourrait porter une transcription entière.
-        string detail = Logger.SafeDetail(new InvalidOperationException(messageSensible));
+        string detail = Logger.SafeDetail(new InvalidOperationException(sensitiveMessage));
         Assert.Equal("InvalidOperationException", detail);
-        Assert.DoesNotContain(messageSensible, detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(sensitiveMessage, detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -97,14 +97,14 @@ public class DefautsHorsTacheTests
         // LE défaut : `Warn` n'avait pas de surcharge à exception, donc une quinzaine de
         // sites écrivaient `Warn($"… {ex.Message}")` — hors de portée du filtre. La
         // promesse du §10.3 ne valait en fait que pour `Error`.
-        var sensible = new InvalidOperationException("transcription confidentielle");
+        var sensitive = new InvalidOperationException("transcription confidentielle");
         Assert.DoesNotContain("transcription confidentielle",
-            Logger.SafeDetail(sensible), StringComparison.Ordinal);
+            Logger.SafeDetail(sensitive), StringComparison.Ordinal);
 
         // Et la pile n'est PAS jointe à un avertissement (elle l'est à une erreur) :
         // un son introuvable se journalise à chaque lecture.
-        Assert.DoesNotContain(Environment.NewLine, Logger.SafeDetail(sensible), StringComparison.Ordinal);
-        Assert.Contains(Environment.NewLine, Logger.FormatError("échec", sensible), StringComparison.Ordinal);
+        Assert.DoesNotContain(Environment.NewLine, Logger.SafeDetail(sensitive), StringComparison.Ordinal);
+        Assert.Contains(Environment.NewLine, Logger.FormatError("échec", sensitive), StringComparison.Ordinal);
     }
 
     [Fact]

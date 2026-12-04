@@ -64,15 +64,15 @@ public static class UpdateFeedResolver
         if (string.IsNullOrWhiteSpace(channel)) return DefaultChannel;
 
         var lower = channel.Trim().ToLowerInvariant();
-        var retenu = new System.Text.StringBuilder(Math.Min(lower.Length, MaxChannelLength));
+        var chosen = new System.Text.StringBuilder(Math.Min(lower.Length, MaxChannelLength));
         foreach (var c in lower)
         {
-            if (retenu.Length >= MaxChannelLength) break;
+            if (chosen.Length >= MaxChannelLength) break;
             if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_')
-                retenu.Append(c);
+                chosen.Append(c);
         }
 
-        return retenu.Length == 0 ? DefaultChannel : retenu.ToString();
+        return chosen.Length == 0 ? DefaultChannel : chosen.ToString();
     }
 
     /// <summary>
@@ -83,34 +83,34 @@ public static class UpdateFeedResolver
     /// </summary>
     public static UpdateFeedResolution Resolve(string? feedUrl, string? channel)
     {
-        var canal = NormalizeChannel(channel);
-        var brut = feedUrl?.Trim();
-        if (string.IsNullOrEmpty(brut))
+        var normalizedChannel = NormalizeChannel(channel);
+        var raw = feedUrl?.Trim();
+        if (string.IsNullOrEmpty(raw))
             return new UpdateFeedResolution(null, "aucune adresse de flux n'est configurée pour ce build");
 
-        var substitue = brut.Replace(ChannelPlaceholder, canal, StringComparison.OrdinalIgnoreCase);
+        var substituted = raw.Replace(ChannelPlaceholder, normalizedChannel, StringComparison.OrdinalIgnoreCase);
 
-        if (!Uri.TryCreate(substitue, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(substituted, UriKind.Absolute, out var uri))
             return new UpdateFeedResolution(null, "l'adresse du flux n'est pas absolue");
 
         if (!string.IsNullOrEmpty(uri.UserInfo))
             return new UpdateFeedResolution(null, "l'adresse du flux porte un identifiant — aucun secret n'est embarqué (§12.5)");
 
-        if (PorteUnSecret(uri))
+        if (CarriesSecret(uri))
             return new UpdateFeedResolution(null, "l'adresse du flux porte un paramètre à forme de secret — aucun secret n'est embarqué (§12.5)");
 
         if (uri.IsFile)
-            return new UpdateFeedResolution(new UpdateFeedConfiguration(substitue, canal), null);
+            return new UpdateFeedResolution(new UpdateFeedConfiguration(substituted, normalizedChannel), null);
 
         if (string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal))
-            return new UpdateFeedResolution(new UpdateFeedConfiguration(substitue, canal), null);
+            return new UpdateFeedResolution(new UpdateFeedConfiguration(substituted, normalizedChannel), null);
 
         if (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal))
         {
             // Même règle qu'au §7.18.4.1 : la boucle locale se reconnaît à `IsLoopback`,
             // jamais à un nom qui RESSEMBLE à localhost (`localhost.exemple`).
             return uri.IsLoopback
-                ? new UpdateFeedResolution(new UpdateFeedConfiguration(substitue, canal), null)
+                ? new UpdateFeedResolution(new UpdateFeedConfiguration(substituted, normalizedChannel), null)
                 : new UpdateFeedResolution(null, "le flux doit être en HTTPS (HTTP réservé à la boucle locale)");
         }
 
@@ -128,10 +128,10 @@ public static class UpdateFeedResolver
 
         string? url = null;
         string? channel = null;
-        foreach (var entree in metadata)
+        foreach (var entry in metadata)
         {
-            if (string.Equals(entree.Key, UrlMetadataKey, StringComparison.Ordinal)) url = entree.Value;
-            else if (string.Equals(entree.Key, ChannelMetadataKey, StringComparison.Ordinal)) channel = entree.Value;
+            if (string.Equals(entry.Key, UrlMetadataKey, StringComparison.Ordinal)) url = entry.Value;
+            else if (string.Equals(entry.Key, ChannelMetadataKey, StringComparison.Ordinal)) channel = entry.Value;
         }
 
         if (string.IsNullOrWhiteSpace(url)) url = fallbackUrl;
@@ -148,18 +148,18 @@ public static class UpdateFeedResolver
             fallbackUrl);
     }
 
-    private static bool PorteUnSecret(Uri uri)
+    private static bool CarriesSecret(Uri uri)
     {
         var query = uri.IsAbsoluteUri && !uri.IsFile ? uri.Query : string.Empty;
         if (query.Length <= 1) return false;
 
-        foreach (var couple in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
-            var separateur = couple.IndexOf('=', StringComparison.Ordinal);
-            var nom = (separateur < 0 ? couple : couple[..separateur]).Trim();
-            foreach (var interdit in SecretParameters)
+            var separator = pair.IndexOf('=', StringComparison.Ordinal);
+            var name = (separator < 0 ? pair : pair[..separator]).Trim();
+            foreach (var forbidden in SecretParameters)
             {
-                if (string.Equals(nom, interdit, StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(name, forbidden, StringComparison.OrdinalIgnoreCase)) return true;
             }
         }
 

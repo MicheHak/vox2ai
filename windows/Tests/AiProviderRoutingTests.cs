@@ -25,12 +25,12 @@ namespace VoxLocal.Tests;
 /// texte reconnaissable, ce qui distingue sans ambiguïté « le faux a répondu » de
 /// « la façade a répondu » — les deux chemins rendent le même type.
 /// </summary>
-internal sealed class FauxPrestataire : IAiProvider
+internal sealed class FakeProvider : IAiProvider
 {
-    public FauxPrestataire(string id = "fake", bool disponible = true)
+    public FakeProvider(string id = "fake", bool available = true)
     {
         Id = id;
-        IsAvailable = disponible;
+        IsAvailable = available;
     }
 
     public string Id { get; }
@@ -41,11 +41,11 @@ internal sealed class FauxPrestataire : IAiProvider
         SupportsImages: false, SupportsSpeech: false);
 
     /// <summary>Les appels reçus, dans l'ordre — c'est la preuve du routage.</summary>
-    public List<string> Appels { get; } = new();
+    public List<string> Calls { get; } = new();
 
     public Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
     {
-        Appels.Add($"rewrite:{text}|{instruction}");
+        Calls.Add($"rewrite:{text}|{instruction}");
         return Task.FromResult(AiRewriteResult.Ok("FAUX-RETOUCHE"));
     }
 
@@ -53,19 +53,19 @@ internal sealed class FauxPrestataire : IAiProvider
     {
         // §7.13.9 : le POIDS de la pièce jointe, jamais ses octets — la preuve du routage
         // reste une chaîne comparable.
-        Appels.Add($"ask:{question}" + (imageJpeg is { Length: > 0 } ? $"|image:{imageJpeg.Length}" : ""));
+        Calls.Add($"ask:{question}" + (imageJpeg is { Length: > 0 } ? $"|image:{imageJpeg.Length}" : ""));
         return Task.FromResult(AiRewriteResult.Ok("FAUX-REPONSE"));
     }
 
     public Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
     {
-        Appels.Add($"correct:{text}");
+        Calls.Add($"correct:{text}");
         return Task.FromResult(AiRewriteResult.Ok("FAUX-CORRECTION"));
     }
 
     public Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
     {
-        Appels.Add($"testkey:{model}");
+        Calls.Add($"testkey:{model}");
         return Task.FromResult(AiRewriteResult.Ok("FAUX-CLE"));
     }
 }
@@ -80,7 +80,7 @@ public class AiProviderRoutingTests : IDisposable
     };
 
     /// <summary>CA1861 : tableau constant sorti de l'appel (motif des tests voisins).</summary>
-    private static readonly string[] QuatreAppels =
+    private static readonly string[] FourCalls =
     [
         "rewrite:bonjour|en majuscules",
         "ask:quelle heure est-il",
@@ -113,33 +113,33 @@ public class AiProviderRoutingTests : IDisposable
     /// <summary>Appel direct de l'assainissement, jamais via Load() (motif d'AutoCorrectTests).</summary>
     private static void Sanitize(Settings s) => SettingsService.Sanitize(s);
 
-    private AiRewriteService Facade(params IAiProvider[] prestataires)
-        => new(_log, _settings, _credentials, prestataires);
+    private AiRewriteService Facade(params IAiProvider[] providers)
+        => new(_log, _settings, _credentials, providers);
 
     // ─── §7.18.2 : le prestataire enregistré prend la main ───────────────────
 
     [Fact]
     public async Task Les_quatre_appels_partent_au_prestataire_enregistre()
     {
-        var faux = new FauxPrestataire();
+        var fake = new FakeProvider();
         _settings.Current.Ai.Provider = "fake";
         // Volontairement TOUT ÉTEINT : les gardes de la façade (désactivé, pas de clé)
         // rendraient Disabled/NoKey. Si les quatre résultats sont « FAUX-… », c'est que
         // le routage a précédé la garde — et rien n'est parti sur le réseau.
         _settings.Current.Ai.Enabled = false;
-        var ai = Facade(faux);
+        var ai = Facade(fake);
 
-        var retouche = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
+        var rewrite = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
         var question = await ai.AskAsync("quelle heure est-il", null, CancellationToken.None);
         var correction = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
-        var cle = await ai.TestKeyAsync("sk-peu-importe", "modele-saisi", CancellationToken.None);
+        var key = await ai.TestKeyAsync("sk-peu-importe", "modele-saisi", CancellationToken.None);
 
-        Assert.Equal("FAUX-RETOUCHE", retouche.Text);
+        Assert.Equal("FAUX-RETOUCHE", rewrite.Text);
         Assert.Equal("FAUX-REPONSE", question.Text);
         Assert.Equal("FAUX-CORRECTION", correction.Text);
-        Assert.Equal("FAUX-CLE", cle.Text);
+        Assert.Equal("FAUX-CLE", key.Text);
         // Les arguments traversent la façade tels quels : elle route, elle ne réécrit pas.
-        Assert.Equal(QuatreAppels, faux.Appels);
+        Assert.Equal(FourCalls, fake.Calls);
     }
 
     [Fact]
@@ -150,22 +150,22 @@ public class AiProviderRoutingTests : IDisposable
         _settings.Current.Ai.Provider = "fake";
         _settings.Current.Ai.Enabled = false;
 
-        Assert.True(Facade(new FauxPrestataire()).IsAvailable);
-        Assert.False(Facade(new FauxPrestataire(disponible: false)).IsAvailable);
+        Assert.True(Facade(new FakeProvider()).IsAvailable);
+        Assert.False(Facade(new FakeProvider(available: false)).IsAvailable);
     }
 
     [Fact]
     public async Task Seul_le_prestataire_dont_l_identifiant_correspond_est_choisi()
     {
-        var anthropic = new FauxPrestataire("anthropic");
-        var compat = new FauxPrestataire("openai-compat");
+        var anthropic = new FakeProvider("anthropic");
+        var compat = new FakeProvider("openai-compat");
         _settings.Current.Ai.Provider = "openai-compat";
         var ai = Facade(anthropic, compat);
 
         await ai.AskAsync("q", null, CancellationToken.None);
 
-        Assert.Empty(anthropic.Appels);
-        Assert.Single(compat.Appels);
+        Assert.Empty(anthropic.Calls);
+        Assert.Single(compat.Calls);
     }
 
     // ─── §7.18.2 : sans registre, le chemin historique, inchangé ─────────────
@@ -179,11 +179,11 @@ public class AiProviderRoutingTests : IDisposable
         _settings.Current.Ai.Enabled = false;
         var ai = new AiRewriteService(_log, _settings, _credentials);
 
-        var retouche = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
+        var rewrite = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
         var question = await ai.AskAsync("quelle heure est-il", null, CancellationToken.None);
         var correction = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
 
-        Assert.Equal(AiRewriteStatus.Disabled, retouche.Status);
+        Assert.Equal(AiRewriteStatus.Disabled, rewrite.Status);
         Assert.Equal(AiRewriteStatus.Disabled, question.Status);
         Assert.Equal(AiRewriteStatus.Disabled, correction.Status);
         Assert.False(ai.IsAvailable);
@@ -194,15 +194,15 @@ public class AiProviderRoutingTests : IDisposable
     {
         // Le registre existe mais ne contient PAS l'identifiant demandé : on ne sert
         // surtout pas « le seul prestataire enregistré » par commodité.
-        var faux = new FauxPrestataire("openai-compat");
+        var fake = new FakeProvider("openai-compat");
         _settings.Current.Ai.Provider = "anthropic";
         _settings.Current.Ai.Enabled = false;
-        var ai = Facade(faux);
+        var ai = Facade(fake);
 
-        var retouche = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
+        var rewrite = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
 
-        Assert.Empty(faux.Appels);
-        Assert.Equal(AiRewriteStatus.Disabled, retouche.Status);
+        Assert.Empty(fake.Calls);
+        Assert.Equal(AiRewriteStatus.Disabled, rewrite.Status);
     }
 
     // ─── §7.18.3 : le prestataire de référence est une entrée du registre ───
@@ -215,18 +215,18 @@ public class AiProviderRoutingTests : IDisposable
         // part dans la façade mais une ENTRÉE du registre — donc substituable. Deux
         // conséquences testées d'un coup : le faux capte l'identifiant nominal, et il
         // capte aussi le repli d'un identifiant absent, qui passe désormais par lui.
-        var faux = new FauxPrestataire("anthropic");
+        var fake = new FakeProvider("anthropic");
         _settings.Current.Ai.Enabled = false;   // les gardes d'avant auraient rendu Disabled
-        var ai = Facade(faux);
+        var ai = Facade(fake);
 
         _settings.Current.Ai.Provider = "anthropic";
         var nominal = await ai.RewriteAsync("bonjour", "en majuscules", CancellationToken.None);
 
         _settings.Current.Ai.Provider = "inconnu";
-        var repli = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
+        var fallback = await ai.CorrectAsync("un text a corriger", CancellationToken.None);
 
         Assert.Equal("FAUX-RETOUCHE", nominal.Text);
-        Assert.Equal("FAUX-CORRECTION", repli.Text);
+        Assert.Equal("FAUX-CORRECTION", fallback.Text);
         // IsAvailable suit le même chemin : c'est le prestataire du registre qui répond.
         Assert.True(ai.IsAvailable);
     }
@@ -277,14 +277,14 @@ public class AiProviderRoutingTests : IDisposable
     [InlineData("fake", "anthropic")]
     [InlineData("Anthropic", "anthropic")]        // casse inattendue ⇒ le défaut
     [InlineData("OPENAI-COMPAT", "anthropic")]
-    public void Sanitize_borne_le_prestataire(string saisi, string attendu)
+    public void Sanitize_borne_le_prestataire(string entered, string expected)
     {
         var s = Settings.CreateDefault();
-        s.Ai.Provider = saisi;
+        s.Ai.Provider = entered;
 
         Sanitize(s);
 
-        Assert.Equal(attendu, s.Ai.Provider);
+        Assert.Equal(expected, s.Ai.Provider);
     }
 
     [Fact]

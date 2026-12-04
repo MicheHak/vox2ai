@@ -24,16 +24,16 @@ public class CultureInvariantTests
         // invariant, `2026` s'écrirait `2569` et la rotation `voxlocal-*.log` (§10.3) verrait
         // un fichier différent à chaque changement de machine — un journal qui se trompe de
         // fichier est indiscernable d'un journal mort (Annexe D 135).
-        var sauvegarde = CultureInfo.CurrentCulture;
+        var backup = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = new CultureInfo("th-TH");
-            var chemins = Logger.CandidatePaths(@"C:\logs", new System.DateTime(2026, 7, 28), 4242);
+            var paths = Logger.CandidatePaths(@"C:\logs", new System.DateTime(2026, 7, 28), 4242);
 
-            Assert.Equal(@"C:\logs\voxlocal-2026-07-28.log", chemins[0]);
-            Assert.Equal(@"C:\logs\voxlocal-2026-07-28-pid4242.log", chemins[1]);
+            Assert.Equal(@"C:\logs\voxlocal-2026-07-28.log", paths[0]);
+            Assert.Equal(@"C:\logs\voxlocal-2026-07-28-pid4242.log", paths[1]);
         }
-        finally { CultureInfo.CurrentCulture = sauvegarde; }
+        finally { CultureInfo.CurrentCulture = backup; }
     }
 
     // ─── CA1304 : la majuscule initiale du vocabulaire est invariante (§9.6) ────────────
@@ -46,18 +46,18 @@ public class CultureInvariantTests
         // commence par « i » minuscule. Sous tr-TR, `char.ToUpper('i')` rend le i majuscule
         // POINTÉ (U+0130) : le remplacement dépendrait de la locale, ce que §9.6
         // (« déterministe ») interdit. `ToUpperInvariant` rend « I » quelle que soit la machine.
-        var sauvegarde = CultureInfo.CurrentCulture;
+        var backup = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
-            var regles = new List<VocabularyRule> { new() { From = "ax", To = "ixe" } };
+            var rules = new List<VocabularyRule> { new() { From = "ax", To = "ixe" } };
 
-            var resultat = VocabularyService.Apply("Ax", regles, out int remplacements);
+            var result = VocabularyService.Apply("Ax", rules, out int replacements);
 
-            Assert.Equal(1, remplacements);
-            Assert.Equal("Ixe", resultat);          // « I » latin, pas « İ » turc
-            Assert.DoesNotContain("\u0130", resultat);
+            Assert.Equal(1, replacements);
+            Assert.Equal("Ixe", result);          // « I » latin, pas « İ » turc
+            Assert.DoesNotContain("\u0130", result);
         }
-        finally { CultureInfo.CurrentCulture = sauvegarde; }
+        finally { CultureInfo.CurrentCulture = backup; }
     }
 }

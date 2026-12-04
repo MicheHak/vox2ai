@@ -47,11 +47,11 @@ public sealed class Logger : IDisposable
     /// </summary>
     public static IReadOnlyList<string> CandidatePaths(string directory, DateTime day, int processId)
     {
-        string jour = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string dayStamp = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return new[]
         {
-            Path.Combine(directory, $"voxlocal-{jour}.log"),
-            Path.Combine(directory, $"voxlocal-{jour}-pid{processId}.log"),
+            Path.Combine(directory, $"voxlocal-{dayStamp}.log"),
+            Path.Combine(directory, $"voxlocal-{dayStamp}-pid{processId}.log"),
         };
     }
 
@@ -107,12 +107,12 @@ public sealed class Logger : IDisposable
     /// </summary>
     internal static string SafeDetail(Exception ex)
     {
-        bool familleSure = ex is IOException
+        bool safeFamily = ex is IOException
             or UnauthorizedAccessException
             or System.Runtime.InteropServices.COMException
             or System.ComponentModel.Win32Exception;
 
-        return familleSure
+        return safeFamily
             ? $"{ex.GetType().Name}: {ex.Message}"
             : ex.GetType().Name;   // pas de message pour les familles non sûres (S2)
     }

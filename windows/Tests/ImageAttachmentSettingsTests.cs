@@ -152,18 +152,18 @@ public class ImageAttachmentSettingsTests
         // l'ordre de déclaration, la lecture suit l'ordre du document — l'attestation est
         // donc posée après les deux écritures qui la révoquent. Ce test tombe si on
         // remonte le champ dans la classe.
-        var avant = new CompatProviderSettings
+        var before = new CompatProviderSettings
         {
             Preset = "groq",
             Model = "openai/gpt-oss-120b",
             ImagesAttested = true,
         };
 
-        var apres = JsonSerializer.Deserialize<CompatProviderSettings>(
-            JsonSerializer.Serialize(avant, JsonCamel), JsonCamel);
+        var after = JsonSerializer.Deserialize<CompatProviderSettings>(
+            JsonSerializer.Serialize(before, JsonCamel), JsonCamel);
 
-        Assert.NotNull(apres);
-        Assert.True(apres.ImagesAttested);
-        Assert.Equal("groq", apres.Preset);
+        Assert.NotNull(after);
+        Assert.True(after.ImagesAttested);
+        Assert.Equal("groq", after.Preset);
     }
 }

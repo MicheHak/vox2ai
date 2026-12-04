@@ -36,7 +36,7 @@ public sealed class SettingsRepairTests : IDisposable
     /// <summary>Un fichier qui abîme un peu de tout : nœuds nuls, collections nulles,
     /// éléments nuls, chaînes nulles — et DEUX réglages voisins non-défaut qui doivent
     /// tous les deux survivre.</summary>
-    private const string JsonAbime = """
+    private const string DamagedJson = """
     {
       "version": 2,
       "audio": null,
@@ -57,35 +57,35 @@ public sealed class SettingsRepairTests : IDisposable
     }
     """;
 
-    private readonly string _dossier = Path.Combine(
+    private readonly string _folder = Path.Combine(
         Path.GetTempPath(), "VoxLocalTests-reparation-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
-        try { Directory.Delete(_dossier, recursive: true); } catch (IOException) { /* au mieux */ }
+        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { /* au mieux */ }
         catch (UnauthorizedAccessException) { /* au mieux */ }
     }
 
     /// <summary>Désérialise SANS assainir : c'est l'état exact dans lequel `Load` remet
     /// l'objet avant d'appeler `Sanitize` — nœuds nuls compris.</summary>
-    private static Settings Deserialiser(string json)
+    private static Settings Deserialise(string json)
         => JsonSerializer.Deserialize<Settings>(json, JsonCamel)!;
 
-    private string EcrireSettings(string json)
+    private string WriteSettings(string json)
     {
-        Directory.CreateDirectory(_dossier);
-        var chemin = Path.Combine(_dossier, "settings.json");
-        File.WriteAllText(chemin, json);
-        return chemin;
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "settings.json");
+        File.WriteAllText(path, json);
+        return path;
     }
 
     /// <summary>Le vrai chemin de production : `Load`, son `catch` global et son repli.
     /// Le dossier est temporaire — sans lui, la suite écraserait les réglages RÉELS de qui
     /// lance la compilation (§10.1, même précaution que <c>CredentialStore</c>).</summary>
-    private Settings Charger()
+    private Settings Load()
     {
-        using var log = new Logger(_dossier);
-        return new SettingsService(log, _dossier).Load();
+        using var log = new Logger(_folder);
+        return new SettingsService(log, _folder).Load();
     }
 
     // ─── Contrat 6 : deux causes distinctes, deux traitements ───
@@ -93,10 +93,10 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Un_noeud_nul_ne_remet_pas_les_reglages_voisins_a_zero()
     {
-        var chemin = EcrireSettings(
+        var path = WriteSettings(
             """{ "version": 2, "audio": null, "history": { "maxEntries": 42 }, "badge": { "opacity": 0.55 } }""");
 
-        var s = Charger();
+        var s = Load();
 
         // Le nœud absent est réparé avec SES défauts…
         Assert.Equal(400, s.Audio.SilenceDurationMs);
@@ -104,27 +104,27 @@ public sealed class SettingsRepairTests : IDisposable
         Assert.Equal(42, s.History.MaxEntries);
         Assert.Equal(0.55, s.Badge.Opacity, 3);
         // Ce n'est PAS un fichier corrompu : aucune sauvegarde, aucun repli global.
-        Assert.False(File.Exists(chemin + ".bak"));
+        Assert.False(File.Exists(path + ".bak"));
     }
 
     [Fact]
     public void Un_json_syntaxiquement_corrompu_garde_sa_sauvegarde_recuperable()
     {
-        var chemin = EcrireSettings("{ ceci n'est pas du JSON");
+        var path = WriteSettings("{ ceci n'est pas du JSON");
 
-        var s = Charger();
+        var s = Load();
 
         // L'autre moitié du contrat 6 : là, le repli documenté reste le bon traitement.
-        Assert.True(File.Exists(chemin + ".bak"));
+        Assert.True(File.Exists(path + ".bak"));
         Assert.Equal(100, s.History.MaxEntries);
     }
 
     [Fact]
     public void Toutes_les_sections_nulles_a_la_fois_chargent_sans_rien_perdre()
     {
-        EcrireSettings(JsonAbime);
+        WriteSettings(DamagedJson);
 
-        var s = Charger();
+        var s = Load();
 
         Assert.Equal(42, s.History.MaxEntries);
         Assert.Equal(0.55, s.Badge.Opacity, 3);
@@ -142,21 +142,21 @@ public sealed class SettingsRepairTests : IDisposable
         // par le fichier « abîmé » collectif — un `??=` oublié sur l'un des deux y restait
         // masqué par les autres réparations. Chacun est donc repris SEUL, avec un voisin
         // non-défaut qui doit survivre.
-        var bulles = Deserialiser("""{ "bubble": null, "history": { "maxEntries": 42 } }""");
+        var bubbles = Deserialise("""{ "bubble": null, "history": { "maxEntries": 42 } }""");
 
-        SettingsService.Sanitize(bulles);
+        SettingsService.Sanitize(bubbles);
 
-        Assert.True(bulles.Bubble.Enabled);
-        Assert.Equal(5, bulles.Bubble.MaxVisible);   // §7.9.6, borné 1..12
-        Assert.Equal(42, bulles.History.MaxEntries);
+        Assert.True(bubbles.Bubble.Enabled);
+        Assert.Equal(5, bubbles.Bubble.MaxVisible);   // §7.9.6, borné 1..12
+        Assert.Equal(42, bubbles.History.MaxEntries);
 
-        var favoris = Deserialiser("""{ "favorites": null, "badge": { "opacity": 0.55 } }""");
+        var favorites = Deserialise("""{ "favorites": null, "badge": { "opacity": 0.55 } }""");
 
-        SettingsService.Sanitize(favoris);
+        SettingsService.Sanitize(favorites);
 
         // §7.17 : le plateau est local (aucun réseau) — son défaut vrai n'« arme » rien.
-        Assert.True(favoris.Favorites.PaletteEnabled);
-        Assert.Equal(0.55, favoris.Badge.Opacity, 3);
+        Assert.True(favorites.Favorites.PaletteEnabled);
+        Assert.Equal(0.55, favorites.Badge.Opacity, 3);
     }
 
     // ─── Contrat 2 : chaque défaut vient de SA fabrique, pas d'un `new()` indistinct ───
@@ -164,7 +164,7 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Un_raccourci_repare_vient_de_sa_fabrique_pas_d_un_new_indistinct()
     {
-        var s = Deserialiser("""{ "selectionRewrite": null, "transcription": null }""");
+        var s = Deserialise("""{ "selectionRewrite": null, "transcription": null }""");
 
         SettingsService.Sanitize(s);
 
@@ -183,7 +183,7 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Une_collection_perd_ses_elements_nuls_sans_perdre_les_valides()
     {
-        var s = Deserialiser(JsonAbime);
+        var s = Deserialise(DamagedJson);
 
         SettingsService.Sanitize(s);
 
@@ -198,7 +198,7 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Une_liste_de_serveurs_Actions_nulle_ne_fait_pas_tomber_le_chargement()
     {
-        var s = Deserialiser("""{ "actions": { "enabled": true, "servers": null }, "history": { "maxEntries": 42 } }""");
+        var s = Deserialise("""{ "actions": { "enabled": true, "servers": null }, "history": { "maxEntries": 42 } }""");
 
         SettingsService.Sanitize(s);
 
@@ -213,7 +213,7 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Une_reparation_n_invente_ni_consentement_ni_fonction_reseau()
     {
-        var s = Deserialiser("""{ "ai": null, "behavior": null, "selectionRewrite": null, "actions": null }""");
+        var s = Deserialise("""{ "ai": null, "behavior": null, "selectionRewrite": null, "actions": null }""");
 
         SettingsService.Sanitize(s);
 
@@ -235,7 +235,7 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Une_reparation_ne_reinjecte_jamais_le_vocabulaire_de_demonstration()
     {
-        var s = Deserialiser("""{ "vocabulary": null, "badge": { "opacity": 0.55 } }""");
+        var s = Deserialise("""{ "vocabulary": null, "badge": { "opacity": 0.55 } }""");
 
         SettingsService.Sanitize(s);
 
@@ -252,13 +252,13 @@ public sealed class SettingsRepairTests : IDisposable
     [Fact]
     public void Deux_appels_a_Sanitize_donnent_exactement_le_meme_resultat()
     {
-        var s = Deserialiser(JsonAbime);
+        var s = Deserialise(DamagedJson);
 
         SettingsService.Sanitize(s);
-        var apresUn = JsonSerializer.Serialize(s, JsonCamel);
+        var afterOne = JsonSerializer.Serialize(s, JsonCamel);
         SettingsService.Sanitize(s);
-        var apresDeux = JsonSerializer.Serialize(s, JsonCamel);
+        var afterTwo = JsonSerializer.Serialize(s, JsonCamel);
 
-        Assert.Equal(apresUn, apresDeux);
+        Assert.Equal(afterOne, afterTwo);
     }
 }

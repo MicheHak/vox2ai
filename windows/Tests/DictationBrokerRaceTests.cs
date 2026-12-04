@@ -21,7 +21,7 @@ namespace VoxLocal.Tests;
 
 public class DictationBrokerRaceTests
 {
-    private static readonly TimeSpan Delai = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Delay = TimeSpan.FromSeconds(5);
 
     // ─── Le discriminant de l'AST-01 ─────────────────────────────────────────
 
@@ -30,27 +30,27 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task H_finit_pendant_que_M_attend_son_tour_M_ne_recoit_pas_le_texte_de_H()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        session.Activer(true);                       // H dicte
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        session.Activate(true);                       // H dicte
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
         // Entrelacement exact du constat : SessionEnded part AVANT que IsActive retombe.
         // Le déclencher sur la consultation de disponibilité place la fin de H au dernier
         // instant possible avant le démarrage de M — la fenêtre du code fautif.
-        session.AvantLectureActivite = () =>
+        session.BeforeActivityRead = () =>
         {
-            session.PublierPourSessionCourante("texte confidentiel de l humain");
-            session.Activer(false);
+            session.PublishForCurrentSession("texte confidentiel de l humain");
+            session.Activate(false);
         };
 
-        var tache = courtier.DictateAsync("question", Delai, CancellationToken.None);
+        var task = broker.DictateAsync("question", Delay, CancellationToken.None);
 
-        AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
-        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
-        session.PublierPourSessionCourante("reponse dictee pour l agent");
+        WaitUntil(() => session.RequestedStarts == 1, "M n'a pas démarré sa propre session");
+        driver.Milestone();   // la prise de possession de la session par le courtier est faite
+        session.PublishForCurrentSession("reponse dictee pour l agent");
 
-        var issue = await tache.ConfigureAwait(true);
+        var issue = await task.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
         Assert.Equal("reponse dictee pour l agent", issue.Text);
     }
@@ -60,18 +60,18 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task H_reste_active_M_rend_Busy_sans_aucun_abonnement()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        session.Activer(true);
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        session.Activate(true);
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
-        var issue = await courtier.DictateAsync("question", Delai, CancellationToken.None)
+        var issue = await broker.DictateAsync("question", Delay, CancellationToken.None)
                                   .ConfigureAwait(true);
 
         Assert.Equal(DictationOutcomeKind.Busy, issue.Kind);
-        Assert.Equal(0, session.DemarragesDemandes);
-        Assert.Equal(0, session.AbonnesMax);      // jamais abonné, pas seulement « plus abonné »
-        Assert.Equal(0, session.Abonnes);
+        Assert.Equal(0, session.RequestedStarts);
+        Assert.Equal(0, session.MaxSubscribers);      // jamais abonné, pas seulement « plus abonné »
+        Assert.Equal(0, session.Subscribers);
     }
 
     /// <summary>Jeton annulé pendant que M attend son tour sur le dispatcher : le micro
@@ -79,21 +79,21 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Jeton_annule_avant_le_dispatcher_aucune_ouverture_du_micro()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
         using var cts = new CancellationTokenSource();
 
-        pilote.Bloquer();     // le fil du dispatcher est occupé : l'opération de M attend
-        var tache = courtier.DictateAsync("question", Delai, cts.Token);
+        driver.Block();     // le fil du dispatcher est occupé : l'opération de M attend
+        var task = broker.DictateAsync("question", Delay, cts.Token);
         cts.Cancel();         // l'agent abandonne son appel d'outil
-        pilote.Liberer();
+        driver.Release();
 
-        var issue = await tache.ConfigureAwait(true);
+        var issue = await task.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Cancelled, issue.Kind);
-        Assert.Equal(0, session.DemarragesDemandes);
-        Assert.Equal(0, session.Annulations);   // rien à annuler : rien n'a été démarré
-        Assert.Equal(0, session.Abonnes);
+        Assert.Equal(0, session.RequestedStarts);
+        Assert.Equal(0, session.Cancellations);   // rien à annuler : rien n'a été démarré
+        Assert.Equal(0, session.Subscribers);
     }
 
     // ─── Appartenance par identifiant (§5.6.1, contrats 2 et 3) ──────────────
@@ -105,21 +105,21 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Resultat_d_une_autre_session_ne_remplit_pas_l_attente_de_M()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
-        var tache = courtier.DictateAsync("question", Delai, CancellationToken.None);
-        AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
-        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
+        var task = broker.DictateAsync("question", Delay, CancellationToken.None);
+        WaitUntil(() => session.RequestedStarts == 1, "M n'a pas démarré sa propre session");
+        driver.Milestone();   // la prise de possession de la session par le courtier est faite
 
         // Une AUTRE session publie pendant que M dicte : son texte ne lui appartient pas.
-        session.Publier(new SessionResult("texte confidentiel de l humain", 3.0, false, null,
+        session.Publish(new SessionResult("texte confidentiel de l humain", 3.0, false, null,
             SessionId: session.CurrentSessionId + 100));
 
-        session.PublierPourSessionCourante("reponse dictee pour l agent");
+        session.PublishForCurrentSession("reponse dictee pour l agent");
 
-        var issue = await tache.ConfigureAwait(true);
+        var issue = await task.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
         Assert.Equal("reponse dictee pour l agent", issue.Text);
     }
@@ -130,27 +130,27 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Annulation_tardive_de_M_ne_touche_pas_la_session_suivante()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
         using var cts = new CancellationTokenSource();
 
-        var tache = courtier.DictateAsync("question", Delai, cts.Token);
-        AttendreQue(() => session.DemarragesDemandes == 1, "M n'a pas démarré sa propre session");
-        pilote.Jalon();   // la prise de possession de la session par le courtier est faite
-        long idDeM = session.CurrentSessionId;
+        var task = broker.DictateAsync("question", Delay, cts.Token);
+        WaitUntil(() => session.RequestedStarts == 1, "M n'a pas démarré sa propre session");
+        driver.Milestone();   // la prise de possession de la session par le courtier est faite
+        long idOfM = session.CurrentSessionId;
 
-        pilote.Bloquer();                   // l'annulation postée ne pourra pas s'exécuter tout de suite
+        driver.Block();                   // l'annulation postée ne pourra pas s'exécuter tout de suite
         cts.Cancel();                       // l'agent abandonne son appel d'outil
-        session.PublierPourSessionCourante("reponse dictee pour l agent");
-        session.DemarrerSessionSuivante();  // N : une dictée humaine prend la main
-        long idDeN = session.CurrentSessionId;
-        pilote.Liberer();                   // l'annulation de M s'exécute MAINTENANT
+        session.PublishForCurrentSession("reponse dictee pour l agent");
+        session.StartNextSession();  // N : une dictée humaine prend la main
+        long idOfN = session.CurrentSessionId;
+        driver.Release();                   // l'annulation de M s'exécute MAINTENANT
 
-        await tache.ConfigureAwait(true);
-        AttendreQue(() => session.AnnulationsIgnorees >= 1, "l'annulation tardive n'a jamais été présentée");
-        Assert.NotEqual(idDeM, idDeN);
-        Assert.Equal(0, session.Annulations);   // N n'a pas été annulée…
+        await task.ConfigureAwait(true);
+        WaitUntil(() => session.IgnoredCancellations >= 1, "l'annulation tardive n'a jamais été présentée");
+        Assert.NotEqual(idOfM, idOfN);
+        Assert.Equal(0, session.Cancellations);   // N n'a pas été annulée…
         Assert.True(session.IsActive);          // …et elle dicte toujours
     }
 
@@ -160,16 +160,16 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Demarrage_refuse_aucun_abonnement_residuel()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice { ErreurDeDemarrage = "Aucun micro détecté." };
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession { StartError = "Aucun micro détecté." };
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
-        var issue = await courtier.DictateAsync("question", Delai, CancellationToken.None)
+        var issue = await broker.DictateAsync("question", Delay, CancellationToken.None)
                                   .ConfigureAwait(true);
 
         Assert.Equal(DictationOutcomeKind.Failed, issue.Kind);
         Assert.Equal("Aucun micro détecté.", issue.Error);
-        Assert.Equal(0, session.Abonnes);
+        Assert.Equal(0, session.Subscribers);
     }
 
     /// <summary>TryStart qui JETTE : le handler part quand même, sur le fil du dispatcher.
@@ -177,14 +177,14 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Exception_au_demarrage_detache_tous_les_handlers()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice { JeterAuDemarrage = true };
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession { ThrowOnStart = true };
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => courtier.DictateAsync("question", Delai, CancellationToken.None)).ConfigureAwait(true);
+            () => broker.DictateAsync("question", Delay, CancellationToken.None)).ConfigureAwait(true);
 
-        Assert.Equal(0, session.Abonnes);
+        Assert.Equal(0, session.Subscribers);
     }
 
     /// <summary>Délai dépassé : la session est annulée — ciblée sur elle — et aucun handler
@@ -192,17 +192,17 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Delai_depasse_annule_la_session_et_detache_tous_les_handlers()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
-        var issue = await courtier.DictateAsync("question", TimeSpan.FromMilliseconds(50),
+        var issue = await broker.DictateAsync("question", TimeSpan.FromMilliseconds(50),
             CancellationToken.None).ConfigureAwait(true);
 
         Assert.Equal(DictationOutcomeKind.TimedOut, issue.Kind);
-        Assert.Equal(1, session.Annulations);
-        Assert.Equal(0, session.AnnulationsIgnorees);
-        Assert.Equal(0, session.Abonnes);
+        Assert.Equal(1, session.Cancellations);
+        Assert.Equal(0, session.IgnoredCancellations);
+        Assert.Equal(0, session.Subscribers);
     }
 
     /// <summary>§7.12 — l'instruction de retouche passe par le MÊME courtier : elle garde
@@ -210,28 +210,28 @@ public class DictationBrokerRaceTests
     [Fact]
     public async Task Instruction_de_retouche_conserve_ses_parametres()
     {
-        using var pilote = new DispatcherPilote();
-        var session = new SessionFactice();
-        var courtier = new DictationBroker(session, pilote.Dispatcher, TestLog.Create());
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession();
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
 
-        var tache = courtier.DictateAsync("instruction", Delai, CancellationToken.None,
+        var task = broker.DictateAsync("instruction", Delay, CancellationToken.None,
             initialSilenceMs: DictationBroker.InstructionInitialSilenceMs, addToHistory: false);
 
-        AttendreQue(() => session.DemarragesDemandes == 1, "l'instruction n'a pas démarré");
-        pilote.Jalon();
-        session.PublierPourSessionCourante("mets ca au passe");
+        WaitUntil(() => session.RequestedStarts == 1, "l'instruction n'a pas démarré");
+        driver.Milestone();
+        session.PublishForCurrentSession("mets ca au passe");
 
-        var issue = await tache.ConfigureAwait(true);
+        var issue = await task.ConfigureAwait(true);
         Assert.Equal(DictationOutcomeKind.Ok, issue.Kind);
-        Assert.Equal(DictationBroker.InstructionInitialSilenceMs, session.DernierSilenceMs);
-        Assert.False(session.DernierAddToHistory);
-        Assert.Equal(TranscriptionMode.Prompt, session.DernierMode);
-        Assert.True(session.DernierForceAutoStop);
+        Assert.Equal(DictationBroker.InstructionInitialSilenceMs, session.LastSilenceMs);
+        Assert.False(session.LastAddToHistory);
+        Assert.Equal(TranscriptionMode.Prompt, session.LastMode);
+        Assert.True(session.LastForceAutoStop);
     }
 
     // ─── Outillage ───────────────────────────────────────────────────────────
 
-    private static void AttendreQue(Func<bool> condition, string message)
+    private static void WaitUntil(Func<bool> condition, string message)
     {
         var chrono = Stopwatch.StartNew();
         while (!condition())
@@ -243,33 +243,33 @@ public class DictationBrokerRaceTests
 
     /// <summary>Un vrai Dispatcher WPF sur son propre fil : le courtier marshale
     /// réellement, et le test choisit quand la file est dépilée.</summary>
-    private sealed class DispatcherPilote : IDisposable
+    private sealed class ControlledDispatcher : IDisposable
     {
-        private readonly ManualResetEventSlim _barriere = new(false);
+        private readonly ManualResetEventSlim _barrier = new(false);
         public Dispatcher Dispatcher { get; }
 
-        public DispatcherPilote()
+        public ControlledDispatcher()
         {
-            var pret = new ManualResetEventSlim(false);
+            var ready = new ManualResetEventSlim(false);
             Dispatcher? dispatcher = null;
-            var fil = new Thread(() =>
+            var thread = new Thread(() =>
             {
                 dispatcher = Dispatcher.CurrentDispatcher;
-                pret.Set();
+                ready.Set();
                 Dispatcher.Run();
             })
             { IsBackground = true, Name = "dispatcher-courtier-test" };
-            fil.SetApartmentState(ApartmentState.STA);
-            fil.Start();
-            pret.Wait(TimeSpan.FromSeconds(10));
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            ready.Wait(TimeSpan.FromSeconds(10));
             Dispatcher = dispatcher!;
         }
 
         /// <summary>Occupe le fil du dispatcher : tout ce qui est posté ensuite attend.
         /// L'ordre de la file garantit que cette opération passe la première.</summary>
-        public void Bloquer() => Dispatcher.InvokeAsync(() => _barriere.Wait(TimeSpan.FromSeconds(10)));
+        public void Block() => Dispatcher.InvokeAsync(() => _barrier.Wait(TimeSpan.FromSeconds(10)));
 
-        public void Liberer() => _barriere.Set();
+        public void Release() => _barrier.Set();
 
         /// <summary>Jalon d'ordonnancement — pas une attente calibrée : la file du
         /// dispatcher est FIFO, donc quand CETTE opération vide s'exécute, celle du
@@ -277,90 +277,90 @@ public class DictationBrokerRaceTests
         /// contrat 1). Sans ce jalon, le test publierait un résultat à un instant que la
         /// vraie session ne peut pas produire — elle ne finalise jamais avant d'avoir
         /// démarré — et mesurerait une course qui n'existe qu'au banc d'essai.</summary>
-        public void Jalon() => Dispatcher.Invoke(() => { }, DispatcherPriority.Normal);
+        public void Milestone() => Dispatcher.Invoke(() => { }, DispatcherPriority.Normal);
 
         public void Dispose()
         {
-            _barriere.Set();
+            _barrier.Set();
             Dispatcher.InvokeShutdown();
-            _barriere.Dispose();
+            _barrier.Dispose();
             // CA1816 : motif des tests voisins (cf. CredentialStoreTests).
             GC.SuppressFinalize(this);
         }
     }
 
     /// <summary>Session pilotée : elle n'ouvre aucun micro et publie ses résultats à la
-    /// demande. <see cref="AvantLectureActivite"/> est le levier de l'entrelacement.</summary>
-    private sealed class SessionFactice : IDictationSession
+    /// demande. <see cref="BeforeActivityRead"/> est le levier de l'entrelacement.</summary>
+    private sealed class FakeSession : IDictationSession
     {
-        private readonly object _verrou = new();
-        private Action<SessionResult>? _abonnes;
+        private readonly object _lock = new();
+        private Action<SessionResult>? _subscribers;
         private volatile bool _active;
         // §5.6.1, contrat 1 : identifiants monotones, jamais réutilisés — comme la vraie
         // session, chaque démarrage en réserve un neuf AVANT de pouvoir publier quoi que ce soit.
         private long _sequence;
-        private long _idCourant;
+        private long _currentId;
 
-        public string? ErreurDeDemarrage { get; init; }
+        public string? StartError { get; init; }
         /// <summary>TryStart jette au lieu de refuser : la panne la moins bien couverte.</summary>
-        public bool JeterAuDemarrage { get; init; }
-        public int DemarragesDemandes { get; private set; }
-        public int Annulations { get; private set; }
+        public bool ThrowOnStart { get; init; }
+        public int RequestedStarts { get; private set; }
+        public int Cancellations { get; private set; }
         /// <summary>Annulations différées présentées pour une session qui n'est plus la
         /// courante — elles doivent être ignorées, pas exécutées (§5.6.1, contrat 3).</summary>
-        public int AnnulationsIgnorees { get; private set; }
-        public int AbonnesMax { get; private set; }
-        public int? DernierSilenceMs { get; private set; }
-        public bool DernierAddToHistory { get; private set; } = true;
-        public bool DernierForceAutoStop { get; private set; }
-        public TranscriptionMode? DernierMode { get; private set; }
+        public int IgnoredCancellations { get; private set; }
+        public int MaxSubscribers { get; private set; }
+        public int? LastSilenceMs { get; private set; }
+        public bool LastAddToHistory { get; private set; } = true;
+        public bool LastForceAutoStop { get; private set; }
+        public TranscriptionMode? LastMode { get; private set; }
 
         /// <summary>Joué UNE fois, au premier accès à <see cref="IsActive"/>.</summary>
-        public Action? AvantLectureActivite { get; set; }
+        public Action? BeforeActivityRead { get; set; }
 
         /// <summary>Ouvre (ou ferme) une session qui n'est pas passée par le courtier —
         /// une dictée HUMAINE. Comme la vraie, l'ouverture réserve un identifiant neuf et
         /// la fermeture le CONSERVE : une session finie n'est pas une session sans nom.</summary>
-        public void Activer(bool actif)
+        public void Activate(bool active)
         {
-            if (actif) Interlocked.Exchange(ref _idCourant, Interlocked.Increment(ref _sequence));
-            _active = actif;
+            if (active) Interlocked.Exchange(ref _currentId, Interlocked.Increment(ref _sequence));
+            _active = active;
         }
 
         /// <summary>La session en cours s'achève et une autre prend la main (dictée
         /// humaine, réarmement de dictée continue §7.19).</summary>
-        public void DemarrerSessionSuivante()
+        public void StartNextSession()
         {
-            Activer(false);
-            Activer(true);
+            Activate(false);
+            Activate(true);
         }
 
-        public long CurrentSessionId => Interlocked.Read(ref _idCourant);
+        public long CurrentSessionId => Interlocked.Read(ref _currentId);
 
-        public void Publier(SessionResult resultat)
+        public void Publish(SessionResult result)
         {
-            Action<SessionResult>? abonnes;
-            lock (_verrou) abonnes = _abonnes;
-            abonnes?.Invoke(resultat);
+            Action<SessionResult>? subscribers;
+            lock (_lock) subscribers = _subscribers;
+            subscribers?.Invoke(result);
         }
 
         /// <summary>Publie un résultat AU NOM de la session en cours — le seul cas où un
         /// abonné a le droit de le prendre pour le sien.</summary>
-        public void PublierPourSessionCourante(string texte) =>
-            Publier(new SessionResult(texte, 1.0, false, null, SessionId: CurrentSessionId));
+        public void PublishForCurrentSession(string text) =>
+            Publish(new SessionResult(text, 1.0, false, null, SessionId: CurrentSessionId));
 
-        public int Abonnes
+        public int Subscribers
         {
-            get { lock (_verrou) return _abonnes?.GetInvocationList().Length ?? 0; }
+            get { lock (_lock) return _subscribers?.GetInvocationList().Length ?? 0; }
         }
 
         public bool IsActive
         {
             get
             {
-                var avant = AvantLectureActivite;
-                AvantLectureActivite = null;
-                avant?.Invoke();
+                var before = BeforeActivityRead;
+                BeforeActivityRead = null;
+                before?.Invoke();
                 return _active;
             }
         }
@@ -369,14 +369,14 @@ public class DictationBrokerRaceTests
         {
             add
             {
-                lock (_verrou)
+                lock (_lock)
                 {
-                    _abonnes += value;
-                    int n = _abonnes?.GetInvocationList().Length ?? 0;
-                    if (n > AbonnesMax) AbonnesMax = n;
+                    _subscribers += value;
+                    int n = _subscribers?.GetInvocationList().Length ?? 0;
+                    if (n > MaxSubscribers) MaxSubscribers = n;
                 }
             }
-            remove { lock (_verrou) _abonnes -= value; }
+            remove { lock (_lock) _subscribers -= value; }
         }
 
         public bool TryStart(IntPtr targetWindow, bool clipboardFallbackIfNoTarget, out string? error,
@@ -384,17 +384,17 @@ public class DictationBrokerRaceTests
                              TranscriptionMode? mode = null, Task<bool>? targetHasTextInput = null,
                              bool addToHistory = true, bool continuous = false)
         {
-            DemarragesDemandes++;
-            DernierSilenceMs = initialSilenceTimeoutMs;
-            DernierForceAutoStop = forceAutoStop;
-            DernierMode = mode;
-            DernierAddToHistory = addToHistory;
+            RequestedStarts++;
+            LastSilenceMs = initialSilenceTimeoutMs;
+            LastForceAutoStop = forceAutoStop;
+            LastMode = mode;
+            LastAddToHistory = addToHistory;
 
-            if (JeterAuDemarrage) throw new InvalidOperationException("démarrage impossible (test)");
+            if (ThrowOnStart) throw new InvalidOperationException("démarrage impossible (test)");
 
-            error = ErreurDeDemarrage;
-            if (ErreurDeDemarrage is not null) return false;
-            Activer(true);
+            error = StartError;
+            if (StartError is not null) return false;
+            Activate(true);
             return true;
         }
 
@@ -403,16 +403,16 @@ public class DictationBrokerRaceTests
         public void Cancel(string? notice = "")
         {
             if (!_active) return;
-            Annulations++;
+            Cancellations++;
             _active = false;
-            Publier(new SessionResult("", 0, true, notice, SessionId: CurrentSessionId));
+            Publish(new SessionResult("", 0, true, notice, SessionId: CurrentSessionId));
         }
 
         public void CancelSession(long sessionId, string? notice = "")
         {
             if (CurrentSessionId != sessionId)
             {
-                AnnulationsIgnorees++;
+                IgnoredCancellations++;
                 return;
             }
             Cancel(notice);

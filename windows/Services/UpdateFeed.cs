@@ -97,7 +97,7 @@ public static class UpdateStatusPresenter
     public static string Describe(UpdateCheckState state, IFormatProvider formats)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var quand = Quand(state, formats);
+        var when = When(state, formats);
 
         return state.Outcome switch
         {
@@ -108,22 +108,22 @@ public static class UpdateStatusPresenter
             UpdateCheckOutcome.NotApplicable =>
                 "Mises à jour : gérées hors de l'application pour cette installation.",
             UpdateCheckOutcome.UpToDate =>
-                $"VoxLocal est à jour — vérifié le {quand}.",
+                $"VoxLocal est à jour — vérifié le {when}.",
             UpdateCheckOutcome.UpdateAvailable =>
                 $"Version {state.ReadyVersion} disponible — en attente de votre choix.",
             UpdateCheckOutcome.Downloading =>
                 $"Téléchargement de la version {state.ReadyVersion} en cours…",
             UpdateCheckOutcome.UpdateReady =>
-                $"Version {state.ReadyVersion} prête : elle s'installera à la fermeture (vérifié le {quand}).",
+                $"Version {state.ReadyVersion} prête : elle s'installera à la fermeture (vérifié le {when}).",
             UpdateCheckOutcome.PackageRejected =>
-                $"Version {state.ReadyVersion} annoncée, mais son paquet n'a pas pu être préparé ({quand}) — VoxLocal fonctionne normalement.",
+                $"Version {state.ReadyVersion} annoncée, mais son paquet n'a pas pu être préparé ({when}) — VoxLocal fonctionne normalement.",
             UpdateCheckOutcome.Unavailable =>
-                $"Vérification impossible ({quand}) — VoxLocal fonctionne normalement.",
+                $"Vérification impossible ({when}) — VoxLocal fonctionne normalement.",
             _ => "Mises à jour : état inconnu.",
         };
     }
 
-    private static string Quand(UpdateCheckState state, IFormatProvider formats) =>
+    private static string When(UpdateCheckState state, IFormatProvider formats) =>
         state.LastAttempt is { } instant
             ? instant.ToLocalTime().ToString("g", formats)
             : "date inconnue";

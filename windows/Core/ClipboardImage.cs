@@ -21,22 +21,22 @@ internal enum ClipboardImageSizing
     /// <summary>L'image tient déjà sous la cible : elle est envoyée telle quelle.
     /// On ne rééchantillonne pas pour rien, et surtout on n'AGRANDIT jamais —
     /// agrandir alourdirait la requête sans ajouter un seul détail.</summary>
-    Inchangee,
+    Unchanged,
 
     /// <summary>Le grand côté dépasse la cible : les dimensions rendues sont
     /// celles du rééchantillonnage à faire.</summary>
-    Reduite,
+    Downscaled,
 
     /// <summary>Dimensions absurdes (nulles ou négatives) : rien à joindre. Une
     /// image du presse-papiers peut arriver vide ; c'est « illisible » au sens de
     /// l'étape 6 du flux, pas une exception.</summary>
-    Invalide,
+    Invalid,
 
     /// <summary>Au-delà de la borne d'entrée : l'image est REFUSÉE sans être
     /// décodée. Le bornage porte sur l'entrée, pas sur la sortie — c'est le
     /// décodage lui-même qui coûterait (quatre octets par pixel en mémoire), donc
     /// il faut renoncer AVANT, sur les seules dimensions annoncées.</summary>
-    Demesuree,
+    Oversized,
 }
 
 /// <summary>
@@ -53,7 +53,7 @@ internal readonly record struct ClipboardImageTarget(
 {
     /// <summary>Y a-t-il quelque chose à joindre ?</summary>
     internal bool IsUsable =>
-        Verdict is ClipboardImageSizing.Inchangee or ClipboardImageSizing.Reduite;
+        Verdict is ClipboardImageSizing.Unchanged or ClipboardImageSizing.Downscaled;
 }
 
 /// <summary>
@@ -95,31 +95,31 @@ internal static class ClipboardImageSizingRule
         long inputPixelMax = InputPixelMax)
     {
         if (width <= 0 || height <= 0)
-            return new ClipboardImageTarget(ClipboardImageSizing.Invalide, 0, 0);
+            return new ClipboardImageTarget(ClipboardImageSizing.Invalid, 0, 0);
 
         // Produit en `long` : 60 000 × 60 000 déborde un `int`, et un débordement
         // rendrait un nombre de pixels NÉGATIF — donc « sous la borne », donc une
         // image démesurée acceptée. La panne serait muette jusqu'à l'allocation.
         if ((long)width * height > inputPixelMax)
-            return new ClipboardImageTarget(ClipboardImageSizing.Demesuree, 0, 0);
+            return new ClipboardImageTarget(ClipboardImageSizing.Oversized, 0, 0);
 
-        var grandCote = Math.Max(width, height);
-        if (grandCote <= longSideMax)
-            return new ClipboardImageTarget(ClipboardImageSizing.Inchangee, width, height);
+        var longSide = Math.Max(width, height);
+        if (longSide <= longSideMax)
+            return new ClipboardImageTarget(ClipboardImageSizing.Unchanged, width, height);
 
         // Le grand côté est posé EXACTEMENT à la cible, il n'est pas calculé :
         // multiplier puis arrondir le rendrait parfois à 1567 ou 1569 selon les
         // aléas du flottant, et l'invariant « jamais plus de 1568 » ne serait plus
         // vrai par construction. Seul le petit côté est mis à l'échelle.
-        var facteur = (double)longSideMax / grandCote;
+        var factor = (double)longSideMax / longSide;
         if (width >= height)
         {
-            var h = Echelle(height, facteur);
-            return new ClipboardImageTarget(ClipboardImageSizing.Reduite, longSideMax, h);
+            var h = Scale(height, factor);
+            return new ClipboardImageTarget(ClipboardImageSizing.Downscaled, longSideMax, h);
         }
 
-        var l = Echelle(width, facteur);
-        return new ClipboardImageTarget(ClipboardImageSizing.Reduite, l, longSideMax);
+        var l = Scale(width, factor);
+        return new ClipboardImageTarget(ClipboardImageSizing.Downscaled, l, longSideMax);
     }
 
     /// <summary>
@@ -127,8 +127,8 @@ internal static class ClipboardImageSizingRule
     /// allongée (20 000 × 5) donnerait un côté nul par arrondi, et une image de
     /// hauteur nulle n'est pas encodable.
     /// </summary>
-    private static int Echelle(int cote, double facteur) =>
-        Math.Max(1, (int)Math.Round(cote * facteur, MidpointRounding.AwayFromZero));
+    private static int Scale(int side, double factor) =>
+        Math.Max(1, (int)Math.Round(side * factor, MidpointRounding.AwayFromZero));
 }
 
 /// <summary>
@@ -141,29 +141,29 @@ internal static class ClipboardImageSizingRule
 internal enum ClipboardImageStatus
 {
     /// <summary>Image lue, redimensionnée, encodée : elle peut être jointe.</summary>
-    Jointe,
+    Attached,
 
     /// <summary>Aucune image dans le presse-papiers. Cas le plus courant, et le
     /// seul totalement muet : rien n'est affiché, rien n'est signalé (étape 5).</summary>
-    Aucune,
+    None,
 
     /// <summary>Presse-papiers inaccessible, dimensions absurdes, ou encodage
     /// impossible. Un avertissement, jamais une exception (étape 6).</summary>
-    Illisible,
+    Unreadable,
 
     /// <summary>Au-delà de la borne d'entrée (<see cref="ClipboardImageSizingRule.InputPixelMax"/>) :
     /// refusée sans être décodée.</summary>
-    Demesuree,
+    Oversized,
 
     /// <summary>La séquence du presse-papiers a changé avant ou pendant la lecture :
     /// l'image lue n'est pas celle dont on connaît l'âge, et ce serait le seul
     /// défaut du §7.13.9 à produire un envoi <b>silencieusement faux</b>. Abandon
     /// (décision 7, point dur §5.2 du plan).</summary>
-    Instable,
+    Unstable,
 
     /// <summary>Encodée, mais au-delà du plafond de poids : on ne tronque pas une
     /// image, on renonce à la joindre.</summary>
-    TropLourde,
+    TooHeavy,
 }
 
 /// <summary>
@@ -185,7 +185,7 @@ internal sealed record ClipboardImageAttachment(
     string? Message = null)
 {
     /// <summary>Y a-t-il des octets à joindre à la question ?</summary>
-    internal bool IsUsable => Status == ClipboardImageStatus.Jointe && Jpeg is { Length: > 0 };
+    internal bool IsUsable => Status == ClipboardImageStatus.Attached && Jpeg is { Length: > 0 };
 }
 
 /// <summary>
@@ -222,13 +222,13 @@ internal interface IClipboardImageSource
 internal readonly record struct ClipboardImageProbe(IClipboardImageSource? Source, bool Readable)
 {
     /// <summary>Presse-papiers lu, mais il ne contient pas d'image.</summary>
-    internal static ClipboardImageProbe Aucune() => new(null, true);
+    internal static ClipboardImageProbe None() => new(null, true);
 
     /// <summary>Presse-papiers inaccessible malgré les reprises (§8.3).</summary>
-    internal static ClipboardImageProbe Illisible() => new(null, false);
+    internal static ClipboardImageProbe Unreadable() => new(null, false);
 
     /// <summary>Une image est là.</summary>
-    internal static ClipboardImageProbe Trouvee(IClipboardImageSource source) => new(source, true);
+    internal static ClipboardImageProbe Found(IClipboardImageSource source) => new(source, true);
 }
 
 /// <summary>
@@ -281,38 +281,38 @@ internal static class ClipboardImageReader
         // plus celui du verdict. On n'ouvre même pas — inutile de regarder des
         // pixels qu'on jettera de toute façon.
         if (currentSequence() != expectedSequence)
-            return Instable();
+            return Unstable();
 
         var probe = open();
         if (!probe.Readable)
             return new ClipboardImageAttachment(
-                ClipboardImageStatus.Illisible,
+                ClipboardImageStatus.Unreadable,
                 Message: Loc.T("Image_Illisible"));
 
         // Silence complet : c'est le cas le plus fréquent (on dicte une question
         // sans avoir rien copié), et l'annoncer serait du bruit à chaque geste.
         if (probe.Source is not IClipboardImageSource source)
-            return new ClipboardImageAttachment(ClipboardImageStatus.Aucune);
+            return new ClipboardImageAttachment(ClipboardImageStatus.None);
 
-        var cible = ClipboardImageSizingRule.Compute(
+        var target = ClipboardImageSizingRule.Compute(
             source.PixelWidth, source.PixelHeight, longSideMax, inputPixelMax);
 
         // Démesurée : on renonce AVANT le décodage, sur les seules dimensions
         // annoncées (point dur §5.4 du plan). Des dimensions au message, jamais un
         // pixel (§13).
-        if (cible.Verdict == ClipboardImageSizing.Demesuree)
+        if (target.Verdict == ClipboardImageSizing.Oversized)
             return new ClipboardImageAttachment(
-                ClipboardImageStatus.Demesuree,
+                ClipboardImageStatus.Oversized,
                 Width: source.PixelWidth,
                 Height: source.PixelHeight,
                 Message: Loc.F("Image_Demesuree_Format", source.PixelWidth, source.PixelHeight));
 
-        if (!cible.IsUsable)
+        if (!target.IsUsable)
             return new ClipboardImageAttachment(
-                ClipboardImageStatus.Illisible,
+                ClipboardImageStatus.Unreadable,
                 Message: Loc.T("Image_IllisibleApresCalcul"));
 
-        var jpeg = source.EncodeJpeg(cible.Width, cible.Height);
+        var jpeg = source.EncodeJpeg(target.Width, target.Height);
 
         // Vérification APRÈS la lecture des pixels (décision 7, point dur §5.2) :
         // entre le verdict et ici, une autre application a pu copier. Sans ce
@@ -321,26 +321,26 @@ internal static class ClipboardImageReader
         // silencieusement faux. Testée AVANT le poids : quoi qu'on ait encodé, ce
         // ne sont pas les bons octets, on les abandonne.
         if (currentSequence() != expectedSequence)
-            return Instable();
+            return Unstable();
 
         if (jpeg is not { Length: > 0 })
             return new ClipboardImageAttachment(
-                ClipboardImageStatus.Illisible,
+                ClipboardImageStatus.Unreadable,
                 Message: Loc.T("Image_NonPreparee"));
 
         if (jpeg.Length > maxBytes)
             return new ClipboardImageAttachment(
-                ClipboardImageStatus.TropLourde,
-                Width: cible.Width,
-                Height: cible.Height,
+                ClipboardImageStatus.TooHeavy,
+                Width: target.Width,
+                Height: target.Height,
                 Message: Loc.T("Image_TropLourde"));
 
         return new ClipboardImageAttachment(
-            ClipboardImageStatus.Jointe, jpeg, cible.Width, cible.Height);
+            ClipboardImageStatus.Attached, jpeg, target.Width, target.Height);
     }
 
-    private static ClipboardImageAttachment Instable() => new(
-        ClipboardImageStatus.Instable,
+    private static ClipboardImageAttachment Unstable() => new(
+        ClipboardImageStatus.Unstable,
         Message: Loc.T("Image_Instable"));
 }
 
@@ -353,17 +353,17 @@ internal enum AttachmentPlanKind
 {
     /// <summary>Aucun aperçu, aucun avertissement : la question part seule, en
     /// silence (étape 5, ou fonctionnalité désarmée).</summary>
-    Aucun,
+    None,
 
     /// <summary>Vignette pleine, croix pour retirer : l'image part d'office.</summary>
-    Jointe,
+    Attached,
 
     /// <summary>Vignette grisée : rien ne part sans un clic sur « Joindre ».</summary>
-    Grisee,
+    Greyed,
 
     /// <summary>Aucun pixel affiché, seulement une phrase : la dégradation est connue
     /// AVANT l'appel, donc elle se dit AVANT l'envoi (décision gelée 11).</summary>
-    Avertissement,
+    Warning,
 }
 
 /// <summary>Le verdict de <see cref="ImageAttachmentRule.Plan"/>.</summary>
@@ -372,7 +372,7 @@ internal enum AttachmentPlanKind
 internal readonly record struct AttachmentPlan(AttachmentPlanKind Kind, string? Warning)
 {
     /// <summary>Faut-il ouvrir la fenêtre d'aperçu ?</summary>
-    internal bool ShowsPreview => Kind != AttachmentPlanKind.Aucun;
+    internal bool ShowsPreview => Kind != AttachmentPlanKind.None;
 }
 
 /// <summary>
@@ -431,32 +431,32 @@ internal static class ImageAttachmentRule
         string providerName)
     {
         if (!context.Wanted)
-            return new AttachmentPlan(AttachmentPlanKind.Aucun, null);
+            return new AttachmentPlan(AttachmentPlanKind.None, null);
 
         // Étape 7 — capacité absente : aucun pixel n'a été lu, aucun n'est affiché, et
         // l'avertissement NOMME le prestataire. Il tombe même sans image dans le
         // presse-papiers : c'est le réglage qui est en défaut, pas le geste.
         if (!context.SupportsImages)
             return new AttachmentPlan(
-                AttachmentPlanKind.Avertissement,
+                AttachmentPlanKind.Warning,
                 $"« {providerName} » n'accepte pas les images — la question part sans image.");
 
         // Étape 5 — le cas le plus fréquent : on dicte une question sans avoir rien
         // copié. Rien n'est affiché, rien n'est signalé.
-        if (image is null || image.Status == ClipboardImageStatus.Aucune)
-            return new AttachmentPlan(AttachmentPlanKind.Aucun, null);
+        if (image is null || image.Status == ClipboardImageStatus.None)
+            return new AttachmentPlan(AttachmentPlanKind.None, null);
 
         // Étape 6 — illisible, démesurée, instable ou trop lourde : la dégradation est
         // connue AVANT l'appel, elle se dit sur l'aperçu et jamais en bandeau de
         // réponse (décision gelée 11).
         if (!image.IsUsable)
-            return new AttachmentPlan(AttachmentPlanKind.Avertissement, image.Message);
+            return new AttachmentPlan(AttachmentPlanKind.Warning, image.Message);
 
         // Étape 8 — la fraîcheur, et elle seule, décide du zéro clic.
         return new AttachmentPlan(
-            freshness == ClipboardFreshness.Fraiche
-                ? AttachmentPlanKind.Jointe
-                : AttachmentPlanKind.Grisee,
+            freshness == ClipboardFreshness.Fresh
+                ? AttachmentPlanKind.Attached
+                : AttachmentPlanKind.Greyed,
             null);
     }
 

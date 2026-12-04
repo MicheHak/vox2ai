@@ -25,10 +25,10 @@ namespace VoxLocal.Tests;
 public class NoteBubbleSmokeTests
 {
     /// <summary>Les trois boutons FACULTATIFS de la barre d'actions (§7.12/§7.14).</summary>
-    private static readonly string[] BoutonsOptionnels = ["AiButton", "ActButton", "UndoButton"];
+    private static readonly string[] OptionalButtons = ["AiButton", "ActButton", "UndoButton"];
 
     /// <summary>Les cinq boutons du PIRE cas de débordement (§7.12.5, piège n°6).</summary>
-    private static readonly string[] BoutonsTous =
+    private static readonly string[] AllButtons =
         ["AiButton", "ActButton", "UndoButton", "InsertButton", "CopyButton"];
 
     /// <summary>WPF exige un appartement STA et une Application porteuse des ressources
@@ -94,51 +94,51 @@ public class NoteBubbleSmokeTests
         RunOnStaThread(() =>
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
-            Exception? echec = null;
+            Exception? failure = null;
 
             dispatcher.BeginInvoke(new Action(() =>
             {
-                using var barriere = new ManualResetEventSlim(false);
+                using var barrier = new ManualResetEventSlim(false);
                 // Filet : quoi qu'il arrive, la séquence repart. Un test ne doit jamais
                 // immobiliser le processus — même quand c'est lui qui échoue.
-                using var filet = new Timer(_ => barriere.Set(), null, 5000, Timeout.Infinite);
-                var plateforme = new FakeInjectionPlatform { BlockOnSet = barriere };
+                using var safetyNet = new Timer(_ => barrier.Set(), null, 5000, Timeout.Infinite);
+                var platform = new FakeInjectionPlatform { BlockOnSet = barrier };
                 try
                 {
                     var log = TestLog.Create();
                     var settings = new SettingsService(log);
                     settings.Load();
-                    var bulle = new NoteBubbleWindow(log, settings,
-                        new TextInjector(log, plateforme), null, null, null, "Bonjour.");
-                    bulle.Show();
-                    bulle.UpdateLayout();
+                    var bubble = new NoteBubbleWindow(log, settings,
+                        new TextInjector(log, platform), null, null, null, "Bonjour.");
+                    bubble.Show();
+                    bubble.UpdateLayout();
 
-                    int toursDeBoucle = 0;
+                    int loopTurns = 0;
                     dispatcher.BeginInvoke(DispatcherPriority.Background,
-                        new Action(() => toursDeBoucle++));
+                        new Action(() => loopTurns++));
 
-                    var bouton = (Button)bulle.FindName("InsertButton");
-                    bouton.RaiseEvent(new RoutedEventArgs(
+                    var button = (Button)bubble.FindName("InsertButton");
+                    button.RaiseEvent(new RoutedEventArgs(
                         System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
                     // Discriminant : avec l'appel synchrone, on n'arrivait ici qu'une fois la
                     // barrière tombée — c'est-à-dire cinq secondes plus tard, par le filet.
-                    Assert.False(barriere.IsSet,
+                    Assert.False(barrier.IsSet,
                         "Le gestionnaire n'a rendu la main qu'après la séquence : fil UI gelé.");
 
                     // La boucle de messages tourne toujours, alors que la séquence est en vol.
                     dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-                    Assert.Equal(1, toursDeBoucle);
+                    Assert.Equal(1, loopTurns);
 
                     // La séquence repart et sa fin revient bien sur le fil UI : on pompe
                     // jusqu'au collage plutôt que de couper la boucle sous ses pieds.
-                    barriere.Set();
-                    for (int i = 0; i < 100 && plateforme.Pastes == 0; i++)
+                    barrier.Set();
+                    for (int i = 0; i < 100 && platform.Pastes == 0; i++)
                     {
                         dispatcher.Invoke(() => { }, DispatcherPriority.Background);
                         Thread.Sleep(5);
                     }
-                    Assert.Equal(1, plateforme.Pastes);
+                    Assert.Equal(1, platform.Pastes);
                     // Laisser la suite du `await` revenir sur le fil UI AVANT de couper la
                     // boucle : un `Post` sur un dispatcher déjà arrêté lèverait sur le fil
                     // du pool, hors de toute portée de rattrapage (gestionnaire `async void`).
@@ -147,23 +147,23 @@ public class NoteBubbleSmokeTests
                         dispatcher.Invoke(() => { }, DispatcherPriority.Background);
                         Thread.Sleep(5);
                     }
-                    bulle.Close();
+                    bubble.Close();
                 }
 #pragma warning disable CA1031 // rapatrié tel quel sur le fil du test, rien n'est avalé
                 catch (Exception ex)
 #pragma warning restore CA1031
                 {
-                    echec = ex;
+                    failure = ex;
                 }
                 finally
                 {
-                    barriere.Set();
+                    barrier.Set();
                     dispatcher.InvokeShutdown();
                 }
             }));
 
             Dispatcher.Run();
-            if (echec is not null) throw echec;
+            if (failure is not null) throw failure;
         });
     }
 
@@ -272,17 +272,17 @@ public class NoteBubbleSmokeTests
         {
             // Longueur et forme réelles du cas terrain, au caractère près sur l'ordre de
             // grandeur : salutation, deux paragraphes, formule de politesse.
-            const string reponse =
+            const string response =
                 "Bonjour,\n\nJe vous remercie pour votre message. Le relevé a bien été " +
                 "effectué et je vous transmets le devis correspondant en pièce jointe.\n\n" +
                 "Je reste à votre disposition pour toute question.\n\nBien cordialement.";
 
-            var bubble = NewBubble(null, null, reponse);
+            var bubble = NewBubble(null, null, response);
             bubble.Show();
             bubble.UpdateLayout();
 
             var note = (System.Windows.Controls.TextBlock)bubble.FindName("NoteText");
-            Assert.Equal(reponse, note.Text);              // rien n'est coupé
+            Assert.Equal(response, note.Text);              // rien n'est coupé
             Assert.DoesNotContain("…", note.Text);
             Assert.Null(note.ToolTip);                     // pas de repli « survolez pour lire »
 
@@ -385,7 +385,7 @@ public class NoteBubbleSmokeTests
             // installation où les actions sont configurées (§7.14) — cinq boutons plus
             // la fermeture. C'est exactement le débordement du piège n°6 du §7.12.5,
             // aggravé d'un bouton par le lot 19.
-            foreach (var optional in BoutonsOptionnels)
+            foreach (var optional in OptionalButtons)
                 ((System.Windows.Controls.Button)bubble.FindName(optional)).Visibility = Visibility.Visible;
 
             // §7.9.7 (v1.8) : la rangée est repliée tant que la carte n'est pas survolée.
@@ -398,7 +398,7 @@ public class NoteBubbleSmokeTests
             Assert.True(row.ActualHeight > 0, "La barre d'actions n'a pas été mesurée.");
 
             var root = (FrameworkElement)bubble.FindName("Root");
-            foreach (var name in BoutonsTous)
+            foreach (var name in AllButtons)
             {
                 var button = (System.Windows.Controls.Button)bubble.FindName(name);
                 var origin = button.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0));
@@ -435,15 +435,15 @@ public class NoteBubbleSmokeTests
             Assert.Null(bubble.FindName("PowerMeter"));
 
             var root = (FrameworkElement)bubble.FindName("Root");
-            var trouve = false;
-            void Parcours(DependencyObject d)
+            var found = false;
+            void Onboarding(DependencyObject d)
             {
-                if (d is PowerMeter) trouve = true;
+                if (d is PowerMeter) found = true;
                 for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
-                    Parcours(VisualTreeHelper.GetChild(d, i));
+                    Onboarding(VisualTreeHelper.GetChild(d, i));
             }
-            Parcours(root);
-            Assert.False(trouve, "Une jauge de puissance a réapparu dans la bulle (§7.16.5).");
+            Onboarding(root);
+            Assert.False(found, "Une jauge de puissance a réapparu dans la bulle (§7.16.5).");
 
             bubble.Close();
         });
@@ -475,15 +475,15 @@ public class NoteBubbleSmokeTests
             duration.Text = "12,4 s";
             bubble.UpdateLayout();
 
-            double Droite(FrameworkElement e) =>
+            double Right(FrameworkElement e) =>
                 e.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0)).X + e.ActualWidth;
-            double Gauche(FrameworkElement e) =>
+            double Left(FrameworkElement e) =>
                 e.TransformToAncestor(root).Transform(new System.Windows.Point(0, 0)).X;
 
-            Assert.True(Droite(duration) <= root.ActualWidth + 0.5,
-                $"La durée déborde : {Droite(duration):0.#} pour {root.ActualWidth:0.#}.");
-            Assert.True(Droite(status) <= Gauche(duration) + 0.5,
-                $"Le libellé chevauche la durée : {Droite(status):0.#} > {Gauche(duration):0.#}.");
+            Assert.True(Right(duration) <= root.ActualWidth + 0.5,
+                $"La durée déborde : {Right(duration):0.#} pour {root.ActualWidth:0.#}.");
+            Assert.True(Right(status) <= Left(duration) + 0.5,
+                $"Le libellé chevauche la durée : {Right(status):0.#} > {Left(duration):0.#}.");
 
             bubble.Close();
         });
@@ -506,12 +506,12 @@ public class NoteBubbleSmokeTests
             hud!.UpdateLayout();
 
             var meter = (PowerMeter)hud.FindName("Meter");
-            var valeur = (TextBlock)hud.FindName("ValueText");
-            var legende = (TextBlock)hud.FindName("LabelText");
+            var value = (TextBlock)hud.FindName("ValueText");
+            var caption = (TextBlock)hud.FindName("LabelText");
 
             Assert.Equal(4, meter.Level);
-            Assert.Equal($"4/{AiPower.MaxLevel}", valeur.Text);
-            Assert.Contains(AiPower.Rung(4).ShortLabel, legende.Text);
+            Assert.Equal($"4/{AiPower.MaxLevel}", value.Text);
+            Assert.Contains(AiPower.Rung(4).ShortLabel, caption.Text);
             Assert.True(hud.ActualWidth > 0, "La bulle de puissance n'a aucune largeur mesurée.");
             // §7.16.5 : elle DOIT répondre à la souris — c'est ce qui permet au survol de
             // la retenir à l'écran une fois Ctrl+Alt relâché. La première version portait
@@ -546,15 +546,15 @@ public class NoteBubbleSmokeTests
             // l'appui simple. Le cas du double-clic ne se synthétise pas — le compteur
             // est posé par le gestionnaire d'entrée de WPF — et se vérifie à la main.
             var note = (System.Windows.Controls.TextBlock)bubble.FindName("NoteText");
-            var appui = new System.Windows.Input.MouseButtonEventArgs(
+            var press = new System.Windows.Input.MouseButtonEventArgs(
                 System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
             {
                 RoutedEvent = UIElement.MouseLeftButtonDownEvent,
                 Source = note,
             };
-            note.RaiseEvent(appui);
+            note.RaiseEvent(press);
 
-            Assert.False(appui.Handled,
+            Assert.False(press.Handled,
                 "Le texte consomme l'appui simple : il devient un trou inerte au milieu " +
                 "d'une carte déplaçable, que rien à l'écran n'annonce.");
             bubble.Close();

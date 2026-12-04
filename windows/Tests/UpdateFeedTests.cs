@@ -24,9 +24,9 @@ public class UpdateFeedTests
     {
         Assert.True(UpdateFeedResolver.Resolve("https://exemple.test/flux", null).IsUsable);
 
-        var distant = UpdateFeedResolver.Resolve("http://exemple.test/flux", null);
-        Assert.False(distant.IsUsable);
-        Assert.Contains("HTTPS", distant.Refusal, StringComparison.Ordinal);
+        var remote = UpdateFeedResolver.Resolve("http://exemple.test/flux", null);
+        Assert.False(remote.IsUsable);
+        Assert.Contains("HTTPS", remote.Refusal, StringComparison.Ordinal);
 
         // La boucle locale se reconnaît à IsLoopback, jamais à un nom qui lui ressemble.
         Assert.True(UpdateFeedResolver.Resolve("http://127.0.0.1:8080/flux", null).IsUsable);
@@ -46,15 +46,15 @@ public class UpdateFeedTests
     [Fact]
     public void UnSecretDansLAdresseEstRefuseEtJamaisRepeteDansLeRefus()
     {
-        const string jeton = "ghp_JETON_FACTICE_DE_TEST_0123456789";
+        const string token = "ghp_JETON_FACTICE_DE_TEST_0123456789";
 
-        var userinfo = UpdateFeedResolver.Resolve($"https://{jeton}@exemple.test/flux", null);
+        var userinfo = UpdateFeedResolver.Resolve($"https://{token}@exemple.test/flux", null);
         Assert.False(userinfo.IsUsable);
-        Assert.DoesNotContain(jeton, userinfo.Refusal, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, userinfo.Refusal, StringComparison.Ordinal);
 
-        var parametre = UpdateFeedResolver.Resolve($"https://exemple.test/flux?access_token={jeton}", null);
-        Assert.False(parametre.IsUsable);
-        Assert.DoesNotContain(jeton, parametre.Refusal, StringComparison.Ordinal);
+        var parameter = UpdateFeedResolver.Resolve($"https://exemple.test/flux?access_token={token}", null);
+        Assert.False(parameter.IsUsable);
+        Assert.DoesNotContain(token, parameter.Refusal, StringComparison.Ordinal);
 
         // Autres formes du même geste de commodité.
         Assert.False(UpdateFeedResolver.Resolve("https://exemple.test/flux?token=x", null).IsUsable);
@@ -73,9 +73,9 @@ public class UpdateFeedTests
         Assert.Equal("bta-2", beta.Configuration!.Channel);
         Assert.Equal("https://exemple.test/bta-2/flux", beta.Configuration.FeedUrl);
 
-        var defaut = UpdateFeedResolver.Resolve("https://exemple.test/{channel}/flux", null);
-        Assert.Equal(UpdateFeedResolver.DefaultChannel, defaut.Configuration!.Channel);
-        Assert.Equal("https://exemple.test/stable/flux", defaut.Configuration.FeedUrl);
+        var defaultValue = UpdateFeedResolver.Resolve("https://exemple.test/{channel}/flux", null);
+        Assert.Equal(UpdateFeedResolver.DefaultChannel, defaultValue.Configuration!.Channel);
+        Assert.Equal("https://exemple.test/stable/flux", defaultValue.Configuration.FeedUrl);
 
         // Un canal sans aucun caractère retenu retombe sur le défaut, jamais sur du vide.
         Assert.Equal(UpdateFeedResolver.DefaultChannel, UpdateFeedResolver.NormalizeChannel("###"));
@@ -85,22 +85,22 @@ public class UpdateFeedTests
     [Fact]
     public void LesMetadonneesDuBuildPrimentSurLeRepli()
     {
-        var metadonnees = new[]
+        var metadata = new[]
         {
             new KeyValuePair<string, string?>(UpdateFeedResolver.UrlMetadataKey, "https://build.test/{channel}/flux"),
             new KeyValuePair<string, string?>(UpdateFeedResolver.ChannelMetadataKey, "beta"),
         };
 
-        var duBuild = UpdateFeedResolver.FromMetadata(metadonnees, "https://repli.test/flux");
-        Assert.Equal("https://build.test/beta/flux", duBuild.Configuration!.FeedUrl);
+        var fromBuild = UpdateFeedResolver.FromMetadata(metadata, "https://repli.test/flux");
+        Assert.Equal("https://build.test/beta/flux", fromBuild.Configuration!.FeedUrl);
 
         // Build sans métadonnées : le repli de l'appelant, et l'application reste à jour.
-        var repli = UpdateFeedResolver.FromMetadata(Array.Empty<KeyValuePair<string, string?>>(), "https://repli.test/flux");
-        Assert.Equal("https://repli.test/flux", repli.Configuration!.FeedUrl);
+        var fallback = UpdateFeedResolver.FromMetadata(Array.Empty<KeyValuePair<string, string?>>(), "https://repli.test/flux");
+        Assert.Equal("https://repli.test/flux", fallback.Configuration!.FeedUrl);
 
         // Sans repli non plus : un état, pas une exception.
-        var rien = UpdateFeedResolver.FromMetadata(Array.Empty<KeyValuePair<string, string?>>(), null);
-        Assert.False(rien.IsUsable);
+        var nothing = UpdateFeedResolver.FromMetadata(Array.Empty<KeyValuePair<string, string?>>(), null);
+        Assert.False(nothing.IsUsable);
     }
 
     /// <summary>
@@ -123,21 +123,21 @@ public class UpdateFeedTests
     private static readonly DateTimeOffset Instant =
         new(2026, 9, 11, 10, 30, 0, TimeSpan.FromHours(2));
 
-    private static UpdateService Service(FauxFlux flux, string url = "https://exemple.test/flux") =>
+    private static UpdateService Service(FakeFeed feed, string url = "https://exemple.test/flux") =>
         new(TestLog.Create(), UpdateFeedResolver.Resolve(url, "stable"),
-            _ => flux, () => Instant);
+            _ => feed, () => Instant);
 
     [Fact]
     public async Task FluxJoignableProposePuisTelechargeLaVersionAcceptee()
     {
-        var flux = new FauxFlux { Candidat = new UpdateCandidate("1.3.0", Payload: null) };
-        var service = Service(flux);
-        var annonces = new List<UpdateCheckState>();
-        service.StatusChanged += annonces.Add;
-        var disponibles = new List<string>();
-        service.UpdateAvailable += disponibles.Add;
-        var prete = 0;
-        service.UpdateDownloaded += () => prete++;
+        var feed = new FakeFeed { Candidate = new UpdateCandidate("1.3.0", Payload: null) };
+        var service = Service(feed);
+        var announcements = new List<UpdateCheckState>();
+        service.StatusChanged += announcements.Add;
+        var available = new List<string>();
+        service.UpdateAvailable += available.Add;
+        var ready = 0;
+        service.UpdateDownloaded += () => ready++;
 
         await service.CheckForUpdateAsync();
 
@@ -145,48 +145,48 @@ public class UpdateFeedTests
         Assert.Equal("1.3.0", service.Status.ReadyVersion);
         Assert.True(service.HasAvailableUpdate);
         Assert.False(service.HasPendingUpdate);
-        Assert.Single(disponibles);
-        Assert.Equal("1.3.0", disponibles[0]);
-        Assert.Equal(0, flux.Telechargements);
+        Assert.Single(available);
+        Assert.Equal("1.3.0", available[0]);
+        Assert.Equal(0, feed.Downloads);
 
-        var progression = new ProgressionSynchrone();
-        var resultat = await service.DownloadAvailableAsync(progression);
+        var progression = new SyncProgress();
+        var result = await service.DownloadAvailableAsync(progression);
 
-        Assert.Equal(UpdateDownloadOutcome.Ready, resultat);
+        Assert.Equal(UpdateDownloadOutcome.Ready, result);
         Assert.Equal(UpdateCheckOutcome.UpdateReady, service.Status.Outcome);
         Assert.Equal("1.3.0", service.Status.ReadyVersion);
         Assert.Equal(Instant, service.Status.LastAttempt);
         Assert.False(service.HasAvailableUpdate);
         Assert.True(service.HasPendingUpdate);
-        Assert.Equal(1, prete);
-        Assert.Equal(3, annonces.Count);
+        Assert.Equal(1, ready);
+        Assert.Equal(3, announcements.Count);
         Assert.Equal(
             new[] { UpdateCheckOutcome.UpdateAvailable, UpdateCheckOutcome.Downloading, UpdateCheckOutcome.UpdateReady },
-            annonces.Select(a => a.Outcome));
-        Assert.Equal(1, flux.Telechargements);
+            announcements.Select(a => a.Outcome));
+        Assert.Equal(1, feed.Downloads);
         Assert.Collection(
-            progression.Valeurs,
-            valeur => Assert.Equal(0, valeur),
-            valeur => Assert.Equal(100, valeur));
+            progression.Values,
+            value => Assert.Equal(0, value),
+            value => Assert.Equal(100, value));
 
         // L'accord applique bien CE candidat et demande sa relance (§12.5).
         service.ApplyPendingOnExit(restart: true);
-        Assert.Same(flux.Candidat, flux.Applique);
-        Assert.True(flux.Relance);
+        Assert.Same(feed.Candidate, feed.Applied);
+        Assert.True(feed.Restart);
     }
 
     [Fact]
     public async Task AucuneNouvelleVersionRendAJourSansRienTelecharger()
     {
-        var flux = new FauxFlux { Candidat = null };
-        var service = Service(flux);
+        var feed = new FakeFeed { Candidate = null };
+        var service = Service(feed);
 
         await service.CheckForUpdateAsync();
 
         Assert.Equal(UpdateCheckOutcome.UpToDate, service.Status.Outcome);
         Assert.Null(service.Status.ReadyVersion);
         Assert.False(service.HasPendingUpdate);
-        Assert.Equal(0, flux.Telechargements);
+        Assert.Equal(0, feed.Downloads);
     }
 
     /// <summary>
@@ -197,8 +197,8 @@ public class UpdateFeedTests
     [Fact]
     public async Task FluxIndisponibleRendVerificationImpossibleSansLever()
     {
-        var flux = new FauxFlux { EchecVerification = new HttpRequestException("404 (test)") };
-        var service = Service(flux);
+        var feed = new FakeFeed { CheckFailure = new HttpRequestException("404 (test)") };
+        var service = Service(feed);
 
         await service.CheckForUpdateAsync();   // ne doit pas lever
 
@@ -209,7 +209,7 @@ public class UpdateFeedTests
 
         // Rien à appliquer à la fermeture : une vérification ratée n'installe rien.
         service.ApplyPendingOnExit();
-        Assert.Null(flux.Applique);
+        Assert.Null(feed.Applied);
     }
 
     /// <summary>
@@ -220,54 +220,54 @@ public class UpdateFeedTests
     [Fact]
     public async Task PaquetInvalideEstDistinctDUnFluxIndisponible()
     {
-        var flux = new FauxFlux
+        var feed = new FakeFeed
         {
-            Candidat = new UpdateCandidate("1.3.0", Payload: null),
-            EchecTelechargement = new InvalidDataException("paquet tronqué (test)"),
+            Candidate = new UpdateCandidate("1.3.0", Payload: null),
+            DownloadFailure = new InvalidDataException("paquet tronqué (test)"),
         };
-        var service = Service(flux);
-        var prete = 0;
-        service.UpdateDownloaded += () => prete++;
+        var service = Service(feed);
+        var ready = 0;
+        service.UpdateDownloaded += () => ready++;
 
         await service.CheckForUpdateAsync();
-        var resultat = await service.DownloadAvailableAsync(progress: null);
+        var result = await service.DownloadAvailableAsync(progress: null);
 
-        Assert.Equal(UpdateDownloadOutcome.Failed, resultat);
+        Assert.Equal(UpdateDownloadOutcome.Failed, result);
         Assert.Equal(UpdateCheckOutcome.PackageRejected, service.Status.Outcome);
         Assert.Equal("1.3.0", service.Status.ReadyVersion);
         Assert.False(service.HasPendingUpdate);
-        Assert.Equal(0, prete);
+        Assert.Equal(0, ready);
 
         service.ApplyPendingOnExit();
-        Assert.Null(flux.Applique);
+        Assert.Null(feed.Applied);
     }
 
     [Fact]
     public async Task InstallationNonVelopackNInterrogeRien()
     {
-        var flux = new FauxFlux { IsInstalled = false, Candidat = new UpdateCandidate("1.3.0", null) };
-        var service = Service(flux);
+        var feed = new FakeFeed { IsInstalled = false, Candidate = new UpdateCandidate("1.3.0", null) };
+        var service = Service(feed);
 
         await service.CheckForUpdateAsync();
 
         Assert.Equal(UpdateCheckOutcome.NotApplicable, service.Status.Outcome);
-        Assert.Equal(0, flux.Verifications);
+        Assert.Equal(0, feed.Checks);
     }
 
     /// <summary>Une adresse refusée ne contacte RIEN : la fabrique n'est même pas appelée.</summary>
     [Fact]
     public async Task FluxNonConfigureNeFabriqueMemePasDeFlux()
     {
-        var fabriques = 0;
+        var factories = 0;
         var service = new UpdateService(
             TestLog.Create(),
             UpdateFeedResolver.Resolve("http://exemple.test/flux", null),   // HTTP distant : refusé
-            _ => { fabriques++; return new FauxFlux(); },
+            _ => { factories++; return new FakeFeed(); },
             () => Instant);
 
         await service.CheckForUpdateAsync();
 
-        Assert.Equal(0, fabriques);
+        Assert.Equal(0, factories);
         Assert.Equal(UpdateCheckOutcome.NotConfigured, service.Status.Outcome);
         Assert.Null(service.Channel);
     }
@@ -279,79 +279,79 @@ public class UpdateFeedTests
     {
         var fr = CultureInfo.InvariantCulture;
 
-        var jamais = UpdateStatusPresenter.Describe(UpdateCheckState.Never, fr);
-        Assert.Contains("pas encore", jamais, StringComparison.Ordinal);
+        var never = UpdateStatusPresenter.Describe(UpdateCheckState.Never, fr);
+        Assert.Contains("pas encore", never, StringComparison.Ordinal);
 
-        var aJour = UpdateStatusPresenter.Describe(
+        var upToDate = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.UpToDate, Instant, null), fr);
-        Assert.Contains("à jour", aJour, StringComparison.Ordinal);
+        Assert.Contains("à jour", upToDate, StringComparison.Ordinal);
 
-        var disponible = UpdateStatusPresenter.Describe(
+        var available = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, Instant, "1.3.0"), fr);
-        Assert.Contains("1.3.0", disponible, StringComparison.Ordinal);
+        Assert.Contains("1.3.0", available, StringComparison.Ordinal);
 
-        var telechargement = UpdateStatusPresenter.Describe(
+        var download = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.Downloading, Instant, "1.3.0"), fr);
-        Assert.Contains("Téléchargement", telechargement, StringComparison.Ordinal);
+        Assert.Contains("Téléchargement", download, StringComparison.Ordinal);
 
-        var prete = UpdateStatusPresenter.Describe(
+        var ready = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.UpdateReady, Instant, "1.3.0"), fr);
-        Assert.Contains("1.3.0", prete, StringComparison.Ordinal);
-        Assert.Contains("fermeture", prete, StringComparison.Ordinal);
+        Assert.Contains("1.3.0", ready, StringComparison.Ordinal);
+        Assert.Contains("fermeture", ready, StringComparison.Ordinal);
 
         // Les deux empêchements se distinguent, et disent que l'application fonctionne.
-        var indisponible = UpdateStatusPresenter.Describe(
+        var unavailable = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.Unavailable, Instant, null), fr);
-        var paquet = UpdateStatusPresenter.Describe(
+        var package = UpdateStatusPresenter.Describe(
             new UpdateCheckState(UpdateCheckOutcome.PackageRejected, Instant, "1.3.0"), fr);
-        Assert.NotEqual(indisponible, paquet);
-        Assert.Contains("Vérification impossible", indisponible, StringComparison.Ordinal);
-        Assert.Contains("fonctionne normalement", indisponible, StringComparison.Ordinal);
-        Assert.Contains("fonctionne normalement", paquet, StringComparison.Ordinal);
-        Assert.Contains("1.3.0", paquet, StringComparison.Ordinal);
+        Assert.NotEqual(unavailable, package);
+        Assert.Contains("Vérification impossible", unavailable, StringComparison.Ordinal);
+        Assert.Contains("fonctionne normalement", unavailable, StringComparison.Ordinal);
+        Assert.Contains("fonctionne normalement", package, StringComparison.Ordinal);
+        Assert.Contains("1.3.0", package, StringComparison.Ordinal);
 
         // Aucune formule d'alerte : c'est une information consultable (§7.13.5).
-        foreach (var texte in new[] { jamais, aJour, disponible, telechargement, prete, indisponible, paquet })
+        foreach (var text in new[] { never, upToDate, available, download, ready, unavailable, package })
         {
-            Assert.DoesNotContain("Erreur", texte, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("échec", texte, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Erreur", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("échec", text, StringComparison.OrdinalIgnoreCase);
         }
     }
 
     [Fact]
     public async Task AnnulerLeTelechargementConserveLaProposition()
     {
-        var flux = new FauxFlux { Candidat = new UpdateCandidate("1.3.0", Payload: null) };
-        var service = Service(flux);
+        var feed = new FakeFeed { Candidate = new UpdateCandidate("1.3.0", Payload: null) };
+        var service = Service(feed);
         await service.CheckForUpdateAsync();
-        using var annulation = new CancellationTokenSource();
-        annulation.Cancel();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
 
-        var resultat = await service.DownloadAvailableAsync(progress: null, annulation.Token);
+        var result = await service.DownloadAvailableAsync(progress: null, cancellation.Token);
 
-        Assert.Equal(UpdateDownloadOutcome.Canceled, resultat);
+        Assert.Equal(UpdateDownloadOutcome.Canceled, result);
         Assert.Equal(UpdateCheckOutcome.UpdateAvailable, service.Status.Outcome);
         Assert.True(service.HasAvailableUpdate);
         Assert.False(service.HasPendingUpdate);
     }
 
     /// <summary>Faux flux : ni Velopack, ni réseau, ni disque.</summary>
-    private sealed class FauxFlux : IUpdateFeed
+    private sealed class FakeFeed : IUpdateFeed
     {
         public bool IsInstalled { get; set; } = true;
-        public UpdateCandidate? Candidat { get; set; }
-        public Exception? EchecVerification { get; set; }
-        public Exception? EchecTelechargement { get; set; }
-        public int Verifications { get; private set; }
-        public int Telechargements { get; private set; }
-        public UpdateCandidate? Applique { get; private set; }
-        public bool Relance { get; private set; }
+        public UpdateCandidate? Candidate { get; set; }
+        public Exception? CheckFailure { get; set; }
+        public Exception? DownloadFailure { get; set; }
+        public int Checks { get; private set; }
+        public int Downloads { get; private set; }
+        public UpdateCandidate? Applied { get; private set; }
+        public bool Restart { get; private set; }
 
         public Task<UpdateCandidate?> CheckAsync()
         {
-            Verifications++;
-            if (EchecVerification is not null) return Task.FromException<UpdateCandidate?>(EchecVerification);
-            return Task.FromResult(Candidat);
+            Checks++;
+            if (CheckFailure is not null) return Task.FromException<UpdateCandidate?>(CheckFailure);
+            return Task.FromResult(Candidate);
         }
 
         public Task DownloadAsync(
@@ -359,27 +359,27 @@ public class UpdateFeedTests
             IProgress<int>? progress,
             CancellationToken cancellationToken)
         {
-            Telechargements++;
+            Downloads++;
             if (cancellationToken.IsCancellationRequested)
                 return Task.FromCanceled(cancellationToken);
             progress?.Report(0);
             progress?.Report(100);
-            return EchecTelechargement is not null
-                ? Task.FromException(EchecTelechargement)
+            return DownloadFailure is not null
+                ? Task.FromException(DownloadFailure)
                 : Task.CompletedTask;
         }
 
         public void ApplyOnExit(UpdateCandidate candidate, bool restart)
         {
-            Applique = candidate;
-            Relance = restart;
+            Applied = candidate;
+            Restart = restart;
         }
     }
 
-    private sealed class ProgressionSynchrone : IProgress<int>
+    private sealed class SyncProgress : IProgress<int>
     {
-        public List<int> Valeurs { get; } = [];
+        public List<int> Values { get; } = [];
 
-        public void Report(int value) => Valeurs.Add(value);
+        public void Report(int value) => Values.Add(value);
     }
 }

@@ -5,7 +5,7 @@
 // derrière les écrans ② et ③, et cet écran n'existe QUE si la première dictée est
 // atteinte avant la fin du téléchargement. Sur une connexion correcte, il ne se montre
 // jamais — et c'est `OnboardingFlow.NextStep` qui le saute, sur l'état que cette classe
-// rend (`ModelePret`).
+// rend (`ModelReady`).
 //
 // Quatre règles, et ce sont elles qui coûteraient cher si elles cédaient :
 //
@@ -30,19 +30,19 @@ using VoxLocal.Services;
 namespace VoxLocal.Core;
 
 /// <summary>Où en est la tentative d'installation du modèle, vue du parcours (§17.4, ⟳).</summary>
-public enum TelechargementEtat
+public enum DownloadState
 {
     /// <summary>Rien n'est parti : l'écran ① n'a pas encore été quitté (§17.4, ①).</summary>
-    PasDemarre = 0,
+    NotStarted = 0,
 
     /// <summary>Une tentative court — c'est ce que l'écran d'attente montre.</summary>
-    EnCours = 1,
+    IsRunning = 1,
 
     /// <summary>Le modèle est installé et activé (§3.4) : l'écran d'attente est sauté.</summary>
-    Reussi = 2,
+    Succeeded = 2,
 
     /// <summary>La tentative s'est soldée par une cause (§3.4) : écran de panne (§17.5 point 3).</summary>
-    Echoue = 3,
+    Failed = 3,
 }
 
 /// <summary>
@@ -50,10 +50,10 @@ public enum TelechargementEtat
 /// en production (§3.4). Injectée : la suite de tests ne télécharge rien, n'écrit rien sur
 /// le disque et ne touche jamais au verrou `install.lock`.
 /// </summary>
-public delegate Task<ModelInstallResult> InstallationDuModele(
+public delegate Task<ModelInstallResult> ModelInstallation(
     IProgress<string> phase,
-    IProgress<double> pourcentage,
-    CancellationToken jeton);
+    IProgress<double> percent,
+    CancellationToken token);
 
 /// <summary>
 /// L'écran d'attente conditionnel (§17.4, ⟳) et sa panne (§17.5 point 3). Sans fenêtre,
@@ -62,55 +62,55 @@ public delegate Task<ModelInstallResult> InstallationDuModele(
 public sealed class OnboardingDownload : IDisposable
 {
     private readonly Logger _log;
-    private readonly InstallationDuModele _installer;
-    private readonly bool _dejaInstalle;
-    private CancellationTokenSource _annulation = new();
-    private bool _jete;
+    private readonly ModelInstallation _installer;
+    private readonly bool _alreadyInstalled;
+    private CancellationTokenSource _cancellation = new();
+    private bool _disposed;
 
     /// <param name="log">Journal (§13) : les phases, les pourcentages et les causes —
     /// jamais une URL, jamais un chemin d'utilisateur.</param>
     /// <param name="installer">L'installation elle-même (§3.4).</param>
-    /// <param name="modeleDejaInstalle">Le modèle est déjà là et valide (§3.5) au moment
+    /// <param name="modelAlreadyInstalled">Le modèle est déjà là et valide (§3.5) au moment
     /// où le parcours commence — l'écran d'attente n'a alors aucune raison d'exister, même
     /// si aucune tentative n'a jamais tourné.</param>
-    public OnboardingDownload(Logger log, InstallationDuModele installer, bool modeleDejaInstalle = false)
+    public OnboardingDownload(Logger log, ModelInstallation installer, bool modelAlreadyInstalled = false)
     {
         _log = log;
         _installer = installer;
-        _dejaInstalle = modeleDejaInstalle;
+        _alreadyInstalled = modelAlreadyInstalled;
     }
 
     /// <summary>Où en est la tentative (§17.4, ⟳).</summary>
-    public TelechargementEtat Etat { get; private set; } = TelechargementEtat.PasDemarre;
+    public DownloadState State { get; private set; } = DownloadState.NotStarted;
 
     /// <summary>La cause du dernier échec (§3.4) — <c>None</c> tant qu'il n'y en a pas.</summary>
     public ModelInstallIssue Cause { get; private set; } = ModelInstallIssue.None;
 
     /// <summary>La progression RÉELLE rendue par l'installation : 0 à 100, ou −1 quand elle
     /// est indéterminée (§3.4). Jamais une valeur inventée par la vue.</summary>
-    public double Pourcentage { get; private set; } = -1;
+    public double Percent { get; private set; } = -1;
 
     /// <summary>La phase courante, telle que l'installation la rapporte (§3.4).</summary>
     public string Phase { get; private set; } = "";
 
     /// <summary>La tentative en cours — réservée aux tests et à l'arrêt : la vue ne
     /// l'attend jamais, sinon l'attente bloquerait le fil d'interface (§17.4, ①).</summary>
-    internal Task? Tentative { get; private set; }
+    internal Task? Attempt { get; private set; }
 
     /// <summary>La progression a bougé. Levé depuis le fil de l'installation : un abonné
     /// d'interface marshale (§ threading, `Dispatcher.BeginInvoke`).</summary>
-    public event EventHandler? Avance;
+    public event EventHandler? Progressed;
 
     /// <summary>La tentative s'est terminée — réussie ou non. Même contrainte de fil que
     /// <see cref="Avance"/>.</summary>
-    public event EventHandler? Fini;
+    public event EventHandler? Finished;
 
     /// <summary>Le modèle est prêt : c'est CE drapeau qui fait sauter l'écran d'attente
     /// dans <see cref="OnboardingFlow.NextStep"/> (§17.3 point 1).</summary>
-    public bool ModelePret => ModeleEstPret(Etat, _dejaInstalle);
+    public bool ModelReady => IsModelReady(State, _alreadyInstalled);
 
     /// <summary>L'écran de panne prend la place du contenu d'attente (§17.5 point 3).</summary>
-    public bool EcranDePanne => Etat == TelechargementEtat.Echoue;
+    public bool FailureScreen => State == DownloadState.Failed;
 
     /// <summary>Le libellé de la cause, RELU depuis <see cref="ModelDownloader.Describe"/>
     /// (§3.4) : telle quelle, jamais devinée, jamais reprise d'ailleurs.</summary>
@@ -118,7 +118,7 @@ public sealed class OnboardingDownload : IDisposable
 
     /// <summary>« Réessayer » est proposé (§17.5 point 3) — sauf sur
     /// <see cref="ModelInstallIssue.AlreadyRunning"/> (§17.4, ⟳).</summary>
-    public bool PeutReessayer => RelanceAutorisee(Etat, Cause);
+    public bool CanRetry => RetryAllowed(State, Cause);
 
     // ------------------------------------------------------------------ fonctions pures
 
@@ -127,8 +127,8 @@ public sealed class OnboardingDownload : IDisposable
     /// quand le parcours a commencé, soit la tentative a réussi. Tout le reste — y compris
     /// une tentative qui court encore — vaut « pas prêt », et l'écran d'attente apparaît.
     /// </summary>
-    public static bool ModeleEstPret(TelechargementEtat etat, bool dejaInstalle)
-        => dejaInstalle || etat == TelechargementEtat.Reussi;
+    public static bool IsModelReady(DownloadState state, bool alreadyInstalled)
+        => alreadyInstalled || state == DownloadState.Succeeded;
 
     /// <summary>
     /// Une relance est-elle autorisée (§17.4, ⟳) ? Fonction PURE. Deux refus, chacun
@@ -136,8 +136,8 @@ public sealed class OnboardingDownload : IDisposable
     /// <see cref="ModelInstallIssue.AlreadyRunning"/> dit qu'une AUTRE installation tient
     /// déjà le verrou (§3.4 point 7) — le parcours l'observe, il ne lui passe pas devant.
     /// </summary>
-    public static bool RelanceAutorisee(TelechargementEtat etat, ModelInstallIssue cause)
-        => etat == TelechargementEtat.Echoue && cause != ModelInstallIssue.AlreadyRunning;
+    public static bool RetryAllowed(DownloadState state, ModelInstallIssue cause)
+        => state == DownloadState.Failed && cause != ModelInstallIssue.AlreadyRunning;
 
     /// <summary>
     /// La clé du titre de l'écran de panne (§17.5 point 3). Fonction PURE : « Connexion
@@ -145,7 +145,7 @@ public sealed class OnboardingDownload : IDisposable
     /// de réseau à qui a le disque plein, ce serait deviner, et l'envoyer chercher un
     /// coupable inexistant. Le détail, lui, reste celui de <see cref="Message"/>.
     /// </summary>
-    public static string CleDuTitre(ModelInstallIssue cause)
+    public static string TitleKey(ModelInstallIssue cause)
         => cause is ModelInstallIssue.Network or ModelInstallIssue.TimedOut
             ? "Parcours_Reseau_Titre"
             : "Parcours_Attente_Panne_Titre";
@@ -156,8 +156,8 @@ public sealed class OnboardingDownload : IDisposable
     /// faut-il que la progression ait été connue. Indéterminée (−1), la phrase se dit sans
     /// le chiffre plutôt qu'avec un « −1 % ».
     /// </summary>
-    public static string CleDuSousTitre(double pourcentage)
-        => pourcentage >= 0
+    public static string SubtitleKey(double percent)
+        => percent >= 0
             ? "Parcours_Attente_Panne_SousTitre_Format"
             : "Parcours_Attente_Panne_SousTitre";
 
@@ -168,17 +168,17 @@ public sealed class OnboardingDownload : IDisposable
     /// fois. Rend la main tout de suite — le travail court derrière les écrans ② et ③.
     /// Rend <c>false</c> quand il n'y avait rien à lancer (déjà parti, ou modèle déjà là).
     /// </summary>
-    public bool Demarrer()
+    public bool Start()
     {
-        if (_dejaInstalle)
+        if (_alreadyInstalled)
         {
             _log.Info("Parcours, ⟳ : modèle déjà installé — aucune tentative (§3.5).");
             return false;
         }
 
-        if (Etat != TelechargementEtat.PasDemarre) return false;
+        if (State != DownloadState.NotStarted) return false;
 
-        Lancer("départ");
+        Launch("départ");
         return true;
     }
 
@@ -188,18 +188,18 @@ public sealed class OnboardingDownload : IDisposable
     /// <see cref="ModelInstallIssue.AlreadyRunning"/>, où une seconde tentative n'aurait
     /// aucun effet sinon d'aller se cogner au verrou d'une autre installation.
     /// </summary>
-    public bool Reessayer()
+    public bool Retry()
     {
-        if (!PeutReessayer)
+        if (!CanRetry)
         {
-            _log.Info("Parcours, ⟳ : relance refusée — état " + Etat + ", cause " + Cause + " (§17.4).");
+            _log.Info("Parcours, ⟳ : relance refusée — état " + State + ", cause " + Cause + " (§17.4).");
             return false;
         }
 
         Cause = ModelInstallIssue.None;
-        Pourcentage = -1;
+        Percent = -1;
         Phase = "";
-        Lancer("relance");
+        Launch("relance");
         return true;
     }
 
@@ -208,73 +208,73 @@ public sealed class OnboardingDownload : IDisposable
     /// aujourd'hui (§3.4). L'annulation se classe en <c>Canceled</c> par l'installation
     /// elle-même : rien n'est interprété ici.
     /// </summary>
-    public void Annuler()
+    public void Cancel()
     {
-        if (Etat != TelechargementEtat.EnCours) return;
+        if (State != DownloadState.IsRunning) return;
         _log.Info("Parcours, ⟳ : tentative annulée.");
-        try { _annulation.Cancel(); } catch (ObjectDisposedException) { /* déjà jetée */ }
+        try { _cancellation.Cancel(); } catch (ObjectDisposedException) { /* déjà jetée */ }
     }
 
     /// <summary>Libère le jeton d'annulation ; annule d'abord ce qui court encore.</summary>
     public void Dispose()
     {
-        if (_jete) return;
-        _jete = true;
-        Annuler();
-        _annulation.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        Cancel();
+        _cancellation.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    private void Lancer(string raison)
+    private void Launch(string reason)
     {
         // Un jeton neuf par tentative : celui de la précédente peut avoir été annulé, et
         // un jeton déjà annulé ferait échouer la relance avant même le premier octet.
-        if (Etat != TelechargementEtat.PasDemarre)
+        if (State != DownloadState.NotStarted)
         {
-            _annulation.Dispose();
-            _annulation = new CancellationTokenSource();
+            _cancellation.Dispose();
+            _cancellation = new CancellationTokenSource();
         }
 
-        Etat = TelechargementEtat.EnCours;
-        _log.Info("Parcours, ⟳ : installation du modèle — " + raison + " (§3.4).");
-        Tentative = ExecuterAsync(_annulation.Token);
+        State = DownloadState.IsRunning;
+        _log.Info("Parcours, ⟳ : installation du modèle — " + reason + " (§3.4).");
+        Attempt = RunAsync(_cancellation.Token);
     }
 
-    private async Task ExecuterAsync(CancellationToken jeton)
+    private async Task RunAsync(CancellationToken token)
     {
-        var phase = new Rapporteur<string>(texte =>
+        var phase = new Reporter<string>(text =>
         {
-            Phase = texte;
-            Avance?.Invoke(this, EventArgs.Empty);
+            Phase = text;
+            Progressed?.Invoke(this, EventArgs.Empty);
         });
 
-        var pourcentage = new Rapporteur<double>(valeur =>
+        var percent = new Reporter<double>(value =>
         {
-            Pourcentage = valeur;
-            Avance?.Invoke(this, EventArgs.Empty);
+            Percent = value;
+            Progressed?.Invoke(this, EventArgs.Empty);
         });
 
-        ModelInstallResult resultat;
+        ModelInstallResult result;
         try
         {
-            resultat = await _installer(phase, pourcentage, jeton).ConfigureAwait(false);
+            result = await _installer(phase, percent, token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             // `DownloadAndInstallAsync` ne lève pas (§3.4) — mais le contrat de la classe
             // ne repose pas là-dessus : une exception se CLASSE par la fonction pure du
             // §3.4, elle ne remonte pas jusqu'à faire tomber un `Task` non observé.
-            var cause = ModelDownloader.Classify(ex, jeton.IsCancellationRequested);
+            var cause = ModelDownloader.Classify(ex, token.IsCancellationRequested);
             _log.Error("Parcours, ⟳ : installation interrompue — " + cause, ex);
-            resultat = new ModelInstallResult(cause, ModelDownloader.Describe(cause));
+            result = new ModelInstallResult(cause, ModelDownloader.Describe(cause));
         }
 
-        Cause = resultat.Issue;
-        Etat = resultat.Succeeded ? TelechargementEtat.Reussi : TelechargementEtat.Echoue;
-        if (resultat.Succeeded) Pourcentage = 100;
+        Cause = result.Issue;
+        State = result.Succeeded ? DownloadState.Succeeded : DownloadState.Failed;
+        if (result.Succeeded) Percent = 100;
 
         _log.Info("Parcours, ⟳ : installation terminée — " + Cause + " (§17.4).");
-        Fini?.Invoke(this, EventArgs.Empty);
+        Finished?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -283,12 +283,12 @@ public sealed class OnboardingDownload : IDisposable
     /// quitté l'écran ①. La progression arriverait donc en différé, et un test n'aurait
     /// aucun moment où l'observer sûrement. La vue, elle, marshale explicitement.
     /// </summary>
-    private sealed class Rapporteur<T> : IProgress<T>
+    private sealed class Reporter<T> : IProgress<T>
     {
-        private readonly Action<T> _quoiFaire;
+        private readonly Action<T> _work;
 
-        public Rapporteur(Action<T> quoiFaire) => _quoiFaire = quoiFaire;
+        public Reporter(Action<T> work) => _work = work;
 
-        public void Report(T value) => _quoiFaire(value);
+        public void Report(T value) => _work(value);
     }
 }

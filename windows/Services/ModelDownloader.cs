@@ -120,9 +120,9 @@ public static class ModelIntegrity
     /// <summary>SHA-256 d'un fichier, en hexadécimal majuscule.</summary>
     public static string Sha256(string path)
     {
-        using var flux = File.OpenRead(path);
+        using var feed = File.OpenRead(path);
         using var sha = SHA256.Create();
-        return Convert.ToHexString(sha.ComputeHash(flux));
+        return Convert.ToHexString(sha.ComputeHash(feed));
     }
 
     /// <summary>Premier chemin relatif dont l'empreinte manque ou diffère ; null si
@@ -131,13 +131,13 @@ public static class ModelIntegrity
     public static string? FirstMismatch(string setDir, IReadOnlyDictionary<string, string> expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        foreach (var (relatif, empreinte) in expected)
+        foreach (var (relative, hash) in expected)
         {
-            string complet = Path.Combine(setDir, relatif);
-            if (!File.Exists(complet))
-                return relatif;
-            if (!string.Equals(Sha256(complet), empreinte.Trim(), StringComparison.OrdinalIgnoreCase))
-                return relatif;
+            string complete = Path.Combine(setDir, relative);
+            if (!File.Exists(complete))
+                return relative;
+            if (!string.Equals(Sha256(complete), hash.Trim(), StringComparison.OrdinalIgnoreCase))
+                return relative;
         }
 
         return null;
@@ -222,20 +222,20 @@ public static class ModelSetLayout
     /// L'ancien ensemble n'est PAS supprimé : il vit jusqu'au chargement réussi.</summary>
     public static string Activate(string root, string staging, Logger? log)
     {
-        string nom = Path.GetFileName(staging);
-        string suffixe = nom.StartsWith(StagingPrefix, StringComparison.OrdinalIgnoreCase)
-            ? nom[StagingPrefix.Length..]
+        string name = Path.GetFileName(staging);
+        string suffix = name.StartsWith(StagingPrefix, StringComparison.OrdinalIgnoreCase)
+            ? name[StagingPrefix.Length..]
             : Guid.NewGuid().ToString("N");
-        string cible = Path.Combine(root, SetPrefix + suffixe);
+        string target = Path.Combine(root, SetPrefix + suffix);
 
-        if (Directory.Exists(cible))
-            Directory.Delete(cible, recursive: true);
-        Directory.Move(staging, cible);
+        if (Directory.Exists(target))
+            Directory.Delete(target, recursive: true);
+        Directory.Move(staging, target);
 
         WritePointer(root, PreviousPointerFile, ReadPointer(root, PointerFile) ?? LegacyPointer);
-        WritePointer(root, PointerFile, Path.GetFileName(cible));
+        WritePointer(root, PointerFile, Path.GetFileName(target));
         log?.Info("§3.4 : nouvel ensemble de modèle activé ; l'ancien est conservé jusqu'au chargement.");
-        return cible;
+        return target;
     }
 
     /// <summary>Ensemble actif (§3.5) : <c>current.txt</c>, puis <c>previous.txt</c> si
@@ -246,11 +246,11 @@ public static class ModelSetLayout
         ArgumentNullException.ThrowIfNull(validate);
         if (!Directory.Exists(root)) return root;
 
-        foreach (var fichier in PointerOrder)
+        foreach (var file in PointerOrder)
         {
-            string? cible = PointerTarget(root, ReadPointer(root, fichier));
-            if (cible is not null && validate(cible).IsValid)
-                return cible;
+            string? target = PointerTarget(root, ReadPointer(root, file));
+            if (target is not null && validate(target).IsValid)
+                return target;
         }
 
         return root;
@@ -271,23 +271,23 @@ public static class ModelSetLayout
         if (!Directory.Exists(root)) return false;
 
         bool change = false;
-        string precedent = Path.Combine(root, PreviousPointerFile);
-        if (File.Exists(precedent))
+        string previous = Path.Combine(root, PreviousPointerFile);
+        if (File.Exists(previous))
         {
             try
             {
-                File.Delete(precedent);
+                File.Delete(previous);
                 change = true;
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
 
-        string? courant = ReadPointer(root, PointerFile);
+        string? current = ReadPointer(root, PointerFile);
         foreach (var dir in Directory.EnumerateDirectories(root, SetPrefix + "*"))
         {
-            if (courant is not null
-                && string.Equals(Path.GetFileName(dir), courant, StringComparison.OrdinalIgnoreCase))
+            if (current is not null
+                && string.Equals(Path.GetFileName(dir), current, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             try
@@ -311,14 +311,14 @@ public static class ModelSetLayout
         ArgumentNullException.ThrowIfNull(validate);
         if (!Directory.Exists(root)) return false;
 
-        string? precedent = ReadPointer(root, PreviousPointerFile);
-        string? cible = PointerTarget(root, precedent);
-        if (precedent is null || cible is null || !validate(cible).IsValid)
+        string? previous = ReadPointer(root, PreviousPointerFile);
+        string? target = PointerTarget(root, previous);
+        if (previous is null || target is null || !validate(target).IsValid)
             return false;
 
         try
         {
-            WritePointer(root, PointerFile, precedent);
+            WritePointer(root, PointerFile, previous);
             File.Delete(Path.Combine(root, PreviousPointerFile));
         }
         catch (IOException ex)
@@ -342,15 +342,15 @@ public static class ModelSetLayout
     {
         try
         {
-            string chemin = Path.Combine(root, file);
-            if (!File.Exists(chemin)) return null;
+            string path = Path.Combine(root, file);
+            if (!File.Exists(path)) return null;
 
-            string valeur = File.ReadAllText(chemin).Trim();
-            if (valeur.Length == 0) return null;
-            if (string.Equals(valeur, LegacyPointer, StringComparison.Ordinal)) return valeur;
-            if (valeur.Contains('/') || valeur.Contains('\\')) return null;
-            if (valeur.Contains("..", StringComparison.Ordinal)) return null;
-            return valeur.StartsWith(SetPrefix, StringComparison.OrdinalIgnoreCase) ? valeur : null;
+            string value = File.ReadAllText(path).Trim();
+            if (value.Length == 0) return null;
+            if (string.Equals(value, LegacyPointer, StringComparison.Ordinal)) return value;
+            if (value.Contains('/') || value.Contains('\\')) return null;
+            if (value.Contains("..", StringComparison.Ordinal)) return null;
+            return value.StartsWith(SetPrefix, StringComparison.OrdinalIgnoreCase) ? value : null;
         }
         catch (IOException)
         {
@@ -368,8 +368,8 @@ public static class ModelSetLayout
         if (name is null) return null;
         if (string.Equals(name, LegacyPointer, StringComparison.Ordinal)) return root;
 
-        string chemin = Path.Combine(root, name);
-        return Directory.Exists(chemin) ? chemin : null;
+        string path = Path.Combine(root, name);
+        return Directory.Exists(path) ? path : null;
     }
 
     /// <summary>Écriture atomique : fichier temporaire, puis remplacement.
@@ -377,13 +377,13 @@ public static class ModelSetLayout
     /// <c>File.Move</c> de la première écriture.</summary>
     private static void WritePointer(string root, string file, string value)
     {
-        string cible = Path.Combine(root, file);
-        string temporaire = cible + ".new";
-        File.WriteAllText(temporaire, value);
-        if (File.Exists(cible))
-            File.Replace(temporaire, cible, destinationBackupFileName: null);
+        string target = Path.Combine(root, file);
+        string temp = target + ".new";
+        File.WriteAllText(temp, value);
+        if (File.Exists(target))
+            File.Replace(temp, target, destinationBackupFileName: null);
         else
-            File.Move(temporaire, cible);
+            File.Move(temp, target);
     }
 }
 
@@ -426,19 +426,19 @@ public static class ModelPartialCache
     {
         try
         {
-            var fichier = new FileInfo(FilePath(root, archive));
-            if (!fichier.Exists || fichier.Length <= 0) return null;
+            var file = new FileInfo(FilePath(root, archive));
+            if (!file.Exists || file.Length <= 0) return null;
 
-            string? valideur = null;
-            string chemin = ValidatorPath(root, archive);
-            if (File.Exists(chemin))
+            string? validator = null;
+            string path = ValidatorPath(root, archive);
+            if (File.Exists(path))
             {
-                var lu = File.ReadAllText(chemin).Trim();
-                if (lu.Length > 0) valideur = lu;
+                var read = File.ReadAllText(path).Trim();
+                if (read.Length > 0) validator = read;
             }
 
-            return new PartialDownload(fichier.Length,
-                new DateTimeOffset(fichier.LastWriteTimeUtc, TimeSpan.Zero), valideur);
+            return new PartialDownload(file.Length,
+                new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero), validator);
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
@@ -450,14 +450,14 @@ public static class ModelPartialCache
         try
         {
             Directory.CreateDirectory(Dir(root));
-            string chemin = ValidatorPath(root, archive);
+            string path = ValidatorPath(root, archive);
             if (string.IsNullOrEmpty(validator))
             {
-                if (File.Exists(chemin)) File.Delete(chemin);
+                if (File.Exists(path)) File.Delete(path);
                 return;
             }
 
-            File.WriteAllText(chemin, validator);
+            File.WriteAllText(path, validator);
         }
         catch (IOException) { /* le cache est un confort, jamais une condition */ }
         catch (UnauthorizedAccessException) { }
@@ -467,18 +467,18 @@ public static class ModelPartialCache
     /// entière. « Un partiel n'est pas un actif : dans le doute, on le jette. »</summary>
     public static void Remove(string root, string archive, Logger? log)
     {
-        bool efface = false;
-        foreach (var chemin in new[] { FilePath(root, archive), ValidatorPath(root, archive) })
+        bool erased = false;
+        foreach (var path in new[] { FilePath(root, archive), ValidatorPath(root, archive) })
         {
             try
             {
-                if (File.Exists(chemin)) { File.Delete(chemin); efface = true; }
+                if (File.Exists(path)) { File.Delete(path); erased = true; }
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
 
-        if (efface) log?.Info("§3.4 : partiel de téléchargement jeté ; la tentative repart de zéro.");
+        if (erased) log?.Info("§3.4 : partiel de téléchargement jeté ; la tentative repart de zéro.");
     }
 
     /// <summary>Fonction PURE — tente-t-on la reprise ? Un partiel vide ou vieux de
@@ -508,18 +508,18 @@ public static class ModelPartialCache
     /// <summary>
     /// Ce qu'une réponse de serveur dit du PARTIEL (§3.4, révision du 14/09/2026).
     /// </summary>
-    public enum VerdictDeReprise
+    public enum ResumeVerdict
     {
         /// <summary>206 et partiel compatible : on ajoute à la suite.</summary>
-        Poursuivre = 0,
+        Continue = 0,
 
         /// <summary>La réponse PROUVE que le partiel est inutilisable : on le jette et on
         /// redemande l'archive entière.</summary>
-        PartielCondamne = 1,
+        PartialDoomed = 1,
 
         /// <summary>Le serveur est momentanément indisponible : le partiel est CONSERVÉ,
         /// la tentative échoue sur sa cause existante, la suivante reprendra ici.</summary>
-        IndisponibilitePassagere = 2,
+        TransientUnavailability = 2,
     }
 
     /// <summary>
@@ -543,26 +543,26 @@ public static class ModelPartialCache
     /// <param name="memorized">Le valideur mémorisé à côté du partiel.</param>
     /// <param name="received">Celui que la réponse annonce.</param>
     /// <param name="announcedTotal">La taille totale annoncée, ou −1 si inconnue.</param>
-    public static VerdictDeReprise Verdict(
+    public static ResumeVerdict Verdict(
         int codeHttp, long partialBytes, string? memorized, string? received, long announcedTotal)
     {
         // 416 : le serveur refuse la plage — le partiel ne sert plus à rien.
-        if (codeHttp == 416) return VerdictDeReprise.PartielCondamne;
+        if (codeHttp == 416) return ResumeVerdict.PartialDoomed;
 
         if (codeHttp == 206)
         {
             return KeepPartial(partialBytes, memorized, received, announcedTotal)
-                ? VerdictDeReprise.Poursuivre
-                : VerdictDeReprise.PartielCondamne;
+                ? ResumeVerdict.Continue
+                : ResumeVerdict.PartialDoomed;
         }
 
         // 2xx autre que 206 : le serveur a ignoré la reprise (200 est traité en amont, il
         // écrase le partiel avec ce corps-là). Les autres sont trop inattendus pour qu'on
         // conclue quoi que ce soit du partiel — on le garde.
-        if (codeHttp is >= 200 and < 300) return VerdictDeReprise.IndisponibilitePassagere;
+        if (codeHttp is >= 200 and < 300) return ResumeVerdict.TransientUnavailability;
 
         // Tout le reste : indisponibilité. Le partiel n'y est pour rien.
-        return VerdictDeReprise.IndisponibilitePassagere;
+        return ResumeVerdict.TransientUnavailability;
     }
 }
 
@@ -706,8 +706,8 @@ public sealed class ModelDownloader
 
         // §3.4 point 7 : une seule installation à la fois sur les mêmes destinations —
         // la fenêtre de §3.4 rouverte après une annulation ne doit pas en lancer deux.
-        using var verrou = ModelSetLayout.TryLock(modelsDir);
-        if (verrou is null)
+        using var lockFile = ModelSetLayout.TryLock(modelsDir);
+        if (lockFile is null)
         {
             _log.Info("Installation du modèle : une autre tentative tient déjà le verrou (§3.4).");
             return new ModelInstallResult(ModelInstallIssue.AlreadyRunning,
@@ -799,10 +799,10 @@ public sealed class ModelDownloader
         }
         else
         {
-            var fautif = ModelIntegrity.FirstMismatch(staging, _hashes);
-            if (fautif is not null)
+            var faulty = ModelIntegrity.FirstMismatch(staging, _hashes);
+            if (faulty is not null)
             {
-                _log.Error("Empreinte de référence non conforme après extraction : " + fautif);
+                _log.Error("Empreinte de référence non conforme après extraction : " + faulty);
                 return ModelInstallIssue.IntegrityFailed;
             }
 
@@ -882,57 +882,57 @@ public sealed class ModelDownloader
         CancellationToken deadline)
     {
         long maxBytes = _limits.MaxArchiveBytes;
-        string partiel = ModelPartialCache.FilePath(modelsDir, ParakeetArchive);
+        string partial = ModelPartialCache.FilePath(modelsDir, ParakeetArchive);
         Directory.CreateDirectory(ModelPartialCache.Dir(modelsDir));
 
-        var etat = ModelPartialCache.Read(modelsDir, ParakeetArchive);
-        bool reprise = ModelPartialCache.ShouldResume(etat, DateTimeOffset.UtcNow);
-        if (etat is not null && !reprise)
+        var state = ModelPartialCache.Read(modelsDir, ParakeetArchive);
+        bool resume = ModelPartialCache.ShouldResume(state, DateTimeOffset.UtcNow);
+        if (state is not null && !resume)
         {
             // Trop vieux (7 jours) ou vide : « un partiel n'est pas un actif ».
             ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
-            etat = null;
+            state = null;
         }
 
-        long depart = reprise ? etat!.Bytes : 0;
-        var response = await SendArchiveAsync(http, url, depart, deadline);
-        if (reprise && response.StatusCode == HttpStatusCode.OK)
+        long start = resume ? state!.Bytes : 0;
+        var response = await SendArchiveAsync(http, url, start, deadline);
+        if (resume && response.StatusCode == HttpStatusCode.OK)
         {
             // Le serveur ignore la reprise : on écrase le partiel avec CE corps-là.
             _log.Info("Reprise refusée par le serveur (200) : le téléchargement repart de zéro (§3.4).");
-            reprise = false;
-            depart = 0;
+            resume = false;
+            start = 0;
         }
-        else if (reprise)
+        else if (resume)
         {
             // §3.4 (révision du 14/09/2026) : ce qui CONDAMNE le partiel et ce qui dit
             // seulement « pas maintenant » ne sont pas la même chose. La fonction pure
             // tranche ; avant elle, un simple 503 détruisait un partiel de 95 %.
             var verdict = ModelPartialCache.Verdict(
                 (int)response.StatusCode,
-                depart,
-                etat!.Validator,
-                Valideur(response),
+                start,
+                state!.Validator,
+                Validator(response),
                 response.Content.Headers.ContentRange?.Length ?? -1);
 
-            if (verdict == ModelPartialCache.VerdictDeReprise.PartielCondamne)
+            if (verdict == ModelPartialCache.ResumeVerdict.PartialDoomed)
             {
                 // Valideur changé, partiel plus gros que l'annoncé, plage impossible : on
                 // jette et on redemande l'archive entière. Jamais additionner deux archives.
                 response.Dispose();
                 ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);
-                reprise = false;
-                depart = 0;
+                resume = false;
+                start = 0;
                 response = await SendArchiveAsync(http, url, 0, deadline);
             }
-            else if (verdict == ModelPartialCache.VerdictDeReprise.IndisponibilitePassagere)
+            else if (verdict == ModelPartialCache.ResumeVerdict.TransientUnavailability)
             {
                 // On garde le partiel. `EnsureSuccessStatusCode` va jeter juste en dessous,
                 // la cause existante s'applique (§3.4), et la tentative suivante reprendra
                 // exactement ici.
                 _log.Info($"Reprise : réponse {(int)response.StatusCode} — partiel de "
-                          + $"{depart / 1024} Ko CONSERVÉ pour la prochaine tentative (§3.4).");
-                reprise = false;
+                          + $"{start / 1024} Ko CONSERVÉ pour la prochaine tentative (§3.4).");
+                resume = false;
             }
         }
 
@@ -940,18 +940,18 @@ public sealed class ModelDownloader
         {
             response.EnsureSuccessStatusCode();
 
-            long total = reprise
+            long total = resume
                 ? response.Content.Headers.ContentRange?.Length ?? -1
                 : response.Content.Headers.ContentLength ?? -1;
-            if (total > maxBytes || depart > maxBytes)
+            if (total > maxBytes || start > maxBytes)
                 throw new ModelBoundExceededException("Taille annoncée hors bornes.");
 
-            ModelPartialCache.SaveValidator(modelsDir, ParakeetArchive, Valideur(response));
-            long done = depart;
+            ModelPartialCache.SaveValidator(modelsDir, ParakeetArchive, Validator(response));
+            long done = start;
 
             await using (var source = await response.Content.ReadAsStreamAsync(deadline))
-            await using (var target = new FileStream(partiel,
-                reprise ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (var target = new FileStream(partial,
+                resume ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buffer = new byte[1 << 16];
                 int read;
@@ -970,13 +970,13 @@ public sealed class ModelDownloader
                 }
             }
 
-            if (reprise)
-                _log.Info($"Téléchargement de l'archive repris à {depart / 1024} Ko (§3.4).");
+            if (resume)
+                _log.Info($"Téléchargement de l'archive repris à {start / 1024} Ko (§3.4).");
 
             // L'archive est entière : elle rejoint le staging de la tentative. Le partiel
             // n'existe plus — un partiel corrompu se soldera donc en `InvalidArchive` à
             // l'extraction, et la tentative suivante repartira de zéro (§3.4).
-            File.Move(partiel, destination, overwrite: true);
+            File.Move(partial, destination, overwrite: true);
             ModelPartialCache.SaveValidator(modelsDir, ParakeetArchive, null);
             return done;
         }
@@ -990,15 +990,15 @@ public sealed class ModelDownloader
     private Task<HttpResponseMessage> SendArchiveAsync(HttpClient http, string url, long from, CancellationToken deadline)
         => WithIdleBoundAsync(async token =>
         {
-            using var requete = new HttpRequestMessage(HttpMethod.Get, url);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
             if (from > 0)
-                requete.Headers.Range = new RangeHeaderValue(from, null);
-            return await http.SendAsync(requete, HttpCompletionOption.ResponseHeadersRead, token);
+                request.Headers.Range = new RangeHeaderValue(from, null);
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         }, deadline);
 
     /// <summary>Valideur de l'archive tel que le serveur le rend : <c>ETag</c>, à défaut
     /// <c>Last-Modified</c>. Mémorisé à côté du partiel, comparé à la reprise.</summary>
-    private static string? Valideur(HttpResponseMessage response)
+    private static string? Validator(HttpResponseMessage response)
         => response.Headers.ETag?.Tag
         ?? response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture);
 
@@ -1037,13 +1037,13 @@ public sealed class ModelDownloader
         using var bzip2 = new BZip2InputStream(file);
         using var reader = new TarReader(bzip2);
         var buffer = new byte[1 << 16];
-        int entrees = 0;
-        long extrait = 0;
+        int entries = 0;
+        long extracted = 0;
 
         while (reader.GetNextEntry() is { } entry)
         {
             ct.ThrowIfCancellationRequested();
-            if (++entrees > limits.MaxEntries)
+            if (++entries > limits.MaxEntries)
                 throw new ModelBoundExceededException("Nombre d'entrées d'archive hors bornes.");
             if (string.IsNullOrWhiteSpace(entry.Name))
                 continue;
@@ -1072,8 +1072,8 @@ public sealed class ModelDownloader
             while ((read = data.Read(buffer, 0, buffer.Length)) > 0)
             {
                 ct.ThrowIfCancellationRequested();
-                extrait += read;
-                if (extrait > limits.MaxExtractedBytes)
+                extracted += read;
+                if (extracted > limits.MaxExtractedBytes)
                     throw new ModelBoundExceededException("Volume extrait hors bornes.");
                 output.Write(buffer, 0, read);
             }

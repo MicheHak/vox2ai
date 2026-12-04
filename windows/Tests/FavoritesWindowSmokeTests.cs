@@ -139,19 +139,19 @@ public class FavoritesWindowSmokeTests : IDisposable
             palette.UpdateLayout();
 
             var search = (TextBox)palette.FindName("SearchBox");
-            var avant = Slots(palette);
-            Assert.Equal(2, avant.Count(s => s.IsFilled));
+            var before = Slots(palette);
+            Assert.Equal(2, before.Count(s => s.IsFilled));
 
             // Sans accent et en minuscules : c'est ainsi qu'on tape vite.
             search.Text = "conges";
             palette.UpdateLayout();
 
-            var apres = Slots(palette);
-            Assert.Equal(avant.Count, apres.Count);   // aucune case n'a bougé
-            Assert.Equal(avant.Select(s => s.Entry?.Id), apres.Select(s => s.Entry?.Id));
-            var vif = apres.Single(s => s.IsFilled && s.CardOpacity == 1.0);
-            Assert.Contains("congés", vif.Entry!.Text, StringComparison.Ordinal);
-            Assert.Single(apres, s => s.IsFilled && s.CardOpacity < 1.0);
+            var after = Slots(palette);
+            Assert.Equal(before.Count, after.Count);   // aucune case n'a bougé
+            Assert.Equal(before.Select(s => s.Entry?.Id), after.Select(s => s.Entry?.Id));
+            var vivid = after.Single(s => s.IsFilled && s.CardOpacity == 1.0);
+            Assert.Contains("congés", vivid.Entry!.Text, StringComparison.Ordinal);
+            Assert.Single(after, s => s.IsFilled && s.CardOpacity < 1.0);
 
             palette.Close();
         });
@@ -216,26 +216,26 @@ public class FavoritesWindowSmokeTests : IDisposable
             palette.Show();
             palette.UpdateLayout();
 
-            int repos = ChromaticPixels(Render(palette));
+            int rest = ChromaticPixels(Render(palette));
 
             var slots = Slots(palette);
             foreach (var s in slots) s.DragActive = true;
             slots.First(s => s.IsEmpty).IsOver = true;
             palette.UpdateLayout();
-            int geste = ChromaticPixels(Render(palette));
+            int gesture = ChromaticPixels(Render(palette));
 
-            Assert.True(geste > repos + 5000,
-                $"L'aura ne se rend pas : {repos} pixels colorés au repos, {geste} pendant le geste.");
+            Assert.True(gesture > rest + 5000,
+                $"L'aura ne se rend pas : {rest} pixels colorés au repos, {gesture} pendant le geste.");
             palette.Close();
         });
     }
 
-    private static RenderTargetBitmap Render(Window fenetre)
+    private static RenderTargetBitmap Render(Window window)
     {
-        var rendu = new RenderTargetBitmap((int)fenetre.ActualWidth, (int)fenetre.ActualHeight,
+        var rendered = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight,
             96, 96, PixelFormats.Pbgra32);
-        rendu.Render(fenetre);
-        return rendu;
+        rendered.Render(window);
+        return rendered;
     }
 
     /// <summary>Pixels franchement COLORÉS d'un rendu : écart entre le canal le plus fort
@@ -267,18 +267,18 @@ public class FavoritesWindowSmokeTests : IDisposable
             settings.Load();
             var injector = new TextInjector(log);
 
-            var sans = new NoteBubbleWindow(log, settings, injector, null, null, null, "Texte.");
-            sans.Show();
-            sans.UpdateLayout();
-            Assert.Equal(Visibility.Collapsed, ((Button)sans.FindName("PinButton")).Visibility);
-            sans.Close();
+            var without = new NoteBubbleWindow(log, settings, injector, null, null, null, "Texte.");
+            without.Show();
+            without.UpdateLayout();
+            Assert.Equal(Visibility.Collapsed, ((Button)without.FindName("PinButton")).Visibility);
+            without.Close();
 
-            var avec = new NoteBubbleWindow(log, settings, injector, null, null, null, "Texte.",
+            var with = new NoteBubbleWindow(log, settings, injector, null, null, null, "Texte.",
                 0, null, null, new FavoritesService(log, _dir));
-            avec.Show();
-            avec.UpdateLayout();
-            Assert.Equal(Visibility.Visible, ((Button)avec.FindName("PinButton")).Visibility);
-            avec.Close();
+            with.Show();
+            with.UpdateLayout();
+            Assert.Equal(Visibility.Visible, ((Button)with.FindName("PinButton")).Visibility);
+            with.Close();
         });
     }
 }

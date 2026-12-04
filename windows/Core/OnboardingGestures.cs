@@ -1,4 +1,4 @@
-// Core/OnboardingGestes.cs — l'écran ⑥ du parcours de premier lancement (§17.4, ⑥) :
+// Core/OnboardingGestures.cs — l'écran ⑥ du parcours de premier lancement (§17.4, ⑥) :
 // les gestes essentiels.
 //
 // DEUX raccourcis, pas quatre : Dicter et Retoucher. La dictée continue (§7.19) et la
@@ -30,18 +30,18 @@ namespace VoxLocal.Core;
 /// <param name="Geste">Le geste enseigné.</param>
 /// <param name="Capuchons">Les touches, découpées par <see cref="OnboardingHotkey.Capuchons"/>
 /// à partir du libellé réel du raccourci (§6.1) — vide si le libellé l'est.</param>
-/// <param name="CleDuNom">La clé du nom (« Dicter », « Retoucher »).</param>
-/// <param name="CleDeLaDescription">La clé de la ligne de description.</param>
-public readonly record struct LigneDeGeste(
-    OnboardingGesture Geste,
-    IReadOnlyList<string> Capuchons,
-    string CleDuNom,
-    string CleDeLaDescription);
+/// <param name="NameKey">La clé du nom (« Dicter », « Retoucher »).</param>
+/// <param name="DescriptionKey">La clé de la ligne de description.</param>
+public readonly record struct GestureRow(
+    OnboardingGesture Gesture,
+    IReadOnlyList<string> Keycaps,
+    string NameKey,
+    string DescriptionKey);
 
 /// <summary>
 /// L'écran ⑥ « Gestes » (§17.4, ⑥) : des fonctions PURES, sans fenêtre.
 /// </summary>
-public static class OnboardingGestes
+public static class OnboardingGestures
 {
     /// <summary>
     /// La clé (§18.1) de la ligne unique qui NOMME la dictée continue (§7.19) et la palette
@@ -54,10 +54,10 @@ public static class OnboardingGestes
     /// son hook est déjà posé au moment où l'écran ⑥ s'affiche. Un texte ne décrit que ce
     /// qui est.</para>
     /// </summary>
-    /// <param name="dicteeContinueActive"><c>transcription.continuousEnabled</c> (§7.19.2).</param>
+    /// <param name="continuousDictationActive"><c>transcription.continuousEnabled</c> (§7.19.2).</param>
     /// <param name="paletteActive"><c>favorites.paletteEnabled</c> (§7.17.1) — VRAI par défaut.</param>
-    public static string CleDeLaMention(bool dicteeContinueActive, bool paletteActive)
-        => (dicteeContinueActive, paletteActive) switch
+    public static string MentionKey(bool continuousDictationActive, bool paletteActive)
+        => (continuousDictationActive, paletteActive) switch
         {
             (true, true) => "Parcours_Gestes_Mention_ToutActif",
             (true, false) => "Parcours_Gestes_Mention_Continue",
@@ -70,8 +70,8 @@ public static class OnboardingGestes
     /// raccourcis à retenir » au-dessus d'UNE seule ligne est le constat A04 — le texte
     /// venait de la maquette, où les deux gestes étaient toujours là.
     /// </summary>
-    public static string CleDuSousTitre(int nombreDeLignes)
-        => nombreDeLignes <= 1 ? "Parcours_Gestes_SousTitre_Un" : "Parcours_Gestes_SousTitre";
+    public static string SubtitleKey(int rowCount)
+        => rowCount <= 1 ? "Parcours_Gestes_SousTitre_Un" : "Parcours_Gestes_SousTitre";
 
     /// <summary>
     /// Les lignes de l'écran ⑥ (§17.4, ⑥). Fonction PURE : elle ne lit ni les réglages ni
@@ -79,32 +79,32 @@ public static class OnboardingGestes
     /// « Retoucher » est délégué à <see cref="OnboardingFlow.Gestes"/>, qui porte déjà le
     /// troisième saut du §17.3.
     /// </summary>
-    /// <param name="etat">L'état de la machine — seul <c>IaConfiguree</c> compte ici.</param>
-    /// <param name="libelleDicter">Le libellé du raccourci de dictée (<c>hotkey.display</c>).</param>
-    /// <param name="libelleRetoucher">Celui de la retouche de sélection (§7.13).</param>
-    public static IReadOnlyList<LigneDeGeste> Lignes(
-        OnboardingState etat, string? libelleDicter, string? libelleRetoucher)
+    /// <param name="etat">L'état de la machine — seul <c>AiConfigured</c> compte ici.</param>
+    /// <param name="dictateLabel">Le libellé du raccourci de dictée (<c>hotkey.display</c>).</param>
+    /// <param name="rewriteLabel">Celui de la retouche de sélection (§7.13).</param>
+    public static IReadOnlyList<GestureRow> Rows(
+        OnboardingState state, string? dictateLabel, string? rewriteLabel)
     {
-        var lignes = new List<LigneDeGeste>(2);
+        var rows = new List<GestureRow>(2);
 
-        foreach (var geste in OnboardingFlow.Gestes(etat))
+        foreach (var gesture in OnboardingFlow.Gestures(state))
         {
-            lignes.Add(geste switch
+            rows.Add(gesture switch
             {
-                OnboardingGesture.Retoucher => new LigneDeGeste(
-                    OnboardingGesture.Retoucher,
-                    OnboardingHotkey.Capuchons(libelleRetoucher),
+                OnboardingGesture.Rewrite => new GestureRow(
+                    OnboardingGesture.Rewrite,
+                    OnboardingHotkey.Keycaps(rewriteLabel),
                     "Parcours_Gestes_Retoucher_Nom",
                     "Parcours_Gestes_Retoucher_Description"),
 
-                _ => new LigneDeGeste(
-                    OnboardingGesture.Dicter,
-                    OnboardingHotkey.Capuchons(libelleDicter),
+                _ => new GestureRow(
+                    OnboardingGesture.Dictate,
+                    OnboardingHotkey.Keycaps(dictateLabel),
                     "Parcours_Gestes_Dicter_Nom",
                     "Parcours_Gestes_Dicter_Description"),
             });
         }
 
-        return lignes;
+        return rows;
     }
 }

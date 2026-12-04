@@ -19,23 +19,23 @@ namespace VoxLocal.Tests;
 public class ImageAttachmentDecisionTests
 {
     /// <summary>Les quatre feux au vert : bascule, consentement, question, capacité.</summary>
-    private static readonly ImageAttachmentContext Arme = new(true, true, true, true);
+    private static readonly ImageAttachmentContext Armed = new(true, true, true, true);
 
-    private static readonly byte[] Octets = [1, 2, 3, 4];
+    private static readonly byte[] Bytes = [1, 2, 3, 4];
 
-    private static ClipboardImageAttachment Jointe() =>
-        new(ClipboardImageStatus.Jointe, Octets, 1568, 900);
+    private static ClipboardImageAttachment Attached() =>
+        new(ClipboardImageStatus.Attached, Bytes, 1568, 900);
 
     // ─── ShouldRead : ouvre-t-on seulement le presse-papiers ? ───────────────
 
     [Fact]
     public void ShouldRead_Exige_Les_Quatre_Conditions()
     {
-        Assert.True(Arme.ShouldRead);
-        Assert.False((Arme with { AttachImages = false }).ShouldRead);
-        Assert.False((Arme with { ConsentGiven = false }).ShouldRead);
-        Assert.False((Arme with { AskWhenNoSelection = false }).ShouldRead);
-        Assert.False((Arme with { SupportsImages = false }).ShouldRead);
+        Assert.True(Armed.ShouldRead);
+        Assert.False((Armed with { AttachImages = false }).ShouldRead);
+        Assert.False((Armed with { ConsentGiven = false }).ShouldRead);
+        Assert.False((Armed with { AskWhenNoSelection = false }).ShouldRead);
+        Assert.False((Armed with { SupportsImages = false }).ShouldRead);
     }
 
     /// <summary>La capacité n'entre PAS dans `Wanted` : quand elle manque, il reste à le
@@ -44,8 +44,8 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void Wanted_Ignore_La_Capacite()
     {
-        Assert.True((Arme with { SupportsImages = false }).Wanted);
-        Assert.False((Arme with { ConsentGiven = false }).Wanted);
+        Assert.True((Armed with { SupportsImages = false }).Wanted);
+        Assert.False((Armed with { ConsentGiven = false }).Wanted);
     }
 
     // ─── Plan : ce que l'aperçu montre ───────────────────────────────────────
@@ -56,13 +56,13 @@ public class ImageAttachmentDecisionTests
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
-    public void Plan_Desarme_Ne_Montre_Rien(bool bascule, bool consentement, bool question)
+    public void Plan_Desarme_Ne_Montre_Rien(bool toggle, bool consent, bool question)
     {
         var plan = ImageAttachmentRule.Plan(
-            new ImageAttachmentContext(bascule, consentement, question, true),
-            Jointe(), ClipboardFreshness.Fraiche, "Claude");
+            new ImageAttachmentContext(toggle, consent, question, true),
+            Attached(), ClipboardFreshness.Fresh, "Claude");
 
-        Assert.Equal(AttachmentPlanKind.Aucun, plan.Kind);
+        Assert.Equal(AttachmentPlanKind.None, plan.Kind);
         Assert.Null(plan.Warning);
         Assert.False(plan.ShowsPreview);
     }
@@ -74,9 +74,9 @@ public class ImageAttachmentDecisionTests
     public void Plan_Sans_Capacite_Avertit_En_Nommant_Le_Prestataire()
     {
         var plan = ImageAttachmentRule.Plan(
-            Arme with { SupportsImages = false }, null, ClipboardFreshness.Inconnue, "Mon modèle local");
+            Armed with { SupportsImages = false }, null, ClipboardFreshness.Unknown, "Mon modèle local");
 
-        Assert.Equal(AttachmentPlanKind.Avertissement, plan.Kind);
+        Assert.Equal(AttachmentPlanKind.Warning, plan.Kind);
         Assert.Contains("Mon modèle local", plan.Warning);
         Assert.True(plan.ShowsPreview);
     }
@@ -86,12 +86,12 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void Plan_Sans_Image_Est_Muet()
     {
-        Assert.Equal(AttachmentPlanKind.Aucun,
-            ImageAttachmentRule.Plan(Arme, null, ClipboardFreshness.Fraiche, "Claude").Kind);
+        Assert.Equal(AttachmentPlanKind.None,
+            ImageAttachmentRule.Plan(Armed, null, ClipboardFreshness.Fresh, "Claude").Kind);
 
-        Assert.Equal(AttachmentPlanKind.Aucun,
-            ImageAttachmentRule.Plan(Arme, new ClipboardImageAttachment(ClipboardImageStatus.Aucune),
-                ClipboardFreshness.Fraiche, "Claude").Kind);
+        Assert.Equal(AttachmentPlanKind.None,
+            ImageAttachmentRule.Plan(Armed, new ClipboardImageAttachment(ClipboardImageStatus.None),
+                ClipboardFreshness.Fresh, "Claude").Kind);
     }
 
     /// <summary>Étape 8 — c'est la FRAÎCHEUR, et elle seule, qui décide du zéro clic.
@@ -102,18 +102,18 @@ public class ImageAttachmentDecisionTests
     {
         // `Theory` est impossible ici : les énumérations du §7.13.9 sont `internal`, et un
         // `InlineData` sur une méthode publique les rendrait moins accessibles qu'elle.
-        (ClipboardFreshness Fraicheur, AttachmentPlanKind Attendu)[] cas =
+        (ClipboardFreshness Freshness, AttachmentPlanKind Expected)[] testCase =
         [
-            (ClipboardFreshness.Fraiche, AttachmentPlanKind.Jointe),
-            (ClipboardFreshness.Ancienne, AttachmentPlanKind.Grisee),
-            (ClipboardFreshness.Inconnue, AttachmentPlanKind.Grisee),
+            (ClipboardFreshness.Fresh, AttachmentPlanKind.Attached),
+            (ClipboardFreshness.Stale, AttachmentPlanKind.Greyed),
+            (ClipboardFreshness.Unknown, AttachmentPlanKind.Greyed),
         ];
 
-        foreach (var (fraicheur, attendu) in cas)
+        foreach (var (freshness, expected) in testCase)
         {
-            var plan = ImageAttachmentRule.Plan(Arme, Jointe(), fraicheur, "Claude");
+            var plan = ImageAttachmentRule.Plan(Armed, Attached(), freshness, "Claude");
 
-            Assert.Equal(attendu, plan.Kind);
+            Assert.Equal(expected, plan.Kind);
             Assert.Null(plan.Warning);
         }
     }
@@ -126,19 +126,19 @@ public class ImageAttachmentDecisionTests
     {
         ClipboardImageStatus[] degradations =
         [
-            ClipboardImageStatus.Illisible,
-            ClipboardImageStatus.Demesuree,
-            ClipboardImageStatus.Instable,
-            ClipboardImageStatus.TropLourde,
+            ClipboardImageStatus.Unreadable,
+            ClipboardImageStatus.Oversized,
+            ClipboardImageStatus.Unstable,
+            ClipboardImageStatus.TooHeavy,
         ];
 
-        foreach (var statut in degradations)
+        foreach (var status in degradations)
         {
-            var image = new ClipboardImageAttachment(statut, Message: "message de la lecture");
+            var image = new ClipboardImageAttachment(status, Message: "message de la lecture");
 
-            var plan = ImageAttachmentRule.Plan(Arme, image, ClipboardFreshness.Fraiche, "Claude");
+            var plan = ImageAttachmentRule.Plan(Armed, image, ClipboardFreshness.Fresh, "Claude");
 
-            Assert.Equal(AttachmentPlanKind.Avertissement, plan.Kind);
+            Assert.Equal(AttachmentPlanKind.Warning, plan.Kind);
             Assert.Equal("message de la lecture", plan.Warning);
         }
     }
@@ -148,10 +148,10 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void Plan_Statut_Jointe_Sans_Octets_Avertit()
     {
-        var image = new ClipboardImageAttachment(ClipboardImageStatus.Jointe, [], 10, 10, "vide");
+        var image = new ClipboardImageAttachment(ClipboardImageStatus.Attached, [], 10, 10, "vide");
 
-        Assert.Equal(AttachmentPlanKind.Avertissement,
-            ImageAttachmentRule.Plan(Arme, image, ClipboardFreshness.Fraiche, "Claude").Kind);
+        Assert.Equal(AttachmentPlanKind.Warning,
+            ImageAttachmentRule.Plan(Armed, image, ClipboardFreshness.Fresh, "Claude").Kind);
     }
 
     // ─── Attachment : ce qui part réellement ─────────────────────────────────
@@ -161,13 +161,13 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void Attachment_Sans_Clic_Ne_Joint_Rien()
     {
-        Assert.Null(ImageAttachmentRule.Attachment(Jointe(), attached: false));
+        Assert.Null(ImageAttachmentRule.Attachment(Attached(), attached: false));
     }
 
     [Fact]
     public void Attachment_Avec_Clic_Rend_Les_Octets()
     {
-        Assert.Same(Octets, ImageAttachmentRule.Attachment(Jointe(), attached: true));
+        Assert.Same(Bytes, ImageAttachmentRule.Attachment(Attached(), attached: true));
     }
 
     /// <summary>La charge est revérifiée, pas seulement la promesse : un aperçu resté
@@ -175,18 +175,18 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void Attachment_Verdict_Defavorable_Ne_Joint_Rien()
     {
-        ClipboardImageStatus[] defavorables =
+        ClipboardImageStatus[] unfavourable =
         [
-            ClipboardImageStatus.Aucune,
-            ClipboardImageStatus.Illisible,
-            ClipboardImageStatus.Demesuree,
-            ClipboardImageStatus.Instable,
-            ClipboardImageStatus.TropLourde,
+            ClipboardImageStatus.None,
+            ClipboardImageStatus.Unreadable,
+            ClipboardImageStatus.Oversized,
+            ClipboardImageStatus.Unstable,
+            ClipboardImageStatus.TooHeavy,
         ];
 
-        foreach (var statut in defavorables)
+        foreach (var status in unfavourable)
         {
-            var image = new ClipboardImageAttachment(statut, Octets, 100, 100);
+            var image = new ClipboardImageAttachment(status, Bytes, 100, 100);
 
             Assert.Null(ImageAttachmentRule.Attachment(image, attached: true));
         }
@@ -206,17 +206,17 @@ public class ImageAttachmentDecisionTests
     [Fact]
     public void ModeOf_Aucun_Ne_Montre_Rien()
     {
-        Assert.Null(AttachmentPreview.ModeOf(AttachmentPlanKind.Aucun));
+        Assert.Null(AttachmentPreview.ModeOf(AttachmentPlanKind.None));
     }
 
     [Fact]
     public void ModeOf_Traduit_Chaque_Etat()
     {
-        Assert.Equal(AttachmentPreviewMode.Jointe,
-            AttachmentPreview.ModeOf(AttachmentPlanKind.Jointe));
-        Assert.Equal(AttachmentPreviewMode.Grisee,
-            AttachmentPreview.ModeOf(AttachmentPlanKind.Grisee));
-        Assert.Equal(AttachmentPreviewMode.Avertissement,
-            AttachmentPreview.ModeOf(AttachmentPlanKind.Avertissement));
+        Assert.Equal(AttachmentPreviewMode.Attached,
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Attached));
+        Assert.Equal(AttachmentPreviewMode.Greyed,
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Greyed));
+        Assert.Equal(AttachmentPreviewMode.Warning,
+            AttachmentPreview.ModeOf(AttachmentPlanKind.Warning));
     }
 }

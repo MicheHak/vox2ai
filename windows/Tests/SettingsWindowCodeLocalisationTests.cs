@@ -35,10 +35,10 @@ namespace VoxLocal.Tests;
 public class SettingsWindowCodeLocalisationTests
 {
     /// <summary>La culture neutre du catalogue, c'est-à-dire le français (§18.1).</summary>
-    private static readonly CultureInfo Neutre = CultureInfo.InvariantCulture;
+    private static readonly CultureInfo Neutral = CultureInfo.InvariantCulture;
 
     /// <summary>Les trois fichiers que le lot [L3a] migre, chemins relatifs à la racine.</summary>
-    private static readonly string[] Fichiers =
+    private static readonly string[] Files =
     {
         "UI/SettingsWindow.Ai.cs",
         "UI/SettingsWindow.xaml.cs",
@@ -51,14 +51,14 @@ public class SettingsWindowCodeLocalisationTests
     /// sans cette liste, la garde n° 2 ne verrait pas la différence entre une réutilisation
     /// volontaire et une clé inventée.
     /// </summary>
-    private static readonly string[] CleesEmprunteesAuXaml =
+    private static readonly string[] KeysBorrowedFromXaml =
     {
         "Param_General_TestMicro_Bouton",   // le bouton reprend son libellé de repos
         "Parcours_Bandeau_Produit",         // titre commun des dialogues système
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
-    private static readonly (string Cle, string Francais)[] Reference =
+    private static readonly (string Key, string French)[] Reference =
     {
         ("Param_Actions_Bouton_Decouvrir",
             "Découvrir les outils"),
@@ -302,18 +302,18 @@ public class SettingsWindowCodeLocalisationTests
 
     // Les messages de journal des trois fichiers, tels qu'ils étaient écrits AVANT le lot.
     // §18.2 point 1 : ils ne se localisent pas, les traduire serait une régression.
-    private static readonly string[] MessagesDeJournal =
+    private static readonly string[] LogMessages =
     {
         @"$""Prestataire d'IA : {id} (§7.18.2).""",
         @"$""Retouche IA {(enabled ? """,
-        @"$""§7.16 : geste global Ctrl+Alt+molette {(actif ? """,
+        @"$""§7.16 : geste global Ctrl+Alt+molette {(active ? """,
         @"$""Correction automatique des dictées {(enabled ? """,
         @"$""Modèle de correction automatique : {id}.""",
         @"$""Question sans sélection {(enabled ? """,
         @"$""Retouche de la sélection {(enabled ? """,
         @"$""Pièce jointe image des questions {(enabled ? """,
-        @"$""Lecture de la réponse à voix haute {(lire ? """,
-        @"$""Attestation « le modèle accepte les images » {(atteste ? """,
+        @"$""Lecture de la réponse à voix haute {(read ? """,
+        @"$""Attestation « le modèle accepte les images » {(attested ? """,
         @"""Écriture de la clé Run impossible""",
         @"""Périphérique sélectionné : défaut Windows""",
         @"""Échec du test micro""",
@@ -332,99 +332,99 @@ public class SettingsWindowCodeLocalisationTests
     [Fact]
     public void Le_catalogue_neutre_rend_le_francais_d_avant_la_migration()
     {
-        var ecarts = new List<string>();
+        var gaps = new List<string>();
 
-        foreach (var (cle, francais) in Reference)
+        foreach (var (key, french) in Reference)
         {
-            var rendu = Loc.TDans(cle, Neutre);
-            if (!string.Equals(rendu, francais, StringComparison.Ordinal))
-                ecarts.Add($"« {cle} » rend « {rendu} » au lieu de « {francais} »");
+            var rendered = Loc.TIn(key, Neutral);
+            if (!string.Equals(rendered, french, StringComparison.Ordinal))
+                gaps.Add($"« {key} » rend « {rendered} » au lieu de « {french} »");
         }
 
-        Assert.True(ecarts.Count == 0, string.Join("\n", ecarts));
+        Assert.True(gaps.Count == 0, string.Join("\n", gaps));
     }
 
     /// <summary>Garde n° 2 — les clés posées dans le code et la table se recouvrent exactement.</summary>
     [Fact]
     public void Chaque_cle_migree_est_posee_dans_le_code_et_le_code_n_en_invente_aucune()
     {
-        var posees = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var fichier in Fichiers)
-            foreach (Match m in Regex.Matches(Lire(fichier), @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
-                posees.Add(m.Groups[1].Value);
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Files)
+            foreach (Match m in Regex.Matches(ReadTool(file), @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
+                placed.Add(m.Groups[1].Value);
 
-        var attendues = new HashSet<string>(Reference.Select(r => r.Cle), StringComparer.Ordinal);
-        foreach (var empruntee in CleesEmprunteesAuXaml) attendues.Add(empruntee);
+        var expected = new HashSet<string>(Reference.Select(r => r.Key), StringComparer.Ordinal);
+        foreach (var borrowed in KeysBorrowedFromXaml) expected.Add(borrowed);
 
-        var manquantes = attendues.Except(posees).OrderBy(c => c, StringComparer.Ordinal).ToList();
-        var inconnues = posees.Except(attendues).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var missingKeys = expected.Except(placed).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var unknown = placed.Except(expected).OrderBy(c => c, StringComparer.Ordinal).ToList();
 
-        Assert.True(manquantes.Count == 0, "clés de la table absentes du code : " + string.Join(", ", manquantes));
-        Assert.True(inconnues.Count == 0, "clés posées par le code et absentes de la table : " + string.Join(", ", inconnues));
+        Assert.True(missingKeys.Count == 0, "clés de la table absentes du code : " + string.Join(", ", missingKeys));
+        Assert.True(unknown.Count == 0, "clés posées par le code et absentes de la table : " + string.Join(", ", unknown));
     }
 
     /// <summary>Garde n° 3 — aucun message de journal n'a changé de langue (§18.2).</summary>
     [Fact]
     public void Aucun_message_de_journal_n_a_change_de_langue()
     {
-        var sources = Fichiers.Select(Lire).ToList();
-        var perdus = MessagesDeJournal
+        var sources = Files.Select(ReadTool).ToList();
+        var lost = LogMessages
             .Where(m => !sources.Any(s => s.Contains(m, StringComparison.Ordinal)))
             .ToList();
 
-        Assert.True(perdus.Count == 0,
+        Assert.True(lost.Count == 0,
             "message(s) de journal introuvable(s) — traduits, réécrits ou supprimés : "
-            + string.Join(" | ", perdus));
+            + string.Join(" | ", lost));
     }
 
     /// <summary>Garde n° 4 — aucun appel de journalisation ne passe par le catalogue.</summary>
     [Fact]
     public void Aucun_appel_de_journal_ne_passe_par_le_catalogue()
     {
-        var fautifs = new List<string>();
+        var offenders = new List<string>();
 
-        foreach (var fichier in Fichiers)
+        foreach (var file in Files)
         {
-            var lignes = Lire(fichier).Split('\n');
-            for (int i = 0; i < lignes.Length; i++)
+            var rows = ReadTool(file).Split('\n');
+            for (int i = 0; i < rows.Length; i++)
             {
-                if (lignes[i].TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (rows[i].TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
 
-                int debut = lignes[i].IndexOf("_log.", StringComparison.Ordinal);
-                if (debut < 0) continue;
+                int start = rows[i].IndexOf("_log.", StringComparison.Ordinal);
+                if (start < 0) continue;
 
                 // L'appel court jusqu'à la fin de son instruction : c'est ce qui empêche
                 // une ligne d'interface VOISINE de déclencher un faux positif.
-                var appel = new StringBuilder();
-                for (int k = i; k < lignes.Length; k++)
+                var call = new StringBuilder();
+                for (int k = i; k < rows.Length; k++)
                 {
-                    appel.Append(k == i ? lignes[k][debut..] : lignes[k]);
-                    if (lignes[k].TrimEnd().EndsWith(';')) break;
+                    call.Append(k == i ? rows[k][start..] : rows[k]);
+                    if (rows[k].TrimEnd().EndsWith(';')) break;
                 }
 
-                if (appel.ToString().Contains("Loc.", StringComparison.Ordinal))
-                    fautifs.Add($"{fichier} ligne {i + 1}");
+                if (call.ToString().Contains("Loc.", StringComparison.Ordinal))
+                    offenders.Add($"{file} ligne {i + 1}");
             }
         }
 
-        Assert.True(fautifs.Count == 0,
-            "appel(s) de journalisation passés au catalogue (§18.2) : " + string.Join(", ", fautifs));
+        Assert.True(offenders.Count == 0,
+            "appel(s) de journalisation passés au catalogue (§18.2) : " + string.Join(", ", offenders));
     }
 
-    private static string Lire(string relatif)
-        => File.ReadAllText(Path.Combine(RacineDepot(), relatif.Replace('/', Path.DirectorySeparatorChar)));
+    private static string ReadTool(string relative)
+        => File.ReadAllText(Path.Combine(RepoRoot(), relative.Replace('/', Path.DirectorySeparatorChar)));
 
     /// <summary>
     /// La racine du dépôt, trouvée en remontant jusqu'au csproj de production. Si elle ne
     /// l'est pas, le test ÉCHOUE — il ne passe jamais par défaut.
     /// </summary>
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

@@ -43,10 +43,10 @@ public sealed record SessionResult(
     TextDelivery Delivery = TextDelivery.None, bool AiCorrected = false, long SessionId = 0,
     bool Partial = false);
 
-// `IEcouteDeDictee` (§17.4, ④) : l'écran ④ du parcours s'abonne au texte de la session et
+// `IDictationListener` (§17.4, ④) : l'écran ④ du parcours s'abonne au texte de la session et
 // l'affiche lui-même, sans injection. L'interface ne demande RIEN de neuf ici — elle nomme
 // deux événements qui existaient déjà.
-public sealed class TranscriptionSession : IDisposable, IDictationSession, IEcouteDeDictee
+public sealed class TranscriptionSession : IDisposable, IDictationSession, IDictationListener
 {
     // §4.4 — délai de silence initial avant l'abandon « Aucune parole détectée ».
     // Défaut dictée manuelle : 15 s. Rendu paramétrable au lot 14 : les sessions
@@ -602,14 +602,14 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession, IEcou
         // pendant Processing doit rendre la main tout de suite, pas au bout du délai.
         // Le catch couvre la course avec la libération du jeton en fin de session.
         try { _sessionCts?.Cancel(); } catch (ObjectDisposedException) { }
-        EndSession(AvisAnnulation(notice), decode: false, "annulation");
+        EndSession(CancellationNotice(notice), decode: false, "annulation");
     }
 
     /// <summary>§18.3 — un paramètre par défaut est une CONSTANTE de compilation : le
     /// libellé d'annulation ne peut donc plus y figurer. La chaîne VIDE est la sentinelle
     /// « avis standard du catalogue » ; <c>null</c> reste l'annulation SILENCIEUSE
     /// (§7.19.2), et tout autre texte passe tel quel. Fonction PURE.</summary>
-    internal static string? AvisAnnulation(string? notice)
+    internal static string? CancellationNotice(string? notice)
         => notice is { Length: 0 } ? Loc.T("Dictee_Annulee") : notice;
 
     /// <summary>
@@ -1221,8 +1221,8 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession, IEcou
         // et de rendre la main à App (qui disposera ensuite le moteur). Attente bornée
         // (~2 s) et HORS de tout verrou : FinalizeSession prend _vadGate et, via
         // DecodeFinal, _finalGate — attendre sous l'un d'eux serait l'interblocage inverse.
-        bool finalise = _finalized.Wait(TimeSpan.FromSeconds(2));
-        if (!finalise)
+        bool finalised = _finalized.Wait(TimeSpan.FromSeconds(2));
+        if (!finalised)
             _log.Warn("§C1 : fin de session non terminée après 2 s à la fermeture — libération forcée.");
         lock (_vadGate)
         {
@@ -1236,6 +1236,6 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession, IEcou
         _ctx?.Retire();
         // Ne disposer l'événement que si l'attente a abouti : sinon FinalizeSession vit
         // encore et son `finally` appellerait Set() sur un objet libéré.
-        if (finalise) _finalized.Dispose();
+        if (finalised) _finalized.Dispose();
     }
 }

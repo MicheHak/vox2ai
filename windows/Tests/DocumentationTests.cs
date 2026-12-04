@@ -25,16 +25,16 @@ public class DocumentationTests
     [Fact]
     public void L_arborescence_du_4_1_cite_chaque_fichier_neuf_du_parcours_et_des_langues()
     {
-        var racine = RacineDepot();
-        var arborescence = Section(Spec(racine), "### 4.1 Arborescence du projet", "### 4.2 ");
+        var root = RepoRoot();
+        var tree = Section(Spec(root), "### 4.1 Arborescence du projet", "### 4.2 ");
 
-        foreach (var chemin in FichiersNeufsDuPlan31(racine))
+        foreach (var path in NewFilesOfPlan31(root))
         {
             // La liste est DÉCOUVERTE sur le disque, jamais recopiée : un fichier neuf
             // du parcours ou de la localisation devra être documenté pour passer ici.
-            var nom = Path.GetFileName(chemin);
-            Assert.True(arborescence.Contains(nom, StringComparison.Ordinal),
-                        $"§4.1 ne cite pas {nom}, qui existe pourtant dans le dépôt");
+            var name = Path.GetFileName(path);
+            Assert.True(tree.Contains(name, StringComparison.Ordinal),
+                        $"§4.1 ne cite pas {name}, qui existe pourtant dans le dépôt");
         }
     }
 
@@ -43,10 +43,10 @@ public class DocumentationTests
     {
         // `ModelPartialCache` n'a pas de fichier à lui (il vit dans `ModelDownloader.cs`) :
         // sans cette ligne, la reprise `Range` du §3.4 serait invisible à l'arborescence.
-        var racine = RacineDepot();
-        var arborescence = Section(Spec(racine), "### 4.1 Arborescence du projet", "### 4.2 ");
+        var root = RepoRoot();
+        var tree = Section(Spec(root), "### 4.1 Arborescence du projet", "### 4.2 ");
 
-        Assert.Contains("ModelPartialCache", arborescence, StringComparison.Ordinal);
+        Assert.Contains("ModelPartialCache", tree, StringComparison.Ordinal);
     }
 
     // ------------------------------------------- la convention « tout en français » (§18.2)
@@ -57,12 +57,12 @@ public class DocumentationTests
         // §18.2 : les chaînes VISIBLES sortent de la règle, le reste y entre. Tant que la
         // ligne de convention dit « tout en français » sans son exception, le premier
         // agent qui la lit rapatriera des libellés en dur dans le XAML.
-        var racine = RacineDepot();
-        var ligne = LigneDeLaConvention(File.ReadAllText(Path.Combine(racine, "CLAUDE.md")));
+        var root = RepoRoot();
+        var line = ConventionLine(File.ReadAllText(Path.Combine(root, "CLAUDE.md")));
 
-        Assert.Contains("Resources/", ligne, StringComparison.Ordinal);
-        Assert.Contains("§18", ligne, StringComparison.Ordinal);
-        Assert.Contains("visibles", ligne, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Resources/", line, StringComparison.Ordinal);
+        Assert.Contains("§18", line, StringComparison.Ordinal);
+        Assert.Contains("visibles", line, StringComparison.OrdinalIgnoreCase);
     }
 
     // --------------------------------------------------- les sections qui disaient le passé
@@ -75,22 +75,22 @@ public class DocumentationTests
         // jamais l'accueil. La garde porte sur la PHRASE DE TÊTE, pas sur une note de bas de
         // section : une note qui contredit sa propre tête ne corrige rien, le lecteur pressé
         // s'arrête à la tête (même défaut, même remède qu'au §18.4).
-        var racine = RacineDepot();
-        var chargement = SurUneSeuleLigne(
-            Section(Spec(racine), "### 5.8 Chargement du modèle", "## 6. "));
+        var root = RepoRoot();
+        var loading = OnOneLine(
+            Section(Spec(root), "### 5.8 Chargement du modèle", "## 6. "));
 
-        foreach (var tournure in PremierLancementSousLEcranDedie)
+        foreach (var phrasing in FirstLaunchUnderDedicatedScreen)
         {
-            Assert.False(chargement.Contains(tournure, StringComparison.OrdinalIgnoreCase),
-                         $"§5.8 remet le premier lancement sous l'écran dédié (« {tournure} »), "
+            Assert.False(loading.Contains(phrasing, StringComparison.OrdinalIgnoreCase),
+                         $"§5.8 remet le premier lancement sous l'écran dédié (« {phrasing} »), "
                          + "alors que celui-ci est la réparation du §17.8");
         }
 
         // Le contrat positif : le paragraphe est étiqueté par la situation qu'il décrit — le
         // modèle absent —, et il renvoie au branchement qui tranche entre les deux chemins.
-        Assert.Contains("**Modèle absent au démarrage", chargement, StringComparison.Ordinal);
-        Assert.Contains("premier lancement", chargement, StringComparison.OrdinalIgnoreCase);
-        Assert.True(chargement.Contains("§17.8", StringComparison.Ordinal),
+        Assert.Contains("**Modèle absent au démarrage", loading, StringComparison.Ordinal);
+        Assert.Contains("premier lancement", loading, StringComparison.OrdinalIgnoreCase);
+        Assert.True(loading.Contains("§17.8", StringComparison.Ordinal),
                     "§5.8 parle du premier lancement sans renvoyer au branchement du §17.8");
     }
 
@@ -103,26 +103,26 @@ public class DocumentationTests
         // bas de section qui contredit sa propre phrase de tête ne corrige rien : le lecteur
         // pressé s'arrête à la phrase. Le jour où un humain tranche et pose le sélecteur
         // (reste humain, `harness/BUGS.md`), la garde se tait d'elle-même.
-        var racine = RacineDepot();
-        if (LesParametresExposentLaLangue(racine))
+        var root = RepoRoot();
+        if (SettingsExposeLanguage(root))
             return;
 
-        var spec = Spec(racine);
-        var dixHuitTrois = SurUneSeuleLigne(Section(spec, "### 18.3 ", "### 18.4 "));
-        var dixHuitQuatre = SurUneSeuleLigne(Section(spec, "### 18.4 ", "### 18.5 "));
+        var spec = Spec(root);
+        var eighteenThree = OnOneLine(Section(spec, "### 18.3 ", "### 18.4 "));
+        var eighteenFour = OnOneLine(Section(spec, "### 18.4 ", "### 18.5 "));
 
-        foreach (var (titre, texte) in new[] { ("§18.3", dixHuitTrois), ("§18.4", dixHuitQuatre) })
+        foreach (var (title, text) in new[] { ("§18.3", eighteenThree), ("§18.4", eighteenFour) })
         {
-            foreach (var promesse in PromessesDuSelecteur)
+            foreach (var promise in SelectorPromises)
             {
-                Assert.False(texte.Contains(promesse, StringComparison.OrdinalIgnoreCase),
-                             $"{titre} annonce la langue « {promesse} », alors qu'aucun "
+                Assert.False(text.Contains(promise, StringComparison.OrdinalIgnoreCase),
+                             $"{title} annonce la langue « {promise} », alors qu'aucun "
                              + "sélecteur n'y est posé (§9.4)");
             }
         }
 
         // Et le dire, pour que l'absence soit un contrat et non un oubli.
-        Assert.Contains("n'expose pas la langue", dixHuitQuatre, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("n'expose pas la langue", eighteenFour, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------------- outillage
@@ -133,7 +133,7 @@ public class DocumentationTests
     /// lancement » interdirait aussi d'écrire que ce n'est PAS cet écran-là qui télécharge
     /// alors, ce qui est précisément ce que §5.8 doit dire depuis le §17.8.
     /// </summary>
-    private static readonly string[] PremierLancementSousLEcranDedie =
+    private static readonly string[] FirstLaunchUnderDedicatedScreen =
     [
         "l'application lance d'abord le téléchargement du modèle (écran dédié)",
         "**Premier lancement (§3.2, §3.4).**",
@@ -145,7 +145,7 @@ public class DocumentationTests
     /// du §18.5 : un motif large sur « Apparence » interdirait aussi d'écrire que le
     /// sélecteur n'existe PAS, qui est précisément ce que la spec doit dire aujourd'hui.
     /// </summary>
-    private static readonly string[] PromessesDuSelecteur =
+    private static readonly string[] SelectorPromises =
     [
         "modifiable dans Paramètres › Apparence",
         "modifiable depuis Paramètres › Apparence",
@@ -153,82 +153,82 @@ public class DocumentationTests
         "changement de langue depuis Paramètres › Apparence",
     ];
 
-    private static readonly char[] Blancs = [' ', '\t', '\r', '\n'];
+    private static readonly char[] Blanks = [' ', '\t', '\r', '\n'];
 
     /// <summary>
     /// Le texte replié sur une seule ligne. La spec coupe ses phrases à 90 colonnes : un
     /// retour à la ligne tombe au milieu de « Paramètres › Apparence », et une recherche
     /// littérale passerait à côté de la promesse qu'on traque.
     /// </summary>
-    private static string SurUneSeuleLigne(string texte)
-        => string.Join(' ', texte.Split(Blancs, StringSplitOptions.RemoveEmptyEntries));
+    private static string OnOneLine(string text)
+        => string.Join(' ', text.Split(Blanks, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
     /// Les fichiers de production nés du plan 31 : tout `Resources/`, les décisions
     /// d'écran de `Core/` et la fenêtre du parcours. Découverts, pas recopiés.
     /// </summary>
-    private static IEnumerable<string> FichiersNeufsDuPlan31(string racine)
+    private static IEnumerable<string> NewFilesOfPlan31(string root)
     {
-        foreach (var fichier in Directory.GetFiles(Path.Combine(racine, "Resources")))
-            yield return fichier;
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "Resources")))
+            yield return file;
 
-        foreach (var fichier in Directory.GetFiles(Path.Combine(racine, "Core"), "Onboarding*.cs"))
-            yield return fichier;
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "Core"), "Onboarding*.cs"))
+            yield return file;
 
-        foreach (var fichier in Directory.GetFiles(Path.Combine(racine, "UI"), "OnboardingWindow.*"))
-            yield return fichier;
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "UI"), "OnboardingWindow.*"))
+            yield return file;
 
         // Le verdict du micro (§17.4) ne porte pas le préfixe : il est nommé.
-        yield return Path.Combine(racine, "Core", "MicCheck.cs");
+        yield return Path.Combine(root, "Core", "MicCheck.cs");
     }
 
-    private static bool LesParametresExposentLaLangue(string racine)
+    private static bool SettingsExposeLanguage(string root)
     {
-        foreach (var fichier in Directory.GetFiles(Path.Combine(racine, "UI"), "SettingsWindow*"))
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "UI"), "SettingsWindow*"))
         {
-            var contenu = File.ReadAllText(fichier);
-            if (contenu.Contains("appearance.language", StringComparison.OrdinalIgnoreCase)
-                || contenu.Contains("Appearance.Language", StringComparison.Ordinal))
+            var content = File.ReadAllText(file);
+            if (content.Contains("appearance.language", StringComparison.OrdinalIgnoreCase)
+                || content.Contains("Appearance.Language", StringComparison.Ordinal))
                 return true;
         }
 
         return false;
     }
 
-    private static string LigneDeLaConvention(string claudeMd)
+    private static string ConventionLine(string claudeMd)
     {
-        foreach (var ligne in claudeMd.Split('\n'))
+        foreach (var line in claudeMd.Split('\n'))
         {
-            if (ligne.Contains("Tout en français", StringComparison.Ordinal))
-                return ligne;
+            if (line.Contains("Tout en français", StringComparison.Ordinal))
+                return line;
         }
 
         Assert.Fail("la ligne de convention « Tout en français » a disparu du CLAUDE.md");
         return "";
     }
 
-    private static string Spec(string racine)
-        => File.ReadAllText(Path.Combine(racine, "docs", "SPEC.md"));
+    private static string Spec(string root)
+        => File.ReadAllText(Path.Combine(root, "docs", "SPEC.md"));
 
     /// <summary>Le texte compris entre deux titres de la spec, bornes comprises.</summary>
-    private static string Section(string texte, string debut, string fin)
+    private static string Section(string text, string start, string end)
     {
-        var depart = texte.IndexOf(debut, StringComparison.Ordinal);
-        Assert.True(depart >= 0, $"section introuvable dans docs/SPEC.md : {debut}");
+        var startIndex = text.IndexOf(start, StringComparison.Ordinal);
+        Assert.True(startIndex >= 0, $"section introuvable dans docs/SPEC.md : {start}");
 
-        var arrivee = texte.IndexOf(fin, depart + debut.Length, StringComparison.Ordinal);
-        Assert.True(arrivee >= 0, $"fin de section introuvable dans docs/SPEC.md : {fin}");
+        var arrival = text.IndexOf(end, startIndex + start.Length, StringComparison.Ordinal);
+        Assert.True(arrival >= 0, $"fin de section introuvable dans docs/SPEC.md : {end}");
 
-        return texte[depart..arrivee];
+        return text[startIndex..arrival];
     }
 
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

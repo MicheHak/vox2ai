@@ -413,9 +413,9 @@ public sealed class ActionService
         // S5(b) — les écritures connues, masquées de ToolSearch par leur refus nominal,
         // sont réinjectées : sinon l'appelant, qui remplace le cache par ce résultat et
         // élague les droits sur les noms rendus, effacerait le droit d'écriture accordé.
-        var rendus = PreserveKnownWrites(tools, knownWrites);
-        _log.Info($"Actions : découverte terminée pour « {server} » — {rendus.Count} outil(s).");
-        return (AgentStatus.Ok, rendus, null);
+        var rendered = PreserveKnownWrites(tools, knownWrites);
+        _log.Info($"Actions : découverte terminée pour « {server} » — {rendered.Count} outil(s).");
+        return (AgentStatus.Ok, rendered, null);
     }
 
     // ------------------------------------------------------------------ appel 1
@@ -516,10 +516,10 @@ public sealed class ActionService
         // ici, dans le code, jamais dans le prompt : le texte lu à l'appel 1 est du
         // contenu tiers, encore en contexte quand le modèle compose sa proposition
         // (§7.14.2). Le message, lui, est une explication produit.
-        if (RefuseToolProposal(summary, tool, AccessOf(tool)) is { } refus)
+        if (RefuseToolProposal(summary, tool, AccessOf(tool)) is { } refusal)
         {
             _log.Info("Actions : proposition d'outil refusée — l'écriture est indisponible (§7.14.5).");
-            return refus;
+            return refusal;
         }
 
         if (summary.Length == 0 && tool is null)
@@ -693,7 +693,7 @@ public sealed class ActionService
     {
         if (!verdict.ClosesProposal || verdict.Text.Length > 0) return verdict;
 
-        var compte = string.IsNullOrWhiteSpace(verdict.Message)
+        var count = string.IsNullOrWhiteSpace(verdict.Message)
             ? verdict.Status switch
             {
                 AgentStatus.ToolUnknown =>
@@ -703,7 +703,7 @@ public sealed class ActionService
             }
             : verdict.Message;
 
-        return verdict with { Text = compte };
+        return verdict with { Text = count };
     }
 
     /// <summary>§7.14.9, contrat 5 — QUI passe par le verdict d'outil. Fonction PURE, donc
@@ -739,9 +739,9 @@ public sealed class ActionService
     /// désormais couvert par <c>ActionOutcomeTests</c>.</remarks>
     internal AgentRunResult VerifyOutcome(AgentRunResult run, ActionProposal proposal)
     {
-        var appels = run.ToolCalls.Where(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal)).ToList();
+        var calls = run.ToolCalls.Where(c => string.Equals(c.Name, proposal.Tool, StringComparison.Ordinal)).ToList();
 
-        if (appels.Count == 0)
+        if (calls.Count == 0)
         {
             _log.Warn("Actions : l'outil confirmé n'a JAMAIS été appelé — action non exécutée (§7.14.9).");
             return run with
@@ -751,9 +751,9 @@ public sealed class ActionService
             };
         }
 
-        if (appels.All(c => c.Outcome == ToolOutcome.Failed))
+        if (calls.All(c => c.Outcome == ToolOutcome.Failed))
         {
-            _log.Warn($"Actions : les {appels.Count} appel(s) à l'outil confirmé ont échoué — action non exécutée (§7.14.9).");
+            _log.Warn($"Actions : les {calls.Count} appel(s) à l'outil confirmé ont échoué — action non exécutée (§7.14.9).");
             return run with
             {
                 Status = AgentStatus.ToolFailed,
@@ -767,10 +767,10 @@ public sealed class ActionService
         // bulle affichait « ACTION EXÉCUTÉE » — le §7.14.9 rejoué un cran plus bas, sur un
         // défaut de champ au lieu de la prose du modèle. On le DIT indéterminé, et on ne
         // repropose surtout pas l'appel : l'effet a pu avoir lieu.
-        int indetermines = appels.Count(c => c.Outcome == ToolOutcome.Pending);
-        if (indetermines > 0)
+        int undetermined = calls.Count(c => c.Outcome == ToolOutcome.Pending);
+        if (undetermined > 0)
         {
-            _log.Warn($"Actions : {indetermines} appel(s) sur {appels.Count} sans résultat lu " +
+            _log.Warn($"Actions : {undetermined} appel(s) sur {calls.Count} sans résultat lu " +
                       "— issue INDÉTERMINÉE, aucun rejeu (§7.14.9).");
             return run with
             {
@@ -834,42 +834,42 @@ public sealed class ActionService
                  && c.Outcome == ToolOutcome.Succeeded);
         if (actual is null || proposal.Arguments is not { Length: > 0 } confirmed) return run;
 
-        var champs = DivergingFields(confirmed, actual.ArgumentsJson);
-        if (champs.Count == 0) return run;
+        var fields = DivergingFields(confirmed, actual.ArgumentsJson);
+        if (fields.Count == 0) return run;
 
         // §13 : les NOMS des champs qui diffèrent, jamais leurs valeurs. Un nom de champ
         // est de la structure (« state », « description »), pas de la donnée — il ne dit
         // rien de ce que l'utilisateur a dicté. Sans lui, l'avertissement était
         // inexploitable : « les arguments diffèrent » n'apprend rien et ne se vérifie
         // pas (constaté au premier passage réel, Annexe D 101).
-        var liste = string.Join(", ", champs);
-        _log.Warn($"Actions : arguments divergents sur {champs.Count} champ(s) — {liste}.");
+        var list = string.Join(", ", fields);
+        _log.Warn($"Actions : arguments divergents sur {fields.Count} champ(s) — {list}.");
         return run with
         {
-            Message = Loc.F("Actions_Divergence_Format", liste),
+            Message = Loc.F("Actions_Divergence_Format", list),
         };
     }
 
     /// <summary>Noms des champs de premier niveau qui diffèrent entre l'appel confirmé et
     /// l'appel réellement passé — ajoutés, retirés ou modifiés. Vide = identiques.</summary>
-    internal static List<string> DivergingFields(string confirme, string reel)
+    internal static List<string> DivergingFields(string confirmed, string actual)
     {
         try
         {
-            using var a = JsonDocument.Parse(confirme);
-            using var b = JsonDocument.Parse(reel);
+            using var a = JsonDocument.Parse(confirmed);
+            using var b = JsonDocument.Parse(actual);
             if (a.RootElement.ValueKind != JsonValueKind.Object ||
                 b.RootElement.ValueKind != JsonValueKind.Object)
-                return JsonEquivalent(confirme, reel) ? new List<string>() : new List<string> { "(tout)" };
+                return JsonEquivalent(confirmed, actual) ? new List<string>() : new List<string> { "(tout)" };
 
-            var gauche = a.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
-            var droite = b.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+            var left = a.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+            var right = b.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
 
-            return gauche.Keys.Union(droite.Keys, StringComparer.Ordinal)
-                .Where(nom => !gauche.TryGetValue(nom, out var g)
-                           || !droite.TryGetValue(nom, out var d)
+            return left.Keys.Union(right.Keys, StringComparer.Ordinal)
+                .Where(name => !left.TryGetValue(name, out var g)
+                           || !right.TryGetValue(name, out var d)
                            || !JsonEquivalent(g.GetRawText(), d.GetRawText()))
-                .OrderBy(nom => nom, StringComparer.Ordinal)
+                .OrderBy(name => name, StringComparer.Ordinal)
                 .ToList();
         }
         catch (JsonException) { return new List<string> { "(illisible)" }; }

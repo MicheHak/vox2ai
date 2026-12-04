@@ -59,9 +59,9 @@ public partial class UpdateWindow : Window
             var result = await _updates.DownloadAvailableAsync(
                 new Progress<int>(value =>
                 {
-                    var borne = Math.Clamp(value, 0, 100);
-                    Progress.Value = borne;
-                    StatusText.Text = Loc.F("Update_Telechargement_Format", borne);
+                    var bound = Math.Clamp(value, 0, 100);
+                    Progress.Value = bound;
+                    StatusText.Text = Loc.F("Update_Telechargement_Format", bound);
                 }),
                 _cts.Token);
 

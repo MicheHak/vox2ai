@@ -106,9 +106,9 @@ public class SelectionDeliveryTests
     [Theory]
     [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
     [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
-    public void HorsQuestionLaNatureDecideDuBandeau(AiOutputKind kind, string attendu)
+    public void HorsQuestionLaNatureDecideDuBandeau(AiOutputKind kind, string expected)
     {
-        Assert.Equal(attendu, SelectionDelivery.Banner(kind, question: false, imageOmitted: false));
+        Assert.Equal(expected, SelectionDelivery.Banner(kind, question: false, imageOmitted: false));
     }
 
     // Décision GELÉE du §7.13.9 : aucune image n'est jamais jointe à une retouche de
@@ -119,9 +119,9 @@ public class SelectionDeliveryTests
     [Theory]
     [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
     [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
-    public void HorsQuestionLeDrapeauImageEstIgnore(AiOutputKind kind, string attendu)
+    public void HorsQuestionLeDrapeauImageEstIgnore(AiOutputKind kind, string expected)
     {
-        Assert.Equal(attendu, SelectionDelivery.Banner(kind, question: false, imageOmitted: true));
+        Assert.Equal(expected, SelectionDelivery.Banner(kind, question: false, imageOmitted: true));
     }
 
     // Le chemin QUESTION prime sur la NATURE : `AiOutputKind.Rewrite` sur une question

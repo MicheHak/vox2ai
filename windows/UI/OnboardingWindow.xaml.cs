@@ -31,138 +31,138 @@ namespace VoxLocal.UI;
 public partial class OnboardingWindow : Window
 {
     private readonly List<Rectangle> _points = new();
-    private readonly DispatcherTimer _horlogeMicro;
-    private OnboardingScreen _ecran;
-    private TextBlock? _alerte;
+    private readonly DispatcherTimer _micTimer;
+    private OnboardingScreen _screen;
+    private TextBlock? _alert;
 
     // ② Micro (§17.4, ②) : les éléments que la boucle de mesure met à jour, et l'état de
     // l'écran de panne — reconstruit seulement quand il BASCULE, jamais à chaque tick.
-    private OndeDuMicro? _vumetre;
-    private TextBlock? _verdictTexte;
-    private string? _microChoisi;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
-    private bool _panneMicro;
+    private MicWaveform? _vuMeter;
+    private TextBlock? _verdictText;
+    private string? _selectedMic;     // ID WASAPI ; null = défaut Windows, rôle Console (§5.1.4)
+    private bool _micFailure;
 
     // §17.10 point 5 : l'écran ② est abonné à la vie du micro — liste des appareils et
     // arrêt inattendu de la capture — tant qu'il est affiché, et pas une seconde de plus :
     // un événement levé depuis un thread COM ou audio arriverait sinon sur un écran qui
-    // n'existe plus. La PROPRIÉTÉ de la capture, elle, vit dans `MicroDuParcours`
+    // n'existe plus. La PROPRIÉTÉ de la capture, elle, vit dans `OnboardingMicDevice`
     // (§17.10 point 7) : `Fermer` ne referme que ce que `Ouvrir` a ouvert.
-    private bool _abonneAuMicro;
+    private bool _subscribedToMic;
 
     // §17.10 point 7 : la capture a-t-elle été ouverte PAR CET ÉCRAN ? La vue ne demande
-    // la fermeture que dans ce cas. `MicroDuParcours` porte la même garde de son côté —
+    // la fermeture que dans ce cas. `OnboardingMicDevice` porte la même garde de son côté —
     // deux verrous sur la même porte, parce que le défaut qu'ils ferment (couper le flux
     // d'une session vivante, G07) est silencieux et ne se voit qu'au micro réel.
-    private bool _captureDuTest;
+    private bool _trialCapture;
 
     // §17.10 point 7 : une dictée d'essai a pu être ouverte depuis l'écran ④. On ne la
     // fait terminer QU'UNE FOIS — quitter l'écran puis fermer la fenêtre passerait sinon
     // deux fois par l'orchestrateur, ce qui est inoffensif mais brouille la lecture.
-    private bool _dicteeAConclure;
+    private bool _dictationToConclude;
 
     // L'alerte d'un périphérique NON retenu (§17.10 point 4, §9.7) : construite masquée,
     // elle ne s'efface jamais toute seule une fois montrée.
-    private TextBlock? _alerteMicro;
+    private TextBlock? _micAlert;
 
     // ③ Touche (§17.4, ③) : « Changer la touche » troque les capuchons contre le champ
     // de capture, SUR le même écran — le conflit du §17.5 point 2, lui, est un écran.
-    private bool _changerLaTouche;
-    private TextBlock? _alerteTouche;
+    private bool _changingHotkey;
+    private TextBlock? _hotkeyAlert;
 
     // ⟳ Attente (§17.4, ⟳) : les éléments que la progression met à jour, et l'état de
     // l'écran de panne réseau (§17.5 point 3) — reconstruit quand il BASCULE, pas à
     // chaque octet reçu.
-    private OnboardingDownload? _telechargement;
-    private TextBlock? _pourcentageTexte;
-    private TextBlock? _phaseTexte;
-    private bool _panneReseau;
+    private OnboardingDownload? _download;
+    private TextBlock? _percentText;
+    private TextBlock? _phaseText;
+    private bool _networkFailure;
 
     // ④ Première dictée (§17.4, ④) : les deux éléments que le texte de la session met à
     // jour. Rien d'autre n'est sur ce chemin — ni injection, ni presse-papiers (§17.9
     // point 4) : l'écran AFFICHE le texte, il ne le fait pas voyager.
-    private OnboardingTrial? _essai;
-    private TextBlock? _essaiTexte;
-    private TextBlock? _essaiIndication;
-    private TextBlock? _essaiAlerte;
-    private ScrollViewer? _essaiDefilement;
+    private OnboardingTrial? _trial;
+    private TextBlock? _trialText;
+    private TextBlock? _trialHint;
+    private TextBlock? _trialAlert;
+    private ScrollViewer? _trialScroller;
 
     // §17.10 point 12 : l'écran ④ distingue quatre états, et deux d'entre eux ne se
     // déduisent pas du texte reçu — le moteur est-il chargé (§5.8), une session est-elle
     // ouverte (§4.3). L'appelant les POUSSE ; la fenêtre ne va rien constater elle-même.
-    private bool _moteurPret;
+    private bool _engineReady;
     private bool _sessionActive;
 
     // ⑤ l'IA (§17.4, ⑤) : la carte montrée comme retenue tant qu'on n'a pas validé —
     // « Plus tard » au départ, le choix qui n'engage rien. Ce qui S'ÉCRIT est décidé par
-    // `OnboardingIa`, jamais ici.
-    private ChoixIa _choixIa = ChoixIa.PlusTard;
-    private PasswordBox? _iaCleBox;
-    private TextBlock? _iaMessage;
+    // `OnboardingAi`, jamais ici.
+    private AiChoice _aiChoice = AiChoice.Later;
+    private PasswordBox? _aiKeyBox;
+    private TextBlock? _aiMessage;
 
     // ⑦ « C'est prêt » (§17.4, ⑦) : l'alerte d'une fin NON enregistrée. Ce qui s'écrit est
-    // décidé par `OnboardingFin`, et rien ne s'annonce « c'est prêt » sans un
+    // décidé par `OnboardingFinish`, et rien ne s'annonce « c'est prêt » sans un
     // `PersistResult` réussi (§9.7) — le patron d'AST-10.
-    private TextBlock? _finMessage;
+    private TextBlock? _finishMessage;
 
     /// <summary>
     /// Construit la fenêtre et se place à l'étape de reprise (§17.7) : tuer l'application
     /// au troisième écran ne renvoie pas au premier. La valeur vient de
     /// <c>onboarding.step</c> ; <see cref="OnboardingFlow.Reprendre"/> la borne.
     /// </summary>
-    public OnboardingWindow(int etapeDeReprise)
+    public OnboardingWindow(int resumeStep)
     {
         InitializeComponent();
 
         // §7.5 : le RMS ne se lit pas plus de 15 fois par seconde, ici comme au test du
         // micro des paramètres (§5.1.7). L'horloge est créée AVANT le premier `Afficher` :
         // c'est lui qui l'arme quand l'écran de reprise est déjà l'écran ②.
-        _horlogeMicro = new DispatcherTimer(DispatcherPriority.Background)
+        _micTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(1000.0 / OnboardingMicro.MesuresParSeconde),
+            Interval = TimeSpan.FromMilliseconds(1000.0 / OnboardingMic.ReadingsPerSecond),
         };
-        _horlogeMicro.Tick += OnMesureDuMicro;
+        _micTimer.Tick += OnMicReading;
 
-        ConstruireLesPoints();
-        AnimerLAura();
-        Afficher(OnboardingFlow.Reprendre(etapeDeReprise));
+        BuildDots();
+        AnimateAura();
+        ShowScreen(OnboardingFlow.Resume(resumeStep));
     }
 
     /// <summary>L'écran affiché — lecture seule pour l'extérieur : on navigue par
     /// <see cref="OnboardingFlow"/>, jamais en écrivant l'écran courant.</summary>
-    internal OnboardingScreen EcranCourant => _ecran;
+    internal OnboardingScreen CurrentScreen => _screen;
 
     /// <summary>
     /// L'état de la machine dont dépendent les sauts conditionnels du §17.3 (modèle prêt,
     /// raccourci en conflit, IA configurée). Les lots suivants le tiennent à jour ; la
     /// coquille ne fait que le passer à <see cref="OnboardingFlow.NextStep"/>.
     /// </summary>
-    internal OnboardingState Etat { get; set; }
+    internal OnboardingState State { get; set; }
 
     /// <summary>
     /// Le libellé du raccourci de dictée, tel que la disposition clavier le rend (§6.1) —
     /// jamais un « Ctrl + ² » codé en dur dans la vue : sur une disposition non française,
     /// le capuchon dirait faux (§17.4, ③).
     /// </summary>
-    internal string LibelleRaccourciDicter { get; set; } = HotkeySettings.CreateDefault().Display;
+    internal string DictateHotkeyLabel { get; set; } = HotkeySettings.CreateDefault().Display;
 
     /// <summary>Le libellé du raccourci de retouche de sélection (§7.13), pour la ligne
     /// « Retoucher » de l'écran ⑥ — même règle que ci-dessus : il vient des réglages, et
     /// la ligne DISPARAÎT quand aucune IA n'a été configurée (§17.4, ⑥).</summary>
-    internal string LibelleRaccourciRetoucher { get; set; }
+    internal string RewriteHotkeyLabel { get; set; }
         = HotkeySettings.CreateSelectionDefault().Display;
 
     /// <summary>§17.10 point 16 : la dictée continue (§7.19.2) est-elle DÉJÀ armée ? La
     /// ligne de mention de l'écran ⑥ ne décrit que ce qui est.</summary>
-    internal bool DicteeContinueActive { get; set; }
+    internal bool ContinuousDictationActive { get; set; }
 
     /// <summary>§17.10 point 16 : la palette de favoris (§7.17.1) est-elle DÉJÀ active ?
     /// Elle l'est PAR DÉFAUT — d'où le constat A04, un texte qui invitait à l'activer
     /// alors que son hook était posé.</summary>
-    internal bool PaletteDeFavorisActive { get; set; }
+    internal bool FavoritesPaletteActive { get; set; }
 
     /// <summary>Appelé à chaque changement d'écran, avec l'étape à persister (§17.7).
     /// La coquille n'écrit rien elle-même : l'écriture passe par le chemin du §9.7.</summary>
-    internal Action<OnboardingScreen>? SurChangementDEcran { get; set; }
+    internal Action<OnboardingScreen>? OnScreenChanged { get; set; }
 
     /// <summary>
     /// §17.10 point 1 : la bascule de la session d'ESSAI, à l'écran ④. Ce n'est PAS
@@ -171,14 +171,14 @@ public partial class OnboardingWindow : Window
     /// (§17.9 point 4). Rend le message à afficher quand la session n'a pas pu démarrer
     /// (aucun micro, état incompatible), <c>null</c> quand tout s'est bien passé.
     /// </summary>
-    internal Func<string?>? BasculerLEssai { get; set; }
+    internal Func<string?>? ToggleTrial { get; set; }
 
     /// <summary>
     /// §17.10 point 7 : termine une session d'essai encore vivante quand on quitte
     /// l'écran ④ — par son ORCHESTRATEUR, jamais en coupant la capture sous elle. Appelé
     /// aussi à la fermeture de la fenêtre.
     /// </summary>
-    internal Action? TerminerLEssaiEnCours { get; set; }
+    internal Action? EndRunningTrial { get; set; }
 
     /// <summary>
     /// L'écran ① (§17.4, ①) : la langue retenue et le départ du téléchargement du modèle.
@@ -186,44 +186,44 @@ public partial class OnboardingWindow : Window
     /// absence : la coquille se construit et s'affiche même quand l'appelant ne l'a pas
     /// encore câblée (§17.1).
     /// </summary>
-    internal OnboardingWelcome? Accueil { get; set; }
+    internal OnboardingWelcome? Welcome { get; set; }
 
     /// <summary>
     /// L'écran ② (§17.4, ②) : le verdict du micro et l'écran de panne. Comme pour l'écran ①,
     /// la coquille tolère son absence — sans lui, le bouton reste simplement disponible et
     /// aucune capture n'est ouverte.
     /// </summary>
-    internal OnboardingMicro? Micro { get; set; }
+    internal OnboardingMic? Mic { get; set; }
 
     /// <summary>
     /// L'écran ③ (§17.4, ③) et son écran de conflit (§17.5 point 2). Comme les
     /// précédents, la coquille tolère son absence : sans lui, les capuchons se lisent
     /// encore, mais aucun appui ne fait avancer et aucun remplaçant ne se retient.
     /// </summary>
-    internal OnboardingHotkey? Touche { get; set; }
+    internal OnboardingHotkey? Hotkey { get; set; }
 
     /// <summary>
     /// L'écran d'attente CONDITIONNEL (§17.4, ⟳) et sa panne réseau (§17.5 point 3). La
     /// fenêtre s'abonne à sa progression et à sa fin — et s'en désabonne : un événement levé
     /// depuis le fil de l'installation arriverait sinon sur une fenêtre fermée.
     /// </summary>
-    internal OnboardingDownload? Telechargement
+    internal OnboardingDownload? Download
     {
-        get => _telechargement;
+        get => _download;
         set
         {
-            if (_telechargement is not null)
+            if (_download is not null)
             {
-                _telechargement.Avance -= OnTelechargementAvance;
-                _telechargement.Fini -= OnTelechargementFini;
+                _download.Progressed -= OnDownloadProgressed;
+                _download.Finished -= OnDownloadFinished;
             }
 
-            _telechargement = value;
+            _download = value;
 
             if (value is not null)
             {
-                value.Avance += OnTelechargementAvance;
-                value.Fini += OnTelechargementFini;
+                value.Progressed += OnDownloadProgressed;
+                value.Finished += OnDownloadFinished;
             }
         }
     }
@@ -234,26 +234,26 @@ public partial class OnboardingWindow : Window
     /// session arriverait sinon sur une fenêtre fermée. Poser la valeur alors que l'écran ④
     /// est déjà affiché (reprise à l'étape, §17.7) met aussitôt l'écoute en route.
     /// </summary>
-    internal OnboardingTrial? Essai
+    internal OnboardingTrial? Trial
     {
-        get => _essai;
+        get => _trial;
         set
         {
-            if (_essai is not null)
+            if (_trial is not null)
             {
-                _essai.TexteChange -= OnEssaiTexteChange;
-                _essai.Quitter();
+                _trial.TextChanged -= OnTrialTextChanged;
+                _trial.Leave();
             }
 
-            _essai = value;
+            _trial = value;
 
             if (value is null) return;
 
-            value.TexteChange += OnEssaiTexteChange;
-            if (_ecran != OnboardingScreen.Dictee) return;
+            value.TextChanged += OnTrialTextChanged;
+            if (_screen != OnboardingScreen.Dictation) return;
 
-            value.Ecouter();
-            AppliquerLEtatDeLEssai();
+            value.Listen();
+            ApplyTrialState();
         }
     }
 
@@ -262,127 +262,127 @@ public partial class OnboardingWindow : Window
     /// la coquille tolère son absence — sans lui, les cartes se lisent, mais aucune clé
     /// n'est retenue et rien n'est écrit.
     /// </summary>
-    internal OnboardingIa? Ia { get; set; }
+    internal OnboardingAi? Ai { get; set; }
 
     /// <summary>
     /// L'écran ⑦ (§17.4, ⑦) : l'écriture de <c>onboarding.completed</c>, sous
     /// <c>PersistResult</c> (§9.7). Son absence — coquille non câblée — n'écrit rien et ne
     /// prétend rien : la fenêtre rend simplement la main.
     /// </summary>
-    internal OnboardingFin? Fin { get; set; }
+    internal OnboardingFinish? Finish { get; set; }
 
     /// <summary>
     /// Le micro de l'écran ② (§17.4, ②) : l'exacte surface dont l'écran a besoin —
     /// énumérer, ouvrir, fermer, lire un niveau, et être prévenu quand la liste change ou
     /// que la capture s'arrête (§17.10 points 5 et 7). En production
-    /// <see cref="MicroDuParcours"/>, qui n'est que de la transmission vers
+    /// <see cref="OnboardingMicDevice"/>, qui n'est que de la transmission vers
     /// `AudioDeviceManager` et `AudioCapture` — aucun chemin audio neuf, aucun octet audio
     /// sur disque (§13).
     /// </summary>
-    internal IMicroDuParcours? Micros { get; set; }
+    internal IOnboardingMicDevice? MicDevice { get; set; }
 
     // --------------------------------------------------------------------- le gabarit
 
     /// <summary>Pose un écran dans le gabarit commun (§17.2) : seuls les textes, le
     /// contenu, la disponibilité de « Passer » et le point allumé changent.</summary>
-    internal void Afficher(OnboardingScreen ecran)
+    internal void ShowScreen(OnboardingScreen screen)
     {
-        _ecran = ecran;
+        _screen = screen;
 
-        var (titre, sousTitre, bouton) = OnboardingFlow.Libelles(ecran);
-        TitreTexte.Text = Composer(titre);
-        SousTitreTexte.Text = Composer(sousTitre);
-        BoutonPrincipal.Content = Loc.T(bouton);
+        var (title, subtitle, button) = OnboardingFlow.Labels(screen);
+        TitleText.Text = Compose(title);
+        SubtitleText.Text = Compose(subtitle);
+        PrimaryButton.Content = Loc.T(button);
 
         // Relu à CHAQUE écran, et pas seulement posé par `{loc:T}` à la construction :
         // l'écran ① change la langue en cours de route, et c'est le seul moment où elle
         // change sans redémarrage (§18.3). Le bandeau, lui, porte un nom propre.
-        PasserBouton.Content = Loc.T("Parcours_Passer");
+        SkipButton.Content = Loc.T("Parcours_Passer");
 
         // Le titre NATIF de la fenêtre est posé par `{loc:T}` à la construction, donc
         // avant le choix de l'écran ① : il se relit ici (§18.3, constat A02).
         Title = Loc.T("Parcours_Titre");
 
         // Le contenu du gabarit (§17.2) — l'emplacement que chaque écran remplit.
-        Contenu.Content = ecran switch
+        ScreenSlot.Content = screen switch
         {
-            OnboardingScreen.Bonjour => ConstruireLeChoixDeLangue(),
-            OnboardingScreen.Micro => ConstruireLEcranDuMicro(),
-            OnboardingScreen.Touche => ConstruireLEcranDeLaTouche(),
-            OnboardingScreen.ConflitTouche => ConstruireLEcranDeConflit(),
-            OnboardingScreen.Attente => ConstruireLEcranDAttente(),
-            OnboardingScreen.Dictee => ConstruireLEcranDeLEssai(),
-            OnboardingScreen.Ia => ConstruireLEcranDeLIa(),
-            OnboardingScreen.Gestes => ConstruireLEcranDesGestes(),
-            OnboardingScreen.Pret => ConstruireLEcranDeLaFin(),
+            OnboardingScreen.Welcome => BuildLanguageChoice(),
+            OnboardingScreen.Mic => BuildMicScreen(),
+            OnboardingScreen.Hotkey => BuildHotkeyScreen(),
+            OnboardingScreen.HotkeyConflict => BuildConflictScreen(),
+            OnboardingScreen.Waiting => BuildWaitingScreen(),
+            OnboardingScreen.Dictation => BuildTrialScreen(),
+            OnboardingScreen.Ai => BuildAiScreen(),
+            OnboardingScreen.Gestures => BuildGesturesScreen(),
+            OnboardingScreen.Ready => BuildFinishScreen(),
             _ => null,
         };
 
         // ⑦ : le titre, le sous-titre et le bouton suivent l'état RÉEL (§17.10 point 9).
         // « C'est prêt » ne s'affiche qu'après un `PersistResult` réussi ; avant, l'écran
         // dit ce qu'il reste à faire ; après un échec, il dit l'échec — titre compris.
-        if (ecran == OnboardingScreen.Pret) AppliquerLEnteteDeLaFin(Fin?.Verdict ?? FinVerdict.EnAttente);
+        if (screen == OnboardingScreen.Ready) ApplyFinishHeader(Finish?.Verdict ?? FinishVerdict.Pending);
 
         // Le bouton se réarme à chaque écran : seul l'écran ② le désarme, et seulement
         // tant qu'on n'a pas été entendu (§17.4, ②).
-        BoutonPrincipal.IsEnabled = true;
+        PrimaryButton.IsEnabled = true;
 
-        if (ecran == OnboardingScreen.Micro) EcouterLeMicro();
-        else ArreterDEcouter();
+        if (screen == OnboardingScreen.Mic) ListenToMic();
+        else StopListening();
 
         // ④ : l'écoute de la session est posée à l'ENTRÉE de l'écran et retirée dès qu'on
         // en sort (§17.4, ④) — y compris par « Passer », qui saute droit au dernier écran.
-        if (ecran == OnboardingScreen.Dictee)
+        if (screen == OnboardingScreen.Dictation)
         {
-            Essai?.Ecouter();
-            _dicteeAConclure = true;
+            Trial?.Listen();
+            _dictationToConclude = true;
         }
         else
         {
-            Essai?.Quitter();
+            Trial?.Leave();
         }
 
         // ⟳ : le titre, le sous-titre et le contenu dépendent de l'état de l'installation —
         // la panne (§17.5 point 3) prend la place du contenu d'attente, jamais l'inverse.
-        if (ecran == OnboardingScreen.Attente) AppliquerLEtatDuTelechargement(reconstruire: true);
+        if (screen == OnboardingScreen.Waiting) ApplyDownloadState(rebuild: true);
 
         // §17.4 ⑤ : la frontière de confidentialité n'appartient qu'à l'écran de l'IA.
-        FrontiereTexte.Visibility = ecran == OnboardingScreen.Ia
+        TextBoundary.Visibility = screen == OnboardingScreen.Ai
             ? Visibility.Visible
             : Visibility.Collapsed;
 
         // §17.6 : « Passer » sur tous les écrans SAUF le dernier. Retiré, pas grisé.
-        PasserBouton.Visibility = OnboardingFlow.PasserDisponible(ecran)
+        SkipButton.Visibility = OnboardingFlow.SkipAvailable(screen)
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        AllumerLePoint(OnboardingFlow.PointActif(ecran));
-        SurChangementDEcran?.Invoke(ecran);
+        LightDot(OnboardingFlow.ActiveDot(screen));
+        OnScreenChanged?.Invoke(screen);
     }
 
     /// <summary>Résout une clé du catalogue (§18.1) en comblant, le cas échéant, le trou
     /// du libellé de raccourci — les seules clés à trou du gabarit (§17.4).</summary>
-    private string Composer(string cle)
-        => cle.EndsWith("_Format", StringComparison.Ordinal)
-            ? Loc.F(cle, LibelleRaccourciDicter)
-            : Loc.T(cle);
+    private string Compose(string key)
+        => key.EndsWith("_Format", StringComparison.Ordinal)
+            ? Loc.F(key, DictateHotkeyLabel)
+            : Loc.T(key);
 
-    private void OnSuivantClick(object sender, RoutedEventArgs e) => Avancer();
+    private void OnNextClick(object sender, RoutedEventArgs e) => Advance();
 
     /// <summary>Valide l'écran courant (§17.3) — par le bouton du gabarit comme par
     /// l'appui réel sur le raccourci à l'écran ③ (§17.4, ③).</summary>
-    private void Avancer()
+    private void Advance()
     {
         // ⑦ est terminal : le bouton n'y navigue plus, il rend la main (§17.4, ⑦). La
         // fermeture de la fenêtre appartient à l'appelant, qui pose alors l'application
         // dans la zone de notification (§11).
-        if (_ecran == OnboardingScreen.Pret)
+        if (_screen == OnboardingScreen.Ready)
         {
             // §17.4 ⑦ : `onboarding.completed` s'écrit ICI, et la fenêtre ne se ferme que
             // si l'écriture a réussi (§9.7). Une fin ratée laisse l'écran en place, le dit
             // et propose de réessayer — se fermer sur un échec, c'est promettre « c'est
             // prêt » à un parcours qui se rejouera au prochain démarrage (patron AST-10).
-            if (!TerminerLeParcours()) return;
+            if (!FinishOnboarding()) return;
 
             Close();
             return;
@@ -391,10 +391,10 @@ public partial class OnboardingWindow : Window
         // ⑤ : la validation de l'écran de l'IA peut REFUSER de laisser partir (§17.4, ⑤) —
         // une clé demandée et absente, un secret non écrit, des réglages non enregistrés
         // (§9.7). L'écran le dit alors et reste ; « Passer » (§17.6) n'est pas concerné.
-        if (_ecran == OnboardingScreen.Ia && !ValiderLIa()) return;
+        if (_screen == OnboardingScreen.Ai && !ConfirmAi()) return;
 
-        Quitter(_ecran);
-        Afficher(OnboardingFlow.NextStep(_ecran, Etat));
+        Leave(_screen);
+        ShowScreen(OnboardingFlow.NextStep(_screen, State));
     }
 
     /// <summary>
@@ -407,13 +407,13 @@ public partial class OnboardingWindow : Window
     /// et propose de réessayer — se fermer sur un refus promettrait un parcours terminé
     /// qui se rejouerait au prochain démarrage (patron AST-10).</para>
     /// </summary>
-    private void OnPasserClick(object sender, RoutedEventArgs e)
+    private void OnSkipClick(object sender, RoutedEventArgs e)
     {
-        Quitter(_ecran);
+        Leave(_screen);
 
-        if (!TerminerLeParcours())
+        if (!FinishOnboarding())
         {
-            Afficher(OnboardingFlow.Passer(_ecran));
+            ShowScreen(OnboardingFlow.Skip(_screen));
             return;
         }
 
@@ -426,20 +426,20 @@ public partial class OnboardingWindow : Window
     /// pas le téléchargement, sans lequel l'application ne transcrirait rien (§17.6).
     /// <see cref="OnboardingWelcome.Quitter"/> porte le « exactement une fois ».
     /// </summary>
-    private void Quitter(OnboardingScreen ecran)
+    private void Leave(OnboardingScreen screen)
     {
-        if (ecran == OnboardingScreen.Bonjour) Accueil?.Quitter();
+        if (screen == OnboardingScreen.Welcome) Welcome?.Leave();
 
         // §17.10 point 7 : une session d'essai encore vivante se termine par son
         // ORCHESTRATEUR avant qu'on quitte l'écran ④. La couper en arrêtant la capture
         // laisserait la session à `Listening` pour toujours : ses délais sont évalués sur
         // les échantillons, et il n'en arriverait plus un seul (§5.6.1).
-        if (ecran == OnboardingScreen.Dictee) TerminerLaDicteeUneSeuleFois();
+        if (screen == OnboardingScreen.Dictation) EndDictationOnce();
 
         // Revenir à l'écran ③ ne doit pas rouvrir le champ de capture : « Changer la
         // touche » est une demande, pas un état de l'écran.
-        if (ecran is OnboardingScreen.Touche or OnboardingScreen.ConflitTouche)
-            _changerLaTouche = false;
+        if (screen is OnboardingScreen.Hotkey or OnboardingScreen.HotkeyConflict)
+            _changingHotkey = false;
     }
 
     // ------------------------------------------------------------------ ② le micro
@@ -449,94 +449,94 @@ public partial class OnboardingWindow : Window
     /// `AudioDeviceManager`, `AudioCapture` et `LevelMeter` sont ceux du test du micro des
     /// paramètres (§5.1.7) — et aucun octet audio ne touche le disque (§13).
     /// </summary>
-    private void EcouterLeMicro()
+    private void ListenToMic()
     {
-        if (Micro is null) return;
+        if (Mic is null) return;
 
         // §17.10 point 4 : l'écran repart du périphérique que le FICHIER porte — une
         // reprise à l'écran ② retrouve le micro déjà retenu, pas le défaut de Windows.
-        _microChoisi ??= Micro.PeripheriqueRetenu;
+        _selectedMic ??= Mic.SelectedDevice;
 
         // §17.10 point 5 : la liste des appareils et la vie de la capture sont des
         // ÉVÉNEMENTS. Sans eux, brancher un micro ne rafraîchissait rien et un
         // débranchement laissait le dernier niveau mesuré à l'écran, avec son verdict.
-        if (Micros is not null && !_abonneAuMicro)
+        if (MicDevice is not null && !_subscribedToMic)
         {
-            Micros.ListeChangee += OnListeDesMicrosChangee;
-            Micros.Arretee += OnCaptureInterrompue;
-            _abonneAuMicro = true;
+            MicDevice.ListChanged += OnMicListChanged;
+            MicDevice.Stopped += OnCaptureInterrupted;
+            _subscribedToMic = true;
         }
 
-        OuvrirLaCapture(_microChoisi);
-        _horlogeMicro.Start();
-        AppliquerLEtatDuMicro(reconstruire: true);
+        OpenCapture(_selectedMic);
+        _micTimer.Start();
+        ApplyMicState(rebuild: true);
     }
 
     /// <summary>§17.10 point 5 : un micro branché ou débranché. L'événement arrive d'un
     /// thread COM : on marshale, comme tout abonné d'interface du dépôt.</summary>
-    private void OnListeDesMicrosChangee(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(new Action(RafraichirLesMicros));
+    private void OnMicListChanged(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(RefreshMics));
 
     /// <summary>§17.10 point 5 : la capture s'est arrêtée seule. L'événement arrive du
     /// thread audio : on marshale.</summary>
-    private void OnCaptureInterrompue(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(new Action(TraiterLaCaptureInterrompue));
+    private void OnCaptureInterrupted(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(HandleCaptureInterrupted));
 
     /// <summary>
     /// La liste des périphériques a changé (§17.10 point 5). Deux effets, et pas un de
     /// plus : le sélecteur se réénumère, et si plus rien ne tourne — le premier micro
     /// vient d'être branché, ou celui qu'on écoutait a disparu — on retente l'ouverture.
     /// </summary>
-    private void RafraichirLesMicros()
+    private void RefreshMics()
     {
-        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+        if (_screen != OnboardingScreen.Mic || Mic is null) return;
 
-        if (Micros is not { EnCours: true })
+        if (MicDevice is not { IsRunning: true })
         {
             // Le périphérique choisi peut avoir disparu : on repart du défaut de Windows
             // plutôt que de réclamer un identifiant que plus personne ne porte (§5.1.4).
-            if (_microChoisi is not null && !Micros!.Lister().Any(m => m.Id == _microChoisi))
-                _microChoisi = null;
+            if (_selectedMic is not null && !MicDevice!.ListDevices().Any(m => m.Id == _selectedMic))
+                _selectedMic = null;
 
-            OuvrirLaCapture(_microChoisi);
+            OpenCapture(_selectedMic);
         }
 
-        AppliquerLEtatDuMicro(reconstruire: true);
+        ApplyMicState(rebuild: true);
     }
 
     /// <summary>§17.10 point 5 : la capture s'est arrêtée sans qu'on le demande. Les
-    /// mesures sont invalidées par <see cref="OnboardingMicro.CaptureInterrompue"/> — le
+    /// mesures sont invalidées par <see cref="OnboardingMic.CaptureInterrupted"/> — le
     /// verdict retombe, et « On vous entend » disparaît.</summary>
-    private void TraiterLaCaptureInterrompue()
+    private void HandleCaptureInterrupted()
     {
-        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+        if (_screen != OnboardingScreen.Mic || Mic is null) return;
 
-        Micro.CaptureInterrompue();
+        Mic.CaptureInterrupted();
 
         // La capture s'est arrêtée d'elle-même : il n'y a plus rien à fermer, et la
         // prochaine sortie d'écran ne doit pas le demander (§17.10 point 7).
-        _captureDuTest = false;
-        if (_vumetre is not null) _vumetre.Level = 0;
-        AppliquerLEtatDuMicro(reconstruire: true);
+        _trialCapture = false;
+        if (_vuMeter is not null) _vuMeter.Level = 0;
+        ApplyMicState(rebuild: true);
     }
 
     /// <summary>
     /// Referme ce que l'écran ② avait ouvert : l'horloge, puis la capture — et SEULEMENT
-    /// celle-là (§17.10 point 7). Le drapeau <c>_captureDuTest</c> est le contrat : une
+    /// celle-là (§17.10 point 7). Le drapeau <c>_trialCapture</c> est le contrat : une
     /// capture ouverte par une session de dictée (écran ④, ou une dictée lancée depuis
     /// l'écran ⑤) ne nous appartient pas, et l'arrêter détacherait son événement d'arrêt
     /// — la session resterait vivante sans jamais recevoir de quoi se terminer (§5.6.1).
     /// </summary>
-    private void ArreterDEcouter()
+    private void StopListening()
     {
-        _horlogeMicro.Stop();
-        if (_vumetre is not null) _vumetre.Level = 0;
+        _micTimer.Stop();
+        if (_vuMeter is not null) _vuMeter.Level = 0;
 
-        if (Micros is not null && _abonneAuMicro)
+        if (MicDevice is not null && _subscribedToMic)
         {
-            Micros.ListeChangee -= OnListeDesMicrosChangee;
-            Micros.Arretee -= OnCaptureInterrompue;
-            _abonneAuMicro = false;
+            MicDevice.ListChanged -= OnMicListChanged;
+            MicDevice.Stopped -= OnCaptureInterrupted;
+            _subscribedToMic = false;
         }
 
         // §17.10 point 7 : on ne DEMANDE la fermeture que si l'on a ouvert. Le port refuse
@@ -544,10 +544,10 @@ public partial class OnboardingWindow : Window
         // aucune raison de le lui demander sur les six écrans qui n'ouvrent rien : une
         // dictée en cours garde son flux, et la couper détacherait son événement d'arrêt,
         // laissant la session vivante sans jamais recevoir de quoi se terminer (§5.6.1).
-        if (!_captureDuTest) return;
+        if (!_trialCapture) return;
 
-        _captureDuTest = false;
-        Micros?.Fermer();
+        _trialCapture = false;
+        MicDevice?.Close();
     }
 
     /// <summary>
@@ -555,44 +555,44 @@ public partial class OnboardingWindow : Window
     /// ne l'est (rôle <c>Console</c>, §5.1.4). Un échec n'est pas une exception qui remonte :
     /// c'est l'écran de panne du §17.5 point 1, et le détail va au journal (§13).
     /// </summary>
-    private void OuvrirLaCapture(string? identifiant)
+    private void OpenCapture(string? id)
     {
-        if (Micro is null || Micros is null) return;
+        if (Mic is null || MicDevice is null) return;
 
-        if (Micros.Ouvrir(identifiant))
+        if (MicDevice.Open(id))
         {
-            _captureDuTest = true;
-            Micro.OuvertureReussie();
+            _trialCapture = true;
+            Mic.OpenSucceeded();
         }
         else
         {
-            Micro.OuvertureRatee();
+            Mic.OpenFailed();
         }
     }
 
     /// <summary>Une mesure de RMS, quinze fois par seconde (§7.5) — un nombre, jamais un
     /// échantillon : il n'y a rien à écrire, et c'est l'intention (§13).</summary>
-    private void OnMesureDuMicro(object? sender, EventArgs e)
+    private void OnMicReading(object? sender, EventArgs e)
     {
-        if (Micro is null || Micros is null) return;
+        if (Mic is null || MicDevice is null) return;
 
         // §17.10 point 5 : une mesure lue alors que la capture ne tourne plus ne dit rien
         // du présent. C'est ici que se fermait le défaut G05 — l'horloge recopiait le
         // dernier niveau d'un micro débranché, et le verdict « Entendu » restait affiché.
-        if (!Micros.EnCours)
+        if (!MicDevice.IsRunning)
         {
-            TraiterLaCaptureInterrompue();
+            HandleCaptureInterrupted();
             return;
         }
 
-        var rms = Micros.Niveau;
-        Micro.Mesurer(rms);
+        var rms = MicDevice.Level;
+        Mic.Measure(rms);
 
         // Même échelle qu'au test du micro des paramètres (§5.1.7) : le vumètre montre,
         // il ne décide pas — la décision est celle de `MicCheck.Verdict`.
-        if (_vumetre is not null) _vumetre.Level = Math.Min(1.0, rms * 3.0);
+        if (_vuMeter is not null) _vuMeter.Level = Math.Min(1.0, rms * 3.0);
 
-        AppliquerLEtatDuMicro(reconstruire: false);
+        ApplyMicState(rebuild: false);
     }
 
     /// <summary>
@@ -601,32 +601,32 @@ public partial class OnboardingWindow : Window
     /// point 1). Le contenu n'est reconstruit que lorsque la panne BASCULE — reconstruire à
     /// chaque tick coûterait un arbre visuel quinze fois par seconde.
     /// </summary>
-    private void AppliquerLEtatDuMicro(bool reconstruire)
+    private void ApplyMicState(bool rebuild)
     {
-        if (_ecran != OnboardingScreen.Micro || Micro is null) return;
+        if (_screen != OnboardingScreen.Mic || Mic is null) return;
 
-        BoutonPrincipal.IsEnabled = Micro.PeutContinuer;
+        PrimaryButton.IsEnabled = Mic.CanContinue;
 
-        var panne = Micro.EcranDePanne;
-        if (reconstruire || panne != _panneMicro)
+        var failure = Mic.FailureScreen;
+        if (rebuild || failure != _micFailure)
         {
-            _panneMicro = panne;
+            _micFailure = failure;
 
             // §17.10 point 6 : « On ne vous entend pas » serait faux devant un micro qu'on
             // entend trop faiblement. Les deux clés viennent des fonctions pures.
-            TitreTexte.Text = Loc.T(panne
-                ? MicCheck.CleDuTitreDePanne(Micro.CaptureOuverte, Micro.Verdict)
+            TitleText.Text = Loc.T(failure
+                ? MicCheck.FailureTitleKey(Mic.CaptureOpen, Mic.Verdict)
                 : "Parcours_Micro_Titre");
-            SousTitreTexte.Text = Loc.T(panne
-                ? MicCheck.CleDuSousTitreDePanne(Micro.CaptureOuverte, Micro.Verdict)
+            SubtitleText.Text = Loc.T(failure
+                ? MicCheck.FailureSubtitleKey(Mic.CaptureOpen, Mic.Verdict)
                 : "Parcours_Micro_SousTitre");
-            Contenu.Content = panne ? ConstruireLaPanneMicro() : ConstruireLEcranDuMicro();
+            ScreenSlot.Content = failure ? BuildMicFailure() : BuildMicScreen();
         }
 
         // Le verdict s'affiche sur les DEUX contenus depuis le §17.10 point 6 : l'écran de
         // panne garde l'onde, donc il garde la ligne qui dit ce qu'on en entend.
-        if (_verdictTexte is not null)
-            _verdictTexte.Text = Loc.T(CleDuVerdict(Micro.Verdict));
+        if (_verdictText is not null)
+            _verdictText.Text = Loc.T(VerdictKey(Mic.Verdict));
     }
 
     /// <summary>
@@ -636,7 +636,7 @@ public partial class OnboardingWindow : Window
     /// VOIR sa voix bouger (constat A05). Elle ne s'anime pas toute seule : sa hauteur vient
     /// du RMS réel.
     /// </summary>
-    private static OndeDuMicro ConstruireLOnde() => new()
+    private static MicWaveform BuildWaveform() => new()
     {
         Width = 440,
         Height = 96,
@@ -644,106 +644,106 @@ public partial class OnboardingWindow : Window
     };
 
     /// <summary>La clé du catalogue (§18.1) qui dit un verdict — jamais un texte en dur.</summary>
-    private static string CleDuVerdict(MicVerdict verdict) => verdict switch
+    private static string VerdictKey(MicVerdict verdict) => verdict switch
     {
-        MicVerdict.Entendu => "Parcours_Micro_Verdict_Entendu",
-        MicVerdict.TropFaible => "Parcours_Micro_Verdict_TropFaible",
+        MicVerdict.Heard => "Parcours_Micro_Verdict_Entendu",
+        MicVerdict.TooQuiet => "Parcours_Micro_Verdict_TropFaible",
         _ => "Parcours_Micro_Verdict_Silencieux",
     };
 
     /// <summary>Le contenu nominal de l'écran ② : l'onde en direct, ce qu'on en comprend,
     /// et le seul réglage visible de l'écran (maquette `Micro.dc.html`).</summary>
-    private StackPanel ConstruireLEcranDuMicro()
+    private StackPanel BuildMicScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        _vumetre = ConstruireLOnde();
-        panneau.Children.Add(_vumetre);
+        _vuMeter = BuildWaveform();
+        panel.Children.Add(_vuMeter);
 
-        _verdictTexte = new TextBlock
+        _verdictText = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
-            Text = Loc.T(CleDuVerdict(Micro?.Verdict ?? MicVerdict.Silencieux)),
+            Text = Loc.T(VerdictKey(Mic?.Verdict ?? MicVerdict.Silent)),
         };
-        panneau.Children.Add(_verdictTexte);
-        panneau.Children.Add(ConstruireLeSelecteurDeMicro());
-        panneau.Children.Add(ConstruireLAlerteDuMicro());
-        return panneau;
+        panel.Children.Add(_verdictText);
+        panel.Children.Add(BuildMicSelector());
+        panel.Children.Add(BuildMicAlert());
+        return panel;
     }
 
     /// <summary>L'alerte d'écriture ratée de l'écran ② (§17.10 point 4, §9.7) : construite
     /// masquée, elle ne s'efface jamais toute seule une fois montrée.</summary>
-    private TextBlock ConstruireLAlerteDuMicro()
+    private TextBlock BuildMicAlert()
     {
-        _alerteMicro = new TextBlock
+        _micAlert = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
             Visibility = Visibility.Collapsed,
         };
-        return _alerteMicro;
+        return _micAlert;
     }
 
     /// <summary>
     /// L'écran de panne « On ne vous entend pas » (§17.5 point 1) : il dit la vérité et il
     /// donne la sortie — un autre micro, les réglages de Windows, ou passer outre.
     /// </summary>
-    private StackPanel ConstruireLaPanneMicro()
+    private StackPanel BuildMicFailure()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
         // §17.10 point 6 : l'onde RESTE. Un micro trop faible se répare en parlant plus
         // fort ou en changeant d'appareil — retirer le seul retour qui dit si ça marche
         // condamnerait l'utilisateur à essayer à l'aveugle, et le bouton se réarmerait
         // sans que rien ne l'ait annoncé.
-        _vumetre = ConstruireLOnde();
-        panneau.Children.Add(_vumetre);
+        _vuMeter = BuildWaveform();
+        panel.Children.Add(_vuMeter);
 
-        _verdictTexte = new TextBlock
+        _verdictText = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
-            Text = Loc.T(CleDuVerdict(Micro?.Verdict ?? MicVerdict.Silencieux)),
+            Text = Loc.T(VerdictKey(Mic?.Verdict ?? MicVerdict.Silent)),
         };
-        panneau.Children.Add(_verdictTexte);
+        panel.Children.Add(_verdictText);
 
-        if (Micro is { CaptureOuverte: false })
+        if (Mic is { CaptureOpen: false })
         {
-            panneau.Children.Add(new TextBlock
+            panel.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("Parcours.Alerte"),
                 Text = Loc.T("Parcours_Micro_Echec"),
             });
         }
 
-        panneau.Children.Add(ConstruireLeSelecteurDeMicro());
-        panneau.Children.Add(ConstruireLAlerteDuMicro());
+        panel.Children.Add(BuildMicSelector());
+        panel.Children.Add(BuildMicAlert());
 
-        var confidentialite = new Button
+        var privacy = new Button
         {
             Style = (Style)FindResource("Parcours.Secondaire"),
             Content = Loc.T("Parcours_Micro_Confidentialite"),
         };
-        confidentialite.Click += OnConfidentialiteClick;
-        panneau.Children.Add(confidentialite);
+        privacy.Click += OnPrivacyClick;
+        panel.Children.Add(privacy);
 
-        var quandMeme = new Button
+        var anyway = new Button
         {
             Style = (Style)FindResource("Parcours.Lien"),
             Content = Loc.T("Parcours_Micro_ContinuerSansTester"),
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 16, 0, 0),
         };
-        quandMeme.Click += OnContinuerSansTesterClick;
-        panneau.Children.Add(quandMeme);
-        return panneau;
+        anyway.Click += OnContinueWithoutTestingClick;
+        panel.Children.Add(anyway);
+        return panel;
     }
 
     /// <summary>Le sélecteur de périphérique (§17.5 point 1), alimenté par l'énumération du
     /// §5.1.2 — jamais par une liste écrite dans la vue.</summary>
-    private FrameworkElement ConstruireLeSelecteurDeMicro()
+    private FrameworkElement BuildMicSelector()
     {
-        var peripheriques = Micros?.Lister() ?? Array.Empty<AudioDeviceInfo>();
+        var devices = MicDevice?.ListDevices() ?? Array.Empty<AudioDeviceInfo>();
 
-        if (peripheriques.Count == 0)
+        if (devices.Count == 0)
         {
             return new TextBlock
             {
@@ -752,7 +752,7 @@ public partial class OnboardingWindow : Window
             };
         }
 
-        var liste = new ComboBox
+        var list = new ComboBox
         {
             Width = 300,
             Margin = new Thickness(0, 18, 0, 0),
@@ -760,19 +760,19 @@ public partial class OnboardingWindow : Window
             ToolTip = Loc.T("Parcours_Micro_Peripherique"),
         };
 
-        foreach (var peripherique in peripheriques)
+        foreach (var device in devices)
         {
-            var ligne = new ComboBoxItem { Content = peripherique.FriendlyName, Tag = peripherique };
-            liste.Items.Add(ligne);
+            var line = new ComboBoxItem { Content = device.FriendlyName, Tag = device };
+            list.Items.Add(line);
 
-            var retenu = _microChoisi is null ? peripherique.IsDefault : peripherique.Id == _microChoisi;
-            if (retenu) liste.SelectedItem = ligne;
+            var chosen = _selectedMic is null ? device.IsDefault : device.Id == _selectedMic;
+            if (chosen) list.SelectedItem = line;
         }
 
         // Abonné APRÈS la sélection initiale : poser le périphérique courant n'est pas un
         // changement de périphérique, et ne doit pas rouvrir la capture.
-        liste.SelectionChanged += OnMicroChoisi;
-        return liste;
+        list.SelectionChanged += OnMicSelected;
+        return list;
     }
 
     /// <summary>
@@ -783,40 +783,40 @@ public partial class OnboardingWindow : Window
     /// la capture s'ouvre quand même sur le choix, mais l'écran prévient qu'il ne survivra
     /// pas au redémarrage.
     /// </summary>
-    private void OnMicroChoisi(object sender, SelectionChangedEventArgs e)
+    private void OnMicSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is not ComboBox liste) return;
-        if ((liste.SelectedItem as ComboBoxItem)?.Tag is not AudioDeviceInfo peripherique) return;
-        if (string.Equals(peripherique.Id, _microChoisi, StringComparison.Ordinal)) return;
+        if (sender is not ComboBox list) return;
+        if ((list.SelectedItem as ComboBoxItem)?.Tag is not AudioDeviceInfo device) return;
+        if (string.Equals(device.Id, _selectedMic, StringComparison.Ordinal)) return;
 
-        _microChoisi = peripherique.Id;
-        var ecriture = Micro?.Retenir(peripherique.Id, peripherique.FriendlyName) ?? PersistResult.Ok;
+        _selectedMic = device.Id;
+        var write = Mic?.Save(device.Id, device.FriendlyName) ?? PersistResult.Ok;
 
-        if (_captureDuTest)
+        if (_trialCapture)
         {
-            _captureDuTest = false;
-            Micros?.Fermer();
+            _trialCapture = false;
+            MicDevice?.Close();
         }
-        OuvrirLaCapture(_microChoisi);
+        OpenCapture(_selectedMic);
 
-        // La fenêtre de mesures est repartie de zéro (`OuvertureReussie`) : la vue suit —
+        // La fenêtre de mesures est repartie de zéro (`OpenSucceeded`) : la vue suit —
         // et c'est cette reconstruction qui repose l'alerte, d'où son affectation après.
-        AppliquerLEtatDuMicro(reconstruire: true);
+        ApplyMicState(rebuild: true);
 
-        if (_alerteMicro is null) return;
-        _alerteMicro.Text = Loc.T("Parcours_Micro_NonRetenu");
-        _alerteMicro.Visibility = ecriture.Succeeded ? Visibility.Collapsed : Visibility.Visible;
+        if (_micAlert is null) return;
+        _micAlert.Text = Loc.T("Parcours_Micro_NonRetenu");
+        _micAlert.Visibility = write.Succeeded ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void OnConfidentialiteClick(object sender, RoutedEventArgs e)
-        => Micro?.OuvrirLesReglagesDeConfidentialite();
+    private void OnPrivacyClick(object sender, RoutedEventArgs e)
+        => Mic?.OpenPrivacySettings();
 
     /// <summary>« Continuer quand même » (§17.5 point 1) : on n'enferme personne dont le
     /// micro ne répond pas — le reste du parcours se configure.</summary>
-    private void OnContinuerSansTesterClick(object sender, RoutedEventArgs e)
+    private void OnContinueWithoutTestingClick(object sender, RoutedEventArgs e)
     {
-        Micro?.ContinuerQuandMeme();
-        OnSuivantClick(sender, e);
+        Mic?.ContinueAnyway();
+        OnNextClick(sender, e);
     }
 
     /// <summary>La capture ne survit pas à la fenêtre : fermer le parcours referme le
@@ -828,14 +828,14 @@ public partial class OnboardingWindow : Window
         // §17.10 point 7 : une dictée d'essai encore vivante se termine par son
         // orchestrateur, AVANT qu'on referme quoi que ce soit — fermer la fenêtre pendant
         // une phrase ne doit pas laisser une session suspendue derrière elle.
-        if (_ecran == OnboardingScreen.Dictee) TerminerLaDicteeUneSeuleFois();
+        if (_screen == OnboardingScreen.Dictation) EndDictationOnce();
 
-        ArreterDEcouter();
-        Telechargement = null;
+        StopListening();
+        Download = null;
 
         // ④ : l'abonnement au texte de la session ne survit pas non plus à la fenêtre — une
         // dictée faite après la fin du parcours n'a aucun écran à repeindre (§17.4, ④).
-        Essai = null;
+        Trial = null;
         base.OnClosed(e);
     }
 
@@ -843,11 +843,11 @@ public partial class OnboardingWindow : Window
 
     /// <summary>La progression a bougé (§17.4, ⟳). L'événement arrive du fil de
     /// l'installation : on marshale, comme tout abonné d'interface du dépôt.</summary>
-    private void OnTelechargementAvance(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(new Action(() => AppliquerLEtatDuTelechargement(reconstruire: false)));
+    private void OnDownloadProgressed(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(() => ApplyDownloadState(rebuild: false)));
 
-    private void OnTelechargementFini(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(new Action(TraiterLaFinDuTelechargement));
+    private void OnDownloadFinished(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(HandleDownloadFinished));
 
     /// <summary>
     /// La fin d'une tentative (§17.4, ⟳). Deux effets : le modèle prêt fait SAUTER l'écran
@@ -855,18 +855,18 @@ public partial class OnboardingWindow : Window
     /// suit la machine, il ne la devine pas —, et l'écran d'attente affiché est quitté à la
     /// complétion. Un échec, lui, ne quitte rien : il montre sa cause (§17.5 point 3).
     /// </summary>
-    private void TraiterLaFinDuTelechargement()
+    private void HandleDownloadFinished()
     {
-        if (_telechargement is null) return;
+        if (_download is null) return;
 
         // Monotone : un modèle installé ne se désinstalle pas au milieu du parcours, et
         // l'appelant a pu poser l'état avant même la première tentative (§17.8).
-        if (_telechargement.ModelePret) Etat = Etat with { ModelePret = true };
+        if (_download.ModelReady) State = State with { ModelReady = true };
 
-        if (_ecran != OnboardingScreen.Attente) return;
+        if (_screen != OnboardingScreen.Waiting) return;
 
-        if (_telechargement.Etat == TelechargementEtat.Reussi) Avancer();
-        else AppliquerLEtatDuTelechargement(reconstruire: true);
+        if (_download.State == DownloadState.Succeeded) Advance();
+        else ApplyDownloadState(rebuild: true);
     }
 
     /// <summary>
@@ -875,71 +875,71 @@ public partial class OnboardingWindow : Window
     /// n'est reconstruit que lorsque la panne bascule — un arbre visuel neuf à chaque
     /// rapport de progression coûterait cher pour rien.
     /// </summary>
-    private void AppliquerLEtatDuTelechargement(bool reconstruire)
+    private void ApplyDownloadState(bool rebuild)
     {
-        if (_ecran != OnboardingScreen.Attente || _telechargement is null) return;
+        if (_screen != OnboardingScreen.Waiting || _download is null) return;
 
-        var panne = _telechargement.EcranDePanne;
-        if (reconstruire || panne != _panneReseau)
+        var failure = _download.FailureScreen;
+        if (rebuild || failure != _networkFailure)
         {
-            _panneReseau = panne;
+            _networkFailure = failure;
 
             // Le titre ne DEVINE pas la cause (§17.5 point 3) : « Connexion interrompue »
             // ne se dit que si la connexion est bien en cause — la fonction pure tranche.
-            TitreTexte.Text = Loc.T(panne
-                ? OnboardingDownload.CleDuTitre(_telechargement.Cause)
+            TitleText.Text = Loc.T(failure
+                ? OnboardingDownload.TitleKey(_download.Cause)
                 : "Parcours_Attente_Titre");
-            SousTitreTexte.Text = panne ? SousTitreDePanne() : Loc.T("Parcours_Attente_SousTitre");
-            Contenu.Content = panne ? ConstruireLaPanneReseau() : ConstruireLEcranDAttente();
+            SubtitleText.Text = failure ? FailureSubtitle() : Loc.T("Parcours_Attente_SousTitre");
+            ScreenSlot.Content = failure ? BuildNetworkFailure() : BuildWaitingScreen();
         }
 
-        if (panne) return;
+        if (failure) return;
 
         // §17.4, ⟳ : la progression affichée est celle que `DownloadAndInstallAsync` rend —
         // jamais une barre décorative qui avancerait pendant qu'il ne se passe rien. Une
         // progression indéterminée (−1) ne s'affiche pas plutôt que de s'afficher fausse.
-        if (_pourcentageTexte is not null)
+        if (_percentText is not null)
         {
-            var pourcentage = _telechargement.Pourcentage;
-            _pourcentageTexte.Visibility = pourcentage >= 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (pourcentage >= 0)
-                _pourcentageTexte.Text = Loc.F("Parcours_Attente_Pourcent_Format", (int)pourcentage);
+            var percent = _download.Percent;
+            _percentText.Visibility = percent >= 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (percent >= 0)
+                _percentText.Text = Loc.F("Parcours_Attente_Pourcent_Format", (int)percent);
         }
 
-        if (_phaseTexte is not null) _phaseTexte.Text = _telechargement.Phase;
+        if (_phaseText is not null) _phaseText.Text = _download.Phase;
     }
 
     /// <summary>Le sous-titre de la panne (§17.5 point 3) : il dit OÙ la tentative s'est
     /// arrêtée quand on le sait, et se tait sur le chiffre quand on ne le sait pas.</summary>
-    private string SousTitreDePanne()
+    private string FailureSubtitle()
     {
-        var pourcentage = _telechargement?.Pourcentage ?? -1;
-        var cle = OnboardingDownload.CleDuSousTitre(pourcentage);
-        return cle.EndsWith("_Format", StringComparison.Ordinal)
-            ? Loc.F(cle, (int)pourcentage)
-            : Loc.T(cle);
+        var percent = _download?.Percent ?? -1;
+        var key = OnboardingDownload.SubtitleKey(percent);
+        return key.EndsWith("_Format", StringComparison.Ordinal)
+            ? Loc.F(key, (int)percent)
+            : Loc.T(key);
     }
 
     /// <summary>Le contenu nominal de l'écran ⟳ : le pourcentage et la phase, rien d'autre
     /// (maquette `Modele.dc.html`). Une attente qui dit où elle en est.</summary>
-    private StackPanel ConstruireLEcranDAttente()
+    private StackPanel BuildWaitingScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        _pourcentageTexte = new TextBlock
+        _percentText = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Pourcentage"),
             Visibility = Visibility.Collapsed,
         };
-        panneau.Children.Add(_pourcentageTexte);
+        panel.Children.Add(_percentText);
 
-        _phaseTexte = new TextBlock
+        _phaseText = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
-            Text = _telechargement?.Phase ?? "",
+            Text = _download?.Phase ?? "",
         };
-        panneau.Children.Add(_phaseTexte);
-        return panneau;
+        panel.Children.Add(_phaseText);
+        return panel;
     }
 
     /// <summary>
@@ -949,37 +949,37 @@ public partial class OnboardingWindow : Window
     /// attend. « Réessayer » relance, sous le même verrou — sauf sur `AlreadyRunning`, où il
     /// n'y a rien à relancer : une autre installation tient déjà le verrou (§3.4 point 7).
     /// </summary>
-    private StackPanel ConstruireLaPanneReseau()
+    private StackPanel BuildNetworkFailure()
     {
         // Les éléments de la vue nominale n'existent plus : ne pas les mettre à jour.
-        _pourcentageTexte = null;
-        _phaseTexte = null;
+        _percentText = null;
+        _phaseText = null;
 
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        panneau.Children.Add(new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
-            Text = _telechargement?.Message ?? "",
+            Text = _download?.Message ?? "",
         });
 
-        if (_telechargement?.PeutReessayer == true)
+        if (_download?.CanRetry == true)
         {
-            var reessayer = new Button
+            var retry = new Button
             {
                 Style = (Style)FindResource("Parcours.Secondaire"),
                 Content = Loc.T("Parcours_Attente_Reessayer"),
             };
-            reessayer.Click += OnReessayerClick;
-            panneau.Children.Add(reessayer);
+            retry.Click += OnRetryClick;
+            panel.Children.Add(retry);
         }
 
-        return panneau;
+        return panel;
     }
 
-    private void OnReessayerClick(object sender, RoutedEventArgs e)
+    private void OnRetryClick(object sender, RoutedEventArgs e)
     {
-        if (_telechargement?.Reessayer() == true) AppliquerLEtatDuTelechargement(reconstruire: true);
+        if (_download?.Retry() == true) ApplyDownloadState(rebuild: true);
     }
 
     // --------------------------------------------------------- ④ la première dictée
@@ -991,46 +991,46 @@ public partial class OnboardingWindow : Window
     /// sur ce chemin (§17.9 point 4). « Continuer », lui, est le bouton du gabarit et reste
     /// armé : un micro capricieux ne retient personne à l'avant-dernier écran.
     /// </summary>
-    private StackPanel ConstruireLEcranDeLEssai()
+    private StackPanel BuildTrialScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        _essaiTexte = new TextBlock
+        _trialText = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Dictee"),
-            Text = _essai?.Texte ?? "",
+            Text = _trial?.Text ?? "",
         };
 
         // §17.10 point 15 : la zone de transcription est BORNÉE et DÉFILE. Une dictée de
         // 623 caractères — un volume banal dans les 55 s permises — poussait « Continuer »
         // à y ≈ 764 dans une fenêtre haute de 720 : le bouton et les instructions
         // disparaissaient, et « Passer » restait la seule issue visible (constat G10).
-        _essaiDefilement = new ScrollViewer
+        _trialScroller = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = 230,
-            Width = LargeurDeLaDictee,
-            Content = _essaiTexte,
+            Width = DictationWidth,
+            Content = _trialText,
         };
-        panneau.Children.Add(_essaiDefilement);
+        panel.Children.Add(_trialScroller);
 
-        _essaiIndication = new TextBlock { Style = (Style)FindResource("Parcours.Indication") };
-        panneau.Children.Add(_essaiIndication);
+        _trialHint = new TextBlock { Style = (Style)FindResource("Parcours.Indication") };
+        panel.Children.Add(_trialHint);
 
         // §17.10 point 1 : la session d'essai peut refuser de démarrer (aucun micro, état
         // incompatible). Le refus se dit ICI, sur l'écran, et pas en notification par-dessus
         // le parcours — construite masquée, elle ne s'efface pas toute seule (§9.7).
-        _essaiAlerte = new TextBlock
+        _trialAlert = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
-            MaxWidth = LargeurDeCarte,
+            MaxWidth = CardWidth,
             Visibility = Visibility.Collapsed,
         };
-        panneau.Children.Add(_essaiAlerte);
+        panel.Children.Add(_trialAlert);
 
-        AppliquerLEtatDeLEssai();
-        return panneau;
+        ApplyTrialState();
+        return panel;
     }
 
     /// <summary>
@@ -1041,67 +1041,67 @@ public partial class OnboardingWindow : Window
     /// </summary>
     /// <summary>§17.10 point 7 : fait terminer une dictée d'essai par son orchestrateur,
     /// une seule fois.</summary>
-    private void TerminerLaDicteeUneSeuleFois()
+    private void EndDictationOnce()
     {
-        if (!_dicteeAConclure) return;
+        if (!_dictationToConclude) return;
 
-        _dicteeAConclure = false;
-        TerminerLEssaiEnCours?.Invoke();
+        _dictationToConclude = false;
+        EndRunningTrial?.Invoke();
     }
 
-    private void BasculerLaDicteeDEssai()
+    private void ToggleTrialDictation()
     {
-        var refus = BasculerLEssai?.Invoke();
-        if (_essaiAlerte is null) return;
+        var refusal = ToggleTrial?.Invoke();
+        if (_trialAlert is null) return;
 
-        _essaiAlerte.Text = refus ?? "";
-        _essaiAlerte.Visibility = refus is null ? Visibility.Collapsed : Visibility.Visible;
+        _trialAlert.Text = refusal ?? "";
+        _trialAlert.Visibility = refusal is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>§17.10 point 12 : le moteur est chargé, ou ne l'est pas (§5.8). L'appelant
     /// le pousse depuis la machine à états ; l'écran ④ ne va rien constater lui-même.</summary>
-    internal void SignalerLeMoteur(bool pret)
+    internal void SignalEngine(bool ready)
     {
-        if (_moteurPret == pret) return;
-        _moteurPret = pret;
-        AppliquerLEtatDeLEssai();
+        if (_engineReady == ready) return;
+        _engineReady = ready;
+        ApplyTrialState();
     }
 
     /// <summary>§17.10 point 12 : une session de dictée est ouverte, ou ne l'est pas
     /// (§4.3). C'est CE drapeau, et pas l'absence de texte reçu, qui autorise l'écran ④ à
     /// afficher « Écoute en cours… ».</summary>
-    internal void SignalerLaSession(bool active)
+    internal void SignalSession(bool active)
     {
         if (_sessionActive == active) return;
         _sessionActive = active;
-        AppliquerLEtatDeLEssai();
+        ApplyTrialState();
     }
 
     /// <summary>Le texte de la session a changé (§17.4, ④). L'événement arrive du fil de la
     /// session : on marshale, comme tout abonné d'interface du dépôt.</summary>
-    private void OnEssaiTexteChange(object? sender, EventArgs e)
-        => Dispatcher.BeginInvoke(new Action(AppliquerLEtatDeLEssai));
+    private void OnTrialTextChanged(object? sender, EventArgs e)
+        => Dispatcher.BeginInvoke(new Action(ApplyTrialState));
 
     /// <summary>Répercute le texte reçu et l'indication qui va avec — la clé vient de la
-    /// fonction pure <see cref="OnboardingTrial.CleDeLIndication"/>, jamais d'un test
+    /// fonction pure <see cref="OnboardingTrial.HintKey"/>, jamais d'un test
     /// écrit ici sur le verdict.</summary>
-    private void AppliquerLEtatDeLEssai()
+    private void ApplyTrialState()
     {
-        if (_ecran != OnboardingScreen.Dictee) return;
+        if (_screen != OnboardingScreen.Dictation) return;
 
-        var texte = _essai?.Texte ?? "";
-        if (_essaiTexte is not null) _essaiTexte.Text = texte;
+        var text = _trial?.Text ?? "";
+        if (_trialText is not null) _trialText.Text = text;
 
         // Le texte arrive au fil des segments (§5.5) : on suit la fin, comme un curseur.
-        _essaiDefilement?.ScrollToBottom();
+        _trialScroller?.ScrollToBottom();
 
         // §17.10 point 12 : quatre états, pas deux. « Écoute en cours… » ne s'affiche que
         // pendant une écoute réelle — la clé vient de la fonction pure, jamais d'un test
         // écrit ici sur la seule présence du texte.
-        if (_essaiIndication is not null)
+        if (_trialHint is not null)
         {
-            _essaiIndication.Text = Loc.T(OnboardingTrial.CleDeLIndication(
-                OnboardingTrial.Etape(_moteurPret, _sessionActive, texte)));
+            _trialHint.Text = Loc.T(OnboardingTrial.HintKey(
+                OnboardingTrial.Step(_engineReady, _sessionActive, text)));
         }
     }
 
@@ -1109,11 +1109,11 @@ public partial class OnboardingWindow : Window
 
     /// <summary>La largeur des cartes de l'écran ⑤, telle que la maquette `Ia.dc.html` la
     /// pose : le champ de clé s'aligne dessus.</summary>
-    private const double LargeurDeCarte = 430;
+    private const double CardWidth = 430;
 
     /// <summary>La largeur de la zone de transcription de l'écran ④ (maquette
     /// `Essai.dc.html`) : le texte respire, mais il ne déborde jamais du gabarit.</summary>
-    private const double LargeurDeLaDictee = 560;
+    private const double DictationWidth = 560;
 
     /// <summary>
     /// Le contenu de l'écran ⑤ (§17.4, ⑤, maquette `Ia.dc.html`) : les trois cartes, le
@@ -1129,79 +1129,79 @@ public partial class OnboardingWindow : Window
     /// parcours n'appelle pas le réseau (§17.9), et la décision du 13/09/2026 prime sur
     /// le dessin.</para>
     /// </summary>
-    private StackPanel ConstruireLEcranDeLIa()
+    private StackPanel BuildAiScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        foreach (var carte in OnboardingIa.Cartes)
+        foreach (var card in OnboardingAi.Cards)
         {
-            var ligne = new Button
+            var line = new Button
             {
                 Style = (Style)FindResource("Parcours.Langue"),
-                Width = LargeurDeCarte,
+                Width = CardWidth,
                 Height = 58,
-                Content = ContenuDeLaCarte(carte),
-                Tag = carte.Choix,
+                Content = CardContent(card),
+                Tag = card.Choice,
             };
-            Marquer(ligne, carte.Choix == _choixIa);
-            ligne.Click += OnCarteIaClick;
-            panneau.Children.Add(ligne);
+            Mark(line, card.Choice == _aiChoice);
+            line.Click += OnAiCardClick;
+            panel.Children.Add(line);
 
             // Le champ n'appartient qu'à la carte retenue : « la ligne s'ouvre sur le seul
             // champ dont elle a besoin » (maquette `Ia.dc.html`).
-            if (carte.Choix == _choixIa && OnboardingIa.DemandeUneCle(carte.Choix))
-                panneau.Children.Add(ConstruireLeChampDeCle());
+            if (card.Choice == _aiChoice && OnboardingAi.RequiresKey(card.Choice))
+                panel.Children.Add(BuildKeyField());
         }
 
-        _iaMessage = new TextBlock();
+        _aiMessage = new TextBlock();
 
         // Le message appartient à la carte qui l'a produit : la vue se redessine à CHAQUE
-        // clic de carte, et `VerdictAAfficher` (pure) la remet au neutre dès qu'une autre
+        // clic de carte, et `VerdictToShow` (pure) la remet au neutre dès qu'une autre
         // carte est peinte — une alerte d'échec ne déteint pas sur la voisine (§17.4, ⑤).
-        AppliquerLEtatDeLIa(Ia is null ? IaVerdict.PlusTard
-            : OnboardingIa.VerdictAAfficher(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa));
-        panneau.Children.Add(_iaMessage);
+        ApplyAiState(Ai is null ? AiVerdict.Later
+            : OnboardingAi.VerdictToShow(Ai.LastVerdict, Ai.SavedChoice, _aiChoice));
+        panel.Children.Add(_aiMessage);
 
         // La frontière réseau du produit, en une phrase, vit AU BAS de la page — comme
         // dans `Ia.dc.html`, et non glissée dans le contenu au-dessus du bouton (constat
-        // A05). Elle est posée par le gabarit (`FrontiereTexte`), montrée sur ce seul
+        // A05). Elle est posée par le gabarit (`TextBoundary`), montrée sur ce seul
         // écran : c'est la phrase qui engage tout le produit, et sa place en dit autant
         // que ses mots. La formulation, elle, est la seule autorisée à cet endroit (§17.4, ⑤).
-        return panneau;
+        return panel;
     }
 
     /// <summary>Le contenu d'une carte : la marque, le nom, la ligne de description. Les
     /// deux textes viennent du catalogue (§18.1) par les clés que porte la carte.</summary>
-    private static StackPanel ContenuDeLaCarte(CarteIa carte)
+    private static StackPanel CardContent(AiCard card)
     {
-        var rangee = new StackPanel
+        var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        rangee.Children.Add(Pastille(carte));
+        row.Children.Add(Pill(card));
 
-        var textes = new StackPanel
+        var texts = new StackPanel
         {
             Margin = new Thickness(13, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        textes.Children.Add(new TextBlock
+        texts.Children.Add(new TextBlock
         {
-            Text = Loc.T(carte.CleDuNom),
+            Text = Loc.T(card.NameKey),
             FontSize = 14.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)),
         });
-        textes.Children.Add(new TextBlock
+        texts.Children.Add(new TextBlock
         {
-            Text = Loc.T(carte.CleDeLaDescription),
+            Text = Loc.T(card.DescriptionKey),
             FontSize = 12,
             Margin = new Thickness(0, 1, 0, 0),
             Foreground = new SolidColorBrush(Color.FromArgb(0x6B, 0xF7, 0xF9, 0xFC)),
         });
-        rangee.Children.Add(textes);
-        return rangee;
+        row.Children.Add(texts);
+        return row;
     }
 
     /// <summary>
@@ -1209,11 +1209,11 @@ public partial class OnboardingWindow : Window
     /// demander une marque ferait peindre celle du repli — Claude (§7.18.11) — sur la
     /// carte qui, justement, ne choisit personne.
     /// </summary>
-    private static FrameworkElement Pastille(CarteIa carte)
+    private static FrameworkElement Pill(AiCard card)
     {
-        var encre = new SolidColorBrush(Color.FromArgb(0xD6, 0xF7, 0xF9, 0xFC));
+        var ink = new SolidColorBrush(Color.FromArgb(0xD6, 0xF7, 0xF9, 0xFC));
 
-        if (carte.Provider.Length == 0)
+        if (card.Provider.Length == 0)
             return new Rectangle
             {
                 Width = 13,
@@ -1225,8 +1225,8 @@ public partial class OnboardingWindow : Window
 
         return new BrandBadge
         {
-            Brand = ProviderBrand.Of(carte.Provider, carte.Preset),
-            Ink = encre,
+            Brand = ProviderBrand.Of(card.Provider, card.Preset),
+            Ink = ink,
             Size = 16,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -1247,48 +1247,48 @@ public partial class OnboardingWindow : Window
     /// joignait justement une. La fenêtre du parcours est activable, elle : le focus
     /// clavier y est possible, contrairement aux bulles du §7.9.3.</para>
     /// </summary>
-    private StackPanel ConstruireLeChampDeCle()
+    private StackPanel BuildKeyField()
     {
-        var bloc = new StackPanel { Width = LargeurDeCarte, HorizontalAlignment = HorizontalAlignment.Center };
+        var block = new StackPanel { Width = CardWidth, HorizontalAlignment = HorizontalAlignment.Center };
 
-        bloc.Children.Add(new TextBlock
+        block.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Libelle"),
             Text = Loc.T("Parcours_Ia_Cle_Libelle"),
         });
 
-        _iaCleBox = new PasswordBox { Style = (Style)FindResource("Parcours.Secret") };
+        _aiKeyBox = new PasswordBox { Style = (Style)FindResource("Parcours.Secret") };
 
         // L'invite vit SOUS le champ plutôt qu'à l'intérieur : un `PasswordBox` n'a pas de
         // texte d'amorce, et en simuler un obligerait à afficher puis effacer du contenu
         // dans un contrôle dont c'est justement le rôle de ne rien montrer.
-        var rangee = new Grid { Margin = new Thickness(0, 0, 0, 0) };
-        rangee.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        rangee.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 0) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        Grid.SetColumn(_iaCleBox, 0);
-        rangee.Children.Add(_iaCleBox);
+        Grid.SetColumn(_aiKeyBox, 0);
+        row.Children.Add(_aiKeyBox);
 
-        var enregistrer = new Button
+        var register = new Button
         {
             Style = (Style)FindResource("Parcours.Secondaire"),
             Content = Loc.T("Parcours_Ia_Cle_Enregistrer"),
             Margin = new Thickness(10, 6, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        enregistrer.Click += OnEnregistrerLaCleClick;
-        Grid.SetColumn(enregistrer, 1);
-        rangee.Children.Add(enregistrer);
-        bloc.Children.Add(rangee);
+        register.Click += OnSaveKeyClick;
+        Grid.SetColumn(register, 1);
+        row.Children.Add(register);
+        block.Children.Add(row);
 
-        bloc.Children.Add(new TextBlock
+        block.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Libelle"),
             Text = Loc.T("Parcours_Ia_Cle_Invite"),
             Margin = new Thickness(2, 6, 0, 0),
         });
 
-        return bloc;
+        return block;
     }
 
     /// <summary>
@@ -1297,64 +1297,64 @@ public partial class OnboardingWindow : Window
     /// <c>PersistResult</c> réussi (§9.7). Aucun appel réseau : ce bouton ne vérifie pas
     /// la clé, il la retient (§17.9 point 1).
     /// </summary>
-    private void OnEnregistrerLaCleClick(object sender, RoutedEventArgs e) => ValiderLIa();
+    private void OnSaveKeyClick(object sender, RoutedEventArgs e) => ConfirmAi();
 
-    private void OnCarteIaClick(object sender, RoutedEventArgs e)
+    private void OnAiCardClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button ligne || ligne.Tag is not ChoixIa choix) return;
-        if (choix == _choixIa) return;
+        if (sender is not Button line || line.Tag is not AiChoice choice) return;
+        if (choice == _aiChoice) return;
 
-        _choixIa = choix;
-        Contenu.Content = ConstruireLEcranDeLIa();
-        if (OnboardingIa.DemandeUneCle(choix)) _iaCleBox?.Focus();
+        _aiChoice = choice;
+        ScreenSlot.Content = BuildAiScreen();
+        if (OnboardingAi.RequiresKey(choice)) _aiKeyBox?.Focus();
     }
 
     /// <summary>§17.10 point 8 : ce que l'écran ⑤ a réellement obtenu, répercuté sur les
     /// sauts conditionnels du §17.3 — « Retoucher » n'apparaîtra à l'écran ⑥ que si son
     /// raccourci a été enregistré.</summary>
-    private void ReporterLEtatDeLIa()
+    private void ReportAiState()
     {
-        if (Ia is null) return;
-        Etat = Etat with { IaConfiguree = Ia.IaConfiguree, RetoucheActive = Ia.RetoucheActive };
+        if (Ai is null) return;
+        State = State with { AiConfigured = Ai.AiConfigured, RewriteEnabled = Ai.RewriteEnabled };
     }
 
     /// <summary>
-    /// Valide l'écran ⑤ : tout ce qui S'ÉCRIT est décidé par <see cref="OnboardingIa"/>.
+    /// Valide l'écran ⑤ : tout ce qui S'ÉCRIT est décidé par <see cref="OnboardingAi"/>.
     /// Rend faux quand l'écran doit RESTER — clé demandée et absente, secret non écrit,
     /// réglages non enregistrés (§9.7) : rien ne s'annonce retenu sans l'avoir été.
     /// </summary>
-    private bool ValiderLIa()
+    private bool ConfirmAi()
     {
-        if (Ia is null) return true;   // coquille non câblée : l'écran n'engage rien
+        if (Ai is null) return true;   // coquille non câblée : l'écran n'engage rien
 
         // §17.10 : « Enregistrer » écrit tout de suite ; « Continuer » ne réécrit pas le
         // secret et les réglages une seconde fois pour rien.
-        if (OnboardingIa.DejaRetenue(Ia.DernierVerdict, Ia.ChoixRetenu, _choixIa))
+        if (OnboardingAi.AlreadySaved(Ai.LastVerdict, Ai.SavedChoice, _aiChoice))
         {
-            ReporterLEtatDeLIa();
+            ReportAiState();
             return true;
         }
 
-        var verdict = Ia.Retenir(_choixIa, _iaCleBox?.Password);
-        AppliquerLEtatDeLIa(verdict);
+        var verdict = Ai.Save(_aiChoice, _aiKeyBox?.Password);
+        ApplyAiState(verdict);
 
         // Le troisième saut du §17.3 : « Retoucher » n'apparaît à l'écran ⑥ que si une clé
         // a RÉELLEMENT été retenue (§7.12.1) ET que son raccourci part (§17.10 point 8) —
         // jamais parce qu'une carte a été cliquée.
-        ReporterLEtatDeLIa();
-        return !OnboardingIa.EstUnEchec(verdict);
+        ReportAiState();
+        return !OnboardingAi.IsFailure(verdict);
     }
 
     /// <summary>Dit le verdict. La clé du message vient de la fonction pure
-    /// <see cref="OnboardingIa.CleDuMessage"/>, jamais d'un test écrit ici ; un échec prend
+    /// <see cref="OnboardingAi.MessageKey"/>, jamais d'un test écrit ici ; un échec prend
     /// l'alerte, qui ne s'efface pas toute seule (§9.7).</summary>
-    private void AppliquerLEtatDeLIa(IaVerdict verdict)
+    private void ApplyAiState(AiVerdict verdict)
     {
-        if (_iaMessage is null) return;
+        if (_aiMessage is null) return;
 
-        _iaMessage.Style = (Style)FindResource(
-            OnboardingIa.EstUnEchec(verdict) ? "Parcours.Alerte" : "Parcours.Indication");
-        _iaMessage.Text = Loc.T(OnboardingIa.CleDuMessage(verdict));
+        _aiMessage.Style = (Style)FindResource(
+            OnboardingAi.IsFailure(verdict) ? "Parcours.Alerte" : "Parcours.Indication");
+        _aiMessage.Text = Loc.T(OnboardingAi.MessageKey(verdict));
     }
 
     // ------------------------------------------------ ⑥ les gestes, ⑦ « c'est prêt »
@@ -1362,93 +1362,93 @@ public partial class OnboardingWindow : Window
     /// <summary>La largeur d'une ligne de l'écran ⑥ et de la mention qui la suit : la même
     /// que les cartes de l'écran ⑤, pour que le gabarit ne bouge pas d'un écran à l'autre
     /// (§17.2).</summary>
-    private const double LargeurDeLigne = LargeurDeCarte;
+    private const double RowWidth = CardWidth;
 
     /// <summary>
     /// L'écran ⑥ (§17.4, ⑥) : DEUX gestes au plus, et la ligne qui nomme la dictée
     /// continue (§7.19) et la palette de favoris (§7.17) avec l'endroit où les activer.
-    /// La liste vient de <see cref="OnboardingGestes.Lignes"/> — c'est elle, et pas la vue,
+    /// La liste vient de <see cref="OnboardingGestures.Lignes"/> — c'est elle, et pas la vue,
     /// qui RETIRE « Retoucher » quand aucune IA n'a été configurée (§17.3, troisième saut) :
     /// retiré, jamais grisé.
     /// </summary>
-    private StackPanel ConstruireLEcranDesGestes()
+    private StackPanel BuildGesturesScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-        var lignes = OnboardingGestes.Lignes(Etat, LibelleRaccourciDicter, LibelleRaccourciRetoucher);
-        foreach (var ligne in lignes)
-            panneau.Children.Add(ConstruireLaLigneDeGeste(ligne));
+        var rows = OnboardingGestures.Rows(State, DictateHotkeyLabel, RewriteHotkeyLabel);
+        foreach (var line in rows)
+            panel.Children.Add(BuildGestureRow(line));
 
         // §17.10 point 16 : « Deux raccourcis à retenir » au-dessus d'UNE seule ligne est
         // le constat A04 — le texte venait de la maquette, où les deux gestes étaient
         // toujours là. Le sous-titre suit donc le CONTENU rendu.
-        SousTitreTexte.Text = Loc.T(OnboardingGestes.CleDuSousTitre(lignes.Count));
+        SubtitleText.Text = Loc.T(OnboardingGestures.SubtitleKey(rows.Count));
 
-        panneau.Children.Add(new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
-            Text = Loc.T(OnboardingGestes.CleDeLaMention(DicteeContinueActive, PaletteDeFavorisActive)),
-            MaxWidth = LargeurDeLigne,
+            Text = Loc.T(OnboardingGestures.MentionKey(ContinuousDictationActive, FavoritesPaletteActive)),
+            MaxWidth = RowWidth,
             Margin = new Thickness(0, 24, 0, 0),
         });
 
-        return panneau;
+        return panel;
     }
 
     /// <summary>Une ligne de geste : ses capuchons, son nom, sa description. Les deux textes
     /// viennent du catalogue (§18.1) par les clés que porte la ligne.</summary>
-    private StackPanel ConstruireLaLigneDeGeste(LigneDeGeste ligne)
+    private StackPanel BuildGestureRow(GestureRow line)
     {
-        var rangee = new StackPanel
+        var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Width = LargeurDeLigne,
+            Width = RowWidth,
             Margin = new Thickness(0, 0, 0, 18),
         };
-        rangee.Children.Add(ConstruireLesPetitsCapuchons(ligne.Capuchons));
+        row.Children.Add(BuildSmallKeycaps(line.Keycaps));
 
-        var textes = new StackPanel
+        var texts = new StackPanel
         {
             Margin = new Thickness(18, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        textes.Children.Add(new TextBlock
+        texts.Children.Add(new TextBlock
         {
-            Text = Loc.T(ligne.CleDuNom),
+            Text = Loc.T(line.NameKey),
             FontSize = 14.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)),
         });
-        textes.Children.Add(new TextBlock
+        texts.Children.Add(new TextBlock
         {
-            Text = Loc.T(ligne.CleDeLaDescription),
+            Text = Loc.T(line.DescriptionKey),
             FontSize = 12,
             Margin = new Thickness(0, 1, 0, 0),
             Foreground = new SolidColorBrush(Color.FromArgb(0x6B, 0xF7, 0xF9, 0xFC)),
         });
-        rangee.Children.Add(textes);
-        return rangee;
+        row.Children.Add(texts);
+        return row;
     }
 
     /// <summary>Les capuchons d'une ligne de l'écran ⑥ : les mêmes que ceux de l'écran ③,
     /// en petit — leur contenu vient de <c>HotkeySettings</c> (§6.1) et jamais d'un
     /// « Ctrl + ² » écrit ici, qui dirait faux sur une disposition non française.</summary>
-    private StackPanel ConstruireLesPetitsCapuchons(IReadOnlyList<string> capuchons)
+    private StackPanel BuildSmallKeycaps(IReadOnlyList<string> keycaps)
     {
-        var rangee = new StackPanel
+        var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        for (var i = 0; i < capuchons.Count; i++)
+        for (var i = 0; i < keycaps.Count; i++)
         {
             // Le « + » n'est pas un libellé : c'est le même signe dans toutes les langues,
             // il ne passe donc pas par le catalogue (§18.5).
             if (i > 0)
             {
-                rangee.Children.Add(new TextBlock
+                row.Children.Add(new TextBlock
                 {
                     Text = "+",
                     FontSize = 12,
@@ -1458,14 +1458,14 @@ public partial class OnboardingWindow : Window
                 });
             }
 
-            rangee.Children.Add(new ContentControl
+            row.Children.Add(new ContentControl
             {
                 Style = (Style)FindResource("Parcours.PetitCapuchon"),
-                Content = capuchons[i],
+                Content = keycaps[i],
             });
         }
 
-        return rangee;
+        return row;
     }
 
     /// <summary>
@@ -1473,26 +1473,26 @@ public partial class OnboardingWindow : Window
     /// qui ne sert que si la fin n'a PAS pu s'écrire (§9.7). Sur le chemin nominal, cet
     /// écran n'a pas de message : il a un bouton.
     /// </summary>
-    private StackPanel ConstruireLEcranDeLaFin()
+    private StackPanel BuildFinishScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
         // §17.4 ⑦, maquette `Fin.dc.html` : la capsule CLAIRE — le badge, qui ne change pas
         // d'identité même sur ce fond sombre (§7.10.11). Elle n'apparaît que si le moteur a
         // de quoi écouter : annoncer « prêt à écouter » sans modèle serait exactement le
         // mensonge d'écran que le §17.10 point 9 ferme.
-        if (Etat.ModelePret) panneau.Children.Add(ConstruireLaCapsuleDeFin());
+        if (State.ModelReady) panel.Children.Add(BuildFinishCapsule());
 
-        _finMessage = new TextBlock
+        _finishMessage = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
-            MaxWidth = LargeurDeLigne,
+            MaxWidth = RowWidth,
             Margin = new Thickness(0, 0, 0, 0),
         };
-        panneau.Children.Add(_finMessage);
+        panel.Children.Add(_finishMessage);
 
-        AppliquerLEtatDeLaFin(Fin?.Verdict ?? FinVerdict.EnAttente);
-        return panneau;
+        ApplyFinishState(Finish?.Verdict ?? FinishVerdict.Pending);
+        return panel;
     }
 
     /// <summary>
@@ -1501,21 +1501,21 @@ public partial class OnboardingWindow : Window
     /// sombre. Un point, un mot — c'est l'application qui se présente sous la forme qu'on
     /// va lui voir tous les jours.
     /// </summary>
-    private static SquircleBorder ConstruireLaCapsuleDeFin()
+    private static SquircleBorder BuildFinishCapsule()
     {
-        var rangee = new StackPanel
+        var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        rangee.Children.Add(new Ellipse
+        row.Children.Add(new Ellipse
         {
             Width = 8,
             Height = 8,
             Fill = new SolidColorBrush(Color.FromRgb(0x3F, 0xC1, 0x76)),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        rangee.Children.Add(new TextBlock
+        row.Children.Add(new TextBlock
         {
             Text = Loc.T("Parcours_Pret_Capsule"),
             Margin = new Thickness(11, 0, 0, 0),
@@ -1531,7 +1531,7 @@ public partial class OnboardingWindow : Window
             Padding = new Thickness(18, 11, 18, 11),
             Margin = new Thickness(0, 0, 0, 26),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = rangee,
+            Child = row,
         };
     }
 
@@ -1540,14 +1540,14 @@ public partial class OnboardingWindow : Window
     /// écriture ratée ne s'annonce jamais « c'est prêt » (§9.7) — l'écran le dit, le bouton
     /// propose de réessayer, et `onboarding.completed` reste faux.
     /// </summary>
-    private bool TerminerLeParcours()
+    private bool FinishOnboarding()
     {
-        if (Fin is null) return true;   // coquille non câblée : rien n'est écrit, rien n'est promis
+        if (Finish is null) return true;   // coquille non câblée : rien n'est écrit, rien n'est promis
 
-        var verdict = Fin.Terminer();
-        AppliquerLEtatDeLaFin(verdict);
-        AppliquerLEnteteDeLaFin(verdict);
-        return !OnboardingFin.EstUnEchec(verdict);
+        var verdict = Finish.Complete();
+        ApplyFinishState(verdict);
+        ApplyFinishHeader(verdict);
+        return !OnboardingFinish.IsFailure(verdict);
     }
 
     /// <summary>
@@ -1556,23 +1556,23 @@ public partial class OnboardingWindow : Window
     /// tentative — c'est la seconde qui manquait, et c'est elle qui laissait « C'est
     /// prêt » en titre au-dessus d'un message d'échec.
     /// </summary>
-    private void AppliquerLEnteteDeLaFin(FinVerdict verdict)
+    private void ApplyFinishHeader(FinishVerdict verdict)
     {
-        var (titre, sousTitre) = OnboardingFin.Entete(verdict, Etat.ModelePret);
-        TitreTexte.Text = Loc.T(titre);
-        SousTitreTexte.Text = Composer(sousTitre);
-        BoutonPrincipal.Content = Loc.T(OnboardingFin.CleDuBouton(verdict));
+        var (title, subtitle) = OnboardingFinish.Header(verdict, State.ModelReady);
+        TitleText.Text = Loc.T(title);
+        SubtitleText.Text = Compose(subtitle);
+        PrimaryButton.Content = Loc.T(OnboardingFinish.ButtonKey(verdict));
     }
 
     /// <summary>Dit le verdict de l'écran ⑦. La clé du message vient de la fonction pure
-    /// <see cref="OnboardingFin.CleDuMessage"/> ; l'alerte, une fois montrée, ne s'efface
+    /// <see cref="OnboardingFinish.MessageKey"/> ; l'alerte, une fois montrée, ne s'efface
     /// pas toute seule (§9.7).</summary>
-    private void AppliquerLEtatDeLaFin(FinVerdict verdict)
+    private void ApplyFinishState(FinishVerdict verdict)
     {
-        if (_finMessage is null) return;
+        if (_finishMessage is null) return;
 
-        _finMessage.Text = Loc.T(OnboardingFin.CleDuMessage(verdict));
-        _finMessage.Visibility = OnboardingFin.EstUnEchec(verdict)
+        _finishMessage.Text = Loc.T(OnboardingFinish.MessageKey(verdict));
+        _finishMessage.Visibility = OnboardingFinish.IsFailure(verdict)
             ? Visibility.Visible
             : Visibility.Collapsed;
     }
@@ -1581,79 +1581,79 @@ public partial class OnboardingWindow : Window
 
     /// <summary>
     /// Les langues de l'écran ① (§17.4, ①) : la liste vient de
-    /// <see cref="OnboardingWelcome.LanguesOffertes"/>, jamais d'un balisage qu'il faudrait
+    /// <see cref="OnboardingWelcome.OfferedLanguages"/>, jamais d'un balisage qu'il faudrait
     /// rouvrir pour en ajouter une (§18.1). Le nom d'une langue s'écrit dans sa propre
     /// langue : ces deux clés-là ne se traduisent pas.
     /// </summary>
-    private StackPanel ConstruireLeChoixDeLangue()
+    private StackPanel BuildLanguageChoice()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        var retenue = Accueil?.LangueRetenue ?? Loc.Culture.TwoLetterISOLanguageName;
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var chosen = Welcome?.ChosenLanguage ?? Loc.Culture.TwoLetterISOLanguageName;
 
-        foreach (var langue in OnboardingWelcome.LanguesOffertes)
+        foreach (var language in OnboardingWelcome.OfferedLanguages)
         {
-            var ligne = new Button
+            var line = new Button
             {
                 Style = (Style)FindResource("Parcours.Langue"),
-                Content = Loc.T("Parcours_Langue_" + langue),
-                Tag = langue,
+                Content = Loc.T("Parcours_Langue_" + language),
+                Tag = language,
             };
-            Marquer(ligne, string.Equals(langue, retenue, StringComparison.OrdinalIgnoreCase));
-            ligne.Click += OnLangueClick;
-            panneau.Children.Add(ligne);
+            Mark(line, string.Equals(language, chosen, StringComparison.OrdinalIgnoreCase));
+            line.Click += OnLanguageClick;
+            panel.Children.Add(line);
         }
 
         // L'alerte d'écriture ratée : construite masquée, elle ne s'efface jamais toute
         // seule une fois montrée (§9.7, `PersistAnnouncement.FadesAway`).
-        _alerte = new TextBlock
+        _alert = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
             Visibility = Visibility.Collapsed,
         };
-        panneau.Children.Add(_alerte);
-        return panneau;
+        panel.Children.Add(_alert);
+        return panel;
     }
 
-    private void OnLangueClick(object sender, RoutedEventArgs e)
+    private void OnLanguageClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button ligne || ligne.Tag is not string langue) return;
+        if (sender is not Button line || line.Tag is not string language) return;
 
         // Rien ne bascule tant que l'écriture n'a pas réussi : c'est le contrat de
         // `Choisir` (§9.7), l'écran ne fait que le DIRE. Une écriture ratée n'annonce
         // jamais la langue comme retenue.
-        var ecriture = Accueil?.Choisir(langue) ?? PersistResult.Ok;
+        var write = Welcome?.Choose(language) ?? PersistResult.Ok;
 
-        if (ecriture.Succeeded)
+        if (write.Succeeded)
         {
             // Tout l'écran est rerendu dans la langue retenue — c'est le seul moment où
             // la langue change sans redémarrage (§18.3).
-            Afficher(_ecran);
+            ShowScreen(_screen);
             return;
         }
 
-        if (_alerte is null) return;
-        _alerte.Text = Loc.T("Parcours_Bonjour_NonRetenue");
-        _alerte.Visibility = Visibility.Visible;
+        if (_alert is null) return;
+        _alert.Text = Loc.T("Parcours_Bonjour_NonRetenue");
+        _alert.Visibility = Visibility.Visible;
     }
 
     /// <summary>L'état « retenue » d'une ligne de langue (maquette `Main.dc.html`) : posé sur
     /// l'instance, que le gabarit relaie par `TemplateBinding`.</summary>
-    private static void Marquer(Button ligne, bool retenue)
+    private static void Mark(Button line, bool chosen)
     {
-        ligne.Background = new SolidColorBrush(retenue
+        line.Background = new SolidColorBrush(chosen
             ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)
             : Color.FromArgb(0x0B, 0xFF, 0xFF, 0xFF));
-        ligne.BorderBrush = new SolidColorBrush(retenue
+        line.BorderBrush = new SolidColorBrush(chosen
             ? Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)
             : Colors.Transparent);
-        ligne.Foreground = new SolidColorBrush(retenue
+        line.Foreground = new SolidColorBrush(chosen
             ? Color.FromArgb(0xFF, 0xF7, 0xF9, 0xFC)
             : Color.FromArgb(0x99, 0xF7, 0xF9, 0xFC));
-        ligne.FontWeight = retenue ? FontWeights.SemiBold : FontWeights.Normal;
+        line.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     // Sans chrome, il n'y a pas de barre de titre à saisir : le fond en tient lieu.
-    private void OnFondPresse(object sender, MouseButtonEventArgs e)
+    private void OnBackdropPressed(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState == MouseButtonState.Pressed)
             DragMove();
@@ -1666,24 +1666,24 @@ public partial class OnboardingWindow : Window
     /// de DICTÉE, et seulement à l'écran ③, fait avancer (§17.4, ③) : la décision est celle
     /// d'<see cref="OnboardingHotkey"/>, la fenêtre ne fait qu'obéir.
     /// </summary>
-    internal void SignalerAppui(int identifiant)
+    internal void SignalPress(int id)
     {
         // §17.10 point 1 : à l'écran ④, l'appui de dictée ouvre la session d'ESSAI. C'est
         // le SEUL écran du parcours où le raccourci déclenche une dictée, et elle ne part
         // jamais par le chemin ordinaire — sans quoi le texte irait s'injecter dans
         // l'application d'à côté ou écraser le presse-papiers (§17.9 point 4).
-        if (_ecran == OnboardingScreen.Dictee)
+        if (_screen == OnboardingScreen.Dictation)
         {
-            if (OnboardingHotkey.EstLAppuiAttendu(identifiant)) BasculerLaDicteeDEssai();
+            if (OnboardingHotkey.IsExpectedPress(id)) ToggleTrialDictation();
             return;
         }
 
         // Pendant la capture d'un remplaçant, l'appui appartient au champ : le faire
         // avancer quitterait l'écran au moment même où l'on choisit la touche.
-        if (_ecran != OnboardingScreen.Touche || _changerLaTouche) return;
-        if (Touche?.Appuyer(identifiant) != true) return;
+        if (_screen != OnboardingScreen.Hotkey || _changingHotkey) return;
+        if (Hotkey?.Press(id) != true) return;
 
-        Avancer();
+        Advance();
     }
 
     /// <summary>
@@ -1691,26 +1691,26 @@ public partial class OnboardingWindow : Window
     /// la sortie vers le champ de capture. « Continuer » reste disponible à côté de l'appui —
     /// on n'enferme personne dont la touche est captée par une autre application (§17.4, ③).
     /// </summary>
-    private StackPanel ConstruireLEcranDeLaTouche()
+    private StackPanel BuildHotkeyScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        panneau.Children.Add(ConstruireLesCapuchons());
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        panel.Children.Add(BuildKeycaps());
 
-        if (_changerLaTouche)
+        if (_changingHotkey)
         {
-            panneau.Children.Add(ConstruireLeChampDeCapture());
-            panneau.Children.Add(ConstruireLAlerteDeTouche());
-            return panneau;
+            panel.Children.Add(BuildCaptureField());
+            panel.Children.Add(BuildHotkeyAlert());
+            return panel;
         }
 
-        var changer = new Button
+        var change = new Button
         {
             Style = (Style)FindResource("Parcours.Secondaire"),
             Content = Loc.T("Parcours_Touche_Changer"),
         };
-        changer.Click += OnChangerLaToucheClick;
-        panneau.Children.Add(changer);
-        return panneau;
+        change.Click += OnChangeHotkeyClick;
+        panel.Children.Add(change);
+        return panel;
     }
 
     /// <summary>
@@ -1718,31 +1718,31 @@ public partial class OnboardingWindow : Window
     /// combinaison confisquée, le message rendu par <c>HotkeyManager</c> — jamais un texte
     /// inventé —, et le champ de capture du remplaçant.
     /// </summary>
-    private StackPanel ConstruireLEcranDeConflit()
+    private StackPanel BuildConflictScreen()
     {
-        var panneau = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        panneau.Children.Add(ConstruireLesCapuchons());
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        panel.Children.Add(BuildKeycaps());
 
         // Le message est celui du gestionnaire de raccourcis (§6.2). Quand il n'en rend
         // aucun, l'écran se tait : il n'en fabrique pas un.
-        var cause = Touche?.MessageDErreur;
+        var cause = Hotkey?.ErrorMessage;
         if (!string.IsNullOrWhiteSpace(cause))
         {
-            panneau.Children.Add(new TextBlock
+            panel.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("Parcours.Alerte"),
                 Text = cause,
             });
         }
 
-        panneau.Children.Add(ConstruireLeChampDeCapture());
-        panneau.Children.Add(new TextBlock
+        panel.Children.Add(BuildCaptureField());
+        panel.Children.Add(new TextBlock
         {
             Style = (Style)FindResource("Parcours.Indication"),
             Text = Loc.T("Parcours_Conflit_Indication"),
         });
-        panneau.Children.Add(ConstruireLAlerteDeTouche());
-        return panneau;
+        panel.Children.Add(BuildHotkeyAlert());
+        return panel;
     }
 
     /// <summary>
@@ -1751,22 +1751,22 @@ public partial class OnboardingWindow : Window
     /// disposition clavier (§6.1) — jamais d'un « Ctrl + ² » écrit ici, qui dirait faux sur
     /// une disposition non française.
     /// </summary>
-    private StackPanel ConstruireLesCapuchons()
+    private StackPanel BuildKeycaps()
     {
-        var rangee = new StackPanel
+        var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
 
-        var capuchons = OnboardingHotkey.Capuchons(Touche?.Libelle ?? LibelleRaccourciDicter);
-        for (var i = 0; i < capuchons.Count; i++)
+        var keycaps = OnboardingHotkey.Keycaps(Hotkey?.Label ?? DictateHotkeyLabel);
+        for (var i = 0; i < keycaps.Count; i++)
         {
             // Le « + » n'est pas un libellé : c'est le même signe dans toutes les langues,
             // il ne passe donc pas par le catalogue (§18.5).
             if (i > 0)
             {
-                rangee.Children.Add(new TextBlock
+                row.Children.Add(new TextBlock
                 {
                     Text = "+",
                     FontSize = 22,
@@ -1775,51 +1775,51 @@ public partial class OnboardingWindow : Window
                 });
             }
 
-            rangee.Children.Add(new ContentControl
+            row.Children.Add(new ContentControl
             {
                 Style = (Style)FindResource("Parcours.Capuchon"),
-                Content = capuchons[i],
+                Content = keycaps[i],
 
                 // La maquette distingue deux gabarits : large pour un modificateur nommé,
                 // étroit pour la touche elle-même. La décision est la fonction pure.
-                MinWidth = OnboardingHotkey.LargeurDuCapuchon(capuchons[i]),
+                MinWidth = OnboardingHotkey.KeycapWidth(keycaps[i]),
             });
         }
 
-        return rangee;
+        return row;
     }
 
     /// <summary>Le champ de capture d'un remplaçant : <c>UI/Controls/HotkeyRecorder.cs</c>
     /// (§6.5), jamais une saisie libre — et c'est l'appelant qui TESTE l'enregistrement avant
     /// de persister (§17.5 point 2).</summary>
-    private HotkeyRecorder ConstruireLeChampDeCapture()
+    private HotkeyRecorder BuildCaptureField()
     {
-        var champ = new HotkeyRecorder
+        var field = new HotkeyRecorder
         {
             Style = (Style)FindResource("Parcours.Capture"),
-            Text = Touche?.Libelle ?? LibelleRaccourciDicter,
+            Text = Hotkey?.Label ?? DictateHotkeyLabel,
         };
-        champ.HotkeyCaptured += OnRaccourciCapture;
-        champ.Loaded += (_, _) => champ.Focus();
-        return champ;
+        field.HotkeyCaptured += OnHotkeyCaptured;
+        field.Loaded += (_, _) => field.Focus();
+        return field;
     }
 
     /// <summary>L'alerte d'écriture ratée de l'écran ③ (§9.7) : construite masquée, elle ne
     /// s'efface jamais toute seule une fois montrée.</summary>
-    private TextBlock ConstruireLAlerteDeTouche()
+    private TextBlock BuildHotkeyAlert()
     {
-        _alerteTouche = new TextBlock
+        _hotkeyAlert = new TextBlock
         {
             Style = (Style)FindResource("Parcours.Alerte"),
             Visibility = Visibility.Collapsed,
         };
-        return _alerteTouche;
+        return _hotkeyAlert;
     }
 
-    private void OnChangerLaToucheClick(object sender, RoutedEventArgs e)
+    private void OnChangeHotkeyClick(object sender, RoutedEventArgs e)
     {
-        _changerLaTouche = true;
-        Contenu.Content = ConstruireLEcranDeLaTouche();
+        _changingHotkey = true;
+        ScreenSlot.Content = BuildHotkeyScreen();
     }
 
     /// <summary>
@@ -1831,24 +1831,24 @@ public partial class OnboardingWindow : Window
     /// champ de capture, et la suite de tests l'appelle tel quel — éprouver le
     /// raccordement par une frappe synthétique demanderait de piloter le clavier de la
     /// machine (§17.10). Rien d'autre ne l'appelle que `HotkeyRecorder.HotkeyCaptured`.</remarks>
-    internal void OnRaccourciCapture(uint modificateurs, uint toucheVirtuelle, string libelle)
+    internal void OnHotkeyCaptured(uint modifiers, uint virtualKey, string label)
     {
-        if (Touche is null) return;
+        if (Hotkey is null) return;
 
-        var resultat = Touche.Remplacer(modificateurs, toucheVirtuelle, libelle);
+        var result = Hotkey.Replace(modifiers, virtualKey, label);
 
-        if (resultat.Retenu)
+        if (result.Kept)
         {
-            LibelleRaccourciDicter = Touche.Libelle;
+            DictateHotkeyLabel = Hotkey.Label;
 
             // Le conflit est clos : le parcours reprend son chemin nominal (§17.3).
-            Etat = Etat with { RaccourciEnConflit = false };
-            _changerLaTouche = false;
-            Afficher(OnboardingScreen.Touche);
+            State = State with { HotkeyInConflict = false };
+            _changingHotkey = false;
+            ShowScreen(OnboardingScreen.Hotkey);
             return;
         }
 
-        if (_alerteTouche is null) return;
+        if (_hotkeyAlert is null) return;
 
         // Trois refus, trois phrases (§17.10 point 12) :
         //   • refusé par Windows      → le message du gestionnaire, tel quel (§17.5 point 2) ;
@@ -1858,22 +1858,22 @@ public partial class OnboardingWindow : Window
         // Le libellé affiché doit rester celui que le FICHIER porte : sans cela, le champ
         // de capture montrait la combinaison tentée pendant que les capuchons, les gestes
         // et les réglages décrivaient l'ancienne (constat G12).
-        Contenu.Content = _ecran == OnboardingScreen.ConflitTouche
-            ? ConstruireLEcranDeConflit()
-            : ConstruireLEcranDeLaTouche();
-        if (_alerteTouche is null) return;
+        ScreenSlot.Content = _screen == OnboardingScreen.HotkeyConflict
+            ? BuildConflictScreen()
+            : BuildHotkeyScreen();
+        if (_hotkeyAlert is null) return;
 
-        _alerteTouche.Text = !resultat.Enregistre && !string.IsNullOrWhiteSpace(resultat.Erreur)
-            ? resultat.Erreur
-            : Loc.T(resultat.SystemeCoherent ? "Parcours_Touche_NonRetenu" : "Parcours_Touche_Temporaire");
-        _alerteTouche.Visibility = Visibility.Visible;
+        _hotkeyAlert.Text = !result.Registered && !string.IsNullOrWhiteSpace(result.Error)
+            ? result.Error
+            : Loc.T(result.SystemConsistent ? "Parcours_Touche_NonRetenu" : "Parcours_Touche_Temporaire");
+        _hotkeyAlert.Visibility = Visibility.Visible;
     }
 
     // ---------------------------------------------------------- points de progression
 
-    private void ConstruireLesPoints()
+    private void BuildDots()
     {
-        for (var i = 0; i < OnboardingFlow.NombreDePoints; i++)
+        for (var i = 0; i < OnboardingFlow.DotCount; i++)
         {
             var point = new Rectangle
             {
@@ -1891,15 +1891,15 @@ public partial class OnboardingWindow : Window
 
     /// <summary>Allume un point, ou masque la rangée quand l'écran n'en porte pas
     /// (<c>-1</c> : le dernier écran, §17.2).</summary>
-    private void AllumerLePoint(int actif)
+    private void LightDot(int active)
     {
-        Points.Visibility = actif < 0 ? Visibility.Collapsed : Visibility.Visible;
+        Points.Visibility = active < 0 ? Visibility.Collapsed : Visibility.Visible;
 
         for (var i = 0; i < _points.Count; i++)
         {
-            var allume = i == actif;
-            _points[i].Width = allume ? 18 : 4;
-            _points[i].Fill = new SolidColorBrush(allume
+            var lit = i == active;
+            _points[i].Width = lit ? 18 : 4;
+            _points[i].Fill = new SolidColorBrush(lit
                 ? Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)
                 : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
         }
@@ -1913,34 +1913,34 @@ public partial class OnboardingWindow : Window
     /// ici elles sont bornées par la vie de la fenêtre, qui se ferme au bout du parcours et
     /// ne se rouvre pas.
     /// </summary>
-    private void AnimerLAura()
+    private void AnimateAura()
     {
-        Respirer(Aura1Decalage, Aura1Echelle, 110, 64, 1.00, 1.16, 21);
-        Respirer(Aura2Decalage, Aura2Echelle, 70, -56, 1.00, 1.18, 26);
-        Respirer(Aura3Decalage, Aura3Echelle, -88, 50, 1.12, 0.94, 24);
-        Respirer(Aura4Decalage, Aura4Echelle, -68, -40, 1.06, 0.90, 19);
+        Breathe(Aura1Offset, Aura1Scale, 110, 64, 1.00, 1.16, 21);
+        Breathe(Aura2Offset, Aura2Scale, 70, -56, 1.00, 1.18, 26);
+        Breathe(Aura3Offset, Aura3Scale, -88, 50, 1.12, 0.94, 24);
+        Breathe(Aura4Offset, Aura4Scale, -68, -40, 1.06, 0.90, 19);
     }
 
-    private static void Respirer(
-        TranslateTransform decalage, ScaleTransform echelle,
-        double dx, double dy, double de, double vers, double secondes)
+    private static void Breathe(
+        TranslateTransform offset, ScaleTransform scale,
+        double dx, double dy, double from, double to, double seconds)
     {
-        var duree = new Duration(TimeSpan.FromSeconds(secondes));
-        var douceur = new SineEase { EasingMode = EasingMode.EaseInOut };
+        var duration = new Duration(TimeSpan.FromSeconds(seconds));
+        var easing = new SineEase { EasingMode = EasingMode.EaseInOut };
 
-        Animer(decalage, TranslateTransform.XProperty, 0, dx, duree, douceur);
-        Animer(decalage, TranslateTransform.YProperty, 0, dy, duree, douceur);
-        Animer(echelle, ScaleTransform.ScaleXProperty, de, vers, duree, douceur);
-        Animer(echelle, ScaleTransform.ScaleYProperty, de, vers, duree, douceur);
+        Animate(offset, TranslateTransform.XProperty, 0, dx, duration, easing);
+        Animate(offset, TranslateTransform.YProperty, 0, dy, duration, easing);
+        Animate(scale, ScaleTransform.ScaleXProperty, from, to, duration, easing);
+        Animate(scale, ScaleTransform.ScaleYProperty, from, to, duration, easing);
     }
 
-    private static void Animer(
-        Transform cible, DependencyProperty propriete,
-        double de, double vers, Duration duree, IEasingFunction douceur)
-        => cible.BeginAnimation(propriete, new DoubleAnimation(de, vers, duree)
+    private static void Animate(
+        Transform target, DependencyProperty property,
+        double from, double to, Duration duration, IEasingFunction easing)
+        => target.BeginAnimation(property, new DoubleAnimation(from, to, duration)
         {
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = douceur,
+            EasingFunction = easing,
         });
 }

@@ -13,14 +13,14 @@ namespace VoxLocal.UI;
 internal enum AttachmentPreviewMode
 {
     /// <summary>Image de moins de 60 s : jointe d'office, retirable d'un clic.</summary>
-    Jointe,
+    Attached,
 
     /// <summary>Image ancienne ou d'âge inconnu : affichée grisée, jointe seulement
     /// après un clic sur « Joindre ».</summary>
-    Grisee,
+    Greyed,
 
     /// <summary>Rien à montrer, seulement à dire : la question partira seule.</summary>
-    Avertissement,
+    Warning,
 }
 
 /// <summary>§7.13.9 — la traduction du verdict en état à peindre.</summary>
@@ -39,9 +39,9 @@ internal static class AttachmentPreview
     /// </summary>
     internal static AttachmentPreviewMode? ModeOf(AttachmentPlanKind kind) => kind switch
     {
-        AttachmentPlanKind.Jointe => AttachmentPreviewMode.Jointe,
-        AttachmentPlanKind.Grisee => AttachmentPreviewMode.Grisee,
-        AttachmentPlanKind.Avertissement => AttachmentPreviewMode.Avertissement,
+        AttachmentPlanKind.Attached => AttachmentPreviewMode.Attached,
+        AttachmentPlanKind.Greyed => AttachmentPreviewMode.Greyed,
+        AttachmentPlanKind.Warning => AttachmentPreviewMode.Warning,
         _ => null,
     };
 }

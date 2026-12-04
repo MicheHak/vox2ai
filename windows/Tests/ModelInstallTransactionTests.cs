@@ -25,13 +25,13 @@ namespace VoxLocal.Tests;
 
 public sealed class ModelInstallTransactionTests : IDisposable
 {
-    private const string Ancien = "set-ancien";
-    private const string ContenuAncien = "ancien";
-    private const string TemoinVad = "vad de l'installation en service";
+    private const string OldSet = "set-ancien";
+    private const string OldContent = "ancien";
+    private const string VadMarker = "vad de l'installation en service";
 
-    private static readonly byte[] FauxVad = new byte[2048];
-    private static readonly string[] Manquants = ["encoder"];
-    private static readonly string[] Aucun = [];
+    private static readonly byte[] FakeVad = new byte[2048];
+    private static readonly string[] Missing = ["encoder"];
+    private static readonly string[] None = [];
 
     private readonly string _dir;
     private readonly Logger _log;
@@ -58,40 +58,40 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public async Task Panne_a_chaque_phase_laisse_l_ensemble_actif_intact()
     {
-        var actif = PoserEnsembleActif();
+        var active = PlaceActiveSet();
         // Le VAD de l'installation en service : avant AST-09b il était ÉCRASÉ dès la
         // toute première phase, avant même que l'archive commence à arriver.
-        File.WriteAllText(Path.Combine(_dir, "silero_vad.onnx"), TemoinVad);
+        File.WriteAllText(Path.Combine(_dir, "silero_vad.onnx"), VadMarker);
 
-        using var plein = Transport(_ => Reponse(new FluxPilote((_, _, _) =>
+        using var full = Transport(_ => Response(new ControlledStream((_, _, _) =>
             throw new IOException("disque plein", unchecked((int)0x80070070)))));
-        var disque = await Installer(Telechargeur(plein));
+        var disk = await Installer(Downloader(full));
 
-        using var illisible = Transport(_ => Reponse(new MemoryStream(new byte[4096])));
-        var tronquee = await Installer(Telechargeur(illisible));
+        using var unreadable = Transport(_ => Response(new MemoryStream(new byte[4096])));
+        var truncated = await Installer(Downloader(unreadable));
 
-        using var evasion = Transport(_ => Reponse(new MemoryStream(
+        using var evasion = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("../evade.bin", new byte[32])))));
-        var sortie = await Installer(Telechargeur(evasion));
+        var output = await Installer(Downloader(evasion));
 
-        using var foisonnante = Transport(_ => Reponse(new MemoryStream(ArchiveTarBz2(
+        using var sprawling = Transport(_ => Response(new MemoryStream(ArchiveTarBz2(
             ("modele/a.bin", new byte[8]), ("modele/b.bin", new byte[8]),
             ("modele/c.bin", new byte[8]), ("modele/encoder.onnx", new byte[8])))));
-        var trop = await Installer(Telechargeur(foisonnante, bornes: Bornes(entrees: 2)));
+        var tooLong = await Installer(Downloader(sprawling, bounds: Bounds(entries: 2)));
 
-        using var enorme = Transport(_ => Reponse(new MemoryStream(
+        using var huge = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("modele/encoder.onnx", new byte[8192])))));
-        var grosse = await Installer(Telechargeur(enorme, bornes: Bornes(archive: 10)));
+        var large = await Installer(Downloader(huge, bounds: Bounds(archive: 10)));
 
-        Assert.Equal(ModelInstallIssue.DiskFull, disque.Issue);
-        Assert.Equal(ModelInstallIssue.InvalidArchive, tronquee.Issue);
-        Assert.Equal(ModelInstallIssue.InvalidArchive, sortie.Issue);
-        Assert.Equal(ModelInstallIssue.TooLarge, trop.Issue);
-        Assert.Equal(ModelInstallIssue.TooLarge, grosse.Issue);
+        Assert.Equal(ModelInstallIssue.DiskFull, disk.Issue);
+        Assert.Equal(ModelInstallIssue.InvalidArchive, truncated.Issue);
+        Assert.Equal(ModelInstallIssue.InvalidArchive, output.Issue);
+        Assert.Equal(ModelInstallIssue.TooLarge, tooLong.Issue);
+        Assert.Equal(ModelInstallIssue.TooLarge, large.Issue);
 
         Assert.False(File.Exists(Path.Combine(_dir, "evade.bin")), "une entrée est sortie du staging");
-        Assert.Equal(TemoinVad, File.ReadAllText(Path.Combine(_dir, "silero_vad.onnx")));
-        AssertActifInchange(actif);
+        Assert.Equal(VadMarker, File.ReadAllText(Path.Combine(_dir, "silero_vad.onnx")));
+        AssertActiveUnchanged(active);
     }
 
     // ─── 2. Les empreintes : le code vérifie, l'humain fournit la table ───
@@ -102,22 +102,22 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public async Task Empreinte_fausse_arrete_l_installation_empreinte_juste_la_laisse_passer()
     {
-        var actif = PoserEnsembleActif();
-        var contenu = new byte[] { 1, 2, 3, 4 };
+        var active = PlaceActiveSet();
+        var content = new byte[] { 1, 2, 3, 4 };
 
-        using var transport = Transport(_ => Reponse(new MemoryStream(
-            ArchiveTarBz2(("modele/encoder.onnx", contenu)))));
-        var fausse = await Installer(Telechargeur(transport, empreintes: Empreinte("00" + new string('0', 62))));
+        using var transport = Transport(_ => Response(new MemoryStream(
+            ArchiveTarBz2(("modele/encoder.onnx", content)))));
+        var wrong = await Installer(Downloader(transport, hashes: Hash("00" + new string('0', 62))));
 
-        Assert.Equal(ModelInstallIssue.IntegrityFailed, fausse.Issue);
-        AssertActifInchange(actif);
+        Assert.Equal(ModelInstallIssue.IntegrityFailed, wrong.Issue);
+        AssertActiveUnchanged(active);
         Assert.Empty(ModelIntegrity.ReferenceHashes);
 
-        using var second = Transport(_ => Reponse(new MemoryStream(
-            ArchiveTarBz2(("modele/encoder.onnx", contenu)))));
-        var juste = await Installer(Telechargeur(second, empreintes: Empreinte(Sha256(contenu))));
+        using var second = Transport(_ => Response(new MemoryStream(
+            ArchiveTarBz2(("modele/encoder.onnx", content)))));
+        var correct = await Installer(Downloader(second, hashes: Hash(Sha256(content))));
 
-        Assert.Equal(ModelInstallIssue.None, juste.Issue);
+        Assert.Equal(ModelInstallIssue.None, correct.Issue);
     }
 
     // ─── 3. La validation porte sur le STAGING, jamais sur la racine ───
@@ -128,21 +128,21 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public async Task Un_candidat_incomplet_n_est_jamais_valide_par_l_ancienne_installation()
     {
-        var actif = PoserEnsembleActif();
+        var active = PlaceActiveSet();
         // Une installation complète est AUSSI posée à plat dans la racine : c'est elle
         // que le `Validate()` global aurait regardée, et elle aurait dit « valide ».
         File.WriteAllBytes(Path.Combine(_dir, "silero_vad.onnx"), new byte[16]);
         Directory.CreateDirectory(Path.Combine(_dir, "modele"));
-        File.WriteAllText(Path.Combine(_dir, "modele", "encoder.onnx"), ContenuAncien);
-        Assert.True(Valide(_dir).IsValid);
+        File.WriteAllText(Path.Combine(_dir, "modele", "encoder.onnx"), OldContent);
+        Assert.True(Valid(_dir).IsValid);
 
-        using var transport = Transport(_ => Reponse(new MemoryStream(
+        using var transport = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("modele/tokens.txt", new byte[16])))));
-        var issue = await Installer(Telechargeur(transport));
+        var issue = await Installer(Downloader(transport));
 
         Assert.Equal(ModelInstallIssue.Incomplete, issue.Issue);
-        AssertActifInchange(actif);
-        Assert.Equal(Ancien, File.ReadAllText(Path.Combine(_dir, ModelSetLayout.PointerFile)).Trim());
+        AssertActiveUnchanged(active);
+        Assert.Equal(OldSet, File.ReadAllText(Path.Combine(_dir, ModelSetLayout.PointerFile)).Trim());
     }
 
     // ─── 4. Plantage autour de la bascule ───
@@ -152,11 +152,11 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public void Plantage_avant_la_bascule_garde_l_ancien_ensemble()
     {
-        var actif = PoserEnsembleActif();
-        PoserEnsemble(ModelSetLayout.StagingPrefix + "coupe", "neuf");
+        var active = PlaceActiveSet();
+        PlaceSet(ModelSetLayout.StagingPrefix + "coupe", "neuf");
 
-        Assert.Equal(actif, ModelSetLayout.ResolveActive(_dir, Valide));
-        Assert.Equal(ContenuAncien, File.ReadAllText(Path.Combine(actif, "modele", "encoder.onnx")));
+        Assert.Equal(active, ModelSetLayout.ResolveActive(_dir, Valid));
+        Assert.Equal(OldContent, File.ReadAllText(Path.Combine(active, "modele", "encoder.onnx")));
     }
 
     /// <summary>Plantage APRÈS la bascule : le neuf est choisi. Et si le neuf ne valide
@@ -165,15 +165,15 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public void Plantage_apres_la_bascule_choisit_le_neuf_puis_le_precedent_si_besoin()
     {
-        var actif = PoserEnsembleActif();
-        var staging = PoserEnsemble(ModelSetLayout.StagingPrefix + "abcdef", "neuf");
-        var neuf = ModelSetLayout.Activate(_dir, staging, _log);
+        var active = PlaceActiveSet();
+        var staging = PlaceSet(ModelSetLayout.StagingPrefix + "abcdef", "neuf");
+        var fresh = ModelSetLayout.Activate(_dir, staging, _log);
 
-        Assert.Equal(neuf, ModelSetLayout.ResolveActive(_dir, Valide));
-        Assert.True(Directory.Exists(actif), "l'ancien ensemble doit vivre jusqu'au chargement réussi");
+        Assert.Equal(fresh, ModelSetLayout.ResolveActive(_dir, Valid));
+        Assert.True(Directory.Exists(active), "l'ancien ensemble doit vivre jusqu'au chargement réussi");
 
-        File.Delete(Path.Combine(neuf, "modele", "encoder.onnx"));
-        Assert.Equal(actif, ModelSetLayout.ResolveActive(_dir, Valide));
+        File.Delete(Path.Combine(fresh, "modele", "encoder.onnx"));
+        Assert.Equal(active, ModelSetLayout.ResolveActive(_dir, Valid));
     }
 
     // ─── 5. Le chargement, seul juge final (§3.4 point 6) ───
@@ -181,26 +181,26 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public void Chargement_refuse_revient_a_l_ensemble_precedent()
     {
-        var actif = PoserEnsembleActif();
-        var neuf = ModelSetLayout.Activate(_dir, PoserEnsemble(ModelSetLayout.StagingPrefix + "aaaa", "neuf"), _log);
-        Assert.Equal(neuf, ModelSetLayout.ResolveActive(_dir, Valide));
+        var active = PlaceActiveSet();
+        var fresh = ModelSetLayout.Activate(_dir, PlaceSet(ModelSetLayout.StagingPrefix + "aaaa", "neuf"), _log);
+        Assert.Equal(fresh, ModelSetLayout.ResolveActive(_dir, Valid));
 
-        Assert.True(ModelSetLayout.AfterLoad(_dir, loaded: false, Valide, _log));
+        Assert.True(ModelSetLayout.AfterLoad(_dir, loaded: false, Valid, _log));
 
-        Assert.Equal(actif, ModelSetLayout.ResolveActive(_dir, Valide));
+        Assert.Equal(active, ModelSetLayout.ResolveActive(_dir, Valid));
         Assert.False(File.Exists(Path.Combine(_dir, ModelSetLayout.PreviousPointerFile)));
     }
 
     [Fact]
     public void Chargement_reussi_confirme_et_purge_l_ancien_ensemble()
     {
-        var actif = PoserEnsembleActif();
-        var neuf = ModelSetLayout.Activate(_dir, PoserEnsemble(ModelSetLayout.StagingPrefix + "bbbb", "neuf"), _log);
+        var active = PlaceActiveSet();
+        var fresh = ModelSetLayout.Activate(_dir, PlaceSet(ModelSetLayout.StagingPrefix + "bbbb", "neuf"), _log);
 
-        Assert.True(ModelSetLayout.AfterLoad(_dir, loaded: true, Valide, _log));
+        Assert.True(ModelSetLayout.AfterLoad(_dir, loaded: true, Valid, _log));
 
-        Assert.Equal(neuf, ModelSetLayout.ResolveActive(_dir, Valide));
-        Assert.False(Directory.Exists(actif), "l'ancien ensemble n'est purgé qu'ICI");
+        Assert.Equal(fresh, ModelSetLayout.ResolveActive(_dir, Valid));
+        Assert.False(Directory.Exists(active), "l'ancien ensemble n'est purgé qu'ICI");
         Assert.False(File.Exists(Path.Combine(_dir, ModelSetLayout.PreviousPointerFile)));
     }
 
@@ -209,26 +209,26 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public async Task Une_seconde_installation_concurrente_est_refusee_puis_reprend()
     {
-        var actif = PoserEnsembleActif();
-        using var transport = Transport(_ => Reponse(new MemoryStream(
+        var active = PlaceActiveSet();
+        using var transport = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("modele/encoder.onnx", new byte[64])))));
 
-        ModelInstallResult refusee;
-        using (var tenu = ModelSetLayout.TryLock(_dir))
+        ModelInstallResult refused;
+        using (var held = ModelSetLayout.TryLock(_dir))
         {
-            Assert.NotNull(tenu);
-            refusee = await Installer(Telechargeur(transport));
+            Assert.NotNull(held);
+            refused = await Installer(Downloader(transport));
         }
 
-        Assert.Equal(ModelInstallIssue.AlreadyRunning, refusee.Issue);
-        AssertActifInchange(actif);
+        Assert.Equal(ModelInstallIssue.AlreadyRunning, refused.Issue);
+        AssertActiveUnchanged(active);
 
-        using var second = Transport(_ => Reponse(new MemoryStream(
+        using var second = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("modele/encoder.onnx", new byte[64])))));
-        var reprise = await Installer(Telechargeur(second));
+        var resume = await Installer(Downloader(second));
 
-        Assert.Equal(ModelInstallIssue.None, reprise.Issue);
-        Assert.NotEqual(actif, ModelSetLayout.ResolveActive(_dir, Valide));
+        Assert.Equal(ModelInstallIssue.None, resume.Issue);
+        Assert.NotEqual(active, ModelSetLayout.ResolveActive(_dir, Valid));
     }
 
     // ─── 7. Première installation, sans aucun ancien modèle ───
@@ -236,20 +236,20 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public async Task Premiere_installation_sans_ancien_modele_est_propre()
     {
-        using var transport = Transport(_ => Reponse(new MemoryStream(
+        using var transport = Transport(_ => Response(new MemoryStream(
             ArchiveTarBz2(("modele/encoder.onnx", new byte[64])))));
-        var issue = await Installer(Telechargeur(transport));
+        var issue = await Installer(Downloader(transport));
 
         Assert.Equal(ModelInstallIssue.None, issue.Issue);
-        var neuf = Assert.Single(Directory.GetDirectories(_dir, ModelSetLayout.SetPrefix + "*"));
-        Assert.Equal(neuf, ModelSetLayout.ResolveActive(_dir, Valide));
+        var fresh = Assert.Single(Directory.GetDirectories(_dir, ModelSetLayout.SetPrefix + "*"));
+        Assert.Equal(fresh, ModelSetLayout.ResolveActive(_dir, Valid));
         Assert.Equal(ModelSetLayout.LegacyPointer,
             File.ReadAllText(Path.Combine(_dir, ModelSetLayout.PreviousPointerFile)).Trim());
 
         // Rien où revenir : le retour arrière ne détruit pas le seul ensemble présent
         // et ne prétend pas avoir agi.
-        Assert.False(ModelSetLayout.AfterLoad(_dir, loaded: false, Valide, _log));
-        Assert.Equal(neuf, ModelSetLayout.ResolveActive(_dir, Valide));
+        Assert.False(ModelSetLayout.AfterLoad(_dir, loaded: false, Valid, _log));
+        Assert.Equal(fresh, ModelSetLayout.ResolveActive(_dir, Valid));
     }
 
     // ─── 8. La résolution par motif (§3.5) n'élit jamais une tentative ───
@@ -261,13 +261,13 @@ public sealed class ModelInstallTransactionTests : IDisposable
     public void La_resolution_par_motif_ignore_les_dossiers_reserves()
     {
         File.WriteAllBytes(Path.Combine(_dir, "silero_vad.onnx"), new byte[16]);
-        foreach (var prefixe in new[] { ModelSetLayout.StagingPrefix, ModelSetLayout.SetPrefix })
+        foreach (var prefix in new[] { ModelSetLayout.StagingPrefix, ModelSetLayout.SetPrefix })
         {
-            var tentative = Path.Combine(_dir, prefixe + "plat");
-            Directory.CreateDirectory(tentative);
-            foreach (var fichier in new[] { "encoder.onnx", "decoder.onnx", "joiner.onnx" })
-                File.WriteAllBytes(Path.Combine(tentative, fichier), new byte[8]);
-            File.WriteAllText(Path.Combine(tentative, "tokens.txt"), "jeton");
+            var attempt = Path.Combine(_dir, prefix + "plat");
+            Directory.CreateDirectory(attempt);
+            foreach (var file in new[] { "encoder.onnx", "decoder.onnx", "joiner.onnx" })
+                File.WriteAllBytes(Path.Combine(attempt, file), new byte[8]);
+            File.WriteAllText(Path.Combine(attempt, "tokens.txt"), "jeton");
         }
 
         var validation = SpeechEngine.Validate(_dir);
@@ -283,9 +283,9 @@ public sealed class ModelInstallTransactionTests : IDisposable
     [Fact]
     public void Un_pointeur_ne_sort_jamais_de_la_racine()
     {
-        foreach (var valeur in new[] { @"..\ailleurs", "set-a/sous", "ailleurs", "set-..", "" })
+        foreach (var value in new[] { @"..\ailleurs", "set-a/sous", "ailleurs", "set-..", "" })
         {
-            File.WriteAllText(Path.Combine(_dir, ModelSetLayout.PointerFile), valeur);
+            File.WriteAllText(Path.Combine(_dir, ModelSetLayout.PointerFile), value);
             Assert.Null(ModelSetLayout.ReadPointer(_dir, ModelSetLayout.PointerFile));
         }
 
@@ -298,101 +298,101 @@ public sealed class ModelInstallTransactionTests : IDisposable
 
     /// <summary>Un dossier vaut un ensemble s'il porte le VAD et un encodeur : la
     /// validation regarde le dossier QU'ON LUI DONNE, jamais un autre.</summary>
-    private static ModelValidation Valide(string dir)
+    private static ModelValidation Valid(string dir)
     {
         bool ok = Directory.Exists(dir)
             && File.Exists(Path.Combine(dir, "silero_vad.onnx"))
             && Directory.GetFiles(dir, "*encoder*.onnx", SearchOption.AllDirectories).Length > 0;
-        return new ModelValidation(ok, ok ? dir : null, null, null, ok ? Aucun : Manquants);
+        return new ModelValidation(ok, ok ? dir : null, null, null, ok ? None : Missing);
     }
 
-    private string PoserEnsembleActif()
+    private string PlaceActiveSet()
     {
-        var dir = PoserEnsemble(Ancien, ContenuAncien);
-        File.WriteAllText(Path.Combine(_dir, ModelSetLayout.PointerFile), Ancien);
+        var dir = PlaceSet(OldSet, OldContent);
+        File.WriteAllText(Path.Combine(_dir, ModelSetLayout.PointerFile), OldSet);
         return dir;
     }
 
-    private string PoserEnsemble(string nom, string contenu)
+    private string PlaceSet(string name, string content)
     {
-        var dir = Path.Combine(_dir, nom);
+        var dir = Path.Combine(_dir, name);
         Directory.CreateDirectory(Path.Combine(dir, "modele"));
         File.WriteAllBytes(Path.Combine(dir, "silero_vad.onnx"), new byte[16]);
-        File.WriteAllText(Path.Combine(dir, "modele", "encoder.onnx"), contenu);
+        File.WriteAllText(Path.Combine(dir, "modele", "encoder.onnx"), content);
         return dir;
     }
 
-    private void AssertActifInchange(string attendu)
+    private void AssertActiveUnchanged(string expected)
     {
-        Assert.Equal(attendu, ModelSetLayout.ResolveActive(_dir, Valide));
-        Assert.Equal(ContenuAncien, File.ReadAllText(Path.Combine(attendu, "modele", "encoder.onnx")));
+        Assert.Equal(expected, ModelSetLayout.ResolveActive(_dir, Valid));
+        Assert.Equal(OldContent, File.ReadAllText(Path.Combine(expected, "modele", "encoder.onnx")));
     }
 
-    private static ModelInstallLimits Bornes(int entrees = 512, long archive = 1_610_612_736L)
-        => new(64L * 1024 * 1024, archive, 3_221_225_472L, entrees);
+    private static ModelInstallLimits Bounds(int entries = 512, long archive = 1_610_612_736L)
+        => new(64L * 1024 * 1024, archive, 3_221_225_472L, entries);
 
-    private static Dictionary<string, string> Empreinte(string valeur)
-        => new(StringComparer.OrdinalIgnoreCase) { [Path.Combine("modele", "encoder.onnx")] = valeur };
+    private static Dictionary<string, string> Hash(string value)
+        => new(StringComparer.OrdinalIgnoreCase) { [Path.Combine("modele", "encoder.onnx")] = value };
 
-    private static string Sha256(byte[] contenu)
-        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(contenu));
+    private static string Sha256(byte[] content)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
 
-    private ModelDownloader Telechargeur(
+    private ModelDownloader Downloader(
         HttpMessageHandler transport,
-        ModelInstallLimits? bornes = null,
-        IReadOnlyDictionary<string, string>? empreintes = null)
-        => new(_log, transport, _dir, Valide,
-            TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(300), bornes, empreintes);
+        ModelInstallLimits? bounds = null,
+        IReadOnlyDictionary<string, string>? hashes = null)
+        => new(_log, transport, _dir, Valid,
+            TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(300), bounds, hashes);
 
-    private static Task<ModelInstallResult> Installer(ModelDownloader telechargeur)
-        => telechargeur.DownloadAndInstallAsync(
+    private static Task<ModelInstallResult> Installer(ModelDownloader downloader)
+        => downloader.DownloadAndInstallAsync(
             new Progress<string>(_ => { }), new Progress<double>(_ => { }), CancellationToken.None);
 
-    private static FauxTransport Transport(Func<string, HttpResponseMessage> archive)
+    private static FakeTransport Transport(Func<string, HttpResponseMessage> archive)
         => new(url => url.EndsWith(".onnx", StringComparison.Ordinal)
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FauxVad) }
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeVad) }
             : archive(url));
 
-    private static HttpResponseMessage Reponse(Stream corps)
-        => new(HttpStatusCode.OK) { Content = new StreamContent(corps) };
+    private static HttpResponseMessage Response(Stream body)
+        => new(HttpStatusCode.OK) { Content = new StreamContent(body) };
 
-    private static byte[] ArchiveTarBz2(params (string Nom, byte[] Contenu)[] entrees)
+    private static byte[] ArchiveTarBz2(params (string Name, byte[] ScreenSlot)[] entries)
     {
-        using var memoire = new MemoryStream();
-        using (var bz = new BZip2OutputStream(memoire) { IsStreamOwner = false })
+        using var memory = new MemoryStream();
+        using (var bz = new BZip2OutputStream(memory) { IsStreamOwner = false })
         using (var tar = new TarWriter(bz, TarEntryFormat.Pax, leaveOpen: true))
         {
-            foreach (var (nom, contenu) in entrees)
+            foreach (var (name, content) in entries)
             {
-                using var donnees = new MemoryStream(contenu);
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, nom) { DataStream = donnees });
+                using var data = new MemoryStream(content);
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
             }
         }
 
-        return memoire.ToArray();
+        return memory.ToArray();
     }
 
-    private sealed class FauxTransport : HttpMessageHandler
+    private sealed class FakeTransport : HttpMessageHandler
     {
-        private readonly Func<string, HttpResponseMessage> _repondre;
+        private readonly Func<string, HttpResponseMessage> _respond;
 
-        public FauxTransport(Func<string, HttpResponseMessage> repondre) => _repondre = repondre;
+        public FakeTransport(Func<string, HttpResponseMessage> respond) => _respond = respond;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(_repondre(request.RequestUri?.ToString() ?? ""));
+            => Task.FromResult(_respond(request.RequestUri?.ToString() ?? ""));
     }
 
     /// <summary>Corps de réponse piloté : le scénario décide, lecture par lecture, ce
     /// qui arrive — des octets, un silence, ou une erreur système.</summary>
-    private sealed class FluxPilote : Stream
+    private sealed class ControlledStream : Stream
     {
-        private readonly Func<int, Memory<byte>, CancellationToken, ValueTask<int>> _lire;
-        private int _appels;
+        private readonly Func<int, Memory<byte>, CancellationToken, ValueTask<int>> _read;
+        private int _calls;
 
-        public FluxPilote(Func<int, Memory<byte>, CancellationToken, ValueTask<int>> lire) => _lire = lire;
+        public ControlledStream(Func<int, Memory<byte>, CancellationToken, ValueTask<int>> read) => _read = read;
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            => _lire(_appels++, buffer, cancellationToken);
+            => _read(_calls++, buffer, cancellationToken);
 
         public override bool CanRead => true;
         public override bool CanSeek => false;

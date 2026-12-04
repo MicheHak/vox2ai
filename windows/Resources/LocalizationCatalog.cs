@@ -22,10 +22,10 @@ internal static class LocalizationCatalog
 {
     /// <summary>Le français est la culture NEUTRE (§18.1) : une clé non traduite y
     /// retombe, ce qui donne un écran en français plutôt qu'un écran amputé.</summary>
-    public const string Neutre = "fr";
+    public const string Neutral = "fr";
 
     /// <summary>L'anglais — <c>Resources/Strings.en.resx</c>, assembly satellite.</summary>
-    public const string Anglais = "en";
+    public const string English = "en";
 
     /// <summary>
     /// Les langues admises par <c>appearance.language</c>. §18.1 : « en ajouter une,
@@ -33,43 +33,43 @@ internal static class LocalizationCatalog
     /// entrée ici, un fichier là, et le test de parité la prend en compte sans être
     /// réécrit.
     /// </summary>
-    public static IReadOnlyList<string> LanguesAdmises { get; } = new[] { Neutre, Anglais };
+    public static IReadOnlyList<string> AllowedLanguages { get; } = new[] { Neutral, English };
 
     /// <summary>
     /// Les langues TRADUITES, c'est-à-dire tout sauf la neutre : ce sont celles dont
     /// la parité avec le catalogue neutre est vérifiée (§18.5).
     /// </summary>
-    public static IReadOnlyList<string> LanguesTraduites { get; } = new[] { Anglais };
+    public static IReadOnlyList<string> TranslatedLanguages { get; } = new[] { English };
 
     /// <summary>
     /// La langue par défaut d'une installation neuve (§18.4) : la culture de Windows
-    /// si c'est du français, sinon l'anglais. <paramref name="cultureSysteme"/> est
+    /// si c'est du français, sinon l'anglais. <paramref name="systemCulture"/> est
     /// passée explicitement pour que la règle se teste sans dépendre de la machine.
     /// Un nul rend l'anglais — c'est le cas « on ne sait pas », et il n'y a pas de
     /// raison de supposer un francophone.
     /// </summary>
-    public static string LangueParDefaut(CultureInfo? cultureSysteme)
-        => cultureSysteme is not null
-           && string.Equals(cultureSysteme.TwoLetterISOLanguageName, Neutre, StringComparison.OrdinalIgnoreCase)
-            ? Neutre
-            : Anglais;
+    public static string DefaultLanguage(CultureInfo? systemCulture)
+        => systemCulture is not null
+           && string.Equals(systemCulture.TwoLetterISOLanguageName, Neutral, StringComparison.OrdinalIgnoreCase)
+            ? Neutral
+            : English;
 
     /// <summary>
     /// Borne <c>appearance.language</c> (§10.1 point 3) : une valeur inconnue, vide ou
     /// nulle est ramenée au DÉFAUT du poste, jamais à une remise à zéro globale du
     /// nœud. Idempotente : <c>Borner(Borner(x)) == Borner(x)</c>.
     /// </summary>
-    public static string BornerLangue(string? valeur, CultureInfo? cultureSysteme)
+    public static string ClampLanguage(string? value, CultureInfo? systemCulture)
     {
-        if (valeur is not null)
+        if (value is not null)
         {
-            var net = valeur.Trim();
-            foreach (var admise in LanguesAdmises)
-                if (string.Equals(net, admise, StringComparison.OrdinalIgnoreCase))
-                    return admise;
+            var net = value.Trim();
+            foreach (var allowed in AllowedLanguages)
+                if (string.Equals(net, allowed, StringComparison.OrdinalIgnoreCase))
+                    return allowed;
         }
 
-        return LangueParDefaut(cultureSysteme);
+        return DefaultLanguage(systemCulture);
     }
 
     /// <summary>
@@ -78,17 +78,17 @@ internal static class LocalizationCatalog
     /// « fr » n'a volontairement pas de satellite : elle résout donc sur les ressources
     /// neutres de l'assembly principal, ce qui est exactement le contrat du §18.1.
     /// </summary>
-    public static CultureInfo ResoudreCulture(string? langue)
+    public static CultureInfo ResolveCulture(string? language)
     {
-        if (langue is not null)
+        if (language is not null)
         {
-            var net = langue.Trim();
-            foreach (var admise in LanguesAdmises)
-                if (string.Equals(net, admise, StringComparison.OrdinalIgnoreCase))
-                    return CultureInfo.GetCultureInfo(admise);
+            var net = language.Trim();
+            foreach (var allowed in AllowedLanguages)
+                if (string.Equals(net, allowed, StringComparison.OrdinalIgnoreCase))
+                    return CultureInfo.GetCultureInfo(allowed);
         }
 
-        return CultureInfo.GetCultureInfo(Neutre);
+        return CultureInfo.GetCultureInfo(Neutral);
     }
 
     /// <summary>
@@ -101,38 +101,38 @@ internal static class LocalizationCatalog
     /// <param name="langue">le nom de la culture traduite, pour l'énoncé des anomalies</param>
     /// <param name="neutre">le catalogue neutre (français)</param>
     /// <param name="traduit">le catalogue de <paramref name="langue"/></param>
-    public static IReadOnlyList<string> ControlerParite(
-        string langue,
-        IReadOnlyDictionary<string, string?> neutre,
-        IReadOnlyDictionary<string, string?> traduit)
+    public static IReadOnlyList<string> CheckParity(
+        string language,
+        IReadOnlyDictionary<string, string?> neutral,
+        IReadOnlyDictionary<string, string?> translated)
     {
-        ArgumentNullException.ThrowIfNull(neutre);
-        ArgumentNullException.ThrowIfNull(traduit);
+        ArgumentNullException.ThrowIfNull(neutral);
+        ArgumentNullException.ThrowIfNull(translated);
 
         var anomalies = new List<string>();
 
-        foreach (var (cle, valeur) in neutre)
+        foreach (var (key, value) in neutral)
         {
-            if (string.IsNullOrWhiteSpace(valeur))
-                anomalies.Add($"neutre : valeur vide pour « {cle} »");
+            if (string.IsNullOrWhiteSpace(value))
+                anomalies.Add($"neutre : valeur vide pour « {key} »");
 
-            if (!traduit.ContainsKey(cle))
-                anomalies.Add($"{langue} : clé manquante « {cle} »");
+            if (!translated.ContainsKey(key))
+                anomalies.Add($"{language} : clé manquante « {key} »");
         }
 
-        foreach (var (cle, valeur) in traduit)
+        foreach (var (key, value) in translated)
         {
-            if (!neutre.ContainsKey(cle))
+            if (!neutral.ContainsKey(key))
             {
                 // Orpheline : la signaler suffit, inutile d'ajouter « valeur vide »
                 // par-dessus — une clé qui ne devrait pas être là n'a pas de valeur
                 // attendue.
-                anomalies.Add($"{langue} : clé orpheline « {cle} »");
+                anomalies.Add($"{language} : clé orpheline « {key} »");
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(valeur))
-                anomalies.Add($"{langue} : valeur vide pour « {cle} »");
+            if (string.IsNullOrWhiteSpace(value))
+                anomalies.Add($"{language} : valeur vide pour « {key} »");
         }
 
         anomalies.Sort(StringComparer.Ordinal);

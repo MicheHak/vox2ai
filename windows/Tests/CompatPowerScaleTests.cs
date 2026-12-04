@@ -33,8 +33,8 @@ public class CompatPowerScaleTests
     [InlineData("", false)]
     [InlineData("   ", false)]
     [InlineData(null, false)]
-    public void LooksLikeSecret_reconnait_la_forme_d_une_cle(string? saisie, bool attendu)
-        => Assert.Equal(attendu, SettingsBounds.LooksLikeSecret(saisie));
+    public void LooksLikeSecret_reconnait_la_forme_d_une_cle(string? input, bool expected)
+        => Assert.Equal(expected, SettingsBounds.LooksLikeSecret(input));
 
     [Fact]
     public void Le_journal_masque_un_modele_a_forme_de_cle()
@@ -104,11 +104,11 @@ public class CompatPowerScaleTests
     [InlineData("ollama", "", "")]
     [InlineData("custom", "", "")]
     [InlineData(null, "", "")]
-    public void Les_defauts_d_un_prereglage_sont_ceux_verifies_le_28_08(string? preset, string modele, string rapide)
+    public void Les_defauts_d_un_prereglage_sont_ceux_verifies_le_28_08(string? preset, string model, string fast)
     {
         var (m, r) = SettingsBounds.CompatPresetDefaultModels(preset);
-        Assert.Equal(modele, m);
-        Assert.Equal(rapide, r);
+        Assert.Equal(model, m);
+        Assert.Equal(fast, r);
     }
 
     // ─── 2. L'échelle OpenAI (§7.16.2) ───
@@ -148,8 +148,8 @@ public class CompatPowerScaleTests
         Assert.Equal("medium", r.Effort);
 
         // Coller la clé suffit : les défauts du préréglage SONT le cran 3.
-        var (modele, _) = SettingsBounds.CompatPresetDefaultModels("openai");
-        Assert.Equal(3, AiPower.CompatLevelOf("openai", modele, "medium"));
+        var (model, _) = SettingsBounds.CompatPresetDefaultModels("openai");
+        Assert.Equal(3, AiPower.CompatLevelOf("openai", model, "medium"));
     }
 
     [Fact]
@@ -176,9 +176,9 @@ public class CompatPowerScaleTests
         Assert.Equal("high", compat.Effort);
         Assert.Equal("gpt-5.6-luna", compat.FastModel);   // la molette n'emporte JAMAIS la correction (§7.15.3)
 
-        var sansEchelle = new CompatProviderSettings { Preset = "groq", Model = "openai/gpt-oss-120b" };
-        Assert.False(AiPower.CompatApply(sansEchelle, 5));
-        Assert.Equal("openai/gpt-oss-120b", sansEchelle.Model);
+        var withoutScale = new CompatProviderSettings { Preset = "groq", Model = "openai/gpt-oss-120b" };
+        Assert.False(AiPower.CompatApply(withoutScale, 5));
+        Assert.Equal("openai/gpt-oss-120b", withoutScale.Model);
     }
 
     [Fact]
@@ -193,9 +193,9 @@ public class CompatPowerScaleTests
         Assert.True(AiPower.ApplyFor(s.Ai, 5));
         Assert.Equal(5, AiPower.CurrentLevel(s.Ai));
         Assert.Equal("gpt-5.6-sol", AiPower.RungFor(s.Ai, 5).Model);
-        var paire = AiPower.PairFor(s.Ai);
-        Assert.Equal("gpt-5.6-sol", paire.Model);
-        Assert.Equal("high", paire.Effort);
+        var pair = AiPower.PairFor(s.Ai);
+        Assert.Equal("gpt-5.6-sol", pair.Model);
+        Assert.Equal("high", pair.Effort);
 
         // La paire Claude n'a PAS bougé : un aller-retour entre prestataires n'écrase rien.
         Assert.Equal("claude-sonnet-5", s.Ai.Model);
@@ -225,10 +225,10 @@ public class CompatPowerScaleTests
     [Fact]
     public void Sur_openai_le_budget_est_max_completion_tokens_et_l_effort_part_avec_le_cran()
     {
-        var corps = OpenAiCompatProvider.BuildChatBody("gpt-5.6-terra", "s", "u", 8192,
+        var body = OpenAiCompatProvider.BuildChatBody("gpt-5.6-terra", "s", "u", 8192,
             completionTokens: true, reasoningEffort: "medium");
 
-        using var doc = JsonDocument.Parse(corps);
+        using var doc = JsonDocument.Parse(body);
         Assert.Equal(8192, doc.RootElement.GetProperty("max_completion_tokens").GetInt32());
         Assert.False(doc.RootElement.TryGetProperty("max_tokens", out _));
         Assert.Equal("medium", doc.RootElement.GetProperty("reasoning_effort").GetString());

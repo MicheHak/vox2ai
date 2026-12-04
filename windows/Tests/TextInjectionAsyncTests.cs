@@ -105,24 +105,24 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task Le_fil_appelant_continue_pendant_la_sequence()
     {
-        using var barriere = new ManualResetEventSlim(false);
-        var plateforme = new FakeInjectionPlatform { BlockOnSet = barriere };
-        var travail = Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        using var barrier = new ManualResetEventSlim(false);
+        var platform = new FakeInjectionPlatform { BlockOnSet = barrier };
+        var work = Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.Reactivate);
 
         // L'appelant vaque : la séquence est en cours, il n'est pas dedans.
-        int tours = 0;
-        for (int i = 0; i < 50 && !travail.IsCompleted; i++)
+        int turns = 0;
+        for (int i = 0; i < 50 && !work.IsCompleted; i++)
         {
-            tours++;
+            turns++;
             await Task.Delay(1);
         }
-        Assert.False(travail.IsCompleted);
-        Assert.True(tours > 0);
+        Assert.False(work.IsCompleted);
+        Assert.True(turns > 0);
 
-        barriere.Set();
-        var rapport = await travail;
-        Assert.Equal(InjectionOutcome.Injected, rapport.Outcome);
+        barrier.Set();
+        var report = await work;
+        Assert.Equal(InjectionOutcome.Injected, report.Outcome);
     }
 
     /// <summary>§8.7 contrat 4 — la cible change PENDANT l'attente : le worker la relit
@@ -130,16 +130,16 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task La_cible_qui_change_pendant_l_attente_n_est_jamais_collee()
     {
-        var plateforme = new FakeInjectionPlatform();
-        plateforme.DuringPause = () => plateforme.Foreground = new IntPtr(999);
+        var platform = new FakeInjectionPlatform();
+        platform.DuringPause = () => platform.Foreground = new IntPtr(999);
 
-        var rapport = await Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        var report = await Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.Reactivate);
 
-        Assert.Equal(InjectionOutcome.TargetLost, rapport.Outcome);
-        Assert.Equal(0, plateforme.Pastes);
+        Assert.Equal(InjectionOutcome.TargetLost, report.Outcome);
+        Assert.Equal(0, platform.Pastes);
         // Le texte est dans le presse-papiers : le repli « texte copié » reste honnête.
-        Assert.Equal("bonjour", plateforme.LastSet);
+        Assert.Equal("bonjour", platform.LastSet);
     }
 
     /// <summary>§8.7 contrat 6 — annulation avant le collage : zéro `SendInput` tardif.</summary>
@@ -147,14 +147,14 @@ public class TextInjectionAsyncTests
     public async Task L_annulation_pendant_l_attente_ne_colle_rien()
     {
         using var cts = new CancellationTokenSource();
-        var plateforme = new FakeInjectionPlatform();
-        plateforme.DuringPause = cts.Cancel;
+        var platform = new FakeInjectionPlatform();
+        platform.DuringPause = cts.Cancel;
 
-        var rapport = await Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        var report = await Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.Reactivate, cts.Token);
 
-        Assert.Equal(InjectionOutcome.Canceled, rapport.Outcome);
-        Assert.Equal(0, plateforme.Pastes);
+        Assert.Equal(InjectionOutcome.Canceled, report.Outcome);
+        Assert.Equal(0, platform.Pastes);
     }
 
     /// <summary>§8.7 contrat 3 — deux remises simultanées : une transaction à la fois. Sans
@@ -163,28 +163,28 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task Deux_remises_simultanees_ne_s_entrelacent_pas()
     {
-        var plateforme = new FakeInjectionPlatform
+        var platform = new FakeInjectionPlatform
         {
             Before = new ClipboardSnapshot(true, false, "avant"),
             PauseMs = 15,
         };
-        var injecteur = Injector(plateforme);
+        var injector = Injector(platform);
 
-        var un = injecteur.InjectAsync("alpha", plateforme.Target, true, ForegroundPolicy.Reactivate);
-        var deux = injecteur.InjectAsync("beta", plateforme.Target, true, ForegroundPolicy.Reactivate);
-        await Task.WhenAll(un, deux);
+        var one = injector.InjectAsync("alpha", platform.Target, true, ForegroundPolicy.Reactivate);
+        var two = injector.InjectAsync("beta", platform.Target, true, ForegroundPolicy.Reactivate);
+        await Task.WhenAll(one, two);
 
-        Assert.Equal(InjectionOutcome.Injected, un.Result.Outcome);
-        Assert.Equal(InjectionOutcome.Injected, deux.Result.Outcome);
+        Assert.Equal(InjectionOutcome.Injected, one.Result.Outcome);
+        Assert.Equal(InjectionOutcome.Injected, two.Result.Outcome);
 
         // Chaque transaction va de son « lire » à son « restaurer » sans qu'un texte
         // étranger n'apparaisse au milieu.
-        var journal = plateforme.Journal;
+        var journal = platform.Journal;
         Assert.Equal(8, journal.Count);
-        var premier = journal[1]["poser:".Length..];
-        var second = premier == "alpha" ? "beta" : "alpha";
+        var first = journal[1]["poser:".Length..];
+        var second = first == "alpha" ? "beta" : "alpha";
         Assert.Equal(
-            new[] { "lire", $"poser:{premier}", "coller", "restaurer:avant",
+            new[] { "lire", $"poser:{first}", "coller", "restaurer:avant",
                     "lire", $"poser:{second}", "coller", "restaurer:avant" },
             journal);
     }
@@ -193,15 +193,15 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task La_retouche_ne_reactive_jamais_sa_cible()
     {
-        var plateforme = new FakeInjectionPlatform { Foreground = new IntPtr(42) };
+        var platform = new FakeInjectionPlatform { Foreground = new IntPtr(42) };
 
-        var rapport = await Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        var report = await Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.RequireForeground);
 
-        Assert.Equal(InjectionOutcome.TargetLost, rapport.Outcome);
-        Assert.Equal(0, plateforme.Reactivations);
-        Assert.Equal(0, plateforme.Pastes);
-        Assert.Equal("bonjour", plateforme.LastSet);
+        Assert.Equal(InjectionOutcome.TargetLost, report.Outcome);
+        Assert.Equal(0, platform.Reactivations);
+        Assert.Equal(0, platform.Pastes);
+        Assert.Equal("bonjour", platform.LastSet);
     }
 
     /// <summary>§8.7 contrat 5, l'autre moitié — la dictée ordinaire, elle, ramène sa cible
@@ -209,14 +209,14 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task La_dictee_ordinaire_reactive_sa_cible()
     {
-        var plateforme = new FakeInjectionPlatform { Foreground = new IntPtr(42) };
+        var platform = new FakeInjectionPlatform { Foreground = new IntPtr(42) };
 
-        var rapport = await Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        var report = await Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.Reactivate);
 
-        Assert.Equal(InjectionOutcome.Injected, rapport.Outcome);
-        Assert.Equal(1, plateforme.Reactivations);
-        Assert.Equal(1, plateforme.Pastes);
+        Assert.Equal(InjectionOutcome.Injected, report.Outcome);
+        Assert.Equal(1, platform.Reactivations);
+        Assert.Equal(1, platform.Pastes);
     }
 
     /// <summary>§8.4 inchangé : seul un contenu TEXTUEL est restauré, et le non-textuel
@@ -224,14 +224,14 @@ public class TextInjectionAsyncTests
     [Fact]
     public async Task Le_contenu_non_textuel_est_ecrase_mais_annonce()
     {
-        var plateforme = new FakeInjectionPlatform { Before = new ClipboardSnapshot(false, true, "") };
+        var platform = new FakeInjectionPlatform { Before = new ClipboardSnapshot(false, true, "") };
 
-        var rapport = await Injector(plateforme).InjectAsync("bonjour", plateforme.Target,
+        var report = await Injector(platform).InjectAsync("bonjour", platform.Target,
             preserveClipboard: true, ForegroundPolicy.Reactivate);
 
-        Assert.Equal(InjectionOutcome.Injected, rapport.Outcome);
-        Assert.Null(plateforme.Restored);
-        Assert.Contains("non textuel", rapport.UserNotice);
+        Assert.Equal(InjectionOutcome.Injected, report.Outcome);
+        Assert.Null(platform.Restored);
+        Assert.Contains("non textuel", report.UserNotice);
     }
 
     /// <summary>§8.7 contrat 2 — il ne reste AUCUN point d'entrée synchrone. Un pont
@@ -241,7 +241,7 @@ public class TextInjectionAsyncTests
     [Fact]
     public void L_injecteur_n_offre_plus_aucun_point_d_entree_bloquant()
     {
-        var synchrones = typeof(TextInjector)
+        var synchronous = typeof(TextInjector)
             .GetMethods(System.Reflection.BindingFlags.Public
                         | System.Reflection.BindingFlags.Instance
                         | System.Reflection.BindingFlags.DeclaredOnly)
@@ -249,7 +249,7 @@ public class TextInjectionAsyncTests
             .Select(m => m.Name)
             .ToArray();
 
-        Assert.Empty(synchrones);
+        Assert.Empty(synchronous);
     }
 
     /// <summary>§8.7 contrat 6 — une copie déjà abandonnée n'écrit pas le presse-papiers.</summary>
@@ -258,9 +258,9 @@ public class TextInjectionAsyncTests
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        var plateforme = new FakeInjectionPlatform();
+        var platform = new FakeInjectionPlatform();
 
-        Assert.False(await Injector(plateforme).CopyToClipboardAsync("bonjour", cts.Token));
-        Assert.Null(plateforme.LastSet);
+        Assert.False(await Injector(platform).CopyToClipboardAsync("bonjour", cts.Token));
+        Assert.Null(platform.LastSet);
     }
 }

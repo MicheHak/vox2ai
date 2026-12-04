@@ -33,10 +33,10 @@ namespace VoxLocal.Core;
 /// tests n'enregistre jamais un raccourci global sur la machine de l'utilisateur.
 /// </summary>
 /// <param name="modificateurs">Les <c>MOD_*</c> du §6.5.</param>
-/// <param name="toucheVirtuelle">Le code virtuel de la touche.</param>
+/// <param name="virtualKey">Le code virtuel de la touche.</param>
 /// <param name="erreur">Le message à afficher en cas de refus — celui de
 /// <c>HotkeyManager</c>, jamais un texte inventé (§17.5 point 2).</param>
-public delegate bool EssaiDEnregistrement(uint modificateurs, uint toucheVirtuelle, out string? erreur);
+public delegate bool RegistrationAttempt(uint modifiers, uint virtualKey, out string? error);
 
 /// <summary>
 /// Ce qu'une tentative de remplacement a réellement obtenu (§17.5 point 2). Deux verdicts
@@ -49,15 +49,15 @@ public delegate bool EssaiDEnregistrement(uint modificateurs, uint toucheVirtuel
 /// pas tenté d'écrire, faute d'enregistrement.</param>
 /// <param name="Erreur">Le message rendu par <c>HotkeyManager</c> en cas de refus, tel
 /// quel — <c>null</c> quand l'enregistrement a été accepté.</param>
-public readonly record struct RemplacementDeTouche(
-    bool Enregistre,
-    PersistResult Ecriture,
-    string? Erreur,
-    bool SystemeCoherent = true)
+public readonly record struct HotkeyReplacement(
+    bool Registered,
+    PersistResult Write,
+    string? Error,
+    bool SystemConsistent = true)
 {
     /// <summary>Le remplaçant est retenu quand Windows l'a accepté ET que le fichier le
     /// porte. Un seul des deux ne suffit pas (§9.7).</summary>
-    public bool Retenu => Enregistre && Ecriture.Succeeded;
+    public bool Kept => Registered && Write.Succeeded;
 }
 
 /// <summary>
@@ -66,28 +66,28 @@ public readonly record struct RemplacementDeTouche(
 /// </summary>
 public sealed class OnboardingHotkey
 {
-    private readonly SettingsService _reglages;
+    private readonly SettingsService _settings;
     private readonly Logger _log;
-    private readonly EssaiDEnregistrement _enregistrer;
+    private readonly RegistrationAttempt _register;
 
     /// <param name="reglages">Le service de réglages : c'est SON <c>Save()</c> qui rend le
     /// <c>PersistResult</c> du §9.7 — jamais une écriture faite ici à la main.</param>
     /// <param name="log">Journal (§13) : les codes du raccourci, comme le fait déjà
     /// <c>HotkeyManager</c> — jamais un texte d'utilisateur.</param>
     /// <param name="enregistrer"><c>HotkeyManager.TryRegister</c> en production (§6.2).</param>
-    /// <param name="erreurAuDemarrage">Le message rendu par <c>HotkeyManager</c> quand
+    /// <param name="startupError">Le message rendu par <c>HotkeyManager</c> quand
     /// l'enregistrement du raccourci de dictée a échoué au démarrage — c'est LUI que
     /// l'écran de conflit affiche, jamais un texte inventé (§17.5 point 2).</param>
     public OnboardingHotkey(
-        SettingsService reglages,
+        SettingsService settings,
         Logger log,
-        EssaiDEnregistrement enregistrer,
-        string? erreurAuDemarrage = null)
+        RegistrationAttempt register,
+        string? startupError = null)
     {
-        _reglages = reglages;
+        _settings = settings;
         _log = log;
-        _enregistrer = enregistrer;
-        MessageDErreur = erreurAuDemarrage;
+        _register = register;
+        ErrorMessage = startupError;
     }
 
     /// <summary>
@@ -95,19 +95,19 @@ public sealed class OnboardingHotkey
     /// celui des réglages, qui vaut <c>HotkeySettings.CreateDefault()</c> au premier
     /// lancement (§10.1). Jamais une constante de la vue.
     /// </summary>
-    public string Libelle => _reglages.Current.Hotkey.Display;
+    public string Label => _settings.Current.Hotkey.Display;
 
     /// <summary>Le message de conflit à afficher (§17.5 point 2) — celui de
     /// <c>HotkeyManager</c>, ou <c>null</c> quand il n'y a rien à dire.</summary>
-    public string? MessageDErreur { get; private set; }
+    public string? ErrorMessage { get; private set; }
 
     /// <summary>L'appui attendu a eu lieu (§17.4, ③) : la touche est prouvée sur CETTE
     /// machine, pas seulement affichée.</summary>
-    public bool Appuye { get; private set; }
+    public bool Pressed { get; private set; }
 
     /// <summary>Un remplaçant a été enregistré ET écrit (§17.5 point 2) : le conflit est
     /// clos, le parcours peut reprendre son chemin nominal.</summary>
-    public bool Resolu { get; private set; }
+    public bool Resolved { get; private set; }
 
     /// <summary>
     /// Les capuchons d'un libellé de raccourci (§17.4, ③) — « Ctrl + ² » donne deux
@@ -117,18 +117,18 @@ public sealed class OnboardingHotkey
     /// <para>Un libellé vide ou sans rien de lisible rend une liste VIDE : la vue montre
     /// alors ce qu'elle a (rien), elle n'invente pas un « Ctrl + ² » de secours.</para>
     /// </summary>
-    public static IReadOnlyList<string> Capuchons(string? libelle)
+    public static IReadOnlyList<string> Keycaps(string? label)
     {
-        if (string.IsNullOrWhiteSpace(libelle)) return Array.Empty<string>();
+        if (string.IsNullOrWhiteSpace(label)) return Array.Empty<string>();
 
-        var capuchons = new List<string>(3);
-        foreach (var morceau in libelle.Split('+'))
+        var keycaps = new List<string>(3);
+        foreach (var part in label.Split('+'))
         {
-            var net = morceau.Trim();
-            if (net.Length > 0) capuchons.Add(net);
+            var net = part.Trim();
+            if (net.Length > 0) keycaps.Add(net);
         }
 
-        return capuchons;
+        return keycaps;
     }
 
     /// <summary>
@@ -137,8 +137,8 @@ public sealed class OnboardingHotkey
     /// « Alt »), 88 px pour la touche elle-même, souvent un seul caractère. Une largeur
     /// unique de 116 px les rendait tous pareils, et le constat A05 l'a relevé.
     /// </summary>
-    public static double LargeurDuCapuchon(string? capuchon)
-        => (capuchon?.Trim().Length ?? 0) > 1 ? 136 : 88;
+    public static double KeycapWidth(string? keycap)
+        => (keycap?.Trim().Length ?? 0) > 1 ? 136 : 88;
 
     /// <summary>
     /// L'appui qui fait avancer l'écran ③ : celui de la DICTÉE, et lui seul (§17.4, ③).
@@ -146,19 +146,19 @@ public sealed class OnboardingHotkey
     /// passent par le même message <c>WM_HOTKEY</c> avec un autre identifiant ; les
     /// confondre ferait avancer l'écran sur un geste qu'il n'a pas enseigné.
     /// </summary>
-    public static bool EstLAppuiAttendu(int identifiant) => identifiant == HotkeyManager.DictationId;
+    public static bool IsExpectedPress(int id) => id == HotkeyManager.DictationId;
 
     /// <summary>
     /// Un appui reçu pendant l'écran ③. Rend <c>true</c> quand c'est celui qu'on attendait —
     /// l'appelant fait alors avancer le parcours. Tout autre identifiant ne bouge rien.
     /// </summary>
-    public bool Appuyer(int identifiant)
+    public bool Press(int id)
     {
-        if (!EstLAppuiAttendu(identifiant)) return false;
+        if (!IsExpectedPress(id)) return false;
 
-        if (!Appuye)
+        if (!Pressed)
         {
-            Appuye = true;
+            Pressed = true;
             _log.Info("Parcours, écran ③ : appui réel sur le raccourci de dictée (§17.4).");
         }
 
@@ -175,30 +175,30 @@ public sealed class OnboardingHotkey
     /// cela, la prochaine écriture réussie (celle d'un tout autre réglage) persisterait par
     /// surprise un raccourci que l'écran vient d'annoncer comme NON retenu.</para>
     /// </summary>
-    public RemplacementDeTouche Remplacer(uint modificateurs, uint toucheVirtuelle, string? libelle)
+    public HotkeyReplacement Replace(uint modifiers, uint virtualKey, string? label)
     {
-        if (!_enregistrer(modificateurs, toucheVirtuelle, out var erreur))
+        if (!_register(modifiers, virtualKey, out var error))
         {
             // §17.5 point 2 : le message est celui de `HotkeyManager`. S'il n'en rend
             // aucun, on garde le précédent plutôt que d'en fabriquer un.
-            if (!string.IsNullOrWhiteSpace(erreur)) MessageDErreur = erreur;
-            _log.Warn($"Parcours, écran ③ : remplaçant refusé (modificateurs=0x{modificateurs:X}, "
-                      + $"vk=0x{toucheVirtuelle:X}) — §6.2.");
-            return new RemplacementDeTouche(false, PersistResult.Ok, MessageDErreur);
+            if (!string.IsNullOrWhiteSpace(error)) ErrorMessage = error;
+            _log.Warn($"Parcours, écran ③ : remplaçant refusé (modificateurs=0x{modifiers:X}, "
+                      + $"vk=0x{virtualKey:X}) — §6.2.");
+            return new HotkeyReplacement(false, PersistResult.Ok, ErrorMessage);
         }
 
-        var precedent = _reglages.Current.Hotkey;
-        _reglages.Current.Hotkey = new HotkeySettings
+        var previous = _settings.Current.Hotkey;
+        _settings.Current.Hotkey = new HotkeySettings
         {
-            Modifiers = modificateurs,
-            VirtualKey = toucheVirtuelle,
-            Display = string.IsNullOrWhiteSpace(libelle) ? precedent.Display : libelle.Trim(),
+            Modifiers = modifiers,
+            VirtualKey = virtualKey,
+            Display = string.IsNullOrWhiteSpace(label) ? previous.Display : label.Trim(),
         };
 
-        var ecriture = _reglages.Save();
-        if (!ecriture.Succeeded)
+        var write = _settings.Save();
+        if (!write.Succeeded)
         {
-            _reglages.Current.Hotkey = precedent;
+            _settings.Current.Hotkey = previous;
 
             // §17.10 point 12 (révision du 14/09/2026) : l'état SYSTÈME revient lui aussi.
             // Sans ce retour, Windows gardait la combinaison refusée par le disque tandis
@@ -207,8 +207,8 @@ public sealed class OnboardingHotkey
             // un mot. Réenregistrer la précédente peut ÉCHOUER — c'est le cas où elle
             // était justement confisquée, celui qui a mené ici : on le dit alors, au lieu
             // de prétendre que rien n'a bougé.
-            var coherent = _enregistrer(precedent.Modifiers, precedent.VirtualKey, out _);
-            if (!coherent)
+            var consistent = _register(previous.Modifiers, previous.VirtualKey, out _);
+            if (!consistent)
             {
                 _log.Warn("Parcours, écran ③ : raccourci NON écrit ET combinaison précédente "
                           + "non réenregistrable — le système garde la nouvelle jusqu'au "
@@ -216,14 +216,14 @@ public sealed class OnboardingHotkey
             }
 
             _log.Info("Parcours, écran ③ : raccourci de remplacement NON retenu — "
-                      + PersistResult.Describe(ecriture.Issue) + " (§9.7).");
-            return new RemplacementDeTouche(true, ecriture, null, coherent);
+                      + PersistResult.Describe(write.Issue) + " (§9.7).");
+            return new HotkeyReplacement(true, write, null, consistent);
         }
 
-        Resolu = true;
-        MessageDErreur = null;
+        Resolved = true;
+        ErrorMessage = null;
         _log.Info($"Parcours, écran ③ : raccourci de remplacement retenu "
-                  + $"(modificateurs=0x{modificateurs:X}, vk=0x{toucheVirtuelle:X}) — §9.7.");
-        return new RemplacementDeTouche(true, ecriture, null);
+                  + $"(modificateurs=0x{modifiers:X}, vk=0x{virtualKey:X}) — §9.7.");
+        return new HotkeyReplacement(true, write, null);
     }
 }

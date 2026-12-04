@@ -31,7 +31,7 @@ public class SpeechAnswerTests
     /// <summary>Des réglages ARMÉS : les cinq termes de `ShouldSpeak` réunis, sauf ce que
     /// chaque test vient retirer. Sans ce point de départ, un test « faux » passerait pour
     /// la mauvaise raison — un réglage incomplet — et ne prouverait rien de la règle.</summary>
-    private static AiSettings Armes()
+    private static AiSettings Armed()
     {
         var s = Settings.CreateDefault();
         s.Ai.Enabled = true;
@@ -67,14 +67,14 @@ public class SpeechAnswerTests
     [InlineData("", false)]
     [InlineData(null, false)]
     public void CompatPresetSupportsSpeech_est_vrai_sur_le_seul_prereglage_verifie(
-        string? preset, bool attendu)
-        => Assert.Equal(attendu, SettingsBounds.CompatPresetSupportsSpeech(preset));
+        string? preset, bool expected)
+        => Assert.Equal(expected, SettingsBounds.CompatPresetSupportsSpeech(preset));
 
     // ─── 3. `ShouldSpeak` — les cinq termes (§7.20.3) ───────────────────────
 
     [Fact]
     public void ShouldSpeak_est_vrai_quand_les_cinq_termes_sont_reunis()
-        => Assert.True(SpeechService.ShouldSpeak(Armes(), hasKey: true));
+        => Assert.True(SpeechService.ShouldSpeak(Armed(), hasKey: true));
 
     /// <summary>
     /// LE test de la section (Annexe D 177). Un utilisateur Mistral a bel et bien une clé
@@ -92,7 +92,7 @@ public class SpeechAnswerTests
     [InlineData("custom")]
     public void ShouldSpeak_est_faux_hors_openai_MEME_avec_une_cle(string preset)
     {
-        var ai = Armes();
+        var ai = Armed();
         ai.Compat.Preset = preset;
 
         Assert.False(SpeechService.ShouldSpeak(ai, hasKey: true));
@@ -101,7 +101,7 @@ public class SpeechAnswerTests
     [Fact]
     public void ShouldSpeak_est_faux_sur_le_prestataire_de_reference()
     {
-        var ai = Armes();
+        var ai = Armed();
         ai.Provider = AnthropicApiProvider.ProviderId;
 
         // Le défaut du parc (§7.18.2). Anthropic ne publie aucune API de synthèse : la
@@ -114,13 +114,13 @@ public class SpeechAnswerTests
     {
         // Aucune exception « boucle locale » ici, contrairement à `IsUsable` (§7.18.4.2) :
         // le préréglage OpenAI fixe la base URL à api.openai.com.
-        Assert.False(SpeechService.ShouldSpeak(Armes(), hasKey: false));
+        Assert.False(SpeechService.ShouldSpeak(Armed(), hasKey: false));
     }
 
     [Fact]
     public void ShouldSpeak_est_faux_si_la_case_est_decochee()
     {
-        var ai = Armes();
+        var ai = Armed();
         ai.Compat.SpeakAnswer = false;
 
         Assert.False(SpeechService.ShouldSpeak(ai, hasKey: true));
@@ -129,7 +129,7 @@ public class SpeechAnswerTests
     [Fact]
     public void ShouldSpeak_est_faux_si_l_IA_est_desactivee()
     {
-        var ai = Armes();
+        var ai = Armed();
         ai.Enabled = false;
 
         // L'interrupteur maître du §7.12.1 commande TOUT ce qui parle au réseau, la voix
@@ -167,8 +167,8 @@ public class SpeechAnswerTests
     [InlineData("  https://api.openai.com/v1//  ", "https://api.openai.com/v1/audio/speech")]
     [InlineData("", "")]
     [InlineData("   ", "")]
-    public void BuildSpeechEndpoint_normalise_la_barre_finale(string baseUrl, string attendu)
-        => Assert.Equal(attendu, SpeechService.BuildSpeechEndpoint(baseUrl));
+    public void BuildSpeechEndpoint_normalise_la_barre_finale(string baseUrl, string expected)
+        => Assert.Equal(expected, SpeechService.BuildSpeechEndpoint(baseUrl));
 
     /// <summary>La jumelle du §7.18.4 vise `/chat/completions`, celle-ci `/audio/speech` :
     /// deux endpoints distincts sur la MÊME base, ce qu'un copier-coller inversé casserait
@@ -200,10 +200,10 @@ public class SpeechAnswerTests
     {
         // Une réponse d'IA porte des accents, des guillemets et des sauts de ligne. Le
         // texte est une DONNÉE : il doit ressortir identique du JSON, jamais s'y échapper.
-        const string Texte = "Il a dit : « c'est \"vrai\" »\nlà, à 100 %.\\fin";
+        const string Text = "Il a dit : « c'est \"vrai\" »\nlà, à 100 %.\\fin";
 
-        using var doc = JsonDocument.Parse(SpeechService.BuildSpeechBody(Texte));
-        Assert.Equal(Texte, doc.RootElement.GetProperty("input").GetString());
+        using var doc = JsonDocument.Parse(SpeechService.BuildSpeechBody(Text));
+        Assert.Equal(Text, doc.RootElement.GetProperty("input").GetString());
         Assert.Equal(SpeechService.Model, doc.RootElement.GetProperty("model").GetString());
         Assert.Equal(SpeechService.Voice, doc.RootElement.GetProperty("voice").GetString());
         Assert.Equal(SpeechService.ResponseFormat,
@@ -215,32 +215,32 @@ public class SpeechAnswerTests
     [Fact]
     public void Les_prestataires_declarent_la_voix_selon_le_prereglage()
     {
-        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dossier);
+        var folder = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
         try
         {
             var log = TestLog.Create();
-            var reglages = new SettingsService(log, dossier);
-            reglages.Current.Ai.Enabled = true;
-            var cles = new CredentialStore(log, dossier);
+            var settings = new SettingsService(log, folder);
+            settings.Current.Ai.Enabled = true;
+            var keys = new CredentialStore(log, folder);
 
-            var anthropic = new AnthropicApiProvider(log, reglages, cles);
-            var compat = new OpenAiCompatProvider(log, reglages, cles);
+            var anthropic = new AnthropicApiProvider(log, settings, keys);
+            var compat = new OpenAiCompatProvider(log, settings, keys);
 
             // Un fait, pas une prudence : Anthropic ne publie aucune API de synthèse.
             Assert.False(anthropic.Capabilities.SupportsSpeech);
 
             // Le compatible recalcule à chaque lecture — le préréglage change dans les
             // Paramètres sans qu'on reconstruise le prestataire (§7.18.4).
-            reglages.Current.Ai.Compat.Preset = "openai";
+            settings.Current.Ai.Compat.Preset = "openai";
             Assert.True(compat.Capabilities.SupportsSpeech);
 
-            reglages.Current.Ai.Compat.Preset = "mistral";
+            settings.Current.Ai.Compat.Preset = "mistral";
             Assert.False(compat.Capabilities.SupportsSpeech);
         }
         finally
         {
-            try { Directory.Delete(dossier, recursive: true); } catch { /* best-effort */ }
+            try { Directory.Delete(folder, recursive: true); } catch { /* best-effort */ }
         }
     }
 
@@ -250,67 +250,67 @@ public class SpeechAnswerTests
     /// le message de requête est libéré dès le retour de l'appel. Même pièce qu'au
     /// §7.18.4 (`OpenAiCompatProviderTests`), et pour la même raison — aucun octet ne
     /// quitte la machine, et il n'existe aucun service à interroger ici.</summary>
-    private sealed class FauxTransport : HttpMessageHandler
+    private sealed class FakeTransport : HttpMessageHandler
     {
         private readonly HttpStatusCode _code;
-        private readonly byte[] _corpsReponse;
+        private readonly byte[] _responseBody;
 
-        public FauxTransport(HttpStatusCode code, byte[]? corpsReponse = null)
+        public FakeTransport(HttpStatusCode code, byte[]? responseBody = null)
         {
             _code = code;
-            _corpsReponse = corpsReponse ?? Array.Empty<byte>();
+            _responseBody = responseBody ?? Array.Empty<byte>();
         }
 
-        public Uri? Adresse { get; private set; }
-        public string? Methode { get; private set; }
-        public string? Autorisation { get; private set; }
-        public string? Corps { get; private set; }
-        public int Appels { get; private set; }
+        public Uri? Address { get; private set; }
+        public string? Method { get; private set; }
+        public string? Authorization { get; private set; }
+        public string? Body { get; private set; }
+        public int Calls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Appels++;
-            Adresse = request.RequestUri;
-            Methode = request.Method.Method;
-            Autorisation = request.Headers.Authorization?.ToString();
-            Corps = request.Content is null
+            Calls++;
+            Address = request.RequestUri;
+            Method = request.Method.Method;
+            Authorization = request.Headers.Authorization?.ToString();
+            Body = request.Content is null
                 ? null
                 : request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
             return Task.FromResult(new HttpResponseMessage(_code)
             {
-                Content = new ByteArrayContent(_corpsReponse),
+                Content = new ByteArrayContent(_responseBody),
             });
         }
     }
 
     /// <summary>Un service monté sur un faux transport, dans un dossier jetable : réglages
     /// ARMÉS (les cinq termes de `ShouldSpeak` sauf la clé), magasin vide.</summary>
-    private static (SpeechService Voix, string Dossier, CredentialStore Cles)
-        ServiceAvecMagasin(HttpMessageHandler transport)
+    private static (SpeechService Voice, string Folder, CredentialStore Keys)
+        ServiceWithStore(HttpMessageHandler transport)
     {
-        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dossier);
+        var folder = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
         var log = TestLog.Create();
-        var reglages = new SettingsService(log, dossier);
-        reglages.Current.Ai.Enabled = true;
-        reglages.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
-        reglages.Current.Ai.Compat.Preset = "openai";
-        reglages.Current.Ai.Compat.BaseUrl = "https://api.openai.com/v1";
-        reglages.Current.Ai.Compat.SpeakAnswer = true;
-        var cles = new CredentialStore(log, dossier);
-        return (new SpeechService(log, reglages, cles, transport), dossier, cles);
+        var settings = new SettingsService(log, folder);
+        settings.Current.Ai.Enabled = true;
+        settings.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
+        settings.Current.Ai.Compat.Preset = "openai";
+        settings.Current.Ai.Compat.BaseUrl = "https://api.openai.com/v1";
+        settings.Current.Ai.Compat.SpeakAnswer = true;
+        var keys = new CredentialStore(log, folder);
+        return (new SpeechService(log, settings, keys, transport), folder, keys);
     }
 
-    private static (SpeechService Voix, string Dossier) Service(HttpMessageHandler transport)
+    private static (SpeechService Voice, string Folder) Service(HttpMessageHandler transport)
     {
-        var (voix, dossier, _) = ServiceAvecMagasin(transport);
-        return (voix, dossier);
+        var (voice, folder, _) = ServiceWithStore(transport);
+        return (voice, folder);
     }
 
-    private static void Nettoyer(string dossier)
+    private static void Cleanup(string folder)
     {
-        try { Directory.Delete(dossier, recursive: true); } catch { /* best-effort */ }
+        try { Directory.Delete(folder, recursive: true); } catch { /* best-effort */ }
     }
 
     /// <summary>
@@ -324,22 +324,22 @@ public class SpeechAnswerTests
     {
         // Corps VIDE : sans octets, la lecture ne démarre pas et aucune carte son n'est
         // ouverte — ce test porte sur ce qui PART, pas sur ce qui se joue.
-        var transport = new FauxTransport(HttpStatusCode.OK);
-        var (voix, dossier) = Service(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK);
+        var (voice, folder) = Service(transport);
         try
         {
-            var octets = await voix.StreamAsync(
+            var bytes = await voice.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-EXEMPLE-de-test",
                 CancellationToken.None);
 
-            Assert.Equal(0, octets);
-            Assert.Equal(1, transport.Appels);
-            Assert.Equal("POST", transport.Methode);
-            Assert.Equal("https://api.openai.com/v1/audio/speech", transport.Adresse?.ToString());
-            Assert.Equal("Bearer sk-EXEMPLE-de-test", transport.Autorisation);
-            Assert.Equal(SpeechService.BuildSpeechBody("Bonjour"), transport.Corps);
+            Assert.Equal(0, bytes);
+            Assert.Equal(1, transport.Calls);
+            Assert.Equal("POST", transport.Method);
+            Assert.Equal("https://api.openai.com/v1/audio/speech", transport.Address?.ToString());
+            Assert.Equal("Bearer sk-EXEMPLE-de-test", transport.Authorization);
+            Assert.Equal(SpeechService.BuildSpeechBody("Bonjour"), transport.Body);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     /// <summary>§7.20.4 — fail-open : un refus rend <c>null</c>, jamais une exception. Le
@@ -352,14 +352,14 @@ public class SpeechAnswerTests
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task Un_refus_rend_zero_sans_lever(HttpStatusCode code)
     {
-        var (voix, dossier) = Service(new FauxTransport(code));
+        var (voice, folder) = Service(new FakeTransport(code));
         try
         {
-            Assert.Equal(0, await voix.StreamAsync(
+            Assert.Equal(0, await voice.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-x",
                 CancellationToken.None));
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     /// <summary>Échap pendant la synthèse : annulation, pas exception — et surtout aucune
@@ -367,16 +367,16 @@ public class SpeechAnswerTests
     [Fact]
     public async Task Une_annulation_rend_zero_sans_lever()
     {
-        var (voix, dossier) = Service(new FauxTransport(HttpStatusCode.OK, new byte[] { 9 }));
+        var (voice, folder) = Service(new FakeTransport(HttpStatusCode.OK, new byte[] { 9 }));
         try
         {
             using var cts = new CancellationTokenSource();
             await cts.CancelAsync();
 
-            Assert.Equal(0, await voix.StreamAsync(
+            Assert.Equal(0, await voice.StreamAsync(
                 "Bonjour", "https://api.openai.com/v1/audio/speech", "sk-x", cts.Token));
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     /// <summary>
@@ -388,20 +388,20 @@ public class SpeechAnswerTests
     [Fact]
     public async Task SpeakAsync_n_appelle_rien_quand_une_garde_refuse()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, new byte[] { 1 });
-        var (voix, dossier) = Service(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK, new byte[] { 1 });
+        var (voice, folder) = Service(transport);
         try
         {
             // 1. Texte vide.
-            await voix.SpeakAsync("   ", CancellationToken.None);
+            await voice.SpeakAsync("   ", CancellationToken.None);
             // 2. Réponse au-delà du plafond (§7.20.4) — jamais tronquée, jamais lue.
-            await voix.SpeakAsync(new string('a', SpeechService.MaxCharacters + 1), CancellationToken.None);
+            await voice.SpeakAsync(new string('a', SpeechService.MaxCharacters + 1), CancellationToken.None);
             // 3. Armé mais SANS CLÉ : `ShouldSpeak` est faux, rien ne part.
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
 
-            Assert.Equal(0, transport.Appels);
+            Assert.Equal(0, transport.Calls);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     // ─── 6 ter. Le bétonnage (§7.20.8) ──────────────────────────────────────
@@ -420,20 +420,20 @@ public class SpeechAnswerTests
     [Fact]
     public async Task SpeakAsync_arme_compose_l_adresse_et_envoie_la_cle_du_magasin()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK);   // corps vide : aucune carte son
-        var (voix, dossier, cles) = ServiceAvecMagasin(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK);   // corps vide : aucune carte son
+        var (voice, folder, keys) = ServiceWithStore(transport);
         try
         {
-            Assert.True(cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test"));
+            Assert.True(keys.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test"));
 
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
 
-            Assert.Equal(1, transport.Appels);
-            Assert.Equal("https://api.openai.com/v1/audio/speech", transport.Adresse?.ToString());
-            Assert.Equal("Bearer sk-EXEMPLE-de-test", transport.Autorisation);
-            Assert.Equal(SpeechService.BuildSpeechBody("Bonjour"), transport.Corps);
+            Assert.Equal(1, transport.Calls);
+            Assert.Equal("https://api.openai.com/v1/audio/speech", transport.Address?.ToString());
+            Assert.Equal("Bearer sk-EXEMPLE-de-test", transport.Authorization);
+            Assert.Equal(SpeechService.BuildSpeechBody("Bonjour"), transport.Body);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     /// <summary>
@@ -451,30 +451,30 @@ public class SpeechAnswerTests
     [InlineData("http://192.168.1.10/v1")]
     public async Task SpeakAsync_ne_part_pas_vers_une_adresse_dangereuse(string url)
     {
-        var transport = new FauxTransport(HttpStatusCode.OK);
-        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dossier);
+        var transport = new FakeTransport(HttpStatusCode.OK);
+        var folder = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
         var log = TestLog.Create();
-        var reglages = new SettingsService(log, dossier);
-        reglages.Current.Ai.Enabled = true;
-        reglages.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
-        reglages.Current.Ai.Compat.Preset = "openai";
-        reglages.Current.Ai.Compat.SpeakAnswer = true;
+        var settings = new SettingsService(log, folder);
+        settings.Current.Ai.Enabled = true;
+        settings.Current.Ai.Provider = OpenAiCompatProvider.ProviderId;
+        settings.Current.Ai.Compat.Preset = "openai";
+        settings.Current.Ai.Compat.SpeakAnswer = true;
         // L'adresse dangereuse est posée EN MÉMOIRE, sans passer par Sanitize : c'est le
         // cas que seul un contrôle au transport rattrape.
-        reglages.Current.Ai.Compat.BaseUrl = url;
-        var cles = new CredentialStore(log, dossier);
-        var voix = new SpeechService(log, reglages, cles, transport);
+        settings.Current.Ai.Compat.BaseUrl = url;
+        var keys = new CredentialStore(log, folder);
+        var voice = new SpeechService(log, settings, keys, transport);
         try
         {
-            Assert.True(cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test"));
+            Assert.True(keys.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test"));
 
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
 
-            Assert.Equal(0, transport.Appels);
-            Assert.Null(transport.Autorisation);
+            Assert.Equal(0, transport.Calls);
+            Assert.Null(transport.Authorization);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     /// <summary>§7.20.8 — après <c>Dispose</c>, plus rien ne part. Sans cette garde, un appel
@@ -483,18 +483,18 @@ public class SpeechAnswerTests
     [Fact]
     public async Task Apres_Dispose_plus_rien_ne_part()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK);
-        var (voix, dossier, cles) = ServiceAvecMagasin(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK);
+        var (voice, folder, keys) = ServiceWithStore(transport);
         try
         {
-            cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test");
-            voix.Dispose();
+            keys.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test");
+            voice.Dispose();
 
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
 
-            Assert.Equal(0, transport.Appels);
+            Assert.Equal(0, transport.Calls);
         }
-        finally { Nettoyer(dossier); }
+        finally { Cleanup(folder); }
     }
 
     /// <summary>§7.20.8 — `Stop` est idempotent ET SILENCIEUX quand rien ne joue : l'abonné
@@ -505,20 +505,20 @@ public class SpeechAnswerTests
     [Fact]
     public void Stop_ne_leve_aucun_evenement_quand_rien_ne_joue()
     {
-        var (voix, dossier) = Service(new FauxTransport(HttpStatusCode.OK));
+        var (voice, folder) = Service(new FakeTransport(HttpStatusCode.OK));
         try
         {
-            int evenements = 0;
-            voix.SpeakingChanged += _ => evenements++;
+            int events = 0;
+            voice.SpeakingChanged += _ => events++;
 
-            voix.Stop();
-            voix.Suspend();   // Suspend passe par Stop
-            voix.Resume();
-            voix.Stop();
+            voice.Stop();
+            voice.Suspend();   // Suspend passe par Stop
+            voice.Resume();
+            voice.Stop();
 
-            Assert.Equal(0, evenements);
+            Assert.Equal(0, events);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     // ─── 6 quater. Le décodage audio (§7.20.4, Annexe D 178) ────────────────
@@ -567,22 +567,22 @@ public class SpeechAnswerTests
     [InlineData(1)]        // compte IMPAIR : un demi-échantillon 16 bits
     [InlineData(2)]
     [InlineData(48_000)]
-    public void Le_decodage_PCM_ne_leve_jamais_quels_que_soient_les_octets(int taille)
+    public void Le_decodage_PCM_ne_leve_jamais_quels_que_soient_les_octets(int size)
     {
-        var octets = new byte[taille];
-        for (int i = 0; i < taille; i++) octets[i] = (byte)(i % 251);
+        var bytes = new byte[size];
+        for (int i = 0; i < size; i++) bytes[i] = (byte)(i % 251);
 
-        using var flux = new MemoryStream(octets, writable: false);
-        using var lecteur = new RawSourceWaveStream(flux, SpeechService.PcmFormat);
+        using var feed = new MemoryStream(bytes, writable: false);
+        using var reader = new RawSourceWaveStream(feed, SpeechService.PcmFormat);
 
-        Assert.Equal(taille, lecteur.Length);
-        Assert.Equal(24_000, lecteur.WaveFormat.SampleRate);
+        Assert.Equal(size, reader.Length);
+        Assert.Equal(24_000, reader.WaveFormat.SampleRate);
 
         // Et il se lit jusqu'au bout, ce qui est la seule chose que la carte son demande.
-        var tampon = new byte[4096];
-        int total = 0, lu;
-        while ((lu = lecteur.Read(tampon, 0, tampon.Length)) > 0) total += lu;
-        Assert.Equal(taille, total);
+        var buffer = new byte[4096];
+        int total = 0, read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) total += read;
+        Assert.Equal(size, total);
     }
 
     // ─── 6 quinquies. La diffusion continue (§7.20.9) ───────────────────────
@@ -620,9 +620,9 @@ public class SpeechAnswerTests
 
         // Le seuil réellement employé se déduit du format porté — les deux ne peuvent
         // pas diverger.
-        var seuil = SpeechService.PcmFormat.AverageBytesPerSecond
+        var threshold = SpeechService.PcmFormat.AverageBytesPerSecond
                     * SpeechService.PreRoll.TotalSeconds;
-        Assert.Equal(14_400, seuil);
+        Assert.Equal(14_400, threshold);
     }
 
     /// <summary>
@@ -634,21 +634,21 @@ public class SpeechAnswerTests
     [Fact]
     public async Task Micro_ouvert_la_synthese_n_est_meme_pas_demandee()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK);
-        var (voix, dossier, cles) = ServiceAvecMagasin(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK);
+        var (voice, folder, keys) = ServiceWithStore(transport);
         try
         {
-            cles.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test");
-            voix.Suspend();                     // une dictée commence
+            keys.Save(OpenAiCompatProvider.ProviderId, "sk-EXEMPLE-de-test");
+            voice.Suspend();                     // une dictée commence
 
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
-            Assert.Equal(0, transport.Appels);
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
+            Assert.Equal(0, transport.Calls);
 
-            voix.Resume();                      // retour à Idle
-            await voix.SpeakAsync("Bonjour", CancellationToken.None);
-            Assert.Equal(1, transport.Appels);
+            voice.Resume();                      // retour à Idle
+            await voice.SpeakAsync("Bonjour", CancellationToken.None);
+            Assert.Equal(1, transport.Calls);
         }
-        finally { voix.Dispose(); Nettoyer(dossier); }
+        finally { voice.Dispose(); Cleanup(folder); }
     }
 
     // ─── 7. Ce que l'utilisateur VOIT (§7.20.2) ─────────────────────────────
@@ -671,8 +671,8 @@ public class SpeechAnswerTests
     [InlineData("anthropic", null, false)]
     [InlineData(null, "openai", false)]
     public void La_case_n_apparait_qu_au_prereglage_openai(
-        string? provider, string? preset, bool attendu)
-        => Assert.Equal(attendu, SettingsWindow.LectureVoixVisible(provider, preset));
+        string? provider, string? preset, bool expected)
+        => Assert.Equal(expected, SettingsWindow.VoicePlaybackVisible(provider, preset));
 
     /// <summary>
     /// §7.20.1 — `SupportsSpeech` et `SupportsImages` sont aujourd'hui la même condition

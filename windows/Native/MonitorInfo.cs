@@ -74,10 +74,10 @@ internal static class MonitorInfo
     /// </summary>
     internal static RECT? WorkAreaOfWindow(IntPtr hwnd)
     {
-        var moniteur = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-        if (moniteur == IntPtr.Zero) return null;
+        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero) return null;
 
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        return GetMonitorInfo(moniteur, ref info) ? info.rcWork : null;
+        return GetMonitorInfo(monitor, ref info) ? info.rcWork : null;
     }
 }

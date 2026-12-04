@@ -16,38 +16,38 @@ public class SessionIsolationTests
 {
     /// <summary>Décodeur PILOTÉ : il entre dans le décodage, prévient, puis attend d'être
     /// libéré. C'est le worker « attardé » de l'AST-05, sans aucune bibliothèque native.</summary>
-    private sealed class DecodeurPilote : ISpeechDecoder
+    private sealed class ControlledDecoder : ISpeechDecoder
     {
         private readonly TaskCompletionSource<string> _final = new();
-        private readonly TaskCompletionSource<string> _partiel = new();
-        private readonly TaskCompletionSource<bool> _entre = new();
+        private readonly TaskCompletionSource<string> _partial = new();
+        private readonly TaskCompletionSource<bool> _entered = new();
 
         /// <summary>Le worker est DANS le décodage : la course peut être jouée.</summary>
-        public bool AttendEntree() => _entre.Task.Wait(TimeSpan.FromSeconds(10));
+        public bool WaitEntered() => _entered.Task.Wait(TimeSpan.FromSeconds(10));
 
         public string DecodeFinal(float[] samples)
         {
-            _entre.TrySetResult(true);
+            _entered.TrySetResult(true);
             return _final.Task.GetAwaiter().GetResult();
         }
 
         public string? DecodePartial(float[] samples)
         {
-            _entre.TrySetResult(true);
-            return _partiel.Task.GetAwaiter().GetResult();
+            _entered.TrySetResult(true);
+            return _partial.Task.GetAwaiter().GetResult();
         }
 
-        public void LibereFinal(string texte) => _final.TrySetResult(texte);
-        public void LiberePartiel(string texte) => _partiel.TrySetResult(texte);
+        public void ReleaseFinal(string text) => _final.TrySetResult(text);
+        public void ReleasePartial(string text) => _partial.TrySetResult(text);
     }
 
     /// <summary>Décodeur immédiat : rend les textes prévus, dans l'ordre des appels.</summary>
-    private sealed class DecodeurImmediat : ISpeechDecoder
+    private sealed class ImmediateDecoder : ISpeechDecoder
     {
-        private readonly Queue<string> _textes;
-        public DecodeurImmediat(params string[] textes) => _textes = new Queue<string>(textes);
-        public string DecodeFinal(float[] samples) => _textes.Count > 0 ? _textes.Dequeue() : "";
-        public string? DecodePartial(float[] samples) => _textes.Count > 0 ? _textes.Dequeue() : null;
+        private readonly Queue<string> _texts;
+        public ImmediateDecoder(params string[] texts) => _texts = new Queue<string>(texts);
+        public string DecodeFinal(float[] samples) => _texts.Count > 0 ? _texts.Dequeue() : "";
+        public string? DecodePartial(float[] samples) => _texts.Count > 0 ? _texts.Dequeue() : null;
     }
 
     private static float[] Audio() => new float[SpeechEngine.SampleRate];
@@ -58,14 +58,14 @@ public class SessionIsolationTests
     public async Task ApercuAttardeDeH_NEstPasPublieEtNArrivePasDansN()
     {
         var ctxH = new SessionContext(1, Audio());
-        var decodeur = new DecodeurPilote();
+        var decoder = new ControlledDecoder();
         var publications = new List<string>();
 
         // Un tick de la boucle des aperçus de H entre dans le décodage et s'y attarde.
         var worker = Task.Run(() => TranscriptionSession.DecodePartialInto(
-            ctxH, decodeur, new float[8_000],
-            (accumule, apercu) => { lock (publications) publications.Add($"{accumule}|{apercu}"); }));
-        Assert.True(decodeur.AttendEntree());
+            ctxH, decoder, new float[8_000],
+            (accumulated, preview) => { lock (publications) publications.Add($"{accumulated}|{preview}"); }));
+        Assert.True(decoder.WaitEntered());
 
         // H finit (EndSession : arrêt demandé, boucle des aperçus coupée)…
         Assert.True(ctxH.TryRequestStop());
@@ -77,7 +77,7 @@ public class SessionIsolationTests
         ctxN.AppendSegment("phrase de N");
 
         // Le worker natif de H revient enfin, longtemps après.
-        decodeur.LiberePartiel("apercu de H");
+        decoder.ReleasePartial("apercu de H");
         Assert.Same(worker, await Task.WhenAny(worker, Task.Delay(TimeSpan.FromSeconds(10)))
                                       .ConfigureAwait(true));
 
@@ -97,8 +97,8 @@ public class SessionIsolationTests
         ctxN.AppendSegment("phrase de N");
         var publications = new List<string>();
 
-        TranscriptionSession.DecodePartialInto(ctxH, new DecodeurImmediat("la suite"),
-            new float[8_000], (accumule, apercu) => publications.Add($"{accumule}|{apercu}"));
+        TranscriptionSession.DecodePartialInto(ctxH, new ImmediateDecoder("la suite"),
+            new float[8_000], (accumulated, preview) => publications.Add($"{accumulated}|{preview}"));
 
         Assert.Equal("premier segment|la suite", Assert.Single(publications));
     }
@@ -109,7 +109,7 @@ public class SessionIsolationTests
         var ctx = new SessionContext(1, Audio());
         var publications = new List<string>();
 
-        TranscriptionSession.DecodePartialInto(ctx, new DecodeurImmediat(),
+        TranscriptionSession.DecodePartialInto(ctx, new ImmediateDecoder(),
             new float[8_000], (a, p) => publications.Add(p));
 
         Assert.Empty(publications);
@@ -122,32 +122,32 @@ public class SessionIsolationTests
     {
         var log = TestLog.Create();
         var ctxH = new SessionContext(1, Audio());
-        var decodeur = new DecodeurPilote();
-        var annonces = new List<string>();
+        var decoder = new ControlledDecoder();
+        var announcements = new List<string>();
 
         // Un segment clos de H part dans la file FIFO de H (QueueSegmentDecode).
         ctxH.DecodeChain = ctxH.DecodeChain.ContinueWith(
-            _ => TranscriptionSession.DecodeSegmentInto(ctxH, decodeur, new float[8_000],
-                     t => { lock (annonces) annonces.Add(t); }, log),
+            _ => TranscriptionSession.DecodeSegmentInto(ctxH, decoder, new float[8_000],
+                     t => { lock (announcements) announcements.Add(t); }, log),
             TaskScheduler.Default);
-        var chaineDeH = ctxH.DecodeChain;
-        Assert.True(decodeur.AttendEntree());
+        var chainOfH = ctxH.DecodeChain;
+        Assert.True(decoder.WaitEntered());
 
         // Finalisation de H : l'attente EXPIRE (ici 200 ms, 30 s en production). Le worker
         // natif, lui, continue — un délai d'attente n'est pas une annulation (§C1).
-        Assert.NotSame(chaineDeH, await Task.WhenAny(chaineDeH, Task.Delay(200)).ConfigureAwait(true));
+        Assert.NotSame(chainOfH, await Task.WhenAny(chainOfH, Task.Delay(200)).ConfigureAwait(true));
         Assert.True(ctxH.TryRequestStop());
         ctxH.Retire();
         var ctxN = new SessionContext(2, Audio());
 
-        decodeur.LibereFinal("texte attarde de H");
-        Assert.Same(chaineDeH, await Task.WhenAny(chaineDeH, Task.Delay(TimeSpan.FromSeconds(10)))
+        decoder.ReleaseFinal("texte attarde de H");
+        Assert.Same(chainOfH, await Task.WhenAny(chainOfH, Task.Delay(TimeSpan.FromSeconds(10)))
                                          .ConfigureAwait(true));
 
         Assert.Equal("texte attarde de H", ctxH.Accumulated);   // il tombe chez LUI…
         Assert.Equal("", ctxN.Accumulated);                     // … jamais chez N
         Assert.Equal(0, ctxN.SegmentCount);
-        Assert.Empty(annonces);                                 // et il ne parle plus à l'écran
+        Assert.Empty(announcements);                                 // et il ne parle plus à l'écran
     }
 
     [Fact]
@@ -157,15 +157,15 @@ public class SessionIsolationTests
         // annonce à chaque segment tant que la session n'est pas remplacée.
         var log = TestLog.Create();
         var ctx = new SessionContext(1, Audio());
-        var decodeur = new DecodeurImmediat("bonjour", "le monde");
-        var annonces = new List<string>();
+        var decoder = new ImmediateDecoder("bonjour", "le monde");
+        var announcements = new List<string>();
 
-        TranscriptionSession.DecodeSegmentInto(ctx, decodeur, new float[8_000], annonces.Add, log);
-        TranscriptionSession.DecodeSegmentInto(ctx, decodeur, new float[8_000], annonces.Add, log);
+        TranscriptionSession.DecodeSegmentInto(ctx, decoder, new float[8_000], announcements.Add, log);
+        TranscriptionSession.DecodeSegmentInto(ctx, decoder, new float[8_000], announcements.Add, log);
 
         Assert.Equal("bonjour le monde", ctx.Accumulated);
         Assert.Equal(2, ctx.SegmentCount);
-        Assert.Collection(annonces,
+        Assert.Collection(announcements,
             a => Assert.Equal("bonjour", a),
             a => Assert.Equal("bonjour le monde", a));
     }
@@ -175,13 +175,13 @@ public class SessionIsolationTests
     {
         var log = TestLog.Create();
         var ctx = new SessionContext(1, Audio());
-        var annonces = new List<string>();
+        var announcements = new List<string>();
 
-        TranscriptionSession.DecodeSegmentInto(ctx, new DecodeurImmediat(""), new float[8_000],
-            annonces.Add, log);
+        TranscriptionSession.DecodeSegmentInto(ctx, new ImmediateDecoder(""), new float[8_000],
+            announcements.Add, log);
 
         Assert.Equal(0, ctx.SegmentCount);
-        Assert.Empty(annonces);
+        Assert.Empty(announcements);
     }
 
     // ─── Le contexte lui-même ────────────────────────────────────────────────
@@ -213,12 +213,12 @@ public class SessionIsolationTests
 
         // La file FIFO aussi est propre à chaque session : un décodage de H qui s'attarde
         // ne retient pas celle de N (§5.6.1, contrats 5 et 6).
-        var blocage = new TaskCompletionSource<bool>();
+        var blocking = new TaskCompletionSource<bool>();
         ctxH.DecodeChain = ctxH.DecodeChain.ContinueWith(
-            _ => blocage.Task.GetAwaiter().GetResult(), TaskScheduler.Default);
+            _ => blocking.Task.GetAwaiter().GetResult(), TaskScheduler.Default);
         Assert.False(ctxH.DecodeChain.IsCompleted);
         Assert.True(ctxN.DecodeChain.IsCompleted);
-        blocage.SetResult(true);
+        blocking.SetResult(true);
     }
 
     // ─── Recyclage du tampon : la fonction pure qui décide ───────────────────
@@ -229,8 +229,8 @@ public class SessionIsolationTests
     [InlineData(false, true, false)]   // le fil des aperçus n'a pas pu être joint
     [InlineData(false, false, false)]
     public void LeTamponNEstRecycleQueSiPlusAucunWorkerNePeutLeCopier(
-        bool filJoint, bool fileDrainee, bool attendu)
+        bool threadJoined, bool queueDrained, bool expected)
     {
-        Assert.Equal(attendu, TranscriptionSession.CanRecycleAudio(filJoint, fileDrainee));
+        Assert.Equal(expected, TranscriptionSession.CanRecycleAudio(threadJoined, queueDrained));
     }
 }

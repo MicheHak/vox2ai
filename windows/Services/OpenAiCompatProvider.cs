@@ -47,7 +47,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// de parole (§4.4). 4096 couvre très largement — c'est déjà le plafond de la
     /// correction chez Anthropic, où il n'a jamais tronqué.
     /// </summary>
-    private const int MaxTokensParDefaut = 4096;
+    private const int DefaultMaxTokens = 4096;
 
     /// <summary>
     /// §7.18.4.2 (constat AST-12) — plafond d'OCTETS de toute réponse de ce transport,
@@ -59,7 +59,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// JSON comprise ; 4 MiB laisse plus d'un ordre de grandeur au-dessus de toute
     /// réponse légitime tout en gardant la mémoire du processus hors de portée.
     /// </summary>
-    internal const int MaxReponseOctets = 4 * 1024 * 1024;
+    internal const int MaxResponseBytes = 4 * 1024 * 1024;
 
     private readonly Logger _log;
     private readonly SettingsService _settings;
@@ -190,7 +190,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// raisonnement compte dans <c>max_completion_tokens</c>, un cran élevé rendrait sinon un
     /// JSON coupé) ; sans effort, le plafond historique.</summary>
     internal static int BudgetFor(string? effort)
-        => effort is null ? MaxTokensParDefaut : AiPower.MaxTokensFor(effort);
+        => effort is null ? DefaultMaxTokens : AiPower.MaxTokensFor(effort);
 
     /// <summary>
     /// §7.18.4.1 (audit Astra, 11/09/2026 — constat AST-11) : <b>l'instantané d'un
@@ -268,7 +268,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // rien qui le signalerait. Il vaut pour TOUT ce qui passe par ce client, corps
             // d'erreur et handler injecté par les tests compris : une limite qui ne vaut
             // que sur le chemin nominal ne protège de rien.
-            client.MaxResponseContentBufferSize = MaxReponseOctets;
+            client.MaxResponseContentBufferSize = MaxResponseBytes;
             _client = client;
             return client;
         }
@@ -287,8 +287,8 @@ public sealed class OpenAiCompatProvider : IAiProvider
     internal static string BuildEndpoint(string baseUrl)
     {
         if (string.IsNullOrWhiteSpace(baseUrl)) return "";
-        var normalisee = baseUrl.Trim().TrimEnd('/');
-        return normalisee.Length == 0 ? "" : normalisee + "/chat/completions";
+        var normalised = baseUrl.Trim().TrimEnd('/');
+        return normalised.Length == 0 ? "" : normalised + "/chat/completions";
     }
 
     /// <summary>
@@ -317,49 +317,49 @@ public sealed class OpenAiCompatProvider : IAiProvider
     internal static string BuildChatBody(string model, string system, string user, int maxTokens,
         bool completionTokens = false, string? reasoningEffort = null, byte[]? imageJpeg = null)
     {
-        using var flux = new MemoryStream();
-        using (var ecrivain = new Utf8JsonWriter(flux))
+        using var feed = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(feed))
         {
-            ecrivain.WriteStartObject();
-            ecrivain.WriteString("model", model);
+            writer.WriteStartObject();
+            writer.WriteString("model", model);
 
-            ecrivain.WriteStartArray("messages");
-            ecrivain.WriteStartObject();
-            ecrivain.WriteString("role", "system");
-            ecrivain.WriteString("content", system);
-            ecrivain.WriteEndObject();
-            ecrivain.WriteStartObject();
-            ecrivain.WriteString("role", "user");
+            writer.WriteStartArray("messages");
+            writer.WriteStartObject();
+            writer.WriteString("role", "system");
+            writer.WriteString("content", system);
+            writer.WriteEndObject();
+            writer.WriteStartObject();
+            writer.WriteString("role", "user");
             // Un tableau vide d'octets n'est pas une image : il ne doit RIEN changer au
             // corps, sinon un encodage raté ferait partir une requête d'une autre forme.
             if (imageJpeg is { Length: > 0 })
             {
-                ecrivain.WriteStartArray("content");
-                ecrivain.WriteStartObject();
-                ecrivain.WriteString("type", "text");
-                ecrivain.WriteString("text", user);
-                ecrivain.WriteEndObject();
-                ecrivain.WriteStartObject();
-                ecrivain.WriteString("type", "image_url");
-                ecrivain.WriteStartObject("image_url");
-                ecrivain.WriteString("url", "data:image/jpeg;base64," + Convert.ToBase64String(imageJpeg));
-                ecrivain.WriteEndObject();
-                ecrivain.WriteEndObject();
-                ecrivain.WriteEndArray();
+                writer.WriteStartArray("content");
+                writer.WriteStartObject();
+                writer.WriteString("type", "text");
+                writer.WriteString("text", user);
+                writer.WriteEndObject();
+                writer.WriteStartObject();
+                writer.WriteString("type", "image_url");
+                writer.WriteStartObject("image_url");
+                writer.WriteString("url", "data:image/jpeg;base64," + Convert.ToBase64String(imageJpeg));
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+                writer.WriteEndArray();
             }
             else
             {
-                ecrivain.WriteString("content", user);
+                writer.WriteString("content", user);
             }
-            ecrivain.WriteEndObject();
-            ecrivain.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndArray();
 
-            ecrivain.WriteNumber(completionTokens ? "max_completion_tokens" : "max_tokens", maxTokens);
+            writer.WriteNumber(completionTokens ? "max_completion_tokens" : "max_tokens", maxTokens);
             if (reasoningEffort is not null)
-                ecrivain.WriteString("reasoning_effort", reasoningEffort);
-            ecrivain.WriteEndObject();
+                writer.WriteString("reasoning_effort", reasoningEffort);
+            writer.WriteEndObject();
         }
-        return Encoding.UTF8.GetString(flux.ToArray());
+        return Encoding.UTF8.GetString(feed.ToArray());
     }
 
     /// <summary>
@@ -375,12 +375,12 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     internal static string WithJsonInstruction(string systemPrompt, string schemaJson)
     {
-        var consigne = """
+        var instruction = """
             FORMAT DE LA RÉPONSE — impératif : réponds UNIQUEMENT par un objet JSON
             conforme à ce schéma, sans texte autour, sans préambule, sans commentaire et
             sans bloc de code.
             """;
-        return systemPrompt.TrimEnd() + "\n\n" + consigne + "\n\n" + schemaJson.Trim();
+        return systemPrompt.TrimEnd() + "\n\n" + instruction + "\n\n" + schemaJson.Trim();
     }
 
     /// <summary>
@@ -398,37 +398,37 @@ public sealed class OpenAiCompatProvider : IAiProvider
         json = "";
         if (string.IsNullOrWhiteSpace(raw)) return false;
 
-        var texte = raw.Trim();
-        int cloture = texte.IndexOf("```", StringComparison.Ordinal);
-        if (cloture >= 0)
+        var text = raw.Trim();
+        int closing = text.IndexOf("```", StringComparison.Ordinal);
+        if (closing >= 0)
         {
-            int debut = texte.IndexOf('\n', cloture);
-            int fin = texte.LastIndexOf("```", StringComparison.Ordinal);
-            if (debut > 0 && fin > debut) texte = texte[(debut + 1)..fin].Trim();
+            int start = text.IndexOf('\n', closing);
+            int end = text.LastIndexOf("```", StringComparison.Ordinal);
+            if (start > 0 && end > start) text = text[(start + 1)..end].Trim();
         }
 
-        int ouvrante = texte.IndexOf('{');
-        if (ouvrante < 0) return false;
+        int opening = text.IndexOf('{');
+        if (opening < 0) return false;
 
-        int profondeur = 0;
-        bool dansChaine = false, echappe = false;
-        for (int i = ouvrante; i < texte.Length; i++)
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (int i = opening; i < text.Length; i++)
         {
-            char c = texte[i];
-            if (echappe) { echappe = false; continue; }
-            if (c == '\\' && dansChaine) { echappe = true; continue; }
-            if (c == '"') { dansChaine = !dansChaine; continue; }
-            if (dansChaine) continue;
-            if (c == '{') profondeur++;
-            else if (c == '}' && --profondeur == 0)
+            char c = text[i];
+            if (escaped) { escaped = false; continue; }
+            if (c == '\\' && inString) { escaped = true; continue; }
+            if (c == '"') { inString = !inString; continue; }
+            if (inString) continue;
+            if (c == '{') depth++;
+            else if (c == '}' && --depth == 0)
             {
-                var candidat = texte[ouvrante..(i + 1)];
+                var candidate = text[opening..(i + 1)];
                 try
                 {
-                    using var doc = JsonDocument.Parse(candidat);
+                    using var doc = JsonDocument.Parse(candidate);
                 }
                 catch (JsonException) { return false; }
-                json = candidat;
+                json = candidate;
                 return true;
             }
         }
@@ -457,26 +457,26 @@ public sealed class OpenAiCompatProvider : IAiProvider
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("choices", out var choix)
-                || choix.ValueKind != JsonValueKind.Array
-                || choix.GetArrayLength() == 0)
+            if (!doc.RootElement.TryGetProperty("choices", out var choice)
+                || choice.ValueKind != JsonValueKind.Array
+                || choice.GetArrayLength() == 0)
                 return false;
 
-            var premier = choix[0];
-            if (premier.TryGetProperty("finish_reason", out var raison)
-                && raison.ValueKind == JsonValueKind.String)
-                finishReason = raison.GetString() ?? "";
+            var first = choice[0];
+            if (first.TryGetProperty("finish_reason", out var reason)
+                && reason.ValueKind == JsonValueKind.String)
+                finishReason = reason.GetString() ?? "";
 
-            if (!premier.TryGetProperty("message", out var message)
+            if (!first.TryGetProperty("message", out var message)
                 || message.ValueKind != JsonValueKind.Object
-                || !message.TryGetProperty("content", out var contenu)
-                || contenu.ValueKind != JsonValueKind.String)
+                || !message.TryGetProperty("content", out var content)
+                || content.ValueKind != JsonValueKind.String)
                 return false;
 
-            var valeur = contenu.GetString();
-            if (string.IsNullOrWhiteSpace(valeur)) return false;
+            var value = content.GetString();
+            if (string.IsNullOrWhiteSpace(value)) return false;
 
-            text = valeur;
+            text = value;
             return true;
         }
         catch (JsonException)
@@ -550,35 +550,35 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (string.IsNullOrWhiteSpace(instruction))
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneInstruction"));
 
-        var modele = ai.Compat.Model;
+        var model = ai.Compat.Model;
         var effort = EffortFor(ai.Compat);
-        var debut = DateTime.UtcNow;
+        var start = DateTime.UtcNow;
         // §13 : longueurs, modèle MASQUÉ s'il a la forme d'une clé (§7.18.5, Annexe D 164)
         // et effort — JAMAIS le texte, l'instruction, la clé ou l'URL.
-        _log.Info($"Retouche IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
+        _log.Info($"Retouche IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(model)}, " +
                   $"effort {effort ?? "omis"}, texte {text.Length} car., instruction {instruction.Length} car.).");
 
         // §7.18.2 : prompt et schéma viennent de la façade, identiques à ceux d'Anthropic.
         // Seule la CONSIGNE de format s'y ajoute, faute de sortie structurée garantie.
-        var reponse = await PostAsync("Retouche IA", Snapshot(modele, _credentials.Load(ProviderId)),
+        var response = await PostAsync("Retouche IA", Snapshot(model, _credentials.Load(ProviderId)),
             WithJsonInstruction(AiRewriteService.SystemPrompt, AiRewriteService.RewriteSchemaJson),
             // §7.12.2, Annexe D 147 : nonce tiré ICI, par appel.
             AiRewriteService.BuildRewriteMessage(text, instruction, AiRewriteService.NewNonce()),
             BudgetFor(effort), ai.TimeoutSeconds, effort,
             // §7.13.9 : la retouche de sélection ne voit jamais d'image.
             imageJpeg: null, ct).ConfigureAwait(false);
-        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+        if (response.Status != AiRewriteStatus.Ok) return response;
 
-        if (!TryReadStructured(reponse.Text ?? "", out var retouche, out var nature))
+        if (!TryReadStructured(response.Text ?? "", out var rewrite, out var nature))
         {
             _log.Warn("Retouche IA : réponse illisible (aucun objet JSON conforme).");
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
         }
 
-        _log.Info($"Retouche IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
-                  $"{retouche.Length} car., " +
+        _log.Info($"Retouche IA terminée en {(DateTime.UtcNow - start).TotalSeconds:F1} s — " +
+                  $"{rewrite.Length} car., " +
                   $"nature {(nature == AiOutputKind.Draft ? "rédaction" : "retouche")}.");
-        return AiRewriteResult.Ok(retouche, nature);
+        return AiRewriteResult.Ok(rewrite, nature);
     }
 
     /// <summary>Question sans texte d'entrée (§7.13.7). Rend toujours
@@ -591,13 +591,13 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (string.IsNullOrWhiteSpace(question))
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_AucuneQuestion"));
 
-        var modele = ai.Compat.Model;
+        var model = ai.Compat.Model;
         var effort = EffortFor(ai.Compat);
-        var debut = DateTime.UtcNow;
-        _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
+        var start = DateTime.UtcNow;
+        _log.Info($"Question IA démarrée (prestataire {ProviderId}, modèle {SettingsBounds.MaskModelForLog(model)}, " +
                   $"effort {effort ?? "omis"}, question {question.Length} car.).");
 
-        var reponse = await PostAsync("Question IA", Snapshot(modele, _credentials.Load(ProviderId)),
+        var response = await PostAsync("Question IA", Snapshot(model, _credentials.Load(ProviderId)),
             // §7.13.9 : prompt v2 quand une image accompagne la question — même choix
             // pur que sur le prestataire de référence, la consigne JSON s'y ajoute après.
             WithJsonInstruction(AiRewriteService.AskSystemPromptFor(imageJpeg), AiRewriteService.AskSchemaJson),
@@ -608,20 +608,20 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // §7.13.9 : le seul chemin qui porte une image. La capacité, le réglage et le
             // consentement ont été tranchés par l'appelant — ici, des octets valent envoi.
             imageJpeg, ct).ConfigureAwait(false);
-        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+        if (response.Status != AiRewriteStatus.Ok) return response;
 
         // `kind` ignoré : le schéma ne le porte pas, et une réponse n'a rien à classer.
-        if (!TryReadStructured(reponse.Text ?? "", out var texte, out _))
+        if (!TryReadStructured(response.Text ?? "", out var text, out _))
         {
             _log.Warn("Question IA : réponse illisible (aucun objet JSON conforme).");
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
         }
 
-        _log.Info($"Question IA terminée en {(DateTime.UtcNow - debut).TotalSeconds:F1} s — " +
-                  $"réponse {texte.Length} car.");
+        _log.Info($"Question IA terminée en {(DateTime.UtcNow - start).TotalSeconds:F1} s — " +
+                  $"réponse {text.Length} car.");
         // §7.13.9 : le signal de la reprise vient du transport et doit SURVIVRE à la
         // lecture du JSON — c'est lui qui pose le bandeau « image non envoyée » (§7.18.1).
-        return AiRewriteResult.Ok(texte, AiOutputKind.Draft) with { ImageOmitted = reponse.ImageOmitted };
+        return AiRewriteResult.Ok(text, AiOutputKind.Draft) with { ImageOmitted = response.ImageOmitted };
     }
 
     /// <summary>
@@ -638,24 +638,24 @@ public sealed class OpenAiCompatProvider : IAiProvider
         if (string.IsNullOrWhiteSpace(text))
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_RienACorriger"));
 
-        var modele = ModelForCorrection(ai.Compat);
+        var model = ModelForCorrection(ai.Compat);
         var effort = CorrectionEffortFor(ai.Compat);
         // §7.15.5 : délai dédié, court — au-delà, un texte brut immédiat vaut mieux qu'un
         // texte parfait en retard. Borné comme chez Anthropic, même si Sanitize l'a déjà fait.
-        int delai = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
-        var termes = AiRewriteService.CollectVocabularyTerms(_settings.Current);
-        var debut = DateTime.UtcNow;
+        int delay = Math.Clamp(ai.AutoCorrectTimeoutSeconds, 5, 30);
+        var terms = AiRewriteService.CollectVocabularyTerms(_settings.Current);
+        var start = DateTime.UtcNow;
 
-        var reponse = await PostAsync("Correction IA", Snapshot(modele, _credentials.Load(ProviderId)),
+        var response = await PostAsync("Correction IA", Snapshot(model, _credentials.Load(ProviderId)),
             WithJsonInstruction(AiRewriteService.CorrectorSystemPrompt, AiRewriteService.CorrectorSchemaJson),
-            AiRewriteService.BuildCorrectorMessage(text, termes, AiRewriteService.NewNonce()),
-            MaxTokensParDefaut, delai, effort,
+            AiRewriteService.BuildCorrectorMessage(text, terms, AiRewriteService.NewNonce()),
+            DefaultMaxTokens, delay, effort,
             // §7.13.9 : la correction automatique relit une transcription, elle n'a rien
             // à regarder.
             imageJpeg: null, ct).ConfigureAwait(false);
-        if (reponse.Status != AiRewriteStatus.Ok) return reponse;
+        if (response.Status != AiRewriteStatus.Ok) return response;
 
-        if (!TryReadStructured(reponse.Text ?? "", out var corrige, out _))
+        if (!TryReadStructured(response.Text ?? "", out var corrected, out _))
         {
             _log.Warn("Correction IA : réponse illisible (aucun objet JSON conforme).");
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
@@ -663,17 +663,17 @@ public sealed class OpenAiCompatProvider : IAiProvider
 
         // §7.15.3 — le dernier filet, et il compte DOUBLE ici : sans sortie structurée
         // garantie, rien n'empêche le modèle de reformuler dans les règles du JSON.
-        if (!AiRewriteService.IsPlausibleCorrection(text, corrige))
+        if (!AiRewriteService.IsPlausibleCorrection(text, corrected))
         {
-            _log.Warn($"Correction IA écartée : {text.Length} → {corrige.Length} caractères, " +
+            _log.Warn($"Correction IA écartée : {text.Length} → {corrected.Length} caractères, " +
                       "ce n'est plus une correction (§7.15.3).");
             return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_CorrectionEcartee"));
         }
 
-        _log.Info($"Correction IA : {text.Length} → {corrige.Length} caractères en " +
-                  $"{(DateTime.UtcNow - debut).TotalMilliseconds:F0} ms (Ok, modèle {SettingsBounds.MaskModelForLog(modele)}, " +
-                  $"{termes.Count} termes).");
-        return AiRewriteResult.Ok(corrige);
+        _log.Info($"Correction IA : {text.Length} → {corrected.Length} caractères en " +
+                  $"{(DateTime.UtcNow - start).TotalMilliseconds:F0} ms (Ok, modèle {SettingsBounds.MaskModelForLog(model)}, " +
+                  $"{terms.Count} termes).");
+        return AiRewriteResult.Ok(corrected);
     }
 
     /// <summary>
@@ -684,7 +684,7 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// </summary>
     public async Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
     {
-        var reponse = await PostAsync("Test du prestataire", Snapshot(model, apiKey),
+        var response = await PostAsync("Test du prestataire", Snapshot(model, apiKey),
             "Tu es un service de vérification.", "Réponds exactement : OK",
             // Un ping, mais 256 jetons et non 16 : sur un modèle à raisonnement, le
             // raisonnement compte dans le plafond, et un « OK » étranglé à 16 jetons rendait
@@ -693,10 +693,10 @@ public sealed class OpenAiCompatProvider : IAiProvider
             maxTokens: 256, _settings.Current.Ai.TimeoutSeconds,
             CorrectionEffortFor(_settings.Current.Ai.Compat), imageJpeg: null, ct).ConfigureAwait(false);
 
-        if (reponse.Status == AiRewriteStatus.Ok)
+        if (response.Status == AiRewriteStatus.Ok)
             _log.Info($"Test du prestataire {ProviderId} réussi (modèle {SettingsBounds.MaskModelForLog(model)}).");
         // La réponse est du texte libre : aucun schéma n'est attendu d'un ping.
-        return reponse;
+        return response;
     }
 
     // ─── Le transport, un seul (§7.18.4, §7.18.5) ────────────────────────────
@@ -710,14 +710,14 @@ public sealed class OpenAiCompatProvider : IAiProvider
     /// n'est envoyé : c'est le mode Ollama (§2.1.1 du plan), et un « Bearer » vide serait
     /// refusé là où l'absence d'en-tête est acceptée.
     /// </summary>
-    private async Task<AiRewriteResult> PostAsync(string quoi, CompatCall appel, string system, string user,
+    private async Task<AiRewriteResult> PostAsync(string what, CompatCall call, string system, string user,
         int maxTokens, int timeoutSeconds, string? reasoningEffort, byte[]? imageJpeg,
-        CancellationToken ct, bool dejaRepris = false)
+        CancellationToken ct, bool alreadyResumed = false)
     {
-        var model = appel.Model;
-        if (string.IsNullOrWhiteSpace(appel.BaseUrl))
+        var model = call.Model;
+        if (string.IsNullOrWhiteSpace(call.BaseUrl))
         {
-            _log.Warn($"{quoi} : aucune adresse de service configurée.");
+            _log.Warn($"{what} : aucune adresse de service configurée.");
             return new(AiRewriteStatus.Failed,
                 Message: Loc.T("Ia_Compat_AdresseAbsente"));
         }
@@ -726,17 +726,17 @@ public sealed class OpenAiCompatProvider : IAiProvider
         // chargement, et le seul qu'un chemin d'appel oublié ne contourne pas. Le refus se
         // prononce AVANT que le handler ne voie quoi que ce soit : ni clé, ni texte ne
         // quittent le processus. Le message ne répète pas l'adresse (§13).
-        if (!SettingsBounds.IsSafeCompatBaseUrl(appel.BaseUrl))
+        if (!SettingsBounds.IsSafeCompatBaseUrl(call.BaseUrl))
         {
-            _log.Warn($"{quoi} : adresse du service refusée (§7.18.4.1) — HTTPS exigé hors boucle locale.");
+            _log.Warn($"{what} : adresse du service refusée (§7.18.4.1) — HTTPS exigé hors boucle locale.");
             return new(AiRewriteStatus.Failed,
                 Message: Loc.T("Ia_Compat_AdresseRefusee"));
         }
-        var adresse = BuildEndpoint(appel.BaseUrl);
+        var address = BuildEndpoint(call.BaseUrl);
         if (string.IsNullOrWhiteSpace(model))
         {
             // §7.18.6 : aucun défaut inventé. Sans modèle saisi, on ne tente rien.
-            _log.Warn($"{quoi} : aucun modèle saisi.");
+            _log.Warn($"{what} : aucun modèle saisi.");
             return new(AiRewriteStatus.Failed,
                 Message: Loc.T("Ia_Compat_AucunModele"));
         }
@@ -747,18 +747,18 @@ public sealed class OpenAiCompatProvider : IAiProvider
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
-        using var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
+        using var request = new HttpRequestMessage(HttpMethod.Post, address)
         {
             // §7.18.4.4 : le NOM du budget dépend du préréglage, l'effort du cran (ou rien).
             Content = new StringContent(
                 BuildChatBody(model, system, user, maxTokens,
                     // §7.18.4.1 : le PRÉRÉGLAGE de l'instantané, jamais relu dans les réglages.
-                    SettingsBounds.CompatPresetUsesCompletionTokens(appel.Preset),
+                    SettingsBounds.CompatPresetUsesCompletionTokens(call.Preset),
                     reasoningEffort, imageJpeg),
                 Encoding.UTF8, "application/json"),
         };
-        if (!string.IsNullOrWhiteSpace(appel.ApiKey))
-            requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", appel.ApiKey.Trim());
+        if (!string.IsNullOrWhiteSpace(call.ApiKey))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", call.ApiKey.Trim());
 
         try
         {
@@ -766,56 +766,56 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // réponse — corps d'erreur compris, jusqu'au plafond du §7.18.4.2 — est
             // libérée avant que la seconde ne soit demandée. Sans cela, un appel unique
             // tiendrait DEUX corps en mémoire et doublerait silencieusement le budget.
-            using (var http = await Client().SendAsync(requete, HttpCompletionOption.ResponseContentRead, cts.Token)
+            using (var http = await Client().SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token)
                 .ConfigureAwait(false))
             {
                 if (http.IsSuccessStatusCode)
                 {
-                    var corps = await http.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                    bool lu = TryReadChatOutput(corps, out var texte, out var raison);
+                    var body = await http.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                    bool read = TryReadChatOutput(body, out var text, out var reason);
 
                     // La troncature se teste AVANT de conclure à une réponse illisible (Annexe D
                     // 122/124) : un JSON coupé en plein milieu échoue d'abord à la lecture, et le
                     // journal accuserait alors le mauvais coupable.
-                    if (MapFinishReason(raison) is { } anomalie)
+                    if (MapFinishReason(reason) is { } anomaly)
                     {
-                        _log.Warn($"{quoi} : sortie tronquée (plafond {maxTokens}).");
-                        return new(anomalie.Status, Message: anomalie.Message);
+                        _log.Warn($"{what} : sortie tronquée (plafond {maxTokens}).");
+                        return new(anomaly.Status, Message: anomaly.Message);
                     }
-                    if (!lu)
+                    if (!read)
                     {
-                        _log.Warn($"{quoi} : réponse vide ou inattendue du service.");
+                        _log.Warn($"{what} : réponse vide ou inattendue du service.");
                         return new(AiRewriteStatus.Failed, Message: Loc.T("Ia_ReponseInattendue"));
                     }
 
-                    return AiRewriteResult.Ok(texte);
+                    return AiRewriteResult.Ok(text);
                 }
 
                 // §7.13.9, décision §2.3-12 : le SEUL rejeu de ce transport — un 400 avec
                 // image, une fois, sans elle. Le corps n'est pas lu ici non plus (§13) :
                 // le code de statut décide, et la fonction est pure.
                 if (!AiRewriteService.ShouldRetryWithoutImage(
-                        (int)http.StatusCode, imageJpeg is { Length: > 0 }, dejaRepris))
+                        (int)http.StatusCode, imageJpeg is { Length: > 0 }, alreadyResumed))
                 {
-                    var (statut, message) = MapStatus(http.StatusCode);
+                    var (status, message) = MapStatus(http.StatusCode);
                     // §13 : le CODE seul au journal — un corps d'erreur de fournisseur inconnu
                     // peut porter l'URL appelée, donc parfois la clé.
-                    _log.Warn($"{quoi} : refus du service (code {(int)http.StatusCode}).");
-                    return new(statut, Message: message);
+                    _log.Warn($"{what} : refus du service (code {(int)http.StatusCode}).");
+                    return new(status, Message: message);
                 }
 
-                _log.Warn($"{quoi} : refus du service (code 400) avec une image jointe " +
+                _log.Warn($"{what} : refus du service (code 400) avec une image jointe " +
                           $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
             }
 
             // §7.18.4.1 : la reprise rejoue le MÊME instantané — c'est le chemin qui
             // relisait les réglages une troisième fois, donc celui qui pouvait changer
             // de destinataire entre les deux envois d'un seul appel.
-            var repli = await PostAsync(quoi, appel, system, user, maxTokens, timeoutSeconds,
-                reasoningEffort, imageJpeg: null, ct, dejaRepris: true).ConfigureAwait(false);
+            var fallback = await PostAsync(what, call, system, user, maxTokens, timeoutSeconds,
+                reasoningEffort, imageJpeg: null, ct, alreadyResumed: true).ConfigureAwait(false);
             // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE : un
             // second échec rend l'erreur normale du prestataire, sans mention.
-            return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+            return fallback.Status == AiRewriteStatus.Ok ? fallback with { ImageOmitted = true } : fallback;
         }
         catch (HttpRequestException ex) when (IsResponseTooLarge(ex))
         {
@@ -823,8 +823,8 @@ public sealed class OpenAiCompatProvider : IAiProvider
             // déjà libérée — rien n'en est analysé, et surtout pas la part reçue : une
             // troncature n'est jamais un succès (même règle que `finish_reason = "length"`).
             // Au journal, le plafond ; jamais un extrait du corps (§13).
-            _log.Warn($"{quoi} : réponse du service au-delà du plafond de " +
-                      $"{MaxReponseOctets / (1024 * 1024)} Mio (§7.18.4.2).");
+            _log.Warn($"{what} : réponse du service au-delà du plafond de " +
+                      $"{MaxResponseBytes / (1024 * 1024)} Mio (§7.18.4.2).");
             return new(AiRewriteStatus.Failed,
                 Message: Loc.T("Ia_Compat_ReponseVolumineuse"));
         }
@@ -832,19 +832,19 @@ public sealed class OpenAiCompatProvider : IAiProvider
         {
             // DNS, connexion refusée, TLS — et le cas le plus fréquent en local : Ollama
             // n'est pas lancé. Le message de l'exception n'est PAS montré (il porte l'URL).
-            _log.Warn($"{quoi} : service injoignable.", ex);
+            _log.Warn($"{what} : service injoignable.", ex);
             return new(AiRewriteStatus.Offline,
                 Message: Loc.T("Ia_Compat_ServiceInjoignable"));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _log.Info($"{quoi} annulée.");
+            _log.Info($"{what} annulée.");
             return new(AiRewriteStatus.Cancelled);
         }
         catch (OperationCanceledException)
         {
             // NOTRE délai, pas celui de l'appelant.
-            _log.Info($"{quoi} : délai de {timeoutSeconds} s dépassé.");
+            _log.Info($"{what} : délai de {timeoutSeconds} s dépassé.");
             return new(AiRewriteStatus.TimedOut, Message: Loc.T("Ia_Compat_ServiceLent"));
         }
     }

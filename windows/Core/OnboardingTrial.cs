@@ -39,30 +39,30 @@ namespace VoxLocal.Core;
 /// l'est pas. Un abonnement posé n'est pas une capture, et un modèle téléchargé n'est
 /// pas un moteur chargé (§3.4 point 6).
 /// </summary>
-public enum EssaiEtape
+public enum TrialStep
 {
     /// <summary>Le moteur n'est pas encore chargé : le raccourci ne peut rien ouvrir (§5.8).</summary>
-    MoteurEnChargement = 0,
+    EngineLoading = 0,
 
     /// <summary>Tout est prêt, rien n'a encore été appuyé : l'écran invite au geste.</summary>
-    PretAAppuyer = 1,
+    ReadyToPress = 1,
 
     /// <summary>Une session d'essai est ouverte — et c'est le SEUL cas où l'on écoute.</summary>
-    Ecoute = 2,
+    Listening = 2,
 
     /// <summary>Du texte est arrivé : la démonstration a eu lieu.</summary>
-    Resultat = 3,
+    Result = 3,
 }
 
 /// <summary>Le verdict de la première dictée (§17.4, ④). Deux valeurs, pas trois : soit
 /// on a entendu quelque chose, soit on attend encore.</summary>
-public enum EssaiVerdict
+public enum TrialOutcome
 {
     /// <summary>Rien n'est encore arrivé — ou rien qui porte le moindre caractère.</summary>
-    EnAttente = 0,
+    Pending = 0,
 
     /// <summary>Du texte est arrivé : la démonstration a eu lieu.</summary>
-    Concluant = 1,
+    Conclusive = 1,
 }
 
 /// <summary>
@@ -71,7 +71,7 @@ public enum EssaiVerdict
 /// <see cref="TranscriptionSession"/>, qui l'implémente sans une ligne de plus — l'écran
 /// n'ouvre aucun chemin neuf, il ÉCOUTE celui qui existe.
 /// </summary>
-public interface IEcouteDeDictee
+public interface IDictationListener
 {
     /// <summary>Texte accumulé au fil des segments décodés (§5.5) — fil d'arrière-plan.</summary>
     event Action<string>? AccumulatedTextChanged;
@@ -88,14 +88,14 @@ public interface IEcouteDeDictee
 public sealed class OnboardingTrial : IDisposable
 {
     private readonly Logger _log;
-    private readonly IEcouteDeDictee _source;
-    private bool _jete;
+    private readonly IDictationListener _source;
+    private bool _disposed;
 
     /// <param name="log">Journal (§13) : des longueurs et un verdict — JAMAIS le texte
     /// dicté, ici moins qu'ailleurs : c'est la toute première phrase de quelqu'un.</param>
     /// <param name="source">La session qui publie le texte (§5.5) — en production
     /// <see cref="TranscriptionSession"/>, en test un double.</param>
-    public OnboardingTrial(Logger log, IEcouteDeDictee source)
+    public OnboardingTrial(Logger log, IDictationListener source)
     {
         _log = log;
         _source = source;
@@ -103,18 +103,18 @@ public sealed class OnboardingTrial : IDisposable
 
     /// <summary>Le texte reçu de la session, affiché par l'écran LUI-MÊME (§17.4, ④).
     /// Il ne passe par aucune injection : il n'a jamais quitté le processus.</summary>
-    public string Texte { get; private set; } = "";
+    public string Text { get; private set; } = "";
 
     /// <summary>L'écran écoute-t-il ? Faux avant l'entrée et après la sortie : c'est le
     /// contrat de retrait de l'abonnement (règle 2 de l'en-tête).</summary>
-    public bool Ecoute { get; private set; }
+    public bool Listening { get; private set; }
 
     /// <summary>Le verdict courant (§17.4, ④), entièrement déduit du texte.</summary>
-    public EssaiVerdict Verdict => TrialVerdict(Texte);
+    public TrialOutcome Verdict => TrialVerdict(Text);
 
     /// <summary>Le texte a changé. Levé depuis le fil de la session : un abonné
     /// d'interface marshale (§ threading, <c>Dispatcher.BeginInvoke</c>).</summary>
-    public event EventHandler? TexteChange;
+    public event EventHandler? TextChanged;
 
     // ------------------------------------------------------------------ fonctions pures
 
@@ -124,16 +124,16 @@ public sealed class OnboardingTrial : IDisposable
     /// il n'a rien entendu, et annoncer « c'est concluant » sur une page blanche serait
     /// exactement le genre de mensonge d'écran que ce parcours refuse.
     /// </summary>
-    public static EssaiVerdict TrialVerdict(string? texte)
-        => string.IsNullOrWhiteSpace(texte) ? EssaiVerdict.EnAttente : EssaiVerdict.Concluant;
+    public static TrialOutcome TrialVerdict(string? text)
+        => string.IsNullOrWhiteSpace(text) ? TrialOutcome.Pending : TrialOutcome.Conclusive;
 
     /// <summary>
     /// La clé de l'indication affichée sous le texte (§17.4, ④, maquette `Essai.dc.html`).
     /// Fonction PURE : « Écoute en cours… » tant que rien n'est arrivé, et une phrase qui
     /// dit ce qui vient de se passer une fois que c'est arrivé. Jamais l'inverse.
     /// </summary>
-    public static string CleDeLIndication(EssaiVerdict verdict)
-        => verdict == EssaiVerdict.Concluant ? "Parcours_Dictee_Reussi" : "Parcours_Dictee_Ecoute";
+    public static string HintKey(TrialOutcome verdict)
+        => verdict == TrialOutcome.Conclusive ? "Parcours_Dictee_Reussi" : "Parcours_Dictee_Ecoute";
 
     /// <summary>
     /// L'étape que l'écran ④ montre (§17.10 point 12). Fonction PURE : elle ne regarde ni
@@ -145,21 +145,21 @@ public sealed class OnboardingTrial : IDisposable
     /// cours, puis l'invitation. Le chargement du moteur passe avant tout : sans moteur, le
     /// raccourci ne peut rien ouvrir (§5.8) et promettre une écoute serait faux.</para>
     /// </summary>
-    public static EssaiEtape Etape(bool moteurPret, bool sessionActive, string? texte)
+    public static TrialStep Step(bool engineReady, bool sessionActive, string? text)
     {
-        if (!string.IsNullOrWhiteSpace(texte)) return EssaiEtape.Resultat;
-        if (!moteurPret) return EssaiEtape.MoteurEnChargement;
-        return sessionActive ? EssaiEtape.Ecoute : EssaiEtape.PretAAppuyer;
+        if (!string.IsNullOrWhiteSpace(text)) return TrialStep.Result;
+        if (!engineReady) return TrialStep.EngineLoading;
+        return sessionActive ? TrialStep.Listening : TrialStep.ReadyToPress;
     }
 
     /// <summary>La clé de l'indication affichée sous le texte (§17.10 point 12). Fonction
     /// PURE : une clé par étape, et « Écoute en cours… » n'est jamais celle d'une étape où
     /// rien n'écoute.</summary>
-    public static string CleDeLIndication(EssaiEtape etape) => etape switch
+    public static string HintKey(TrialStep step) => step switch
     {
-        EssaiEtape.Resultat => "Parcours_Dictee_Reussi",
-        EssaiEtape.Ecoute => "Parcours_Dictee_Ecoute",
-        EssaiEtape.MoteurEnChargement => "Parcours_Dictee_Chargement",
+        TrialStep.Result => "Parcours_Dictee_Reussi",
+        TrialStep.Listening => "Parcours_Dictee_Ecoute",
+        TrialStep.EngineLoading => "Parcours_Dictee_Chargement",
         _ => "Parcours_Dictee_Appuyer",
     };
 
@@ -169,13 +169,13 @@ public sealed class OnboardingTrial : IDisposable
     /// Entre dans l'écran : s'abonne au texte de la session (§17.4, ④). Idempotent — deux
     /// appels ne posent pas deux abonnements, sinon chaque phrase arriverait en double.
     /// </summary>
-    public void Ecouter()
+    public void Listen()
     {
-        if (Ecoute || _jete) return;
+        if (Listening || _disposed) return;
 
-        _source.AccumulatedTextChanged += OnTexteAccumule;
-        _source.SessionEnded += OnSessionTerminee;
-        Ecoute = true;
+        _source.AccumulatedTextChanged += OnTextAccumulated;
+        _source.SessionEnded += OnSessionEnded;
+        Listening = true;
         _log.Info("Parcours, écran ④ : écoute de la session — aucune injection (§17.4).");
     }
 
@@ -184,13 +184,13 @@ public sealed class OnboardingTrial : IDisposable
     /// tant que l'écran l'est — revenir en arrière ne doit pas effacer la démonstration.
     /// Idempotent, et sans effet si l'on n'écoutait pas.
     /// </summary>
-    public void Quitter()
+    public void Leave()
     {
-        if (!Ecoute) return;
+        if (!Listening) return;
 
-        _source.AccumulatedTextChanged -= OnTexteAccumule;
-        _source.SessionEnded -= OnSessionTerminee;
-        Ecoute = false;
+        _source.AccumulatedTextChanged -= OnTextAccumulated;
+        _source.SessionEnded -= OnSessionEnded;
+        Listening = false;
         _log.Info("Parcours, écran ④ : écoute retirée — verdict " + Verdict + " (§17.4).");
     }
 
@@ -198,43 +198,43 @@ public sealed class OnboardingTrial : IDisposable
     /// ne rearme plus rien — la fenêtre est fermée, il n'y a plus d'écran à peindre.</summary>
     public void Dispose()
     {
-        if (_jete) return;
-        Quitter();
-        _jete = true;
+        if (_disposed) return;
+        Leave();
+        _disposed = true;
     }
 
     // ------------------------------------------------------------------ ce qui arrive
 
     /// <summary>Le texte accumulé au fil des segments (§5.5) : l'écran le montre vivre,
     /// comme le badge le fait ailleurs.</summary>
-    private void OnTexteAccumule(string texte) => Retenir(texte, "aperçu");
+    private void OnTextAccumulated(string text) => Save(text, "aperçu");
 
     /// <summary>
     /// La fin de session (§5.6) : le texte DÉFINITIF remplace l'aperçu. Une session
     /// ANNULÉE (Échap, §7.19) ne remplace rien : rien n'est arrivé, et effacer ce qui
     /// était affiché ferait passer une annulation pour un échec de transcription.
     /// </summary>
-    private void OnSessionTerminee(SessionResult resultat)
+    private void OnSessionEnded(SessionResult result)
     {
-        if (resultat.Cancelled)
+        if (result.Cancelled)
         {
             _log.Info("Parcours, écran ④ : dictée annulée — l'écran garde ce qu'il montrait (§17.4).");
             return;
         }
 
-        Retenir(resultat.Text, "définitif");
+        Save(result.Text, "définitif");
     }
 
     /// <summary>Retient le texte et prévient l'écran. Le journal porte une LONGUEUR, jamais
     /// le texte (§13) — c'est la première phrase de quelqu'un sur sa propre machine.</summary>
-    private void Retenir(string? texte, string origine)
+    private void Save(string? text, string origin)
     {
-        var valeur = texte ?? "";
-        if (string.Equals(valeur, Texte, StringComparison.Ordinal)) return;
+        var value = text ?? "";
+        if (string.Equals(value, Text, StringComparison.Ordinal)) return;
 
-        Texte = valeur;
-        _log.Info("Parcours, écran ④ : texte " + origine + " de " + valeur.Length
+        Text = value;
+        _log.Info("Parcours, écran ④ : texte " + origin + " de " + value.Length
                   + " caractères, verdict " + Verdict + " (§17.4).");
-        TexteChange?.Invoke(this, EventArgs.Empty);
+        TextChanged?.Invoke(this, EventArgs.Empty);
     }
 }

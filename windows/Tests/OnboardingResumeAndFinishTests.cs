@@ -1,4 +1,4 @@
-// Tests/ParcoursRepriseEtFinTests.cs — la reprise, « Passer », la fin et le retour
+// Tests/OnboardingResumeAndFinishTests.cs — la reprise, « Passer », la fin et le retour
 // arrière du raccourci (§17.10 points 9, 10, 12 et 13).
 //
 // Quatre défauts de la relecture du 14/09/2026, et un seul patron : la décision existait,
@@ -8,7 +8,7 @@
 //         le seul à le lancer), et ne réévaluait pas les écrans conditionnels : on
 //         rouvrait l'écran ③ alors que le raccourci était toujours confisqué, et l'écran ④
 //         alors que le modèle n'était pas là. Reproduction du rapport : reprise à 2 sans
-//         modèle, « Continuer » ⇒ attente, 0 tentative, PasDemarre — pour toujours.
+//         modèle, « Continuer » ⇒ attente, 0 tentative, NotStarted — pour toujours.
 //   G02 — « Passer » naviguait vers l'écran ⑦ sans rien écrire : l'utilisateur devait
 //         encore cliquer « Commencer ». Et toute fermeture annulait la tentative
 //         d'installation, y compris une fin volontaire réussie.
@@ -30,18 +30,18 @@ using Xunit;
 namespace VoxLocal.Tests;
 
 [Collection("WPF")]
-public class ParcoursRepriseEtFinTests : IDisposable
+public class OnboardingResumeAndFinishTests : IDisposable
 {
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
 
     /// <summary>Ce que le délégué d'enregistrement a reçu — rien ne part vers Windows.</summary>
-    private readonly List<(uint Modificateurs, uint Touche)> _essais = new();
+    private readonly List<(uint Modifiers, uint Hotkey)> _attempts = new();
 
     /// <summary>Les combinaisons que le faux Windows REFUSE (modificateurs, touche).</summary>
-    private readonly HashSet<(uint, uint)> _confisquees = new();
+    private readonly HashSet<(uint, uint)> _confiscated = new();
 
-    public ParcoursRepriseEtFinTests()
+    public OnboardingResumeAndFinishTests()
     {
         _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
@@ -62,18 +62,18 @@ public class ParcoursRepriseEtFinTests : IDisposable
     /// </summary>
     [Theory]
     // reprise à l'écran ① : il lancera lui-même en sortant, on ne double pas.
-    [InlineData(OnboardingScreen.Bonjour, false, false, false)]
+    [InlineData(OnboardingScreen.Welcome, false, false, false)]
     // reprise plus loin, modèle absent, rien de lancé : c'est exactement le trou.
-    [InlineData(OnboardingScreen.Micro, false, false, true)]
-    [InlineData(OnboardingScreen.Touche, false, false, true)]
-    [InlineData(OnboardingScreen.Ia, false, false, true)]
+    [InlineData(OnboardingScreen.Mic, false, false, true)]
+    [InlineData(OnboardingScreen.Hotkey, false, false, true)]
+    [InlineData(OnboardingScreen.Ai, false, false, true)]
     // modèle déjà là : rien à installer.
-    [InlineData(OnboardingScreen.Micro, true, false, false)]
+    [InlineData(OnboardingScreen.Mic, true, false, false)]
     // une tentative court déjà : on n'en lance pas une seconde (§3.4 point 7).
-    [InlineData(OnboardingScreen.Micro, false, true, false)]
+    [InlineData(OnboardingScreen.Mic, false, true, false)]
     public void Une_reprise_rattrape_le_depart_du_telechargement(
-        OnboardingScreen ecran, bool modelePret, bool dejaDemarre, bool attendu)
-        => Assert.Equal(attendu, OnboardingFlow.DepartARattraper(ecran, modelePret, dejaDemarre));
+        OnboardingScreen screen, bool modelReady, bool alreadyStarted, bool expected)
+        => Assert.Equal(expected, OnboardingFlow.PendingDownloadStart(screen, modelReady, alreadyStarted));
 
     /// <summary>
     /// L'autre moitié de G01 : les écrans conditionnels ne sont jamais persistés (§17.7),
@@ -83,24 +83,24 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Une_reprise_reevalue_les_ecrans_conditionnels()
     {
-        var ordinaire = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: false);
+        var ordinary = new OnboardingState(ModelReady: true, HotkeyInConflict: false, AiConfigured: false);
 
         // Sans rien de particulier, la reprise rend l'écran mémorisé.
-        Assert.Equal(OnboardingScreen.Touche, OnboardingFlow.Reprendre(2, ordinaire));
-        Assert.Equal(OnboardingScreen.Dictee, OnboardingFlow.Reprendre(3, ordinaire));
+        Assert.Equal(OnboardingScreen.Hotkey, OnboardingFlow.Resume(2, ordinary));
+        Assert.Equal(OnboardingScreen.Dictation, OnboardingFlow.Resume(3, ordinary));
 
         // Raccourci confisqué : l'écran de conflit prend la place de l'écran ③ (§17.5).
-        Assert.Equal(OnboardingScreen.ConflitTouche,
-                     OnboardingFlow.Reprendre(2, ordinaire with { RaccourciEnConflit = true }));
+        Assert.Equal(OnboardingScreen.HotkeyConflict,
+                     OnboardingFlow.Resume(2, ordinary with { HotkeyInConflict = true }));
 
         // Modèle absent : l'attente prend la place de l'écran ④ — c'est la reproduction
         // exacte du rapport, « étape persistée 3 → Dictee, même sans modèle ».
-        Assert.Equal(OnboardingScreen.Attente,
-                     OnboardingFlow.Reprendre(3, ordinaire with { ModelePret = false }));
+        Assert.Equal(OnboardingScreen.Waiting,
+                     OnboardingFlow.Resume(3, ordinary with { ModelReady = false }));
 
         // Et les autres écrans ne bougent pas : la reprise n'invente aucune substitution.
-        Assert.Equal(OnboardingScreen.Ia, OnboardingFlow.Reprendre(4, ordinaire with { ModelePret = false }));
-        Assert.Equal(OnboardingScreen.Bonjour, OnboardingFlow.Reprendre(0, ordinaire with { RaccourciEnConflit = true }));
+        Assert.Equal(OnboardingScreen.Ai, OnboardingFlow.Resume(4, ordinary with { ModelReady = false }));
+        Assert.Equal(OnboardingScreen.Welcome, OnboardingFlow.Resume(0, ordinary with { HotkeyInConflict = true }));
     }
 
     /// <summary>Le raccordement : <c>App</c> ouvre le parcours par la reprise RÉÉVALUÉE et
@@ -109,15 +109,15 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Le_demarrage_ouvre_le_parcours_sur_la_reprise_reevaluee_et_rattrape_le_depart()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "App.xaml.cs"));
 
-        Assert.Contains("OnboardingFlow.Reprendre(etape, fenetre.Etat)", code, StringComparison.Ordinal);
-        Assert.Contains("OnboardingFlow.DepartARattraper(", code, StringComparison.Ordinal);
+        Assert.Contains("OnboardingFlow.Resume(step, onboardingWindow.State)", code, StringComparison.Ordinal);
+        Assert.Contains("OnboardingFlow.PendingDownloadStart(", code, StringComparison.Ordinal);
 
         // Et le rattrapage est joué AVANT que la fenêtre ne prenne la main.
-        var rattrapage = code.IndexOf("ReconstruireLesPrerequis(fenetre", StringComparison.Ordinal);
-        var modale = code.IndexOf("fenetre.ShowDialog()", StringComparison.Ordinal);
-        Assert.True(rattrapage > 0 && rattrapage < modale,
+        var catchUp = code.IndexOf("RebuildPrerequisites(onboardingWindow", StringComparison.Ordinal);
+        var modal = code.IndexOf("onboardingWindow.ShowDialog()", StringComparison.Ordinal);
+        Assert.True(catchUp > 0 && catchUp < modal,
                     "les prérequis de la reprise doivent être reconstruits avant ShowDialog (§17.10 point 13)");
     }
 
@@ -131,22 +131,22 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Passer_ecrit_la_fin_du_parcours_et_referme_la_fenetre()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var reglages = new SettingsService(_log, _dir);
-            var fermetures = 0;
+            var settings = new SettingsService(_log, _dir);
+            var closes = 0;
 
-            var fenetre = new OnboardingWindow(0) { Fin = new OnboardingFin(reglages, _log) };
-            fenetre.Closed += (_, _) => fermetures++;
-            fenetre.Afficher(OnboardingScreen.Micro);
-            fenetre.Show();
+            var window = new OnboardingWindow(0) { Finish = new OnboardingFinish(settings, _log) };
+            window.Closed += (_, _) => closes++;
+            window.ShowScreen(OnboardingScreen.Mic);
+            window.Show();
 
-            Assert.False(reglages.Current.Onboarding.Completed);
+            Assert.False(settings.Current.Onboarding.Completed);
 
-            ((Button)fenetre.FindName("PasserBouton")).RaiseEvent(new RoutedEventArgs(Clic));
+            ((Button)window.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(Click));
 
-            Assert.True(reglages.Current.Onboarding.Completed);
-            Assert.Equal(1, fermetures);
+            Assert.True(settings.Current.Onboarding.Completed);
+            Assert.Equal(1, closes);
 
             // Et il voyage par le fichier : c'est lui que `StartupRoute` relira (§17.8).
             Assert.True(new SettingsService(_log, _dir).Load().Onboarding.Completed);
@@ -161,25 +161,25 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Passer_sur_un_disque_qui_refuse_n_annonce_rien_et_reste()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var stockage = new StockageCapricieux();
-            var reglages = new SettingsService(_log, _dir, stockage);
-            var fermetures = 0;
+            var storage = new FlakyStorage();
+            var settings = new SettingsService(_log, _dir, storage);
+            var closes = 0;
 
-            var fenetre = new OnboardingWindow(0) { Fin = new OnboardingFin(reglages, _log) };
-            fenetre.Closed += (_, _) => fermetures++;
-            fenetre.Afficher(OnboardingScreen.Micro);
-            fenetre.Show();
+            var window = new OnboardingWindow(0) { Finish = new OnboardingFinish(settings, _log) };
+            window.Closed += (_, _) => closes++;
+            window.ShowScreen(OnboardingScreen.Mic);
+            window.Show();
 
-            stockage.EchecEcriture = new IOException("disque plein");
-            ((Button)fenetre.FindName("PasserBouton")).RaiseEvent(new RoutedEventArgs(Clic));
+            storage.WriteFailure = new IOException("disque plein");
+            ((Button)window.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(Click));
 
-            Assert.False(reglages.Current.Onboarding.Completed);
-            Assert.Equal(0, fermetures);
-            Assert.Equal(OnboardingScreen.Pret, fenetre.EcranCourant);
+            Assert.False(settings.Current.Onboarding.Completed);
+            Assert.Equal(0, closes);
+            Assert.Equal(OnboardingScreen.Ready, window.CurrentScreen);
 
-            fenetre.Close();
+            window.Close();
         });
     }
 
@@ -191,14 +191,14 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Seule_une_fermeture_d_abandon_annule_le_telechargement()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
-        var position = code.IndexOf("telechargement.Annuler();", StringComparison.Ordinal);
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "App.xaml.cs"));
+        var position = code.IndexOf("download.Cancel();", StringComparison.Ordinal);
 
         Assert.True(position > 0, "App.xaml.cs n'annule plus jamais la tentative d'installation");
-        Assert.Equal(-1, code.IndexOf("telechargement.Annuler();", position + 1, StringComparison.Ordinal));
+        Assert.Equal(-1, code.IndexOf("download.Cancel();", position + 1, StringComparison.Ordinal));
 
-        var avant = code.Substring(Math.Max(0, position - 500), Math.Min(500, position));
-        Assert.Contains("!_settings.Current.Onboarding.Completed", avant, StringComparison.Ordinal);
+        var before = code.Substring(Math.Max(0, position - 500), Math.Min(500, position));
+        Assert.Contains("!_settings.Current.Onboarding.Completed", before, StringComparison.Ordinal);
     }
 
     // ═════════════════ §17.10 point 9 — l'écran ⑦ dit l'état réel ════════════════════════
@@ -207,24 +207,24 @@ public class ParcoursRepriseEtFinTests : IDisposable
     public void Le_titre_de_la_fin_suit_ce_qui_a_ete_reellement_enregistre()
     {
         // Avant toute tentative : on ne promet pas, on annonce ce qui est en place.
-        Assert.Equal("Parcours_Pret_Avant_Titre", OnboardingFin.Entete(FinVerdict.EnAttente, true).Titre);
+        Assert.Equal("Parcours_Pret_Avant_Titre", OnboardingFinish.Header(FinishVerdict.Pending, true).Title);
 
         // Modèle absent (arrivée par « Continuer » depuis la panne réseau, §17.5 point 3).
-        Assert.Equal("Parcours_Pret_SansModele_Titre", OnboardingFin.Entete(FinVerdict.EnAttente, false).Titre);
+        Assert.Equal("Parcours_Pret_SansModele_Titre", OnboardingFinish.Header(FinishVerdict.Pending, false).Title);
 
         // Enregistré : et SEULEMENT là.
-        Assert.Equal("Parcours_Pret_Titre", OnboardingFin.Entete(FinVerdict.Termine, true).Titre);
+        Assert.Equal("Parcours_Pret_Titre", OnboardingFinish.Header(FinishVerdict.Done, true).Title);
 
         // Refusé : le titre le dit, il ne laisse pas le message le démentir tout seul.
-        Assert.Equal("Parcours_Pret_Echec_Titre", OnboardingFin.Entete(FinVerdict.EchecDEcriture, true).Titre);
-        Assert.Equal("Parcours_Pret_Echec_SousTitre", OnboardingFin.Entete(FinVerdict.EchecDEcriture, true).SousTitre);
+        Assert.Equal("Parcours_Pret_Echec_Titre", OnboardingFinish.Header(FinishVerdict.WriteFailed, true).Title);
+        Assert.Equal("Parcours_Pret_Echec_SousTitre", OnboardingFinish.Header(FinishVerdict.WriteFailed, true).Subtitle);
 
         // « C'est prêt » n'apparaît QUE sur le verdict enregistré — les trois autres états
         // ne doivent jamais pouvoir le rendre (c'est le défaut G09 en une assertion).
-        foreach (var verdict in new[] { FinVerdict.EnAttente, FinVerdict.EchecDEcriture })
+        foreach (var verdict in new[] { FinishVerdict.Pending, FinishVerdict.WriteFailed })
         {
-            Assert.NotEqual("Parcours_Pret_Titre", OnboardingFin.Entete(verdict, true).Titre);
-            Assert.NotEqual("Parcours_Pret_Titre", OnboardingFin.Entete(verdict, false).Titre);
+            Assert.NotEqual("Parcours_Pret_Titre", OnboardingFinish.Header(verdict, true).Title);
+            Assert.NotEqual("Parcours_Pret_Titre", OnboardingFinish.Header(verdict, false).Title);
         }
     }
 
@@ -236,31 +236,31 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Apres_une_fin_refusee_la_vue_ne_dit_plus_c_est_pret()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var stockage = new StockageCapricieux();
-            var reglages = new SettingsService(_log, _dir, stockage);
+            var storage = new FlakyStorage();
+            var settings = new SettingsService(_log, _dir, storage);
 
-            var fenetre = new OnboardingWindow(0)
+            var window = new OnboardingWindow(0)
             {
-                Fin = new OnboardingFin(reglages, _log),
-                Etat = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: false),
+                Finish = new OnboardingFinish(settings, _log),
+                State = new OnboardingState(ModelReady: true, HotkeyInConflict: false, AiConfigured: false),
             };
-            fenetre.Afficher(OnboardingScreen.Pret);
+            window.ShowScreen(OnboardingScreen.Ready);
 
-            var titre = (TextBlock)fenetre.FindName("TitreTexte");
-            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Pret_Avant_Titre"), titre.Text);
+            var title = (TextBlock)window.FindName("TitleText");
+            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Pret_Avant_Titre"), title.Text);
 
-            stockage.EchecEcriture = new IOException("disque plein");
-            ((Button)fenetre.FindName("BoutonPrincipal")).RaiseEvent(new RoutedEventArgs(Clic));
+            storage.WriteFailure = new IOException("disque plein");
+            ((Button)window.FindName("PrimaryButton")).RaiseEvent(new RoutedEventArgs(Click));
 
-            Assert.False(reglages.Current.Onboarding.Completed);
-            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Pret_Echec_Titre"), titre.Text);
-            Assert.NotEqual(VoxLocal.Resources.Loc.T("Parcours_Pret_Titre"), titre.Text);
+            Assert.False(settings.Current.Onboarding.Completed);
+            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Pret_Echec_Titre"), title.Text);
+            Assert.NotEqual(VoxLocal.Resources.Loc.T("Parcours_Pret_Titre"), title.Text);
 
             // Le bouton propose de réessayer, et un second essai réussi ferme le parcours.
-            var bouton = (Button)fenetre.FindName("BoutonPrincipal");
-            Assert.Equal(VoxLocal.Resources.Loc.T("Commun_Reessayer"), bouton.Content);
+            var button = (Button)window.FindName("PrimaryButton");
+            Assert.Equal(VoxLocal.Resources.Loc.T("Commun_Reessayer"), button.Content);
         });
     }
 
@@ -274,24 +274,24 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Un_remplacant_non_ecrit_rend_aussi_l_enregistrement_systeme()
     {
-        var stockage = new StockageCapricieux();
-        var reglages = Reglages(stockage);
-        var ecran = new OnboardingHotkey(reglages, _log, Enregistrer);
+        var storage = new FlakyStorage();
+        var settings = NewSettingsService(storage);
+        var screen = new OnboardingHotkey(settings, _log, Register);
 
-        stockage.EchecEcriture = new IOException("disque plein");
-        var resultat = ecran.Remplacer(0x0002, 0x44, "Ctrl + D");   // Ctrl + D
+        storage.WriteFailure = new IOException("disque plein");
+        var result = screen.Replace(0x0002, 0x44, "Ctrl + D");   // Ctrl + D
 
-        Assert.True(resultat.Enregistre);
-        Assert.False(resultat.Retenu);
-        Assert.True(resultat.SystemeCoherent);
+        Assert.True(result.Registered);
+        Assert.False(result.Kept);
+        Assert.True(result.SystemConsistent);
 
         // Deux essais : la nouvelle, puis la PRÉCÉDENTE qu'on rétablit.
-        Assert.Equal(2, _essais.Count);
-        Assert.Equal((0x0002u, 0x44u), _essais[0]);
-        Assert.Equal((0x0002u, 0xDEu), _essais[1]);
+        Assert.Equal(2, _attempts.Count);
+        Assert.Equal((0x0002u, 0x44u), _attempts[0]);
+        Assert.Equal((0x0002u, 0xDEu), _attempts[1]);
 
         // Et la mémoire est revenue à ce que le fichier porte (§9.7).
-        Assert.Equal(0xDEu, reglages.Current.Hotkey.VirtualKey);
+        Assert.Equal(0xDEu, settings.Current.Hotkey.VirtualKey);
     }
 
     /// <summary>
@@ -302,19 +302,19 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Quand_l_ancienne_combinaison_est_confisquee_l_ecran_dit_le_provisoire()
     {
-        var stockage = new StockageCapricieux();
-        var reglages = Reglages(stockage);
-        _confisquees.Add((0x0002u, 0xDEu));   // l'ancienne est prise : c'est pour ça qu'on en change
+        var storage = new FlakyStorage();
+        var settings = NewSettingsService(storage);
+        _confiscated.Add((0x0002u, 0xDEu));   // l'ancienne est prise : c'est pour ça qu'on en change
 
-        var ecran = new OnboardingHotkey(reglages, _log, Enregistrer);
+        var screen = new OnboardingHotkey(settings, _log, Register);
 
-        stockage.EchecEcriture = new IOException("disque plein");
-        var resultat = ecran.Remplacer(0x0002, 0x44, "Ctrl + D");
+        storage.WriteFailure = new IOException("disque plein");
+        var result = screen.Replace(0x0002, 0x44, "Ctrl + D");
 
-        Assert.True(resultat.Enregistre);
-        Assert.False(resultat.Retenu);
-        Assert.False(resultat.SystemeCoherent);
-        Assert.Equal(0xDEu, reglages.Current.Hotkey.VirtualKey);
+        Assert.True(result.Registered);
+        Assert.False(result.Kept);
+        Assert.False(result.SystemConsistent);
+        Assert.Equal(0xDEu, settings.Current.Hotkey.VirtualKey);
     }
 
     /// <summary>Sur le chemin nominal, rien n'est rejoué : un seul essai part vers
@@ -322,13 +322,13 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Un_remplacant_retenu_ne_rejoue_rien()
     {
-        var ecran = new OnboardingHotkey(Reglages(), _log, Enregistrer);
+        var screen = new OnboardingHotkey(NewSettingsService(), _log, Register);
 
-        var resultat = ecran.Remplacer(0x0002, 0x44, "Ctrl + D");
+        var result = screen.Replace(0x0002, 0x44, "Ctrl + D");
 
-        Assert.True(resultat.Retenu);
-        Assert.True(resultat.SystemeCoherent);
-        Assert.Single(_essais);
+        Assert.True(result.Kept);
+        Assert.True(result.SystemConsistent);
+        Assert.Single(_attempts);
     }
 
     /// <summary>
@@ -339,66 +339,66 @@ public class ParcoursRepriseEtFinTests : IDisposable
     [Fact]
     public void Apres_un_remplacement_refuse_la_vue_revient_au_libelle_du_fichier()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var stockage = new StockageCapricieux();
-            var reglages = Reglages(stockage);
+            var storage = new FlakyStorage();
+            var settings = NewSettingsService(storage);
 
-            var fenetre = new OnboardingWindow(0)
+            var window = new OnboardingWindow(0)
             {
-                Touche = new OnboardingHotkey(reglages, _log, Enregistrer, "Déjà prise."),
+                Hotkey = new OnboardingHotkey(settings, _log, Register, "Déjà prise."),
             };
-            fenetre.Afficher(OnboardingScreen.ConflitTouche);
+            window.ShowScreen(OnboardingScreen.HotkeyConflict);
 
             // Le champ porte la combinaison TENTÉE, comme après une vraie frappe : c'est
             // exactement l'état que le rapport décrit — « le champ peut montrer la
             // combinaison tentée tandis que les capuchons décrivent l'ancienne ».
-            Capteur(fenetre).Text = "Ctrl + D";
+            Probe(window).Text = "Ctrl + D";
 
-            stockage.EchecEcriture = new IOException("disque plein");
-            fenetre.OnRaccourciCapture(0x0002, 0x44, "Ctrl + D");
+            storage.WriteFailure = new IOException("disque plein");
+            window.OnHotkeyCaptured(0x0002, 0x44, "Ctrl + D");
 
             // Les capuchons et le champ portent de nouveau « Ctrl + ² » : ce que le fichier dit.
-            Assert.Equal("Ctrl + ²", Capteur(fenetre).Text);
-            Assert.Equal("Ctrl + ²", reglages.Current.Hotkey.Display);
+            Assert.Equal("Ctrl + ²", Probe(window).Text);
+            Assert.Equal("Ctrl + ²", settings.Current.Hotkey.Display);
         });
     }
 
     // ────────────────────────────────────────────────────────────────────────── outillage
 
-    private static readonly RoutedEvent Clic = System.Windows.Controls.Primitives.ButtonBase.ClickEvent;
+    private static readonly RoutedEvent Click = System.Windows.Controls.Primitives.ButtonBase.ClickEvent;
 
-    private SettingsService Reglages(IPersistentStore? stockage = null)
+    private SettingsService NewSettingsService(IPersistentStore? storage = null)
     {
-        var reglages = new SettingsService(_log, _dir, stockage);
-        reglages.Current.Hotkey = new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xDE, Display = "Ctrl + ²" };
-        return reglages;
+        var settings = new SettingsService(_log, _dir, storage);
+        settings.Current.Hotkey = new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xDE, Display = "Ctrl + ²" };
+        return settings;
     }
 
-    private bool Enregistrer(uint modificateurs, uint toucheVirtuelle, out string? erreur)
+    private bool Register(uint modifiers, uint virtualKey, out string? error)
     {
-        _essais.Add((modificateurs, toucheVirtuelle));
+        _attempts.Add((modifiers, virtualKey));
 
-        if (_confisquees.Contains((modificateurs, toucheVirtuelle)))
+        if (_confiscated.Contains((modifiers, virtualKey)))
         {
-            erreur = "Ce raccourci est déjà utilisé par une autre application.";
+            error = "Ce raccourci est déjà utilisé par une autre application.";
             return false;
         }
 
-        erreur = null;
+        error = null;
         return true;
     }
 
-    private static UI.Controls.HotkeyRecorder Capteur(OnboardingWindow fenetre)
+    private static UI.Controls.HotkeyRecorder Probe(OnboardingWindow window)
     {
-        var contenu = (StackPanel)((ContentControl)fenetre.FindName("Contenu")).Content;
-        return contenu.Children.OfType<UI.Controls.HotkeyRecorder>().Single();
+        var content = (StackPanel)((ContentControl)window.FindName("ScreenSlot")).Content;
+        return content.Children.OfType<UI.Controls.HotkeyRecorder>().Single();
     }
 
-    private static void SurUnThreadSta(Action action)
+    private static void OnAStaThread(Action action)
     {
-        Exception? capturee = null;
-        var fil = new Thread(() =>
+        Exception? captured = null;
+        var thread = new Thread(() =>
         {
             try
             {
@@ -419,7 +419,7 @@ public class ParcoursRepriseEtFinTests : IDisposable
             }
             catch (Exception ex)
             {
-                capturee = ex;
+                captured = ex;
             }
             finally
             {
@@ -427,19 +427,19 @@ public class ParcoursRepriseEtFinTests : IDisposable
             }
         });
 
-        fil.SetApartmentState(ApartmentState.STA);
-        fil.Start();
-        Assert.True(fil.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
-        if (capturee is not null) throw capturee;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
+        if (captured is not null) throw captured;
     }
 
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

@@ -23,12 +23,12 @@ public class LohCompactionTests
         Assert.Equal(GCLargeObjectHeapCompactionMode.CompactOnce,
                      GCSettings.LargeObjectHeapCompactionMode);   // état de départ bien armé
 
-        int gen2Avant = GC.CollectionCount(2);
+        int gen2Before = GC.CollectionCount(2);
 
         TranscriptionSession.CompactLohOnce();
 
         // Un GC bloquant gen2 a réellement tourné...
-        Assert.True(GC.CollectionCount(2) > gen2Avant);
+        Assert.True(GC.CollectionCount(2) > gen2Before);
         // ...et le runtime a remis le mode à Default après avoir honoré CompactOnce.
         Assert.Equal(GCLargeObjectHeapCompactionMode.Default,
                      GCSettings.LargeObjectHeapCompactionMode);

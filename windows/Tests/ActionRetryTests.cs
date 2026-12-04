@@ -21,7 +21,7 @@ namespace VoxLocal.Tests;
 
 public class ActionRetryTests
 {
-    private const string Outil = "mcp__claude_ai_Linear__save_issue";
+    private const string Tool = "mcp__claude_ai_Linear__save_issue";
 
     private static ActionService NewService()
     {
@@ -30,35 +30,35 @@ public class ActionRetryTests
     }
 
     private static ActionProposal Proposal()
-        => new("Crée un ticket Linear", Outil, "claude.ai Linear", """{"title":"a"}""");
+        => new("Crée un ticket Linear", Tool, "claude.ai Linear", """{"title":"a"}""");
 
     /// <summary>L'appel 2 tel que le construit <c>ExecuteAsync</c> : reprise de la session
     /// de l'appel 1.</summary>
     private static AgentCall Call()
-        => new("prompt", new[] { Outil }, 120, SessionId: "s-1", Resume: true);
+        => new("prompt", new[] { Tool }, 120, SessionId: "s-1", Resume: true);
 
     /// <summary>Le lanceur bouchonné : il COMPTE les départs et rend, dans l'ordre, les
     /// résultats qu'on lui donne. Un départ de plus que prévu est une erreur de test aussi
     /// bien qu'un doublon chez le tiers — c'est exactement ce qu'on mesure.</summary>
-    private sealed class Lanceur
+    private sealed class Launcher
     {
-        private readonly Queue<AgentRunResult> _reponses;
-        public List<AgentCall> Appels { get; } = new();
+        private readonly Queue<AgentRunResult> _responses;
+        public List<AgentCall> Calls { get; } = new();
 
-        public Lanceur(params AgentRunResult[] reponses) => _reponses = new Queue<AgentRunResult>(reponses);
+        public Launcher(params AgentRunResult[] responses) => _responses = new Queue<AgentRunResult>(responses);
 
         public Task<AgentRunResult> RunAsync(AgentCall call, CancellationToken ct)
         {
-            Appels.Add(call);
-            return Task.FromResult(_reponses.Count > 0
-                ? _reponses.Dequeue()
+            Calls.Add(call);
+            return Task.FromResult(_responses.Count > 0
+                ? _responses.Dequeue()
                 : throw new InvalidOperationException("Départ non prévu : un envoi de trop chez le tiers."));
         }
     }
 
-    private static AgentRunResult Termine(AgentStatus statut, string texte, string? message,
-                                          IReadOnlyList<AgentToolCall>? appels, CliTerminal terminal, int code)
-        => new(statut, texte, message, appels, terminal, code, SessionStarted: true, Resumed: true);
+    private static AgentRunResult Done(AgentStatus status, string text, string? message,
+                                          IReadOnlyList<AgentToolCall>? calls, CliTerminal terminal, int code)
+        => new(status, text, message, calls, terminal, code, SessionStarted: true, Resumed: true);
 
     // ─── Un seul effet : le cœur d'AST-03 ────────────────────────────────────
 
@@ -67,13 +67,13 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_effet_acquis_puis_une_erreur_du_CLI_ne_repart_jamais()
     {
-        var lanceur = new Lanceur(Termine(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""", ToolOutcome.Succeeded) },
+        var launcher = new Launcher(Done(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { new AgentToolCall("t1", Tool, """{"title":"a"}""", ToolOutcome.Succeeded) },
             CliTerminal.Failed, 1));
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.Ok, res.Status);
         Assert.True(res.ClosesProposal);
     }
@@ -85,13 +85,13 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_delai_depasse_apres_le_depart_consomme_le_droit()
     {
-        var lanceur = new Lanceur(
+        var launcher = new Launcher(
             AgentRunResult.Fail(AgentStatus.TimedOut, "L'agent n'a pas répondu dans le délai imparti.")
                 with { Resumed = true });
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.ToolUnknown, res.Status);
         Assert.True(res.ClosesProposal);              // la bulle ne repropose pas « Exécuter »
         Assert.NotEqual("", res.Text);                // …et elle porte un compte rendu (contrat 8)
@@ -102,14 +102,14 @@ public class ActionRetryTests
     [Theory]
     [InlineData(AgentStatus.Unreadable, 0)]
     [InlineData(AgentStatus.Failed, 1)]
-    public async Task Un_flux_tronque_apres_le_recu_init_ne_repart_jamais(AgentStatus statut, int code)
+    public async Task Un_flux_tronque_apres_le_recu_init_ne_repart_jamais(AgentStatus status, int code)
     {
-        var lanceur = new Lanceur(Termine(statut, "", "Réponse inattendue de l'agent.",
+        var launcher = new Launcher(Done(status, "", "Réponse inattendue de l'agent.",
                                           null, CliTerminal.Absent, code));
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.ToolUnknown, res.Status);
     }
 
@@ -118,13 +118,13 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_depassement_de_volume_ne_repart_jamais()
     {
-        var lanceur = new Lanceur(
+        var launcher = new Launcher(
             AgentRunResult.Fail(AgentStatus.Unreadable, "Sortie de l'agent trop volumineuse.")
                 with { Resumed = true });
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.ToolUnknown, res.Status);
     }
 
@@ -137,19 +137,19 @@ public class ActionRetryTests
     [Fact]
     public async Task Une_session_de_reprise_absente_rouvre_UNE_reprise_autonome()
     {
-        var lanceur = new Lanceur(
+        var launcher = new Launcher(
             new AgentRunResult(AgentStatus.Unreadable, "", "Réponse inattendue de l'agent.",
                                ExitCode: 1, SessionStarted: false, Resumed: true),
-            Termine(AgentStatus.Ok, "Ticket créé.", null,
-                    new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""", ToolOutcome.Succeeded) },
+            Done(AgentStatus.Ok, "Ticket créé.", null,
+                    new[] { new AgentToolCall("t1", Tool, """{"title":"a"}""", ToolOutcome.Succeeded) },
                     CliTerminal.Succeeded, 0));
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Equal(2, lanceur.Appels.Count);
-        Assert.True(lanceur.Appels[0].Resume);
-        Assert.False(lanceur.Appels[1].Resume);
-        Assert.Null(lanceur.Appels[1].SessionId);
+        Assert.Equal(2, launcher.Calls.Count);
+        Assert.True(launcher.Calls[0].Resume);
+        Assert.False(launcher.Calls[1].Resume);
+        Assert.Null(launcher.Calls[1].SessionId);
         Assert.Equal(AgentStatus.Ok, res.Status);
     }
 
@@ -158,14 +158,14 @@ public class ActionRetryTests
     [Fact]
     public async Task Sans_reprise_demandee_la_meme_signature_ne_relance_rien()
     {
-        var lanceur = new Lanceur(
+        var launcher = new Launcher(
             new AgentRunResult(AgentStatus.Unreadable, "", "Réponse inattendue de l'agent.",
                                ExitCode: 1, SessionStarted: false, Resumed: false));
 
         await NewService().ExecuteCoreAsync(Proposal(), Call() with { SessionId = null, Resume = false },
-                                            lanceur.RunAsync, CancellationToken.None);
+                                            launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
     }
 
     // ─── Renoncement et refus de sécurité : aucun rejeu, et rien d'inventé ────
@@ -176,12 +176,12 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_renoncement_de_l_utilisateur_ne_rejoue_rien()
     {
-        var lanceur = new Lanceur(AgentRunResult.Fail(AgentStatus.Cancelled, "Action annulée.")
+        var launcher = new Launcher(AgentRunResult.Fail(AgentStatus.Cancelled, "Action annulée.")
                                       with { Resumed = true });
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.Cancelled, res.Status);
     }
 
@@ -190,12 +190,12 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_refus_de_securite_ne_rejoue_rien()
     {
-        var lanceur = new Lanceur(AgentRunResult.Fail(AgentStatus.Blocked, "Action annulée par sécurité.")
+        var launcher = new Launcher(AgentRunResult.Fail(AgentStatus.Blocked, "Action annulée par sécurité.")
                                       with { Resumed = true });
 
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), lanceur.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), launcher.RunAsync, CancellationToken.None);
 
-        Assert.Single(lanceur.Appels);
+        Assert.Single(launcher.Calls);
         Assert.Equal(AgentStatus.Blocked, res.Status);
         Assert.Equal("Action annulée par sécurité.", res.Message);
     }
@@ -213,23 +213,23 @@ public class ActionRetryTests
     [Fact]
     public async Task Un_redemarrage_apres_un_resultat_inconnu_ne_rejoue_rien()
     {
-        var premier = new Lanceur(
+        var first = new Launcher(
             AgentRunResult.Fail(AgentStatus.TimedOut, "L'agent n'a pas répondu.") with { Resumed = true });
-        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), premier.RunAsync, CancellationToken.None);
+        var res = await NewService().ExecuteCoreAsync(Proposal(), Call(), first.RunAsync, CancellationToken.None);
         Assert.Equal(AgentStatus.ToolUnknown, res.Status);   // l'opération reste d'issue inconnue
 
         // « Redémarrage » : un service NEUF, sur les mêmes réglages, à qui l'utilisateur
         // redemande la même proposition. Il doit partir UNE fois — la sienne —, sans
         // ajouter le rattrapage de l'opération d'avant.
-        var apres = new Lanceur(
-            Termine(AgentStatus.Ok, "Ticket créé.", null,
-                    new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""", ToolOutcome.Succeeded) },
+        var after = new Launcher(
+            Done(AgentStatus.Ok, "Ticket créé.", null,
+                    new[] { new AgentToolCall("t1", Tool, """{"title":"a"}""", ToolOutcome.Succeeded) },
                     CliTerminal.Succeeded, 0));
-        var apresRes = await NewService().ExecuteCoreAsync(
-            Proposal(), Call() with { SessionId = "s-2" }, apres.RunAsync, CancellationToken.None);
+        var afterRes = await NewService().ExecuteCoreAsync(
+            Proposal(), Call() with { SessionId = "s-2" }, after.RunAsync, CancellationToken.None);
 
-        Assert.Single(apres.Appels);
-        Assert.Equal(AgentStatus.Ok, apresRes.Status);
+        Assert.Single(after.Calls);
+        Assert.Equal(AgentStatus.Ok, afterRes.Status);
     }
 
     // ─── La preuve d'exécution elle-même (fonction pure) ─────────────────────
@@ -239,25 +239,25 @@ public class ActionRetryTests
     {
         // Un appel réussi : effet acquis.
         Assert.Equal(ExecutionEvidence.CompletedSucceeded,
-            Termine(AgentStatus.Ok, "fait", null,
-                    new[] { new AgentToolCall("t1", Outil, "{}", ToolOutcome.Succeeded) },
+            Done(AgentStatus.Ok, "fait", null,
+                    new[] { new AgentToolCall("t1", Tool, "{}", ToolOutcome.Succeeded) },
                     CliTerminal.Succeeded, 0).Evidence);
 
         // Un appel sans résultat lu : indéterminé, même si le CLI s'est bien terminé.
         Assert.Equal(ExecutionEvidence.StartedOutcomeUnknown,
-            Termine(AgentStatus.Ok, "fait", null,
-                    new[] { new AgentToolCall("t1", Outil, "{}") },
+            Done(AgentStatus.Ok, "fait", null,
+                    new[] { new AgentToolCall("t1", Tool, "{}") },
                     CliTerminal.Succeeded, 0).Evidence);
 
         // Des appels, tous en erreur : tentée, pas eue.
         Assert.Equal(ExecutionEvidence.CompletedFailed,
-            Termine(AgentStatus.Ok, "raté", null,
-                    new[] { new AgentToolCall("t1", Outil, "{}", ToolOutcome.Failed) },
+            Done(AgentStatus.Ok, "raté", null,
+                    new[] { new AgentToolCall("t1", Tool, "{}", ToolOutcome.Failed) },
                     CliTerminal.Succeeded, 0).Evidence);
 
         // Flux COMPLET sans le moindre appel : rien n'a démarré.
         Assert.Equal(ExecutionEvidence.NotStarted,
-            Termine(AgentStatus.Ok, "je ne peux pas", null, null, CliTerminal.Succeeded, 0).Evidence);
+            Done(AgentStatus.Ok, "je ne peux pas", null, null, CliTerminal.Succeeded, 0).Evidence);
 
         // Claude Code absent, relevé des serveurs indisponible : aucun processus lancé.
         Assert.Equal(ExecutionEvidence.NotStarted, AgentRunResult.Fail(AgentStatus.NotInstalled, "x").Evidence);
@@ -274,14 +274,14 @@ public class ActionRetryTests
     [Fact]
     public void Le_recu_init_est_releve_par_le_parseur()
     {
-        var attendus = new HashSet<string>(StringComparer.Ordinal) { Outil, "StructuredOutput" };
+        var expected = new HashSet<string>(StringComparer.Ordinal) { Tool, "StructuredOutput" };
 
-        var avecInit = ClaudeCodeAgent.ReadStream(
-            """{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}""", attendus);
-        var sansInit = ClaudeCodeAgent.ReadStream(
-            """{"type":"result","subtype":"success","result":"fait"}""", attendus);
+        var withInit = ClaudeCodeAgent.ReadStream(
+            """{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}""", expected);
+        var withoutInit = ClaudeCodeAgent.ReadStream(
+            """{"type":"result","subtype":"success","result":"fait"}""", expected);
 
-        Assert.True(avecInit.SawInit);
-        Assert.False(sansInit.SawInit);
+        Assert.True(withInit.SawInit);
+        Assert.False(withoutInit.SawInit);
     }
 }

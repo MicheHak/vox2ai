@@ -31,35 +31,35 @@ namespace VoxLocal.Tests;
 public class OnboardingHotkeyTests : IDisposable
 {
     /// <summary>Le libellé du défaut FRANÇAIS de `HotkeySettings.CreateDefault()` (§6.1).</summary>
-    private const string LibelleFrancais = "Ctrl + ²";
+    private const string FrenchLabel = "Ctrl + ²";
 
     /// <summary>Le libellé du défaut NON français de la même fabrique (§6.1).</summary>
-    private const string LibelleNonFrancais = "Ctrl + `";
+    private const string NonFrenchLabel = "Ctrl + `";
 
     /// <summary>Le message que rend `HotkeyManager` quand la combinaison est confisquée
     /// par une autre application (§6.2, §6.4) — c'est LUI que l'écran affiche.</summary>
-    private const string MessageDuGestionnaire =
+    private const string ManagerMessage =
         "Ce raccourci est déjà utilisé par une autre application. Choisissez-en un autre.";
 
     /// <summary>Les capuchons attendus de chaque disposition — en champs, l'analyseur
     /// CA1861 refusant un tableau de constantes construit à chaque appel.</summary>
-    private static readonly string[] CapuchonsFrancais = { "Ctrl", "²" };
-    private static readonly string[] CapuchonsNonFrancais = { "Ctrl", "`" };
-    private static readonly string[] CapuchonsTroisTouches = { "Ctrl", "Alt", "D" };
+    private static readonly string[] FrenchKeycaps = { "Ctrl", "²" };
+    private static readonly string[] NonFrenchKeycaps = { "Ctrl", "`" };
+    private static readonly string[] ThreeKeyKeycaps = { "Ctrl", "Alt", "D" };
 
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
-    private readonly StockageCapricieux _stockage = new();
+    private readonly FlakyStorage _storage = new();
 
     /// <summary>Ce que le délégué d'enregistrement a reçu — il ne part JAMAIS vers Windows.</summary>
-    private readonly List<(uint Modificateurs, uint Touche)> _essais = new();
+    private readonly List<(uint Modifiers, uint Hotkey)> _attempts = new();
 
     /// <summary>Armé : le prochain essai d'enregistrement est refusé, avec ce message.</summary>
-    private string? _refus;
+    private string? _refusal;
 
     /// <summary>Armé : le prochain essai est refusé SANS message — le cas où le
     /// gestionnaire n'a rien à dire (§17.5 point 2).</summary>
-    private bool _refusMuet;
+    private bool _silentRefusal;
 
     public OnboardingHotkeyTests()
     {
@@ -75,107 +75,107 @@ public class OnboardingHotkeyTests : IDisposable
 
     /// <summary>Des réglages de test dont le raccourci de départ est POSÉ : le défaut du
     /// poste dépend de la disposition clavier (§6.1), et un test n'en dépend jamais.</summary>
-    private SettingsService Reglages(string libelle = LibelleFrancais, uint touche = 0xDE)
+    private SettingsService NewSettingsService(string label = FrenchLabel, uint key = 0xDE)
     {
-        var reglages = new SettingsService(_log, _dir, _stockage);
-        reglages.Current.Hotkey = new HotkeySettings
+        var settings = new SettingsService(_log, _dir, _storage);
+        settings.Current.Hotkey = new HotkeySettings
         {
             Modifiers = 0x0002,
-            VirtualKey = touche,
-            Display = libelle,
+            VirtualKey = key,
+            Display = label,
         };
-        Assert.True(reglages.Save().Succeeded);
-        return reglages;
+        Assert.True(settings.Save().Succeeded);
+        return settings;
     }
 
-    private OnboardingHotkey Touche(SettingsService reglages, string? erreurAuDemarrage = null)
-        => new(reglages, _log, Enregistrer, erreurAuDemarrage);
+    private OnboardingHotkey Hotkey(SettingsService settings, string? startupError = null)
+        => new(settings, _log, Register, startupError);
 
-    private bool Enregistrer(uint modificateurs, uint toucheVirtuelle, out string? erreur)
+    private bool Register(uint modifiers, uint virtualKey, out string? error)
     {
-        _essais.Add((modificateurs, toucheVirtuelle));
+        _attempts.Add((modifiers, virtualKey));
 
-        if (_refusMuet)
+        if (_silentRefusal)
         {
-            erreur = null;
+            error = null;
             return false;
         }
 
-        if (_refus is not null)
+        if (_refusal is not null)
         {
-            erreur = _refus;
+            error = _refusal;
             return false;
         }
 
-        erreur = null;
+        error = null;
         return true;
     }
 
     /// <summary>Le raccourci que porte réellement le FICHIER, relu par un service neuf sur
     /// le vrai système de fichiers : « persisté » veut dire sur le disque.</summary>
-    private HotkeySettings SurLeDisque() => new SettingsService(_log, _dir).Load().Hotkey;
+    private HotkeySettings OnDisk() => new SettingsService(_log, _dir).Load().Hotkey;
 
     // -------------------------------------------------------------- ③ les capuchons
 
     [Fact]
     public void Une_disposition_francaise_et_une_autre_ne_donnent_pas_les_memes_capuchons()
     {
-        var francais = OnboardingHotkey.Capuchons(LibelleFrancais);
-        var autre = OnboardingHotkey.Capuchons(LibelleNonFrancais);
+        var french = OnboardingHotkey.Keycaps(FrenchLabel);
+        var other = OnboardingHotkey.Keycaps(NonFrenchLabel);
 
-        Assert.Equal(CapuchonsFrancais, francais);
-        Assert.Equal(CapuchonsNonFrancais, autre);
-        Assert.NotEqual(francais, autre);
+        Assert.Equal(FrenchKeycaps, french);
+        Assert.Equal(NonFrenchKeycaps, other);
+        Assert.NotEqual(french, other);
     }
 
     [Fact]
     public void Le_libelle_des_capuchons_vient_des_reglages_jamais_dun_texte_ecrit_dans_la_vue()
     {
-        var touche = Touche(Reglages(LibelleNonFrancais, touche: 0xC0));
+        var key = Hotkey(NewSettingsService(NonFrenchLabel, key: 0xC0));
 
-        Assert.Equal(LibelleNonFrancais, touche.Libelle);
-        Assert.DoesNotContain("²", OnboardingHotkey.Capuchons(touche.Libelle));
+        Assert.Equal(NonFrenchLabel, key.Label);
+        Assert.DoesNotContain("²", OnboardingHotkey.Keycaps(key.Label));
     }
 
     [Fact]
     public void Un_raccourci_a_trois_touches_donne_trois_capuchons()
-        => Assert.Equal(CapuchonsTroisTouches, OnboardingHotkey.Capuchons("Ctrl + Alt + D"));
+        => Assert.Equal(ThreeKeyKeycaps, OnboardingHotkey.Keycaps("Ctrl + Alt + D"));
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" + ")]
-    public void Un_libelle_vide_ne_fabrique_aucun_capuchon_de_secours(string? libelle)
-        => Assert.Empty(OnboardingHotkey.Capuchons(libelle));
+    public void Un_libelle_vide_ne_fabrique_aucun_capuchon_de_secours(string? label)
+        => Assert.Empty(OnboardingHotkey.Keycaps(label));
 
     // ------------------------------------------------------------------- ③ l'appui
 
     [Fact]
     public void Seul_lappui_de_dictee_fait_avancer_lecran()
     {
-        Assert.True(OnboardingHotkey.EstLAppuiAttendu(HotkeyManager.DictationId));
-        Assert.False(OnboardingHotkey.EstLAppuiAttendu(HotkeyManager.SelectionRewriteId));
-        Assert.False(OnboardingHotkey.EstLAppuiAttendu(HotkeyManager.ContinuousId));
+        Assert.True(OnboardingHotkey.IsExpectedPress(HotkeyManager.DictationId));
+        Assert.False(OnboardingHotkey.IsExpectedPress(HotkeyManager.SelectionRewriteId));
+        Assert.False(OnboardingHotkey.IsExpectedPress(HotkeyManager.ContinuousId));
     }
 
     [Fact]
     public void Lappui_reel_sur_la_dictee_est_retenu()
     {
-        var touche = Touche(Reglages());
+        var key = Hotkey(NewSettingsService());
 
-        Assert.True(touche.Appuyer(HotkeyManager.DictationId));
-        Assert.True(touche.Appuye);
+        Assert.True(key.Press(HotkeyManager.DictationId));
+        Assert.True(key.Pressed);
     }
 
     [Fact]
     public void Un_appui_sur_un_autre_raccourci_ne_fait_rien()
     {
-        var touche = Touche(Reglages());
+        var key = Hotkey(NewSettingsService());
 
-        Assert.False(touche.Appuyer(HotkeyManager.SelectionRewriteId));
-        Assert.False(touche.Appuyer(HotkeyManager.ContinuousId));
-        Assert.False(touche.Appuye);
+        Assert.False(key.Press(HotkeyManager.SelectionRewriteId));
+        Assert.False(key.Press(HotkeyManager.ContinuousId));
+        Assert.False(key.Pressed);
     }
 
     // ------------------------------------------------------ conflit : le remplaçant
@@ -183,99 +183,99 @@ public class OnboardingHotkeyTests : IDisposable
     [Fact]
     public void Le_raccourci_de_remplacement_est_enregistre_puis_persiste()
     {
-        var reglages = Reglages();
-        var touche = Touche(reglages, MessageDuGestionnaire);
+        var settings = NewSettingsService();
+        var key = Hotkey(settings, ManagerMessage);
 
-        var resultat = touche.Remplacer(0x0003, 0x44, "Ctrl + Alt + D");
+        var result = key.Replace(0x0003, 0x44, "Ctrl + Alt + D");
 
-        Assert.True(resultat.Retenu);
-        Assert.True(resultat.Enregistre);
-        Assert.True(resultat.Ecriture.Succeeded);
-        Assert.Equal(new[] { (0x0003u, 0x44u) }, _essais);
+        Assert.True(result.Kept);
+        Assert.True(result.Registered);
+        Assert.True(result.Write.Succeeded);
+        Assert.Equal(new[] { (0x0003u, 0x44u) }, _attempts);
 
-        var surLeDisque = SurLeDisque();
-        Assert.Equal(0x0003u, surLeDisque.Modifiers);
-        Assert.Equal(0x44u, surLeDisque.VirtualKey);
-        Assert.Equal("Ctrl + Alt + D", surLeDisque.Display);
+        var onDisk = OnDisk();
+        Assert.Equal(0x0003u, onDisk.Modifiers);
+        Assert.Equal(0x44u, onDisk.VirtualKey);
+        Assert.Equal("Ctrl + Alt + D", onDisk.Display);
 
         // Le conflit est clos, et le message de panne n'a plus lieu d'être (§17.5 point 2).
-        Assert.True(touche.Resolu);
-        Assert.Null(touche.MessageDErreur);
+        Assert.True(key.Resolved);
+        Assert.Null(key.ErrorMessage);
     }
 
     [Fact]
     public void Le_message_de_conflit_est_celui_du_gestionnaire_jamais_un_texte_invente()
     {
-        var touche = Touche(Reglages(), MessageDuGestionnaire);
+        var key = Hotkey(NewSettingsService(), ManagerMessage);
 
-        Assert.Equal(MessageDuGestionnaire, touche.MessageDErreur);
+        Assert.Equal(ManagerMessage, key.ErrorMessage);
     }
 
     [Fact]
     public void Un_remplacant_refuse_par_windows_ne_sannonce_pas_comme_reussi()
     {
-        _refus = "Cette combinaison est déjà utilisée par Vox2AI pour la retouche.";
-        var reglages = Reglages();
-        var touche = Touche(reglages, MessageDuGestionnaire);
+        _refusal = "Cette combinaison est déjà utilisée par Vox2AI pour la retouche.";
+        var settings = NewSettingsService();
+        var key = Hotkey(settings, ManagerMessage);
 
-        var resultat = touche.Remplacer(0x0003, 0x44, "Ctrl + Alt + D");
+        var result = key.Replace(0x0003, 0x44, "Ctrl + Alt + D");
 
-        Assert.False(resultat.Retenu);
-        Assert.False(resultat.Enregistre);
-        Assert.Equal(_refus, resultat.Erreur);
-        Assert.Equal(_refus, touche.MessageDErreur);
-        Assert.False(touche.Resolu);
+        Assert.False(result.Kept);
+        Assert.False(result.Registered);
+        Assert.Equal(_refusal, result.Error);
+        Assert.Equal(_refusal, key.ErrorMessage);
+        Assert.False(key.Resolved);
 
         // Rien n'a bougé : ni en mémoire, ni sur le disque — une combinaison que
         // `RegisterHotKey` refuse n'a rien à faire dans `settings.json`.
-        Assert.Equal(LibelleFrancais, reglages.Current.Hotkey.Display);
-        Assert.Equal(0xDEu, SurLeDisque().VirtualKey);
+        Assert.Equal(FrenchLabel, settings.Current.Hotkey.Display);
+        Assert.Equal(0xDEu, OnDisk().VirtualKey);
     }
 
     [Fact]
     public void Un_refus_sans_message_ne_fabrique_pas_de_cause()
     {
-        _refusMuet = true;
-        var touche = Touche(Reglages(), MessageDuGestionnaire);
+        _silentRefusal = true;
+        var key = Hotkey(NewSettingsService(), ManagerMessage);
 
-        var resultat = touche.Remplacer(0x0003, 0x44, "Ctrl + Alt + D");
+        var result = key.Replace(0x0003, 0x44, "Ctrl + Alt + D");
 
-        Assert.False(resultat.Retenu);
-        Assert.Equal(MessageDuGestionnaire, touche.MessageDErreur);
+        Assert.False(result.Kept);
+        Assert.Equal(ManagerMessage, key.ErrorMessage);
     }
 
     [Fact]
     public void Une_ecriture_ratee_ne_retient_pas_le_remplacant()
     {
-        var reglages = Reglages();
-        var touche = Touche(reglages, MessageDuGestionnaire);
-        _stockage.EchecEcriture = new UnauthorizedAccessException("profil en lecture seule");
+        var settings = NewSettingsService();
+        var key = Hotkey(settings, ManagerMessage);
+        _storage.WriteFailure = new UnauthorizedAccessException("profil en lecture seule");
 
-        var resultat = touche.Remplacer(0x0003, 0x44, "Ctrl + Alt + D");
+        var result = key.Replace(0x0003, 0x44, "Ctrl + Alt + D");
 
         // Windows a bien accepté — mais le fichier ne le porte pas : ce n'est PAS une
         // réussite (§9.7), et le parcours ne considère pas le conflit comme clos.
-        Assert.True(resultat.Enregistre);
-        Assert.False(resultat.Ecriture.Succeeded);
-        Assert.False(resultat.Retenu);
-        Assert.False(touche.Resolu);
+        Assert.True(result.Registered);
+        Assert.False(result.Write.Succeeded);
+        Assert.False(result.Kept);
+        Assert.False(key.Resolved);
 
         // La valeur en mémoire est REMISE : sans cela, la prochaine écriture réussie
         // persisterait par surprise un raccourci annoncé comme non retenu.
-        Assert.Equal(LibelleFrancais, reglages.Current.Hotkey.Display);
-        Assert.Equal(0xDEu, reglages.Current.Hotkey.VirtualKey);
+        Assert.Equal(FrenchLabel, settings.Current.Hotkey.Display);
+        Assert.Equal(0xDEu, settings.Current.Hotkey.VirtualKey);
     }
 
     [Fact]
     public void Un_libelle_vide_ne_remplace_pas_celui_qui_etait_affiche()
     {
-        var reglages = Reglages();
-        var touche = Touche(reglages);
+        var settings = NewSettingsService();
+        var key = Hotkey(settings);
 
-        var resultat = touche.Remplacer(0x0003, 0x44, "   ");
+        var result = key.Replace(0x0003, 0x44, "   ");
 
-        Assert.True(resultat.Retenu);
-        Assert.Equal(LibelleFrancais, SurLeDisque().Display);
-        Assert.Equal(0x44u, SurLeDisque().VirtualKey);
+        Assert.True(result.Kept);
+        Assert.Equal(FrenchLabel, OnDisk().Display);
+        Assert.Equal(0x44u, OnDisk().VirtualKey);
     }
 }

@@ -29,7 +29,7 @@ namespace VoxLocal.Tests;
 public class SettingsWindowLocalisationTests
 {
     /// <summary>La culture neutre du catalogue, c'est-à-dire le français (§18.1).</summary>
-    private static readonly System.Globalization.CultureInfo Neutre =
+    private static readonly System.Globalization.CultureInfo Neutral =
         System.Globalization.CultureInfo.InvariantCulture;
 
     /// <summary>
@@ -39,7 +39,7 @@ public class SettingsWindowLocalisationTests
     /// La liste est NOMMÉE, jamais inférée : c'est elle qui empêche qu'un vrai libellé
     /// se glisse dans l'exception.
     /// </summary>
-    private static readonly string[] SymbolesAutorises =
+    private static readonly string[] AllowedSymbols =
     {
         "→",         // la flèche entre les deux colonnes des remplacements
         "✕",         // la croix de suppression d'une ligne
@@ -48,7 +48,7 @@ public class SettingsWindowLocalisationTests
     };
 
     // Table de référence — clé du catalogue, puis le français d'AVANT la migration.
-    private static readonly (string Cle, string Francais)[] Reference =
+    private static readonly (string Key, string French)[] Reference =
     {
         ("Param_Titre", "Vox2AI — Paramètres"),
         ("Param_Onglet_General", "Général"),
@@ -213,23 +213,23 @@ public class SettingsWindowLocalisationTests
     [Fact]
     public void Chaque_libelle_rendu_en_francais_est_celui_d_avant_la_migration()
     {
-        var ecarts = new List<string>();
+        var gaps = new List<string>();
 
-        foreach (var (cle, francais) in Reference)
+        foreach (var (key, french) in Reference)
         {
-            var rendu = Loc.TDans(cle, Neutre);
-            if (!string.Equals(rendu, francais, StringComparison.Ordinal))
-                ecarts.Add($"{cle} : rendu « {rendu} » au lieu de « {francais} »");
+            var rendered = Loc.TIn(key, Neutral);
+            if (!string.Equals(rendered, french, StringComparison.Ordinal))
+                gaps.Add($"{key} : rendu « {rendered} » au lieu de « {french} »");
         }
 
-        Assert.True(ecarts.Count == 0, string.Join(" | ", ecarts));
+        Assert.True(gaps.Count == 0, string.Join(" | ", gaps));
     }
 
     [Fact]
     public void La_table_de_reference_n_a_ni_doublon_de_cle_ni_libelle_vide()
     {
-        Assert.Equal(Reference.Length, Reference.Select(r => r.Cle).Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain(Reference, r => string.IsNullOrWhiteSpace(r.Francais));
+        Assert.Equal(Reference.Length, Reference.Select(r => r.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(Reference, r => string.IsNullOrWhiteSpace(r.French));
     }
 
     // ------------------------------------------------------------------------ le XAML
@@ -237,41 +237,41 @@ public class SettingsWindowLocalisationTests
     [Fact]
     public void Chaque_cle_migree_est_reellement_posee_dans_le_xaml_des_parametres()
     {
-        var xaml = SansCommentaires(LireXamlDesParametres());
+        var xaml = WithoutComments(ReadSettingsXaml());
 
-        var posees = new HashSet<string>(StringComparer.Ordinal);
+        var placed = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match m in Regex.Matches(xaml, @"\{loc:T ([A-Za-z0-9_]+)\}"))
-            posees.Add(m.Groups[1].Value);
+            placed.Add(m.Groups[1].Value);
 
-        var attendues = new HashSet<string>(Reference.Select(r => r.Cle), StringComparer.Ordinal);
+        var expected = new HashSet<string>(Reference.Select(r => r.Key), StringComparer.Ordinal);
 
-        var absentes = attendues.Except(posees, StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
-        var inconnues = posees.Except(attendues, StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var missing = expected.Except(placed, StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var unknown = placed.Except(expected, StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
 
-        Assert.True(absentes.Count == 0, "clés jamais posées dans le XAML : " + string.Join(", ", absentes));
-        Assert.True(inconnues.Count == 0, "clés posées mais absentes de la table : " + string.Join(", ", inconnues));
+        Assert.True(missing.Count == 0, "clés jamais posées dans le XAML : " + string.Join(", ", missing));
+        Assert.True(unknown.Count == 0, "clés posées mais absentes de la table : " + string.Join(", ", unknown));
     }
 
     [Fact]
     public void Aucun_litteral_visible_ne_subsiste_dans_le_xaml_des_parametres()
     {
-        var xaml = SansCommentaires(LireXamlDesParametres());
-        var restants = new List<string>();
+        var xaml = WithoutComments(ReadSettingsXaml());
+        var remaining = new List<string>();
 
         foreach (Match m in Regex.Matches(xaml, @"\b(Text|Content|Header|ToolTip|Title)=""([^""]*)"""))
         {
-            var valeur = m.Groups[2].Value;
+            var value = m.Groups[2].Value;
 
             // Une liaison ou une extension de balisage n'est pas un littéral.
-            if (valeur.StartsWith('{')) continue;
+            if (value.StartsWith('{')) continue;
             // Une valeur sans la moindre lettre est un nombre ou un signe : rien à traduire.
-            if (!valeur.Any(char.IsLetter)) continue;
-            if (SymbolesAutorises.Contains(valeur, StringComparer.Ordinal)) continue;
+            if (!value.Any(char.IsLetter)) continue;
+            if (AllowedSymbols.Contains(value, StringComparer.Ordinal)) continue;
 
-            restants.Add($"{m.Groups[1].Value}=\"{valeur}\"");
+            remaining.Add($"{m.Groups[1].Value}=\"{value}\"");
         }
 
-        Assert.True(restants.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", restants));
+        Assert.True(remaining.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", remaining));
     }
 
     // ---------------------------------------------------------------------- outillage
@@ -283,21 +283,21 @@ public class SettingsWindowLocalisationTests
     /// le test ÉCHOUE — il ne passe jamais par défaut (un test vert faute de fichier
     /// serait pire que pas de test du tout).
     /// </summary>
-    private static string LireXamlDesParametres()
+    private static string ReadSettingsXaml()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
 
-        var chemin = Path.Combine(dossier!.FullName, "UI", "SettingsWindow.xaml");
-        Assert.True(File.Exists(chemin), "fichier introuvable : " + chemin);
-        return File.ReadAllText(chemin);
+        var path = Path.Combine(folder!.FullName, "UI", "SettingsWindow.xaml");
+        Assert.True(File.Exists(path), "fichier introuvable : " + path);
+        return File.ReadAllText(path);
     }
 
     /// <summary>Les commentaires XML retirés : ils citent des libellés et des attributs
     /// sans rien afficher à l'écran — les balayer donnerait des faux positifs.</summary>
-    private static string SansCommentaires(string xaml)
+    private static string WithoutComments(string xaml)
         => Regex.Replace(xaml, "<!--.*?-->", "", RegexOptions.Singleline);
 }

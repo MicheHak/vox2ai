@@ -58,28 +58,28 @@ public class BrandRenderingTests
     }
 
     /// <summary>Rend un élément isolé, à sa taille mesurée, sur fond transparent.</summary>
-    private static RenderTargetBitmap Render(FrameworkElement element, int cote)
+    private static RenderTargetBitmap Render(FrameworkElement element, int side)
     {
-        element.Measure(new Size(cote, cote));
-        element.Arrange(new Rect(0, 0, cote, cote));
+        element.Measure(new Size(side, side));
+        element.Arrange(new Rect(0, 0, side, side));
         element.UpdateLayout();
-        var rendu = new RenderTargetBitmap(cote, cote, 96, 96, PixelFormats.Pbgra32);
-        rendu.Render(element);
-        return rendu;
+        var rendered = new RenderTargetBitmap(side, side, 96, 96, PixelFormats.Pbgra32);
+        rendered.Render(element);
+        return rendered;
     }
 
-    private static RenderTargetBitmap Render(Window fenetre, int largeur, int hauteur)
+    private static RenderTargetBitmap Render(Window window, int width, int height)
     {
-        var rendu = new RenderTargetBitmap(Math.Max(1, largeur), Math.Max(1, hauteur),
+        var rendered = new RenderTargetBitmap(Math.Max(1, width), Math.Max(1, height),
             96, 96, PixelFormats.Pbgra32);
-        rendu.Render(fenetre);
-        return rendu;
+        rendered.Render(window);
+        return rendered;
     }
 
     /// <summary>Pixels franchement ORANGÉS — rouge dominant, bleu en retrait, opaques.
     /// Le verre est achromatique et les textes sont gris : au repos, ce compte est nul.
     /// </summary>
-    private static int PixelsOranges(BitmapSource bitmap)
+    private static int OrangePixels(BitmapSource bitmap)
     {
         var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
@@ -94,7 +94,7 @@ public class BrandRenderingTests
 
     /// <summary>Pixels simplement OPAQUES : ce que peint une marque monochrome, dont on ne
     /// peut pas juger la couleur puisqu'elle prend celle de sa surface.</summary>
-    private static int PixelsOpaques(BitmapSource bitmap)
+    private static int OpaquePixels(BitmapSource bitmap)
     {
         var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
@@ -112,9 +112,9 @@ public class BrandRenderingTests
         RunOnStaThread(() =>
         {
             var badge = new BrandBadge { Size = 64, Brand = ProviderBrand.Of("anthropic", null) };
-            int oranges = PixelsOranges(Render(badge, 64));
-            Assert.True(oranges > 300,
-                $"L'astérisque ne se rend pas : {oranges} pixels orangés sur un badge de 64 px.");
+            int orangePixels = OrangePixels(Render(badge, 64));
+            Assert.True(orangePixels > 300,
+                $"L'astérisque ne se rend pas : {orangePixels} pixels orangés sur un badge de 64 px.");
         });
     }
 
@@ -129,10 +129,10 @@ public class BrandRenderingTests
                 Brand = ProviderBrand.Of("openai-compat", "openai"),
                 Ink = Brushes.Black,
             };
-            var rendu = Render(badge, 64);
-            Assert.True(PixelsOpaques(rendu) > 300, "La fleur ne se rend pas.");
+            var rendered = Render(badge, 64);
+            Assert.True(OpaquePixels(rendered) > 300, "La fleur ne se rend pas.");
             // Monochrome : elle ne doit RIEN emprunter à la couleur de Claude.
-            Assert.Equal(0, PixelsOranges(rendu));
+            Assert.Equal(0, OrangePixels(rendered));
         });
     }
 
@@ -147,7 +147,7 @@ public class BrandRenderingTests
                 Brand = ProviderBrand.Of("openai-compat", "mistral"),
                 Ink = Brushes.Black,
             };
-            Assert.True(PixelsOpaques(Render(badge, 64)) > 50,
+            Assert.True(OpaquePixels(Render(badge, 64)) > 50,
                 "Le repli neutre ne peint ni pastille ni lettre.");
         });
     }
@@ -160,7 +160,7 @@ public class BrandRenderingTests
         RunOnStaThread(() =>
         {
             var badge = new BrandBadge { Size = 64, Brand = null };
-            Assert.Equal(0, PixelsOpaques(Render(badge, 64)));
+            Assert.Equal(0, OpaquePixels(Render(badge, 64)));
         });
     }
 
@@ -173,25 +173,25 @@ public class BrandRenderingTests
         RunOnStaThread(() =>
         {
             var badge = new BrandBadge { Size = 64, Brand = ProviderBrand.Of("anthropic", null) };
-            Assert.True(PixelsOranges(Render(badge, 64)) > 300);
+            Assert.True(OrangePixels(Render(badge, 64)) > 300);
 
             badge.Brand = ProviderBrand.Of("openai-compat", "openai");
             badge.Ink = Brushes.Black;
-            var apres = Render(badge, 64);
-            Assert.Equal(0, PixelsOranges(apres));
-            Assert.True(PixelsOpaques(apres) > 300, "La nouvelle marque ne s'est pas peinte.");
+            var after = Render(badge, 64);
+            Assert.Equal(0, OrangePixels(after));
+            Assert.True(OpaquePixels(after) > 300, "La nouvelle marque ne s'est pas peinte.");
         });
     }
 
     // ─── Le CÂBLAGE : la marque arrive-t-elle jusqu'aux surfaces ? ───────────
 
-    private static NoteBubbleWindow NewBubble(string? bandeau, ProviderBrand? marque)
+    private static NoteBubbleWindow NewBubble(string? banner, ProviderBrand? brand)
     {
         var log = TestLog.Create();
         var settings = new SettingsService(log);
         settings.Load();
         return new NoteBubbleWindow(log, settings, new TextInjector(log), null, null, null,
-            "Un texte de bulle.", 0, bandeau, null, null, marque);
+            "Un texte de bulle.", 0, banner, null, null, brand);
     }
 
     /// <summary>Une réponse d'IA porte sa marque, et on la VOIT : c'est le rendu de la
@@ -201,21 +201,21 @@ public class BrandRenderingTests
     {
         RunOnStaThread(() =>
         {
-            var bulle = NewBubble("RÉPONSE DE L'IA", ProviderBrand.Of("anthropic", null));
-            bulle.Show();
+            var bubble = NewBubble("RÉPONSE DE L'IA", ProviderBrand.Of("anthropic", null));
+            bubble.Show();
             // Le XAML ouvre à `Opacity=0` : c'est l'animation d'arrivée qui la révèle
             // (§7.9.3). Sans ce forçage, le rendu hors écran ne capte qu'un vide — et le
             // test dirait « invisible » d'une marque parfaitement peinte.
-            bulle.Opacity = 1;
-            bulle.UpdateLayout();
+            bubble.Opacity = 1;
+            bubble.UpdateLayout();
 
-            var badge = (BrandBadge)bulle.FindName("BrandMark");
+            var badge = (BrandBadge)bubble.FindName("BrandMark");
             Assert.Equal(Visibility.Visible, badge.Visibility);
 
-            int oranges = PixelsOranges(Render(bulle, 376, (int)bulle.ActualHeight));
-            Assert.True(oranges > 8,
-                $"La marque n'arrive pas à l'écran : {oranges} pixels orangés dans la bulle.");
-            bulle.Close();
+            int orangePixels = OrangePixels(Render(bubble, 376, (int)bubble.ActualHeight));
+            Assert.True(orangePixels > 8,
+                $"La marque n'arrive pas à l'écran : {orangePixels} pixels orangés dans la bulle.");
+            bubble.Close();
         });
     }
 
@@ -226,17 +226,17 @@ public class BrandRenderingTests
     {
         RunOnStaThread(() =>
         {
-            var bulle = NewBubble(null, null);
-            bulle.Show();
-            bulle.Opacity = 1;
-            bulle.UpdateLayout();
+            var bubble = NewBubble(null, null);
+            bubble.Show();
+            bubble.Opacity = 1;
+            bubble.UpdateLayout();
 
-            var badge = (BrandBadge)bulle.FindName("BrandMark");
+            var badge = (BrandBadge)bubble.FindName("BrandMark");
             Assert.Equal(Visibility.Collapsed, badge.Visibility);
             Assert.Null(badge.Brand);
 
-            Assert.Equal(0, PixelsOranges(Render(bulle, 376, (int)bulle.ActualHeight)));
-            bulle.Close();
+            Assert.Equal(0, OrangePixels(Render(bubble, 376, (int)bubble.ActualHeight)));
+            bubble.Close();
         });
     }
 
@@ -265,23 +265,23 @@ public class BrandRenderingTests
     {
         RunOnStaThread(() =>
         {
-            var avec = NewBubble("RÉPONSE DE L'IA", ProviderBrand.Of("anthropic", null));
-            avec.Show();
-            avec.Opacity = 1;
-            avec.UpdateLayout();
-            Assert.Equal(Visibility.Visible, ((BrandBadge)avec.FindName("BrandMark")).Visibility);
-            Assert.Equal(Visibility.Collapsed, ((UIElement)avec.FindName("StatusDot")).Visibility);
-            avec.Close();
+            var with = NewBubble("RÉPONSE DE L'IA", ProviderBrand.Of("anthropic", null));
+            with.Show();
+            with.Opacity = 1;
+            with.UpdateLayout();
+            Assert.Equal(Visibility.Visible, ((BrandBadge)with.FindName("BrandMark")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((UIElement)with.FindName("StatusDot")).Visibility);
+            with.Close();
 
             // Sans marque, la pastille reprend sa place : elle redevient le seul signe
             // d'état, et un bandeau vide se lirait comme une panne.
-            var sans = NewBubble(null, null);
-            sans.Show();
-            sans.Opacity = 1;
-            sans.UpdateLayout();
-            Assert.Equal(Visibility.Collapsed, ((BrandBadge)sans.FindName("BrandMark")).Visibility);
-            Assert.Equal(Visibility.Visible, ((UIElement)sans.FindName("StatusDot")).Visibility);
-            sans.Close();
+            var without = NewBubble(null, null);
+            without.Show();
+            without.Opacity = 1;
+            without.UpdateLayout();
+            Assert.Equal(Visibility.Collapsed, ((BrandBadge)without.FindName("BrandMark")).Visibility);
+            Assert.Equal(Visibility.Visible, ((UIElement)without.FindName("StatusDot")).Visibility);
+            without.Close();
         });
     }
 
@@ -311,31 +311,31 @@ public class BrandRenderingTests
         RunOnStaThread(() =>
         {
             var badge = NewBadge(out _, out _);
-            var marque = (BrandBadge)badge.FindName("BrandMark");
+            var brand = (BrandBadge)badge.FindName("BrandMark");
             var point = (UIElement)badge.FindName("Dot");
 
             // Au repos : rien. Une dictée locale ne porte le logo de personne.
             badge.UpdateLayout();
-            Assert.Equal(Visibility.Collapsed, marque.Visibility);
+            Assert.Equal(Visibility.Collapsed, brand.Visibility);
             Assert.Equal(Visibility.Visible, point.Visibility);
 
             // Activité IA : la marque prend la place du point.
             badge.ShowActivity("Question…");
             badge.UpdateLayout();
-            Assert.Equal(Visibility.Visible, marque.Visibility);
+            Assert.Equal(Visibility.Visible, brand.Visibility);
             Assert.Equal(Visibility.Collapsed, point.Visibility);
-            Assert.NotNull(marque.Brand);
+            Assert.NotNull(brand.Brand);
 
             // Fin d'activité : le point revient.
             badge.ClearActivity();
             badge.UpdateLayout();
-            Assert.Equal(Visibility.Collapsed, marque.Visibility);
+            Assert.Equal(Visibility.Collapsed, brand.Visibility);
             Assert.Equal(Visibility.Visible, point.Visibility);
 
             // Un REFUS ne se signe pas du nom d'un prestataire : rien n'est parti.
             badge.FlashActivity("Aucun texte sélectionné.");
             badge.UpdateLayout();
-            Assert.Equal(Visibility.Collapsed, marque.Visibility);
+            Assert.Equal(Visibility.Collapsed, brand.Visibility);
             Assert.Equal(Visibility.Visible, point.Visibility);
 
             badge.Close();

@@ -58,7 +58,7 @@ public sealed class SettingsService
                 // sinon l'anglais. Sans cet appel, le VRAI premier lancement partait en
                 // français sur un Windows anglais, et la ligne « English » de l'écran ①
                 // n'était même pas montrée comme retenue (§17.4, ①).
-                Current = ReglagesNeufs();
+                Current = FreshSettings();
                 LastSave = SaveLocked();
                 _log.Info("settings.json absent — valeurs par défaut créées.");
                 return Current;
@@ -81,7 +81,7 @@ public sealed class SettingsService
                 // Même contrat qu'au chemin « fichier absent » (§18.4) : une récupération
                 // après corruption produit elle aussi des réglages neufs, et ils doivent
                 // être normalisés avant d'être écrits et affichés.
-                Current = ReglagesNeufs();
+                Current = FreshSettings();
                 LastSave = SaveLocked();
             }
             return Current;
@@ -95,11 +95,11 @@ public sealed class SettingsService
     /// <c>CreateDefault</c>, dont chaque appel dépendrait alors de la culture du thread
     /// courant, y compris au milieu d'une désérialisation.
     /// </summary>
-    private static Settings ReglagesNeufs()
+    private static Settings FreshSettings()
     {
-        var neufs = Settings.CreateDefault();
-        Sanitize(neufs);
-        return neufs;
+        var fresh = Settings.CreateDefault();
+        Sanitize(fresh);
+        return fresh;
     }
 
     /// <summary>Résultat de la DERNIÈRE écriture tentée (§10.1 contrat 1). Observable par
@@ -334,7 +334,7 @@ public sealed class SettingsService
         // zéro du nœud `appearance`. `InstalledUICulture` et non `CurrentUICulture` :
         // celle de Windows, pas celle que VoxLocal vient peut-être de se poser à
         // lui-même au démarrage précédent — sinon la réparation se mordrait la queue.
-        s.Appearance.Language = Resources.LocalizationCatalog.BornerLangue(
+        s.Appearance.Language = Resources.LocalizationCatalog.ClampLanguage(
             s.Appearance.Language, System.Globalization.CultureInfo.InstalledUICulture);
         s.Hotkey.Display ??= "";
         s.Transcription.ContinuousHotkey.Display ??= "";
@@ -384,13 +384,13 @@ public sealed class SettingsService
         // clair dans settings.json (vécu à la recette du 28/08). Puis un champ vide reçoit
         // le défaut VÉRIFIÉ du préréglage, s'il en a un — c'est ce qui rend « coller la
         // clé » suffisant sur OpenAI. Un modèle saisi par l'utilisateur n'est jamais écrasé.
-        var (modeleParDefaut, rapideParDefaut) = SettingsBounds.CompatPresetDefaultModels(c.Preset);
+        var (defaultModel, defaultFast) = SettingsBounds.CompatPresetDefaultModels(c.Preset);
         c.Model = SettingsBounds.ClampCompatModel(c.Model);
         if (SettingsBounds.LooksLikeSecret(c.Model)) c.Model = "";
-        if (c.Model.Length == 0) c.Model = modeleParDefaut;
+        if (c.Model.Length == 0) c.Model = defaultModel;
         c.FastModel = SettingsBounds.ClampCompatModel(c.FastModel);
         if (SettingsBounds.LooksLikeSecret(c.FastModel)) c.FastModel = "";
-        if (c.FastModel.Length == 0) c.FastModel = rapideParDefaut;
+        if (c.FastModel.Length == 0) c.FastModel = defaultFast;
         // §7.16.2 : le vocabulaire de l'effort, comme chez Claude — jamais « snappé ».
         c.Effort = AiPower.SanitizeEffort(c.Effort);
     }
@@ -412,8 +412,8 @@ public sealed class SettingsService
         // sont donc bornées à une liste close : `settings.json` est un fichier en clair
         // que l'utilisateur édite, et un `--model` arbitraire est au mieux un appel qui
         // échoue, au pire une chaîne qu'on n'a pas choisie sur la ligne de commande.
-        var modele = (s.Actions.Model ?? "").Trim().ToLowerInvariant();
-        s.Actions.Model = modele is "sonnet" or "opus" or "fable" or "haiku" ? modele : "sonnet";
+        var model = (s.Actions.Model ?? "").Trim().ToLowerInvariant();
+        s.Actions.Model = model is "sonnet" or "opus" or "fable" or "haiku" ? model : "sonnet";
 
         var effort = (s.Actions.Effort ?? "").Trim().ToLowerInvariant();
         s.Actions.Effort = effort is "low" or "medium" or "high" or "xhigh" or "max" ? effort : "low";

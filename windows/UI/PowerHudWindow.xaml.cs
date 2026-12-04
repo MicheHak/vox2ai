@@ -67,7 +67,7 @@ public partial class PowerHudWindow : Window
 
     /// <summary>Reste de molette et horodatage, pour le geste fait DIRECTEMENT sur la
     /// bulle (repli quand le hook global est coupé — §7.16.4).</summary>
-    private int _wheelResidu;
+    private int _wheelRemainder;
     private int _wheelTimestamp;
 
     private PowerHudWindow()
@@ -178,17 +178,17 @@ public partial class PowerHudWindow : Window
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
         if (_controller is null || !_controller.IsAvailable) return;
-        const ModifierKeys requis = ModifierKeys.Control | ModifierKeys.Alt;
-        if ((Keyboard.Modifiers & requis) != requis) return;
+        const ModifierKeys required = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Keyboard.Modifiers & required) != required) return;
         e.Handled = true;
 
-        var reprise = unchecked(e.Timestamp - _wheelTimestamp) > 500;
+        var resume = unchecked(e.Timestamp - _wheelTimestamp) > 500;
         _wheelTimestamp = e.Timestamp;
-        var (crans, residu) = WheelNotch.Accumulate(_wheelResidu, e.Delta, reprise);
-        _wheelResidu = residu;
-        if (crans == 0) return;
+        var (notches, remainder) = WheelNotch.Accumulate(_wheelRemainder, e.Delta, resume);
+        _wheelRemainder = remainder;
+        if (notches == 0) return;
 
-        if (!_controller.TryStep(crans, "bulle de puissance", out var rung)) return;
+        if (!_controller.TryStep(notches, "bulle de puissance", out var rung)) return;
         Render(rung);
     }
 

@@ -100,19 +100,19 @@ public sealed class SpeechService : IDisposable
 
     private readonly object _playGate = new();
     private volatile bool _disposed;
-    private WaveOutEvent? _sortie;
+    private WaveOutEvent? _output;
 
     /// <summary>§7.20.9 — de quoi interrompre la boucle de RÉCEPTION, pas seulement la carte
     /// son : en diffusion continue, arrêter la lecture sans arrêter le téléchargement
     /// laisserait une requête vivante alimenter un tampon que plus personne n'écoute.</summary>
-    private CancellationTokenSource? _lectureCts;
+    private CancellationTokenSource? _playbackCts;
 
     /// <summary>
     /// §7.20.5 — armé par <see cref="Suspend"/> dès l'entrée en <c>Listening</c>, désarmé au
     /// retour à <c>Idle</c>. Volatile parce qu'il est écrit depuis le fil d'interface et lu
     /// depuis la continuation d'un appel réseau.
     /// </summary>
-    private volatile bool _suspendu;
+    private volatile bool _suspended;
 
     public SpeechService(Logger log, SettingsService settings, CredentialStore credentials,
         HttpMessageHandler? handler = null)
@@ -160,8 +160,8 @@ public sealed class SpeechService : IDisposable
     internal static string BuildSpeechEndpoint(string baseUrl)
     {
         if (string.IsNullOrWhiteSpace(baseUrl)) return "";
-        var normalisee = baseUrl.Trim().TrimEnd('/');
-        return normalisee.Length == 0 ? "" : normalisee + "/audio/speech";
+        var normalised = baseUrl.Trim().TrimEnd('/');
+        return normalised.Length == 0 ? "" : normalised + "/audio/speech";
     }
 
     /// <summary>
@@ -171,31 +171,31 @@ public sealed class SpeechService : IDisposable
     /// </summary>
     internal static string BuildSpeechBody(string text)
     {
-        using var flux = new MemoryStream();
-        using (var ecrivain = new Utf8JsonWriter(flux))
+        using var feed = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(feed))
         {
-            ecrivain.WriteStartObject();
-            ecrivain.WriteString("model", Model);
-            ecrivain.WriteString("input", text);
-            ecrivain.WriteString("voice", Voice);
-            ecrivain.WriteString("response_format", ResponseFormat);
-            ecrivain.WriteEndObject();
+            writer.WriteStartObject();
+            writer.WriteString("model", Model);
+            writer.WriteString("input", text);
+            writer.WriteString("voice", Voice);
+            writer.WriteString("response_format", ResponseFormat);
+            writer.WriteEndObject();
         }
-        return Encoding.UTF8.GetString(flux.ToArray());
+        return Encoding.UTF8.GetString(feed.ToArray());
     }
 
     /// <summary>§7.20.4 — la requête complète, montée à partir du seul triplet (texte,
     /// adresse, clé). Extraite pour rester testable sans réseau ni carte son : c'est elle
     /// qui porte l'adresse, le <c>Bearer</c> et le corps, donc tout ce qu'un test doit
     /// pouvoir épingler.</summary>
-    internal static HttpRequestMessage BuildRequest(string text, string adresse, string cle)
+    internal static HttpRequestMessage BuildRequest(string text, string address, string key)
     {
-        var requete = new HttpRequestMessage(HttpMethod.Post, adresse)
+        var request = new HttpRequestMessage(HttpMethod.Post, address)
         {
             Content = new StringContent(BuildSpeechBody(text), Encoding.UTF8, "application/json"),
         };
-        requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cle.Trim());
-        return requete;
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Trim());
+        return request;
     }
 
     /// <summary>§7.20.3 — la lecture est-elle armée MAINTENANT ? Le pendant impur de
@@ -214,7 +214,7 @@ public sealed class SpeechService : IDisposable
     public async Task SpeakAsync(string text, CancellationToken ct)
     {
         if (_disposed) return;   // extinction en cours : plus rien ne part, plus rien ne joue
-        if (_suspendu) return;   // §7.20.5 : le micro est ouvert, on ne demande même pas
+        if (_suspended) return;   // §7.20.5 : le micro est ouvert, on ne demande même pas
         if (string.IsNullOrWhiteSpace(text)) return;
         if (!IsEnabled) return;
 
@@ -237,13 +237,13 @@ public sealed class SpeechService : IDisposable
                 _log.Warn("§7.20.4 : adresse du service refusée (§7.18.4.1) — lecture ignorée.");
             return;
         }
-        var adresse = BuildSpeechEndpoint(baseUrl);
-        if (adresse.Length == 0) return;
+        var address = BuildSpeechEndpoint(baseUrl);
+        if (address.Length == 0) return;
 
-        var cle = _credentials.Load(OpenAiCompatProvider.ProviderId);
-        if (string.IsNullOrWhiteSpace(cle)) return;   // ShouldSpeak l'a vu, la clé a pu partir depuis
+        var key = _credentials.Load(OpenAiCompatProvider.ProviderId);
+        if (string.IsNullOrWhiteSpace(key)) return;   // ShouldSpeak l'a vu, la clé a pu partir depuis
 
-        await StreamAsync(text, adresse, cle, ct).ConfigureAwait(false);
+        await StreamAsync(text, address, key, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -260,29 +260,29 @@ public sealed class SpeechService : IDisposable
     ///
     /// <para>Rend le nombre d'octets reçus. Ne lève jamais : fail-open du §7.20.4.</para>
     /// </summary>
-    internal async Task<long> StreamAsync(string text, string adresse, string cle,
+    internal async Task<long> StreamAsync(string text, string address, string key,
         CancellationToken ct)
     {
-        var propre = new CancellationTokenSource();
+        var clean = new CancellationTokenSource();
         lock (_playGate)
         {
-            LibererSousVerrou();     // une lecture plus ancienne cède la place
-            _lectureCts = propre;
+            ReleaseUnderLock();     // une lecture plus ancienne cède la place
+            _playbackCts = clean;
         }
 
         long total = 0;
-        bool demarree = false;
+        bool started = false;
         try
         {
-            using var enTetes = CancellationTokenSource.CreateLinkedTokenSource(ct, propre.Token);
-            enTetes.CancelAfter(TimeSpan.FromSeconds(_settings.Current.Ai.TimeoutSeconds));
-            using var diffusion = CancellationTokenSource.CreateLinkedTokenSource(ct, propre.Token);
+            using var headers = CancellationTokenSource.CreateLinkedTokenSource(ct, clean.Token);
+            headers.CancelAfter(TimeSpan.FromSeconds(_settings.Current.Ai.TimeoutSeconds));
+            using var broadcast = CancellationTokenSource.CreateLinkedTokenSource(ct, clean.Token);
 
-            using var requete = BuildRequest(text, adresse, cle);
+            using var request = BuildRequest(text, address, key);
             _log.Info($"§7.20 : lecture de la réponse demandée ({text.Length} caractères).");
 
             using var http = await Client()
-                .SendAsync(requete, HttpCompletionOption.ResponseHeadersRead, enTetes.Token)
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headers.Token)
                 .ConfigureAwait(false);
 
             if (!http.IsSuccessStatusCode)
@@ -293,7 +293,7 @@ public sealed class SpeechService : IDisposable
                 return 0;
             }
 
-            var tampon = new BufferedWaveProvider(PcmFormat)
+            var buffer = new BufferedWaveProvider(PcmFormat)
             {
                 BufferDuration = BufferCapacity,
                 // Silence plutôt qu'arrêt quand le tampon se vide : un à-coup de liaison ne
@@ -302,40 +302,40 @@ public sealed class SpeechService : IDisposable
                 DiscardOnBufferOverflow = false,
             };
 
-            int seuil = (int)(PcmFormat.AverageBytesPerSecond * PreRoll.TotalSeconds);
-            var morceau = new byte[8192];
+            int threshold = (int)(PcmFormat.AverageBytesPerSecond * PreRoll.TotalSeconds);
+            var part = new byte[8192];
 
-            using var flux = await http.Content.ReadAsStreamAsync(diffusion.Token).ConfigureAwait(false);
+            using var feed = await http.Content.ReadAsStreamAsync(broadcast.Token).ConfigureAwait(false);
             while (true)
             {
-                int lu = await flux.ReadAsync(morceau, diffusion.Token).ConfigureAwait(false);
-                if (lu == 0) break;
-                total += lu;
+                int read = await feed.ReadAsync(part, broadcast.Token).ConfigureAwait(false);
+                if (read == 0) break;
+                total += read;
 
                 // Étranglement : la synthèse arrive plus vite que le temps réel, on ne
                 // télécharge donc pas plus vite que la carte son ne consomme.
-                while (tampon.BufferedBytes + lu > tampon.BufferLength - morceau.Length)
-                    await Task.Delay(50, diffusion.Token).ConfigureAwait(false);
+                while (buffer.BufferedBytes + read > buffer.BufferLength - part.Length)
+                    await Task.Delay(50, broadcast.Token).ConfigureAwait(false);
 
-                tampon.AddSamples(morceau, 0, lu);
+                buffer.AddSamples(part, 0, read);
 
-                if (!demarree && tampon.BufferedBytes >= seuil)
+                if (!started && buffer.BufferedBytes >= threshold)
                 {
-                    demarree = Demarrer(tampon);
-                    if (!demarree) return total;   // périphérique refusé, ou micro rouvert
+                    started = Start(buffer);
+                    if (!started) return total;   // périphérique refusé, ou micro rouvert
                 }
             }
 
             // Réponse plus courte que le pré-remplissage : on la joue quand même.
-            if (!demarree && total > 0) demarree = Demarrer(tampon);
-            if (!demarree) return total;
+            if (!started && total > 0) started = Start(buffer);
+            if (!started) return total;
 
             _log.Info($"§7.20 : {total / 1024} Ko de synthèse reçus, lecture en cours.");
 
             // Fin RÉELLE : le tampon rend du silence quand il est vide (ReadFully), donc
             // NAudio ne s'arrêtera jamais de lui-même — c'est à nous de constater la fin.
-            while (tampon.BufferedBytes > 0)
-                await Task.Delay(100, diffusion.Token).ConfigureAwait(false);
+            while (buffer.BufferedBytes > 0)
+                await Task.Delay(100, broadcast.Token).ConfigureAwait(false);
 
             return total;
         }
@@ -356,7 +356,7 @@ public sealed class SpeechService : IDisposable
             // Appelé sur TOUTES les sorties, y compris la nominale : sans lui, la carte son
             // resterait ouverte à jouer du silence après la dernière syllabe.
             Stop();
-            propre.Dispose();
+            clean.Dispose();
         }
     }
 
@@ -371,12 +371,12 @@ public sealed class SpeechService : IDisposable
     /// </summary>
     public void Suspend()
     {
-        _suspendu = true;
+        _suspended = true;
         Stop();
     }
 
     /// <summary>§7.20.5 — retour à <c>Idle</c> : une lecture redevient possible.</summary>
-    public void Resume() => _suspendu = false;
+    public void Resume() => _suspended = false;
 
     /// <summary>
     /// §7.20.8 — la lecture commence (<c>true</c>) ou s'achève (<c>false</c>), quelle que
@@ -395,15 +395,15 @@ public sealed class SpeechService : IDisposable
 
     /// <summary>
     /// §7.20.9 — ouvre la carte son sur le tampon qu'alimente la boucle de réception. Le
-    /// contrôle de <c>_suspendu</c> se fait ICI, sous le verrou, et pas seulement à
+    /// contrôle de <c>_suspended</c> se fait ICI, sous le verrou, et pas seulement à
     /// l'entrée : entre la décision d'appeler et cette ligne, le micro a pu s'ouvrir
     /// (§7.20.5).
     /// </summary>
-    private bool Demarrer(IWaveProvider source)
+    private bool Start(IWaveProvider source)
     {
         lock (_playGate)
         {
-            if (_suspendu || _disposed)
+            if (_suspended || _disposed)
             {
                 _log.Info("§7.20.5 : dictée démarrée pendant la synthèse — lecture abandonnée.");
                 return false;
@@ -413,7 +413,7 @@ public sealed class SpeechService : IDisposable
                 var s = new WaveOutEvent();
                 s.Init(source);
                 s.Play();
-                _sortie = s;
+                _output = s;
             }
             catch (Exception ex)
             {
@@ -432,14 +432,14 @@ public sealed class SpeechService : IDisposable
     /// l'extinction, sans que l'appelant ait à savoir si quelque chose jouait.</summary>
     public void Stop()
     {
-        bool arretee;
+        bool stopped;
         lock (_playGate)
         {
-            arretee = _sortie is not null;
-            LibererSousVerrou();
+            stopped = _output is not null;
+            ReleaseUnderLock();
         }
 
-        if (arretee) SpeakingChanged?.Invoke(false);
+        if (stopped) SpeakingChanged?.Invoke(false);
     }
 
     /// <summary>
@@ -449,10 +449,10 @@ public sealed class SpeechService : IDisposable
     /// Le cas est ainsi impossible par construction, plutôt que par pari sur les entrailles
     /// de la bibliothèque.
     /// </summary>
-    private void LibererSousVerrou()
+    private void ReleaseUnderLock()
     {
-        var cts = _lectureCts;
-        _lectureCts = null;
+        var cts = _playbackCts;
+        _playbackCts = null;
         if (cts is not null)
         {
             // Ne jamais laisser une requête vivante alimenter un tampon que plus personne
@@ -460,15 +460,15 @@ public sealed class SpeechService : IDisposable
             try { cts.Cancel(); } catch (ObjectDisposedException) { /* déjà terminée */ }
         }
 
-        var sortie = _sortie;
-        _sortie = null;
-        if (sortie is not null)
+        var output = _output;
+        _output = null;
+        if (output is not null)
         {
             // `Stop()` sur une sortie déjà arrêtée est sans effet, mais NAudio peut lever
             // si le périphérique a disparu sous nos pieds (débranchement d'un casque USB) :
             // la libération ne doit jamais faire échouer ce qui l'a demandée.
-            try { sortie.Stop(); } catch (Exception ex) { _log.Warn("§7.20.5 : arrêt audio", ex); }
-            sortie.Dispose();
+            try { output.Stop(); } catch (Exception ex) { _log.Warn("§7.20.5 : arrêt audio", ex); }
+            output.Dispose();
         }
     }
 

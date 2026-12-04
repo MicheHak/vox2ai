@@ -56,16 +56,16 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public void Le_corps_porte_le_modele_les_deux_roles_et_max_tokens()
     {
-        var corps = OpenAiCompatProvider.BuildChatBody(
+        var body = OpenAiCompatProvider.BuildChatBody(
             "un-modele-saisi", "consigne système", "texte de l'utilisateur", 512);
 
-        using var doc = JsonDocument.Parse(corps);
-        var racine = doc.RootElement;
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
 
-        Assert.Equal("un-modele-saisi", racine.GetProperty("model").GetString());
-        Assert.Equal(512, racine.GetProperty("max_tokens").GetInt32());
+        Assert.Equal("un-modele-saisi", root.GetProperty("model").GetString());
+        Assert.Equal(512, root.GetProperty("max_tokens").GetInt32());
 
-        var messages = racine.GetProperty("messages");
+        var messages = root.GetProperty("messages");
         Assert.Equal(2, messages.GetArrayLength());
         Assert.Equal("system", messages[0].GetProperty("role").GetString());
         Assert.Equal("consigne système", messages[0].GetProperty("content").GetString());
@@ -80,9 +80,9 @@ public class OpenAiCompatProviderTests : IDisposable
         // fournisseurs, `max_completion_tokens` n'est pas compris partout, et une
         // `temperature` choisie à l'aveugle pour cinq API différentes vaut moins qu'un
         // défaut de fournisseur. Les trois absences sont la décision, pas un oubli.
-        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64);
+        var body = OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64);
 
-        using var doc = JsonDocument.Parse(corps);
+        using var doc = JsonDocument.Parse(body);
         Assert.False(doc.RootElement.TryGetProperty("response_format", out _));
         Assert.False(doc.RootElement.TryGetProperty("max_completion_tokens", out _));
         Assert.False(doc.RootElement.TryGetProperty("temperature", out _));
@@ -93,11 +93,11 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // Le texte vient d'un micro puis d'un presse-papiers : il porte tout ce qu'une
         // concaténation manuelle casserait.
-        var brut = "il a dit « oui » puis \"non\"\nligne 2\\fin";
-        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", brut, 8);
+        var raw = "il a dit « oui » puis \"non\"\nligne 2\\fin";
+        var body = OpenAiCompatProvider.BuildChatBody("m", "s", raw, 8);
 
-        using var doc = JsonDocument.Parse(corps);
-        Assert.Equal(brut, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
+        using var doc = JsonDocument.Parse(body);
+        Assert.Equal(raw, doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
     }
 
     // ─── 1 ter. La pièce jointe image (§7.13.9, décision 17 du plan 28) ───
@@ -134,13 +134,13 @@ public class OpenAiCompatProviderTests : IDisposable
         // Forme vérifiée sur la documentation OpenAI le 31/08/2026 (§7.18.6) : parties
         // typées, image en data-URL base64. Le texte VIENT EN PREMIER : la voix est
         // l'INSTRUCTION, l'image une donnée qui la suit (§7.13, Annexe D 108).
-        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", "ma question", 64, imageJpeg: [1, 2, 3]);
+        var body = OpenAiCompatProvider.BuildChatBody("m", "s", "ma question", 64, imageJpeg: [1, 2, 3]);
 
         Assert.Equal(
             """{"model":"m","messages":[{"role":"system","content":"s"},{"role":"user","content":[{"type":"text","text":"ma question"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AQID"}}]}],"max_tokens":64}""",
-            corps);
+            body);
 
-        using var doc = JsonDocument.Parse(corps);
+        using var doc = JsonDocument.Parse(body);
         var messages = doc.RootElement.GetProperty("messages");
         // Le message SYSTÈME ne bouge pas : il reste une chaîne, jamais un tableau.
         Assert.Equal(JsonValueKind.String, messages[0].GetProperty("content").ValueKind);
@@ -160,9 +160,9 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // Décision 17 : pas de `detail`, son support est inégal chez les « compatibles ».
         // Les trois absences du corps sans image valent aussi avec image.
-        var corps = OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64, imageJpeg: [9, 9]);
+        var body = OpenAiCompatProvider.BuildChatBody("m", "s", "u", 64, imageJpeg: [9, 9]);
 
-        using var doc = JsonDocument.Parse(corps);
+        using var doc = JsonDocument.Parse(body);
         Assert.False(doc.RootElement.TryGetProperty("response_format", out _));
         Assert.False(doc.RootElement.TryGetProperty("temperature", out _));
 
@@ -185,12 +185,12 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData(true,  "m", "",                            false, false)]  // rien de configuré
     [InlineData(true,  "m", "pas-une-url",                 false, false)]  // base illisible ⇒ PAS locale
     public void IsUsable_exige_un_modele_et_une_cle_sauf_en_boucle_locale(
-        bool active, string modele, string baseUrl, bool cle, bool attendu)
+        bool active, string model, string baseUrl, bool key, bool expected)
     {
         var ai = new AiSettings { Enabled = active };
-        ai.Compat.Model = modele;
+        ai.Compat.Model = model;
         ai.Compat.BaseUrl = baseUrl;
-        Assert.Equal(attendu, OpenAiCompatProvider.IsUsable(ai, cle));
+        Assert.Equal(expected, OpenAiCompatProvider.IsUsable(ai, key));
     }
 
     [Fact]
@@ -239,20 +239,20 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData(SettingsBounds.CompatPresetCustom, true,  true)]
     [InlineData("OpenAI",     false, false)]  // casse inattendue : préréglage INCONNU, donc non
     public void Les_images_suivent_le_prereglage_verifie_puis_l_attestation(
-        string preset, bool atteste, bool attendu)
+        string preset, bool attested, bool expected)
     {
         // L'ORDRE compte, et c'est l'ordre de l'onglet IA : écrire `Preset` RÉVOQUE
         // l'attestation (§2.4-16), donc le préréglage d'abord.
         _settings.Current.Ai.Compat.Preset = preset;
-        _settings.Current.Ai.Compat.ImagesAttested = atteste;
+        _settings.Current.Ai.Compat.ImagesAttested = attested;
 
         var p = new OpenAiCompatProvider(_log, _settings, _credentials);
 
         // La capacité telle que la lira le reste du code (§7.18.1 : on demande la
         // CAPACITÉ, jamais l'identifiant du prestataire)...
-        Assert.Equal(attendu, p.Capabilities.SupportsImages);
+        Assert.Equal(expected, p.Capabilities.SupportsImages);
         // ... et la fonction pure qui la décide, sans prestataire, sans clé, sans réseau.
-        Assert.Equal(attendu,
+        Assert.Equal(expected,
             OpenAiCompatProvider.SupportsImagesFor(_settings.Current.Ai.Compat));
     }
 
@@ -281,10 +281,10 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData("https://api.exemple.test/v1/")]
     [InlineData("https://api.exemple.test/v1//")]
     [InlineData("  https://api.exemple.test/v1/  ")]
-    public void La_barre_finale_ne_produit_jamais_de_double_slash(string saisie)
+    public void La_barre_finale_ne_produit_jamais_de_double_slash(string input)
     {
         Assert.Equal("https://api.exemple.test/v1/chat/completions",
-            OpenAiCompatProvider.BuildEndpoint(saisie));
+            OpenAiCompatProvider.BuildEndpoint(input));
     }
 
     [Fact]
@@ -320,8 +320,8 @@ public class OpenAiCompatProviderTests : IDisposable
         Assert.True(OpenAiCompatProvider.ExtractJsonObject(
             """{"text":"bonjour","kind":"retouche"}""", out var json));
 
-        Assert.True(AiRewriteService.TryReadOutput(json, out var texte, out var genre));
-        Assert.Equal("bonjour", texte);
+        Assert.True(AiRewriteService.TryReadOutput(json, out var text, out var genre));
+        Assert.Equal("bonjour", text);
         Assert.Equal(AiOutputKind.Rewrite, genre);
     }
 
@@ -358,9 +358,9 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData("Je ne peux pas répondre à cette demande.")]   // aucune accolade
     [InlineData("""{"text":"bonjour" """)]                     // objet non fermé
     [InlineData("""{"text" bonjour}""")]                       // accolades équilibrées, JSON faux
-    public void Une_reponse_illisible_est_refusee_jamais_devinee(string brut)
+    public void Une_reponse_illisible_est_refusee_jamais_devinee(string raw)
     {
-        Assert.False(OpenAiCompatProvider.ExtractJsonObject(brut, out var json));
+        Assert.False(OpenAiCompatProvider.ExtractJsonObject(raw, out var json));
         Assert.Equal("", json);
     }
 
@@ -369,14 +369,14 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public void La_reponse_nominale_rend_le_contenu_et_la_raison_d_arret()
     {
-        var reponse = """
+        var response = """
             {"id":"x","choices":[{"index":0,"message":{"role":"assistant",
              "content":"{\"text\":\"bonjour\"}"},"finish_reason":"stop"}]}
             """;
 
-        Assert.True(OpenAiCompatProvider.TryReadChatOutput(reponse, out var texte, out var raison));
-        Assert.Equal("""{"text":"bonjour"}""", texte);
-        Assert.Equal("stop", raison);
+        Assert.True(OpenAiCompatProvider.TryReadChatOutput(response, out var text, out var reason));
+        Assert.Equal("""{"text":"bonjour"}""", text);
+        Assert.Equal("stop", reason);
     }
 
     [Theory]
@@ -389,10 +389,10 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData("""{"choices":[{"message":{"content":["a"]}}]}""")]     // contenu non textuel
     [InlineData("pas du JSON du tout")]
     [InlineData("")]
-    public void Une_reponse_sans_contenu_exploitable_est_refusee(string reponse)
+    public void Une_reponse_sans_contenu_exploitable_est_refusee(string response)
     {
-        Assert.False(OpenAiCompatProvider.TryReadChatOutput(reponse, out var texte, out _));
-        Assert.Equal("", texte);
+        Assert.False(OpenAiCompatProvider.TryReadChatOutput(response, out var text, out _));
+        Assert.Equal("", text);
     }
 
     [Fact]
@@ -402,8 +402,8 @@ public class OpenAiCompatProviderTests : IDisposable
         // été coupée sur la limite de longueur » : deux messages différents (§7.18.5).
         Assert.False(OpenAiCompatProvider.TryReadChatOutput(
             """{"choices":[{"message":{"role":"assistant"},"finish_reason":"length"}]}""",
-            out _, out var raison));
-        Assert.Equal("length", raison);
+            out _, out var reason));
+        Assert.Equal("length", reason);
     }
 
     // ─── 5. Le mapping des erreurs (§7.18.5) ───
@@ -418,11 +418,11 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData(HttpStatusCode.ServiceUnavailable, AiRewriteStatus.Failed)]
     [InlineData(HttpStatusCode.BadRequest, AiRewriteStatus.Failed)]
     [InlineData(HttpStatusCode.RequestEntityTooLarge, AiRewriteStatus.Failed)]
-    public void Chaque_code_HTTP_donne_le_statut_attendu(HttpStatusCode code, AiRewriteStatus attendu)
+    public void Chaque_code_HTTP_donne_le_statut_attendu(HttpStatusCode code, AiRewriteStatus expected)
     {
-        var (statut, message) = OpenAiCompatProvider.MapStatus(code);
+        var (status, message) = OpenAiCompatProvider.MapStatus(code);
 
-        Assert.Equal(attendu, statut);
+        Assert.Equal(expected, status);
         Assert.False(string.IsNullOrWhiteSpace(message));
     }
 
@@ -461,22 +461,22 @@ public class OpenAiCompatProviderTests : IDisposable
     [Theory]
     [InlineData("length")]
     [InlineData("LENGTH")]
-    public void Une_sortie_tronquee_est_un_echec_jamais_un_succes_partiel(string raison)
+    public void Une_sortie_tronquee_est_un_echec_jamais_un_succes_partiel(string reason)
     {
-        var anomalie = OpenAiCompatProvider.MapFinishReason(raison);
+        var anomaly = OpenAiCompatProvider.MapFinishReason(reason);
 
-        Assert.NotNull(anomalie);
-        Assert.Equal(AiRewriteStatus.Failed, anomalie!.Value.Status);
-        Assert.False(string.IsNullOrWhiteSpace(anomalie.Value.Message));
+        Assert.NotNull(anomaly);
+        Assert.Equal(AiRewriteStatus.Failed, anomaly!.Value.Status);
+        Assert.False(string.IsNullOrWhiteSpace(anomaly.Value.Message));
     }
 
     [Theory]
     [InlineData("stop")]
     [InlineData("")]
     [InlineData("une-raison-inconnue")]
-    public void Une_raison_d_arret_normale_ou_inconnue_n_est_pas_une_erreur(string raison)
+    public void Une_raison_d_arret_normale_ou_inconnue_n_est_pas_une_erreur(string reason)
     {
-        Assert.Null(OpenAiCompatProvider.MapFinishReason(raison));
+        Assert.Null(OpenAiCompatProvider.MapFinishReason(reason));
     }
 
     // ─── 4. Le transport (§7.18.4, §7.18.5) ───
@@ -487,69 +487,69 @@ public class OpenAiCompatProviderTests : IDisposable
     /// seule façon de vérifier ce prestataire : le fournisseur derrière la base URL est
     /// inconnu, et personne ici n'a de service à interroger.
     /// </summary>
-    private sealed class FauxTransport : HttpMessageHandler
+    private sealed class FakeTransport : HttpMessageHandler
     {
-        private readonly Func<CancellationToken, Task<HttpResponseMessage>> _repondre;
+        private readonly Func<CancellationToken, Task<HttpResponseMessage>> _respond;
 
-        public FauxTransport(HttpStatusCode code, string corps)
-            => _repondre = _ => Task.FromResult(new HttpResponseMessage(code)
+        public FakeTransport(HttpStatusCode code, string body)
+            => _respond = _ => Task.FromResult(new HttpResponseMessage(code)
             {
-                Content = new StringContent(corps, Encoding.UTF8, "application/json"),
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
             });
 
-        public FauxTransport(Func<CancellationToken, Task<HttpResponseMessage>> repondre)
-            => _repondre = repondre;
+        public FakeTransport(Func<CancellationToken, Task<HttpResponseMessage>> respond)
+            => _respond = respond;
 
         /// <summary>L'en-tête d'autorisation TEL QU'ENVOYÉ. Retenu ici et pas lu après
         /// coup : le message de requête est libéré dès le retour de l'appel.</summary>
-        public string? Autorisation { get; private set; }
+        public string? Authorization { get; private set; }
 
-        public bool Appele { get; private set; }
+        public bool Called { get; private set; }
 
         /// <summary>Les corps ENVOYÉS, dans l'ordre. Retenus pour la même raison que
         /// l'autorisation — le message de requête est libéré dès le retour de l'appel — et
         /// parce que la reprise du §7.13.9 ne se prouve qu'en comparant le premier envoi
         /// au second. Contenu en mémoire : la lecture aboutit sans attente réelle.</summary>
-        public List<string> Corps { get; } = [];
+        public List<string> Body { get; } = [];
 
-        public int Appels => Corps.Count;
+        public int Calls => Body.Count;
 
         /// <summary>Les adresses réellement appelées, dans l'ordre (§7.18.4.1) : c'est ce
         /// qui prouve qu'un instantané d'appel n'a pas changé de destinataire entre deux
         /// envois d'un même appel.</summary>
-        public List<string> Adresses { get; } = [];
+        public List<string> Addresses { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Appele = true;
-            Adresses.Add(request.RequestUri?.ToString() ?? "");
-            Autorisation = request.Headers.Authorization?.ToString();
-            Corps.Add(request.Content is null
+            Called = true;
+            Addresses.Add(request.RequestUri?.ToString() ?? "");
+            Authorization = request.Headers.Authorization?.ToString();
+            Body.Add(request.Content is null
                 ? ""
                 : request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
-            return _repondre(cancellationToken);
+            return _respond(cancellationToken);
         }
     }
 
     /// <summary>Une réponse `chat/completions` canonique, dont le contenu est ce que le
     /// modèle aurait « dit » — texte libre, JSON ou non.</summary>
-    private static string Completion(string contenu, string raison = "stop")
+    private static string Completion(string content, string reason = "stop")
         => JsonSerializer.Serialize(new
         {
             choices = new[]
             {
-                new { finish_reason = raison, message = new { role = "assistant", content = contenu } },
+                new { finish_reason = reason, message = new { role = "assistant", content = content } },
             },
         });
 
     /// <summary>Un prestataire configuré comme un Ollama local : base en boucle locale,
     /// modèle saisi, aucune clé (§2.1.1 du plan).</summary>
-    private OpenAiCompatProvider Prestataire(HttpMessageHandler transport, int delaiSecondes = 30)
+    private OpenAiCompatProvider Provider(HttpMessageHandler transport, int delaySeconds = 30)
     {
         var ai = _settings.Current.Ai;
         ai.Enabled = true;
         ai.Provider = OpenAiCompatProvider.ProviderId;
-        ai.TimeoutSeconds = delaiSecondes;
+        ai.TimeoutSeconds = delaySeconds;
         ai.Compat.BaseUrl = "http://localhost:11434/v1";
         ai.Compat.Model = "modele-saisi";
         return new OpenAiCompatProvider(_log, _settings, _credentials, transport);
@@ -572,14 +572,14 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData("https://secret@api.exemple.tld/v1")]
     public async Task Une_adresse_dangereuse_est_refusee_AVANT_tout_envoi(string url)
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, Completion("""{"text":"x"}"""));
-        var prestataire = Prestataire(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK, Completion("""{"text":"x"}"""));
+        var provider = Provider(transport);
         _settings.Current.Ai.Compat.BaseUrl = url;   // muté en mémoire, après chargement
 
-        var r = await prestataire.RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        var r = await provider.RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
-        Assert.False(transport.Appele);
+        Assert.False(transport.Called);
         // §13 : le message ne répète ni l'adresse, ni un identifiant qu'elle porterait.
         Assert.DoesNotContain("exemple.tld", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("secret", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
@@ -593,15 +593,15 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Une_adresse_dangereuse_est_refusee_meme_avec_une_cle()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, Completion("OK"));
-        var prestataire = Prestataire(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK, Completion("OK"));
+        var provider = Provider(transport);
         _settings.Current.Ai.Compat.BaseUrl = "http://api.exemple.tld/v1";
 
-        var r = await prestataire.TestKeyAsync("sk-une-cle-de-test", "modele-saisi", CancellationToken.None);
+        var r = await provider.TestKeyAsync("sk-une-cle-de-test", "modele-saisi", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
-        Assert.False(transport.Appele);
-        Assert.Null(transport.Autorisation);
+        Assert.False(transport.Called);
+        Assert.Null(transport.Authorization);
         Assert.DoesNotContain("sk-une-cle-de-test", r.Message ?? "", StringComparison.Ordinal);
     }
 
@@ -612,16 +612,16 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1/chat/completions")]
     [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1/chat/completions")]
     [InlineData("http://[::1]:11434/v1", "http://[::1]:11434/v1/chat/completions")]
-    public async Task Une_adresse_sure_part_a_l_adresse_attendue(string url, string attendue)
+    public async Task Une_adresse_sure_part_a_l_adresse_attendue(string url, string expected)
     {
-        var transport = new FauxTransport(HttpStatusCode.OK, Completion("""{"text":"Bonjour"}"""));
-        var prestataire = Prestataire(transport);
+        var transport = new FakeTransport(HttpStatusCode.OK, Completion("""{"text":"Bonjour"}"""));
+        var provider = Provider(transport);
         _settings.Current.Ai.Compat.BaseUrl = url;
 
-        var r = await prestataire.RewriteAsync("bonjur", "corrige", CancellationToken.None);
+        var r = await provider.RewriteAsync("bonjur", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
-        Assert.Equal(attendue, Assert.Single(transport.Adresses));
+        Assert.Equal(expected, Assert.Single(transport.Addresses));
     }
 
     /// <summary>
@@ -636,16 +636,16 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Un_changement_d_adresse_pendant_l_appel_ne_deplace_pas_la_reprise()
     {
-        const string depart = "https://premier.exemple.tld/v1";
-        const string apres = "https://second.exemple.tld/v1";
+        const string start = "https://premier.exemple.tld/v1";
+        const string after = "https://second.exemple.tld/v1";
 
-        FauxTransport? transport = null;
-        transport = new FauxTransport(_ =>
+        FakeTransport? transport = null;
+        transport = new FakeTransport(_ =>
         {
             // Premier envoi : refus 400 avec image ⇒ une reprise, sans elle (§7.13.9).
             // Entre les deux, l'utilisateur change de prestataire dans les Paramètres.
-            _settings.Current.Ai.Compat.BaseUrl = apres;
-            return Task.FromResult(transport!.Appels == 1
+            _settings.Current.Ai.Compat.BaseUrl = after;
+            return Task.FromResult(transport!.Calls == 1
                 ? new HttpResponseMessage(HttpStatusCode.BadRequest)
                 {
                     Content = new StringContent("{}", Encoding.UTF8, "application/json"),
@@ -656,15 +656,15 @@ public class OpenAiCompatProviderTests : IDisposable
                 });
         });
 
-        var prestataire = Prestataire(transport);
-        _settings.Current.Ai.Compat.BaseUrl = depart;
+        var provider = Provider(transport);
+        _settings.Current.Ai.Compat.BaseUrl = start;
 
-        var r = await prestataire.AskAsync("une question", [1, 2, 3], CancellationToken.None);
+        var r = await provider.AskAsync("une question", [1, 2, 3], CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
         Assert.True(r.ImageOmitted);
-        Assert.Equal(2, transport.Appels);
-        Assert.All(transport.Adresses, a => Assert.Equal(depart + "/chat/completions", a));
+        Assert.Equal(2, transport.Calls);
+        Assert.All(transport.Addresses, a => Assert.Equal(start + "/chat/completions", a));
     }
 
     /// <summary>
@@ -691,18 +691,18 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData(HttpStatusCode.PermanentRedirect)]
     public async Task Une_redirection_est_une_erreur_et_ne_rejoue_rien(HttpStatusCode code)
     {
-        var transport = new FauxTransport(_ =>
+        var transport = new FakeTransport(_ =>
         {
-            var reponse = new HttpResponseMessage(code);
-            reponse.Headers.Location = new Uri("https://ailleurs.exemple.tld/v1/chat/completions");
-            return Task.FromResult(reponse);
+            var response = new HttpResponseMessage(code);
+            response.Headers.Location = new Uri("https://ailleurs.exemple.tld/v1/chat/completions");
+            return Task.FromResult(response);
         });
 
-        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         // Un SEUL envoi : la requête n'est pas rejouée vers la destination annoncée.
-        Assert.Equal(1, transport.Appels);
+        Assert.Equal(1, transport.Calls);
         // Et le message NOMME la cause : un 3xx n'est pas « demande refusée », c'est une
         // adresse qui renvoie ailleurs — le seul message qui mène à la bonne correction.
         Assert.Contains("redirection", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
@@ -715,10 +715,10 @@ public class OpenAiCompatProviderTests : IDisposable
         // Le cas NORMAL sans sortie structurée garantie : le modèle encadre son JSON de
         // prose et d'un bloc de code (§7.18.4.3). Le `kind` est lu, donc la remise du
         // §7.13.4 continue de fonctionner sur ce prestataire.
-        var transport = new FauxTransport(HttpStatusCode.OK, Completion(
+        var transport = new FakeTransport(HttpStatusCode.OK, Completion(
             "Voici le résultat :\n```json\n{\"text\":\"Bonjour à tous\",\"kind\":\"redaction\"}\n```"));
 
-        var r = await Prestataire(transport).RewriteAsync("bonjur a tous", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("bonjur a tous", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
         Assert.Equal("Bonjour à tous", r.Text);
@@ -728,13 +728,13 @@ public class OpenAiCompatProviderTests : IDisposable
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, AiRewriteStatus.NoKey)]
     [InlineData(HttpStatusCode.TooManyRequests, AiRewriteStatus.RateLimited)]
-    public async Task Un_refus_du_service_devient_l_issue_du_mapping(HttpStatusCode code, AiRewriteStatus attendu)
+    public async Task Un_refus_du_service_devient_l_issue_du_mapping(HttpStatusCode code, AiRewriteStatus expected)
     {
-        var transport = new FauxTransport(code, """{"error":{"message":"clé sk-secrete refusée sur https://exemple/v1"}}""");
+        var transport = new FakeTransport(code, """{"error":{"message":"clé sk-secrete refusée sur https://exemple/v1"}}""");
 
-        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
-        Assert.Equal(attendu, r.Status);
+        Assert.Equal(expected, r.Status);
         // §13 : le corps de la réponse ne remonte JAMAIS — il peut porter la clé ou l'URL.
         Assert.DoesNotContain("sk-secrete", r.Message ?? "", StringComparison.Ordinal);
         Assert.DoesNotContain("exemple", r.Message ?? "", StringComparison.Ordinal);
@@ -745,10 +745,10 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // DNS, connexion refusée, TLS — et le cas le plus fréquent en local : Ollama
         // n'est pas lancé.
-        var transport = new FauxTransport(new Func<CancellationToken, Task<HttpResponseMessage>>(
+        var transport = new FakeTransport(new Func<CancellationToken, Task<HttpResponseMessage>>(
             _ => throw new HttpRequestException("connexion refusée sur http://localhost:11434/v1")));
 
-        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Offline, r.Status);
         Assert.DoesNotContain("http", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
@@ -760,13 +760,13 @@ public class OpenAiCompatProviderTests : IDisposable
         // Le handler respecte le jeton, comme le ferait une pile HTTP réelle. Le délai
         // vient d'`ai.timeoutSeconds` et non du client (dont le Timeout est INFINI) :
         // sans ce jeton, l'appel ne reviendrait jamais.
-        var transport = new FauxTransport(async ct =>
+        var transport = new FakeTransport(async ct =>
         {
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var r = await Prestataire(transport, delaiSecondes: 1)
+        var r = await Provider(transport, delaySeconds: 1)
             .RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.TimedOut, r.Status);
@@ -777,15 +777,15 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // Échap pendant l'attente (§7.15.6, piège 1) : les deux arrivent en
         // OperationCanceledException, seul l'état du jeton d'origine les distingue.
-        using var appelant = new CancellationTokenSource();
-        var transport = new FauxTransport(async ct =>
+        using var caller = new CancellationTokenSource();
+        var transport = new FakeTransport(async ct =>
         {
-            await appelant.CancelAsync();
+            await caller.CancelAsync();
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", appelant.Token);
+        var r = await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", caller.Token);
 
         Assert.Equal(AiRewriteStatus.Cancelled, r.Status);
     }
@@ -793,15 +793,15 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Sans_cle_aucun_en_tete_Authorization_n_est_envoye()
     {
-        var transport = new FauxTransport(HttpStatusCode.OK,
+        var transport = new FakeTransport(HttpStatusCode.OK,
             Completion("""{"text":"un texte","kind":"retouche"}"""));
 
-        var r = await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
-        Assert.True(transport.Appele);
+        Assert.True(transport.Called);
         // §2.1.1 : un « Bearer » vide serait REFUSÉ là où l'absence d'en-tête est acceptée.
-        Assert.Null(transport.Autorisation);
+        Assert.Null(transport.Authorization);
     }
 
     [Fact]
@@ -810,12 +810,12 @@ public class OpenAiCompatProviderTests : IDisposable
         // Le pendant du test précédent : sans lui, un prestataire qui n'enverrait JAMAIS
         // d'en-tête passerait pour correct.
         Assert.True(_credentials.Save(OpenAiCompatProvider.ProviderId, "sk-de-test"));
-        var transport = new FauxTransport(HttpStatusCode.OK,
+        var transport = new FakeTransport(HttpStatusCode.OK,
             Completion("""{"text":"un texte","kind":"retouche"}"""));
 
-        await Prestataire(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
+        await Provider(transport).RewriteAsync("un texte à retoucher", "corrige", CancellationToken.None);
 
-        Assert.Equal("Bearer sk-de-test", transport.Autorisation);
+        Assert.Equal("Bearer sk-de-test", transport.Authorization);
     }
 
     [Fact]
@@ -823,11 +823,11 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // §7.18.6 : aucun défaut inventé, donc aucun appel tenté — les Paramètres le
         // disent plutôt que de laisser une retouche échouer en 404.
-        var prestataire = Prestataire(new FauxTransport(HttpStatusCode.OK, Completion("{}")));
-        Assert.True(prestataire.IsAvailable);          // base locale, modèle saisi, sans clé
+        var provider = Provider(new FakeTransport(HttpStatusCode.OK, Completion("{}")));
+        Assert.True(provider.IsAvailable);          // base locale, modèle saisi, sans clé
 
         _settings.Current.Ai.Compat.Model = "   ";
-        Assert.False(prestataire.IsAvailable);
+        Assert.False(provider.IsAvailable);
     }
 
     [Fact]
@@ -835,12 +835,12 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         // §7.18.4.2 : sans clé, seule la machine de l'utilisateur est une destination
         // légitime — ailleurs, l'absence de clé est un oubli, jamais un choix.
-        var prestataire = Prestataire(new FauxTransport(HttpStatusCode.OK, Completion("{}")));
+        var provider = Provider(new FakeTransport(HttpStatusCode.OK, Completion("{}")));
         _settings.Current.Ai.Compat.BaseUrl = "https://api.exemple.test/v1";
-        Assert.False(prestataire.IsAvailable);
+        Assert.False(provider.IsAvailable);
 
         Assert.True(_credentials.Save(OpenAiCompatProvider.ProviderId, "sk-de-test"));
-        Assert.True(prestataire.IsAvailable);
+        Assert.True(provider.IsAvailable);
     }
 
     // ─── 5. La reprise sans image (§7.13.9, décision §2.3-12 du plan 28) ───
@@ -858,22 +858,22 @@ public class OpenAiCompatProviderTests : IDisposable
     [InlineData(422, true, false, false)]
     [InlineData(500, true, false, false)]
     public void La_reprise_sans_image_ne_vaut_que_pour_un_PREMIER_400_avec_image(
-        int code, bool imageJointe, bool dejaRepris, bool attendu)
+        int code, bool attachedImage, bool alreadyResumed, bool expected)
     {
         // Le code de statut suffit : le corps n'entre pas dans la décision (§13) — il
         // peut porter l'URL appelée, donc parfois la clé.
-        Assert.Equal(attendu, AiRewriteService.ShouldRetryWithoutImage(code, imageJointe, dejaRepris));
+        Assert.Equal(expected, AiRewriteService.ShouldRetryWithoutImage(code, attachedImage, alreadyResumed));
     }
 
     /// <summary>Un transport qui rend les codes donnés, DANS L'ORDRE (le dernier vaut
     /// pour les appels suivants). Le corps d'erreur porte volontairement une fausse clé
     /// et une URL : rien de tout cela ne doit ressortir.</summary>
-    private static FauxTransport Sequence(params HttpStatusCode[] codes)
+    private static FakeTransport Sequence(params HttpStatusCode[] codes)
     {
-        int rang = 0;
-        return new FauxTransport(_ =>
+        int rank = 0;
+        return new FakeTransport(_ =>
         {
-            var code = codes[Math.Min(rang++, codes.Length - 1)];
+            var code = codes[Math.Min(rank++, codes.Length - 1)];
             return Task.FromResult(new HttpResponseMessage(code)
             {
                 Content = new StringContent(
@@ -890,12 +890,12 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.OK);
 
-        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+        var r = await Provider(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
 
-        Assert.Equal(2, transport.Appels);
-        Assert.Contains("image_url", transport.Corps[0], StringComparison.Ordinal);
+        Assert.Equal(2, transport.Calls);
+        Assert.Contains("image_url", transport.Body[0], StringComparison.Ordinal);
         // La reprise part vraiment sans image : c'est tout l'objet du rejeu.
-        Assert.DoesNotContain("image_url", transport.Corps[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("image_url", transport.Body[1], StringComparison.Ordinal);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
         Assert.Equal("la réponse du modèle", r.Text);
@@ -909,9 +909,9 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.OK);
 
-        var r = await Prestataire(transport).AskAsync("une question", imageJpeg: null, CancellationToken.None);
+        var r = await Provider(transport).AskAsync("une question", imageJpeg: null, CancellationToken.None);
 
-        Assert.Equal(1, transport.Appels);
+        Assert.Equal(1, transport.Calls);
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         Assert.False(r.ImageOmitted);
     }
@@ -923,9 +923,9 @@ public class OpenAiCompatProviderTests : IDisposable
         // et masquerait la vraie cause.
         var transport = Sequence(HttpStatusCode.Unauthorized, HttpStatusCode.OK);
 
-        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+        var r = await Provider(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
 
-        Assert.Equal(1, transport.Appels);
+        Assert.Equal(1, transport.Calls);
         Assert.Equal(AiRewriteStatus.NoKey, r.Status);
         Assert.False(r.ImageOmitted);
     }
@@ -935,9 +935,9 @@ public class OpenAiCompatProviderTests : IDisposable
     {
         var transport = Sequence(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest);
 
-        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+        var r = await Provider(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
 
-        Assert.Equal(2, transport.Appels);          // une seule reprise, jamais une boucle
+        Assert.Equal(2, transport.Calls);          // une seule reprise, jamais une boucle
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         Assert.Equal(OpenAiCompatProvider.MapStatus(HttpStatusCode.BadRequest).Message, r.Message);
         // Sans mention supplémentaire : l'échec n'est plus une histoire d'image.
@@ -954,18 +954,18 @@ public class OpenAiCompatProviderTests : IDisposable
     // en panne, mal réglé ou hostile répond ce qu'il veut, et le corps était entièrement
     // matérialisé avant tout examen — corps d'erreur compris.
     //
-    // Les corps volumineux de ces tests sont ENGENDRÉS (`FluxGenere`), jamais alloués
+    // Les corps volumineux de ces tests sont ENGENDRÉS (`GeneratedStream`), jamais alloués
     // d'avance : un tableau de 4 Mio dans le test fausserait la mesure qu'il prétend faire.
 
     /// <summary>Un corps de la taille exacte demandée, et qui reste une réponse
     /// PARFAITEMENT valide : le bourrage entre dans la valeur `text` — chaque caractère y
     /// pèse un octet en UTF-8 et n'y est jamais échappé.</summary>
-    private static string CompletionDeTaille(int octets)
+    private static string CompletionOfSize(int bytes)
     {
-        var vide = Completion("{\"text\":\"\"}");
-        int manque = octets - Encoding.UTF8.GetByteCount(vide);
-        Assert.True(manque >= 0, "l'enveloppe seule dépasse déjà la taille demandée");
-        return Completion("{\"text\":\"" + new string('a', manque) + "\"}");
+        var empty = Completion("{\"text\":\"\"}");
+        int missingPart = bytes - Encoding.UTF8.GetByteCount(empty);
+        Assert.True(missingPart >= 0, "l'enveloppe seule dépasse déjà la taille demandée");
+        return Completion("{\"text\":\"" + new string('a', missingPart) + "\"}");
     }
 
     /// <summary>Un flux qui ENGENDRE à la lecture une réponse `chat/completions`
@@ -974,24 +974,24 @@ public class OpenAiCompatProviderTests : IDisposable
     /// rend les tests discriminants. Non « seekable », donc <c>StreamContent</c> n'en
     /// déduit aucune longueur : c'est exactement le cas `chunked`. Il retient sa
     /// libération — un dépassement doit relâcher le flux, pas le laisser ouvert.</summary>
-    private sealed class FluxGenere : Stream
+    private sealed class GeneratedStream : Stream
     {
-        private readonly byte[] _debut;
-        private readonly byte[] _fin;
+        private readonly byte[] _start;
+        private readonly byte[] _finished;
         private readonly long _total;
         private long _pos;
 
-        public FluxGenere(long octets)
+        public GeneratedStream(long bytes)
         {
             // L'enveloppe, coupée autour du bourrage : `@` marque la place du texte.
-            var enveloppe = Completion("{\"text\":\"@\"}");
-            int i = enveloppe.IndexOf('@', StringComparison.Ordinal);
-            _debut = Encoding.UTF8.GetBytes(enveloppe[..i]);
-            _fin = Encoding.UTF8.GetBytes(enveloppe[(i + 1)..]);
-            _total = Math.Max(octets, _debut.Length + _fin.Length);
+            var envelope = Completion("{\"text\":\"@\"}");
+            int i = envelope.IndexOf('@', StringComparison.Ordinal);
+            _start = Encoding.UTF8.GetBytes(envelope[..i]);
+            _finished = Encoding.UTF8.GetBytes(envelope[(i + 1)..]);
+            _total = Math.Max(bytes, _start.Length + _finished.Length);
         }
 
-        public bool Libere { get; private set; }
+        public bool Released { get; private set; }
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -1010,7 +1010,7 @@ public class OpenAiCompatProviderTests : IDisposable
             int n = 0;
             while (n < count && _pos < _total)
             {
-                buffer[offset + n] = Octet(_pos);
+                buffer[offset + n] = SingleByte(_pos);
                 _pos++;
                 n++;
             }
@@ -1019,11 +1019,11 @@ public class OpenAiCompatProviderTests : IDisposable
 
         /// <summary>Début d'enveloppe, bourrage, fin d'enveloppe — sans jamais rien
         /// matérialiser.</summary>
-        private byte Octet(long i)
+        private byte SingleByte(long i)
         {
-            if (i < _debut.Length) return _debut[i];
-            long depart = _total - _fin.Length;
-            return i >= depart ? _fin[(int)(i - depart)] : (byte)'a';
+            if (i < _start.Length) return _start[i];
+            long start = _total - _finished.Length;
+            return i >= start ? _finished[(int)(i - start)] : (byte)'a';
         }
 
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
@@ -1032,51 +1032,51 @@ public class OpenAiCompatProviderTests : IDisposable
 
         protected override void Dispose(bool disposing)
         {
-            Libere = true;
+            Released = true;
             base.Dispose(disposing);
         }
     }
 
     /// <summary>Un contenu qui retient sa libération — celui de la PREMIÈRE réponse, pour
     /// prouver qu'elle n'est plus en mémoire quand la reprise du §7.13.9 part.</summary>
-    private sealed class ContenuSuivi : HttpContent
+    private sealed class TrackedContent : HttpContent
     {
-        private readonly byte[] _octets;
+        private readonly byte[] _bytes;
 
-        public ContenuSuivi(string corps) => _octets = Encoding.UTF8.GetBytes(corps);
+        public TrackedContent(string body) => _bytes = Encoding.UTF8.GetBytes(body);
 
-        public bool Libere { get; private set; }
+        public bool Released { get; private set; }
 
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
-            => stream.WriteAsync(_octets, 0, _octets.Length);
+            => stream.WriteAsync(_bytes, 0, _bytes.Length);
 
         protected override bool TryComputeLength(out long length)
         {
-            length = _octets.Length;
+            length = _bytes.Length;
             return true;
         }
 
         protected override void Dispose(bool disposing)
         {
-            Libere = true;
+            Released = true;
             base.Dispose(disposing);
         }
     }
 
     /// <summary>Un transport qui rend le code donné avec un corps ENGENDRÉ de la taille
-    /// demandée. <paramref name="longueurAnnoncee"/> non nulle ⇒ un `Content-Length`
+    /// demandée. <paramref name="announcedLength"/> non nulle ⇒ un `Content-Length`
     /// MENSONGER, ce qu'aucune borne ne doit croire.</summary>
-    private static (FauxTransport Transport, FluxGenere Flux) Gros(
-        HttpStatusCode code, long octets, long? longueurAnnoncee = null)
+    private static (FakeTransport Transport, GeneratedStream Stream) Big(
+        HttpStatusCode code, long bytes, long? announcedLength = null)
     {
-        var flux = new FluxGenere(octets);
-        var transport = new FauxTransport(_ =>
+        var feed = new GeneratedStream(bytes);
+        var transport = new FakeTransport(_ =>
         {
-            var contenu = new StreamContent(flux);
-            if (longueurAnnoncee is { } annoncee) contenu.Headers.ContentLength = annoncee;
-            return Task.FromResult(new HttpResponseMessage(code) { Content = contenu });
+            var content = new StreamContent(feed);
+            if (announcedLength is { } announced) content.Headers.ContentLength = announced;
+            return Task.FromResult(new HttpResponseMessage(code) { Content = content });
         });
-        return (transport, flux);
+        return (transport, feed);
     }
 
     /// <summary>
@@ -1087,11 +1087,11 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Une_reponse_exactement_au_plafond_est_lue_normalement()
     {
-        var corps = CompletionDeTaille(OpenAiCompatProvider.MaxReponseOctets);
-        Assert.Equal(OpenAiCompatProvider.MaxReponseOctets, Encoding.UTF8.GetByteCount(corps));
-        var transport = new FauxTransport(HttpStatusCode.OK, corps);
+        var body = CompletionOfSize(OpenAiCompatProvider.MaxResponseBytes);
+        Assert.Equal(OpenAiCompatProvider.MaxResponseBytes, Encoding.UTF8.GetByteCount(body));
+        var transport = new FakeTransport(HttpStatusCode.OK, body);
 
-        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
         Assert.StartsWith("aaaa", r.Text, StringComparison.Ordinal);
@@ -1105,10 +1105,10 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Un_seul_octet_au_dela_du_plafond_refuse_toute_la_reponse()
     {
-        var corps = CompletionDeTaille(OpenAiCompatProvider.MaxReponseOctets + 1);
-        var transport = new FauxTransport(HttpStatusCode.OK, corps);
+        var body = CompletionOfSize(OpenAiCompatProvider.MaxResponseBytes + 1);
+        var transport = new FakeTransport(HttpStatusCode.OK, body);
 
-        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         Assert.True(string.IsNullOrEmpty(r.Text), "aucun texte ne doit sortir d'une réponse hors plafond");
@@ -1122,16 +1122,16 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Un_corps_sans_longueur_annoncee_est_borne_aux_octets_recus()
     {
-        var (transport, flux) = Gros(HttpStatusCode.OK, OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
+        var (transport, feed) = Big(HttpStatusCode.OK, OpenAiCompatProvider.MaxResponseBytes + 64 * 1024);
 
-        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         // Le corps engendré est un JSON VALIDE : sans plafond il serait lu et rendu `Ok`.
         // C'est le message qui prouve lequel des deux refus a eu lieu.
         Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.True(string.IsNullOrEmpty(r.Text));
-        Assert.True(flux.Libere, "le flux de la réponse refusée doit être libéré");
+        Assert.True(feed.Released, "le flux de la réponse refusée doit être libéré");
     }
 
     /// <summary>
@@ -1141,10 +1141,10 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Une_longueur_annoncee_trompeuse_ne_leve_pas_le_plafond()
     {
-        var (transport, _) = Gros(HttpStatusCode.OK,
-            OpenAiCompatProvider.MaxReponseOctets + 64 * 1024, longueurAnnoncee: 42);
+        var (transport, _) = Big(HttpStatusCode.OK,
+            OpenAiCompatProvider.MaxResponseBytes + 64 * 1024, announcedLength: 42);
 
-        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
@@ -1159,17 +1159,17 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task Un_enorme_corps_d_erreur_HTTP_est_borne_lui_aussi()
     {
-        var (transport, flux) = Gros(HttpStatusCode.InternalServerError,
-            OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
+        var (transport, feed) = Big(HttpStatusCode.InternalServerError,
+            OpenAiCompatProvider.MaxResponseBytes + 64 * 1024);
 
-        var r = await Prestataire(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
+        var r = await Provider(transport).RewriteAsync("un texte", "corrige", CancellationToken.None);
 
         Assert.Equal(AiRewriteStatus.Failed, r.Status);
         // Le plafond tombe AVANT le mapping du code 500 : c'est la preuve que le corps
         // d'erreur est borné lui aussi, et non lu en entier avant d'être jeté.
         Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("aaaa", r.Message ?? "", StringComparison.Ordinal);
-        Assert.True(flux.Libere);
+        Assert.True(feed.Released);
     }
 
     /// <summary>
@@ -1181,11 +1181,11 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task La_correction_automatique_hors_plafond_ne_rend_aucun_texte()
     {
-        var (transport, _) = Gros(HttpStatusCode.OK, OpenAiCompatProvider.MaxReponseOctets + 64 * 1024);
-        var prestataire = Prestataire(transport);
+        var (transport, _) = Big(HttpStatusCode.OK, OpenAiCompatProvider.MaxResponseBytes + 64 * 1024);
+        var provider = Provider(transport);
         _settings.Current.Ai.AutoCorrect = true;
 
-        var r = await prestataire.CorrectAsync("la dictée de l'utilisateur", CancellationToken.None);
+        var r = await provider.CorrectAsync("la dictée de l'utilisateur", CancellationToken.None);
 
         Assert.NotEqual(AiRewriteStatus.Ok, r.Status);
         Assert.Contains("volumineuse", r.Message ?? "", StringComparison.OrdinalIgnoreCase);
@@ -1202,27 +1202,27 @@ public class OpenAiCompatProviderTests : IDisposable
     [Fact]
     public async Task La_reprise_sans_image_libere_la_premiere_reponse_avant_de_repartir()
     {
-        ContenuSuivi? premier = null;
-        bool libereQuandLaRepriseEstPartie = false;
-        int rang = 0;
-        var transport = new FauxTransport(_ =>
+        TrackedContent? first = null;
+        bool releasedWhenResumeLeft = false;
+        int rank = 0;
+        var transport = new FakeTransport(_ =>
         {
-            if (++rang == 1)
+            if (++rank == 1)
             {
-                premier = new ContenuSuivi("""{"error":{"message":"image refusée"}}""");
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = premier });
+                first = new TrackedContent("""{"error":{"message":"image refusée"}}""");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = first });
             }
-            libereQuandLaRepriseEstPartie = premier!.Libere;
+            releasedWhenResumeLeft = first!.Released;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(Completion("""{"text":"la réponse"}"""), Encoding.UTF8, "application/json"),
             });
         });
 
-        var r = await Prestataire(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
+        var r = await Provider(transport).AskAsync("que vois-tu ?", [1, 2, 3], CancellationToken.None);
 
-        Assert.Equal(2, transport.Appels);
-        Assert.True(libereQuandLaRepriseEstPartie,
+        Assert.Equal(2, transport.Calls);
+        Assert.True(releasedWhenResumeLeft,
             "la première réponse doit être libérée avant que la reprise ne parte");
         Assert.Equal(AiRewriteStatus.Ok, r.Status);
         Assert.True(r.ImageOmitted);
@@ -1242,10 +1242,10 @@ public class OpenAiCompatProviderTests : IDisposable
         Assert.False(OpenAiCompatProvider.IsResponseTooLarge(
             new HttpRequestException(HttpRequestError.ConnectionError, "connexion refusée")));
 
-        var depassement = new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, "plafond");
-        Assert.True(OpenAiCompatProvider.IsResponseTooLarge(depassement));
+        var overrun = new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, "plafond");
+        Assert.True(OpenAiCompatProvider.IsResponseTooLarge(overrun));
         // Enveloppée : selon le chemin, le runtime lève directement ou emballe.
         Assert.True(OpenAiCompatProvider.IsResponseTooLarge(
-            new HttpRequestException("échec d'envoi", depassement)));
+            new HttpRequestException("échec d'envoi", overrun)));
     }
 }

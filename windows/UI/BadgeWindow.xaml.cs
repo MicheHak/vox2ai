@@ -36,7 +36,7 @@ public partial class BadgeWindow : Window
     /// de fumée construisent le badge en positionnel.</summary>
     private readonly AiPowerController? _power;
 
-    private int _powerWheelResidu;
+    private int _powerWheelRemainder;
     private int _powerWheelTimestamp;
 
     private int _dotsPhase;
@@ -58,7 +58,7 @@ public partial class BadgeWindow : Window
     /// quand l'écran ① tranche. Ce n'est pas un rechargement à chaud général (§18.3) :
     /// c'est une surface nommée, mise à jour explicitement.
     /// </summary>
-    internal void AppliquerLesLibelles()
+    internal void ApplyLabels()
     {
         Title = Loc.T("Badge_Titre");
         AttachButton.Content = Loc.T("Badge_Image_Joindre_Bouton");
@@ -76,7 +76,7 @@ public partial class BadgeWindow : Window
         AiPowerController? power = null)
     {
         InitializeComponent();
-        AppliquerLesLibelles();
+        ApplyLabels();
         _log = log;
         _settings = settings;
         _state = state;
@@ -453,8 +453,8 @@ public partial class BadgeWindow : Window
         // §7.16.4 : Ctrl+Alt, comme sur les bulles et comme dans le hook global. Le badge
         // n'a rien à défiler, mais le geste doit être LE MÊME partout — un modificateur qui
         // ne vaudrait qu'à un endroit ne serait pas un modificateur, ce serait un piège.
-        const ModifierKeys requis = ModifierKeys.Control | ModifierKeys.Alt;
-        if ((Keyboard.Modifiers & requis) != requis) return;
+        const ModifierKeys required = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Keyboard.Modifiers & required) != required) return;
         e.Handled = true;
 
         // Pendant une dictée, le badge appartient au transcript : y écrire serait le
@@ -466,13 +466,13 @@ public partial class BadgeWindow : Window
             return;
         }
 
-        var reprise = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
+        var resume = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
         _powerWheelTimestamp = e.Timestamp;
-        var (crans, residu) = WheelNotch.Accumulate(_powerWheelResidu, e.Delta, reprise);
-        _powerWheelResidu = residu;
-        if (crans == 0) return;
+        var (notches, remainder) = WheelNotch.Accumulate(_powerWheelRemainder, e.Delta, resume);
+        _powerWheelRemainder = remainder;
+        if (notches == 0) return;
 
-        if (!_power.TryStep(crans, "badge", out var rung)) return;   // butée
+        if (!_power.TryStep(notches, "badge", out var rung)) return;   // butée
         // §7.16.5 : la bulle dédiée. Le badge ne change ni de contenu ni de LARGEUR —
         // c'est ce qui rend le geste gratuit ici (§7.5).
         PowerHudWindow.Display(rung);
@@ -956,7 +956,7 @@ public partial class BadgeWindow : Window
     /// deux où l'on ATTEND l'IA : on lui dicte une instruction, ou elle travaille. Une
     /// dictée ordinaire, un refus, un repos : jamais.
     /// </summary>
-    private bool MarqueDue => IsDictationLive
+    private bool DueBrand => IsDictationLive
         ? _session.IsInstruction
         : _activityLabel is not null
           && !string.Equals(_activityColorKey, ErrorToken, StringComparison.Ordinal);
@@ -969,10 +969,10 @@ public partial class BadgeWindow : Window
     /// </summary>
     private void RefreshBrand()
     {
-        var marque = MarqueDue ? ProviderBrand.Of(_settings.Current) : null;
-        BrandMark.Brand = marque;
-        BrandMark.Visibility = marque is null ? Visibility.Collapsed : Visibility.Visible;
-        Dot.Visibility = marque is null ? Visibility.Visible : Visibility.Collapsed;
+        var brand = DueBrand ? ProviderBrand.Of(_settings.Current) : null;
+        BrandMark.Brand = brand;
+        BrandMark.Visibility = brand is null ? Visibility.Collapsed : Visibility.Visible;
+        Dot.Visibility = brand is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetDot(string token)
@@ -1045,13 +1045,13 @@ public partial class BadgeWindow : Window
     /// <param name="warning">L'avertissement français à afficher, ou <c>null</c>.</param>
     internal void ShowAttachment(BitmapSource? thumbnail, AttachmentPreviewMode mode, string? warning)
     {
-        bool pixels = mode != AttachmentPreviewMode.Avertissement;
+        bool pixels = mode != AttachmentPreviewMode.Warning;
 
         _attachmentShowsPixels = pixels;
         ThumbFrame.Visibility = pixels ? Visibility.Visible : Visibility.Collapsed;
         Thumb.Source = pixels ? thumbnail : null;
 
-        ApplyAttachment(mode == AttachmentPreviewMode.Jointe);
+        ApplyAttachment(mode == AttachmentPreviewMode.Attached);
 
         AttachmentWarning.Text = warning ?? string.Empty;
         AttachmentWarning.Visibility = string.IsNullOrEmpty(warning)

@@ -39,10 +39,10 @@ public partial class SettingsWindow
 
     /// <summary>§7.16.2 — la légende de l'échelle, propre au prestataire affiché : deux
     /// textes pour un même TextBlock, une seule source (même règle que la clé).</summary>
-    private static string LegendeEchelleClaude =>
+    private static string ClaudeScaleCaption =>
         Loc.T("Param_Ia_Echelle_Claude");
 
-    private static string LegendeEchelleOpenAi =>
+    private static string OpenAiScaleCaption =>
         Loc.T("Param_Ia_Echelle_OpenAi");
 
     // ─── Prestataire d'IA (§7.18, §9.8 — plan 27) ────────────────────────
@@ -68,10 +68,10 @@ public partial class SettingsWindow
 
     /// <summary>§9.8 — la légende de la clé, propre au prestataire. Elle vit ici et non
     /// dans le XAML : deux textes pour un même TextBlock, une seule source.</summary>
-    private static string LegendeCleAnthropic =>
+    private static string AnthropicKeyCaption =>
         Loc.T("Param_Ia_Cle_Aide_Anthropic");
 
-    private static string LegendeCleCompat =>
+    private static string CompatKeyCaption =>
         Loc.T("Param_Ia_Cle_Aide_Compat");
 
     // ─── §7.18.8 : les libellés qui NOMMENT le destinataire ──────────────────
@@ -88,17 +88,17 @@ public partial class SettingsWindow
     // résoudre le repli « tout ce qui n'est pas connu est Anthropic » lui-même (§7.18.2).
 
     /// <summary>§7.12 — la légende de la carte « retouche », qui dit ce qui sort et quand.</summary>
-    internal static string LegendeRetouche(string? providerId) =>
+    internal static string RewriteCaption(string? providerId) =>
         Loc.F("Param_Ia_Legende_Retouche", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.12.4 — le consentement du tout premier envoi : ce qui sort, vers qui,
     /// et qu'il faut cliquer à chaque fois.</summary>
-    internal static string TexteConsentementRetouche(string? providerId) =>
+    internal static string RewriteConsentText(string? providerId) =>
         Loc.F("Param_Ia_Consentement_Retouche", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.15.4 — le consentement de l'envoi AUTOMATIQUE, distinct du précédent :
     /// il porte sur une promesse différente, il se demande donc à part.</summary>
-    internal static string TexteConsentementCorrection(string? providerId) =>
+    internal static string CorrectionConsentText(string? providerId) =>
         Loc.F("Param_Ia_Consentement_Correction", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>
@@ -120,9 +120,9 @@ public partial class SettingsWindow
 
         AiRewriteTitle.Text = compat ? Loc.T("Param_Ia_Titre_Compat") : Loc.T("Param_Ia_Titre_Claude");
         // §7.18.8 : la légende nomme le destinataire réel, pas celui d'origine.
-        AiRewriteCaption.Text = LegendeRetouche(AiProviderId);
+        AiRewriteCaption.Text = RewriteCaption(AiProviderId);
         AiKeyTitle.Text = compat ? Loc.T("Param_Ia_CleTitre_Compat") : Loc.T("Param_Ia_CleTitre_Anthropic");
-        AiKeyCaption.Text = compat ? LegendeCleCompat : LegendeCleAnthropic;
+        AiKeyCaption.Text = compat ? CompatKeyCaption : AnthropicKeyCaption;
         AiKeyPlaceholder.Text = compat ? Loc.T("Param_Ia_ClePlaceholder_Compat") : "sk-ant-…";
 
         RefreshCompatUi();
@@ -153,14 +153,14 @@ public partial class SettingsWindow
 
         for (int i = 0; i < AiProviderCombo.Items.Count; i++)
         {
-            if (AiProviderCombo.Items[i] is not BrandChoice choix) continue;
-            var marque = ProviderBrand.Of(choix.Id, ai.Compat.Preset);
-            if (marque == choix.Brand) continue;
+            if (AiProviderCombo.Items[i] is not BrandChoice choice) continue;
+            var brand = ProviderBrand.Of(choice.Id, ai.Compat.Preset);
+            if (brand == choice.Brand) continue;
 
             // Remplacement en place, sélection préservée : réaffecter `Items[i]` remet
             // SelectedIndex à -1 quand c'est l'entrée sélectionnée qui change.
             var selection = AiProviderCombo.SelectedIndex;
-            AiProviderCombo.Items[i] = choix with { Brand = marque };
+            AiProviderCombo.Items[i] = choice with { Brand = brand };
             AiProviderCombo.SelectedIndex = selection;
         }
 
@@ -181,11 +181,11 @@ public partial class SettingsWindow
         // préréglage a des défauts vérifiés (§7.18.6) — il n'y a rien à y faire, et c'est là
         // qu'une clé s'est retrouvée collée. Ouvert d'office, et non repliable, quand le
         // préréglage n'a pas de défaut : il faut bien saisir un modèle.
-        bool sansDefaut = SettingsBounds.CompatPresetDefaultModels(compat.Preset).Model.Length == 0;
-        bool ouvert = _compatAdvancedOpen || sansDefaut;
-        CompatAdvancedPanel.Visibility = ouvert ? Visibility.Visible : Visibility.Collapsed;
-        CompatAdvancedToggle.Content = ouvert ? Loc.T("Param_Ia_Avance_Ouvert") : Loc.T("Param_Ia_Avance_Ferme");
-        CompatAdvancedToggle.IsEnabled = !sansDefaut;
+        bool withoutDefault = SettingsBounds.CompatPresetDefaultModels(compat.Preset).Model.Length == 0;
+        bool open = _compatAdvancedOpen || withoutDefault;
+        CompatAdvancedPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        CompatAdvancedToggle.Content = open ? Loc.T("Param_Ia_Avance_Ouvert") : Loc.T("Param_Ia_Avance_Ferme");
+        CompatAdvancedToggle.IsEnabled = !withoutDefault;
         // Les champs reflètent ce qui est RETENU — la molette a pu déplacer le modèle (§7.16.2).
         CompatModelBox.Text = compat.Model;
         CompatFastModelBox.Text = compat.FastModel;
@@ -207,15 +207,15 @@ public partial class SettingsWindow
         // VÉRIFIÉE (§7.18.6). Ici et non dans `RefreshAiUi` : c'est un réglage du
         // préréglage, et ce site est déjà relu à chaque changement de préréglage comme
         // de prestataire — un seul point d'appel, aucun oubli possible.
-        SpeakAnswerPanel.Visibility = LectureVoixVisible(AiProviderId, compat.Preset)
+        SpeakAnswerPanel.Visibility = VoicePlaybackVisible(AiProviderId, compat.Preset)
             ? Visibility.Visible : Visibility.Collapsed;
 
         // Masquer la case ne remet PAS le réglage à faux (§7.20.3) : elle doit donc
         // refléter le fichier sans rappeler son gestionnaire, qui le réécrirait.
-        bool avant = _initializing;
+        bool before = _initializing;
         _initializing = true;
         SpeakAnswerBox.IsChecked = compat.SpeakAnswer;
-        _initializing = avant;
+        _initializing = before;
     }
 
     /// <summary>§7.18.2 — changer de prestataire change le DESTINATAIRE, pas les réglages
@@ -257,11 +257,11 @@ public partial class SettingsWindow
         // deux modèles, vérifiés — les identifiants sont propres à chaque fournisseur, ceux
         // de l'ancien préréglage n'ont aucun sens sous le nouveau. Un préréglage sans défaut
         // laisse les champs tels quels : c'est à l'utilisateur de saisir, dans « Avancé ».
-        var (modele, rapide) = SettingsBounds.CompatPresetDefaultModels(id);
-        if (modele.Length > 0)
+        var (model, fast) = SettingsBounds.CompatPresetDefaultModels(id);
+        if (model.Length > 0)
         {
-            compat.Model = modele;
-            compat.FastModel = rapide;
+            compat.Model = model;
+            compat.FastModel = fast;
             compat.Effort = "medium";   // le cran 3 de l'échelle, s'il y en a une (§7.16.2)
         }
 
@@ -289,14 +289,14 @@ public partial class SettingsWindow
         var compat = _settings.Current.Ai.Compat;
         // Hors « Personnalisé » le champ est en lecture seule et le préréglage fait foi.
         var url = CompatBaseUrlBox.IsReadOnly ? compat.BaseUrl : CompatBaseUrlBox.Text.Trim();
-        var modele = SettingsBounds.ClampCompatModel(CompatModelBox.Text);
-        var rapide = SettingsBounds.ClampCompatModel(CompatFastModelBox.Text);
+        var model = SettingsBounds.ClampCompatModel(CompatModelBox.Text);
+        var fast = SettingsBounds.ClampCompatModel(CompatFastModelBox.Text);
 
         // §7.18.6 (Annexe D 164) : une clé n'est pas un modèle — refusée ICI, avant toute
         // écriture, sinon elle finirait en clair dans settings.json et au journal (vécu à
         // la recette du 28/08). Le champ reprend la valeur retenue, la légende renvoie au
         // bon champ.
-        if (SettingsBounds.LooksLikeSecret(modele) || SettingsBounds.LooksLikeSecret(rapide))
+        if (SettingsBounds.LooksLikeSecret(model) || SettingsBounds.LooksLikeSecret(fast))
         {
             CompatModelBox.Text = compat.Model;
             CompatFastModelBox.Text = compat.FastModel;
@@ -315,17 +315,17 @@ public partial class SettingsWindow
             return;
         }
 
-        if (url == compat.BaseUrl && modele == compat.Model && rapide == compat.FastModel) return;
+        if (url == compat.BaseUrl && model == compat.Model && fast == compat.FastModel) return;
 
         compat.BaseUrl = url;
-        compat.Model = modele;
-        compat.FastModel = rapide;
+        compat.Model = model;
+        compat.FastModel = fast;
 
         // Le champ montre ce qui est RETENU (trim, plafond de longueur), jamais autre chose
         // que ce qui vient d'être enregistré.
         CompatBaseUrlBox.Text = url;
-        CompatModelBox.Text = modele;
-        CompatFastModelBox.Text = rapide;
+        CompatModelBox.Text = model;
+        CompatFastModelBox.Text = fast;
 
         Save();
         _ai.InvalidateClient();
@@ -390,12 +390,12 @@ public partial class SettingsWindow
         // automatiquement), et que c'est facturé sur la clé de l'utilisateur.
         if (enabled && !_settings.Current.Ai.ConsentGiven)
         {
-            bool accepte = MessageBox.Show(
-                TexteConsentementRetouche(AiProviderId),
+            bool accepted = MessageBox.Show(
+                RewriteConsentText(AiProviderId),
                 Loc.T("Param_Ia_Dialogue_Titre_Retouche"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
-            if (!accepte)
+            if (!accepted)
             {
                 // Annexe D 82 : une bascule refusée n'est PAS un changement d'état —
                 // ni sauvegarde, ni ligne de journal. Le drapeau évite que le retour à
@@ -435,15 +435,15 @@ public partial class SettingsWindow
         var ai = _settings.Current.Ai;
         // §7.16.2 : la paire du prestataire EN SERVICE — Claude, ou le préréglage OpenAI du
         // compatible. Le contrôleur et l'onglet lisent la même échelle.
-        var niveau = AiPower.CurrentLevel(ai);
-        var rung = AiPower.RungFor(ai, niveau);
-        var (modele, effort) = AiPower.PairFor(ai);
-        AiPowerMeter.Level = niveau;
-        AiPowerValue.Text = $"{niveau}/{AiPower.MaxLevel}";
+        var level = AiPower.CurrentLevel(ai);
+        var rung = AiPower.RungFor(ai, level);
+        var (model, effort) = AiPower.PairFor(ai);
+        AiPowerMeter.Level = level;
+        AiPowerValue.Text = $"{level}/{AiPower.MaxLevel}";
         AiPowerLabel.Text = $"{rung.ShortLabel} — {rung.Label}";
-        AiPowerMeter.ToolTip = Loc.F("Param_Ia_Puissance_Infobulle", niveau, AiPower.MaxLevel,
-            modele, effort ?? Loc.T("Param_Ia_Puissance_EffortAucun"));
-        AiPowerScaleCaption.Text = IsCompatProvider ? LegendeEchelleOpenAi : LegendeEchelleClaude;
+        AiPowerMeter.ToolTip = Loc.F("Param_Ia_Puissance_Infobulle", level, AiPower.MaxLevel,
+            model, effort ?? Loc.T("Param_Ia_Puissance_EffortAucun"));
+        AiPowerScaleCaption.Text = IsCompatProvider ? OpenAiScaleCaption : ClaudeScaleCaption;
         PowerWheelBox.IsChecked = ai.PowerWheelGlobal;
         // La molette a pu déplacer le modèle du compatible : le panneau « Avancé » le suit.
         if (IsCompatProvider) CompatModelBox.Text = ai.Compat.Model;
@@ -455,10 +455,10 @@ public partial class SettingsWindow
     private void OnPowerWheelChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
-        var actif = PowerWheelBox.IsChecked == true;
-        _settings.Current.Ai.PowerWheelGlobal = actif;
+        var active = PowerWheelBox.IsChecked == true;
+        _settings.Current.Ai.PowerWheelGlobal = active;
         Save();
-        _log.Info($"§7.16 : geste global Ctrl+Alt+molette {(actif ? "activé" : "désactivé")}.");
+        _log.Info($"§7.16 : geste global Ctrl+Alt+molette {(active ? "activé" : "désactivé")}.");
     }
 
     /// <summary>La molette a bougé ailleurs (bulle, badge). On ne réécrit rien : le
@@ -471,8 +471,8 @@ public partial class SettingsWindow
 
     /// <summary>L'écriture différée a échoué (§10.1 contrat 4) : la barre d'état porte la
     /// cause au lieu de l'accusé. Le cran, lui, reste appliqué — il l'est depuis le geste.</summary>
-    private void OnPowerSaveFailed(PersistResult resultat)
-        => Dispatcher.BeginInvoke(new Action(() => Announce(resultat)));
+    private void OnPowerSaveFailed(PersistResult result)
+        => Dispatcher.BeginInvoke(new Action(() => Announce(result)));
 
     private void OnAiPowerStep(object sender, RoutedEventArgs e)
     {
@@ -492,20 +492,20 @@ public partial class SettingsWindow
         e.Handled = true;
 
         // Reprise après une pause : le reste du geste précédent est périmé (§7.16.4).
-        var reprise = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
+        var resume = unchecked(e.Timestamp - _powerWheelTimestamp) > 500;
         _powerWheelTimestamp = e.Timestamp;
-        var (crans, residu) = WheelNotch.Accumulate(_powerWheelResidu, e.Delta, reprise);
-        _powerWheelResidu = residu;
-        if (crans != 0) StepAiPower(crans, "paramètres");
+        var (notches, remainder) = WheelNotch.Accumulate(_powerWheelRemainder, e.Delta, resume);
+        _powerWheelRemainder = remainder;
+        if (notches != 0) StepAiPower(notches, "paramètres");
     }
 
     /// <summary>Point de passage unique du pas-à-pas et de la molette. N'appelle PAS
     /// <c>Save()</c> : le contrôleur écrit après son anti-rebond et rend l'accusé par son
     /// événement <c>Saved</c> — deux écrivains pour un même geste feraient deux écritures
     /// du fichier entier.</summary>
-    private void StepAiPower(int crans, string origine)
+    private void StepAiPower(int notches, string origin)
     {
-        if (!_power.TryStep(crans, origine, out _)) return;   // butée : rien à dire
+        if (!_power.TryStep(notches, origin, out _)) return;   // butée : rien à dire
         RefreshAiPowerUi();
     }
 
@@ -609,12 +609,12 @@ public partial class SettingsWindow
         // demande à part, et au moment de l'ACTIVATION, jamais en pleine dictée.
         if (enabled && !_settings.Current.Ai.AutoCorrectConsentGiven)
         {
-            bool accepte = MessageBox.Show(
-                TexteConsentementCorrection(AiProviderId),
+            bool accepted = MessageBox.Show(
+                CorrectionConsentText(AiProviderId),
                 Loc.T("Param_Ia_AutoCorrect_Dialogue_Titre"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
-            if (!accepte)
+            if (!accepted)
             {
                 // Annexe D 82 : une bascule refusée n'est PAS un changement d'état —
                 // ni sauvegarde, ni ligne de journal. Le drapeau évite que le retour à
@@ -682,10 +682,10 @@ public partial class SettingsWindow
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             // Le modèle testé est celui du prestataire SÉLECTIONNÉ : sur le compatible,
             // c'est le champ saisi, jamais un modèle Claude (§7.18.6).
-            var modele = compat ? _settings.Current.Ai.Compat.Model : _settings.Current.Ai.Model;
-            var result = await _ai.TestKeyAsync(key ?? "", modele, cts.Token);
+            var model = compat ? _settings.Current.Ai.Compat.Model : _settings.Current.Ai.Model;
+            var result = await _ai.TestKeyAsync(key ?? "", model, cts.Token);
             AiKeyStatus.Text = result.IsOk
-                ? Loc.F("Param_Ia_Test_Joignable", modele)
+                ? Loc.F("Param_Ia_Test_Joignable", model)
                 : result.Message ?? Loc.T("Param_Ia_Test_Echoue");
         }
         finally
@@ -820,14 +820,14 @@ public partial class SettingsWindow
     /// les deux autres, c'est une fonction PURE qui prend l'IDENTIFIANT du prestataire —
     /// un consentement est une promesse, et une promesse se vérifie sans ouvrir de
     /// fenêtre (§7.18.8).</summary>
-    internal static string TexteConsentementImages(string? providerId) =>
+    internal static string ImagesConsentText(string? providerId) =>
         Loc.F("Param_Ia_Consentement_Images", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>§7.13.9 — la légende de la carte « image » : ce qui sort, quand, et où
     /// l'image se trouve DÉJÀ. La promesse s'arrête honnêtement à VoxLocal (décision
     /// §2.5-20 : l'historique `Win+V` de Windows la porte, VoxLocal ne l'y a pas mise et
     /// ne peut pas l'en retirer).</summary>
-    internal static string LegendeImages(string? providerId) =>
+    internal static string ImagesCaption(string? providerId) =>
         Loc.F("Param_Ia_Legende_Images", AiRewriteService.DisplayNameOf(providerId));
 
     /// <summary>
@@ -839,10 +839,10 @@ public partial class SettingsWindow
     /// silence le jour où l'on déplace la case, et la ferait apparaître sur `anthropic`, qui
     /// ne sait pas parler.
     ///
-    /// <para>Fonction PURE, comme <see cref="AttestationImagesVisible"/> : ce qui décide de
+    /// <para>Fonction PURE, comme <see cref="ImageAttestationVisible"/> : ce qui décide de
     /// ce que l'utilisateur VOIT se teste sans ouvrir la fenêtre.</para>
     /// </summary>
-    internal static bool LectureVoixVisible(string? providerId, string? preset) =>
+    internal static bool VoicePlaybackVisible(string? providerId, string? preset) =>
         string.Equals(providerId, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal)
         && SettingsBounds.CompatPresetSupportsSpeech(preset);
 
@@ -851,7 +851,7 @@ public partial class SettingsWindow
     /// documentation a été vérifiée (le seul OpenAI, le 31/08/2026). Ailleurs la capacité
     /// est acquise et une case ne ferait qu'inviter à la contredire. Fonction PURE : la
     /// visibilité se teste sans ouvrir la fenêtre.</summary>
-    internal static bool AttestationImagesVisible(string? providerId, string? preset) =>
+    internal static bool ImageAttestationVisible(string? providerId, string? preset) =>
         string.Equals(providerId, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal)
         && !SettingsBounds.CompatPresetSupportsImages(preset);
 
@@ -868,23 +868,23 @@ public partial class SettingsWindow
                         && _settings.Current.SelectionRewrite.AskWhenNoSelection;
 
         AttachImagesBox.IsEnabled = question;
-        AttachImagesCaption.Text = LegendeImages(AiProviderId);
+        AttachImagesCaption.Text = ImagesCaption(AiProviderId);
         AttachImagesHint.Text = !question
             ? Loc.T("Param_Ia_Image_CochezDabord")
             : ai.AttachImages
                 ? Loc.T("Param_Ia_Image_Actif")
                 : Loc.T("Param_Ia_Image_Inactif");
 
-        ImagesAttestPanel.Visibility = AttestationImagesVisible(AiProviderId, ai.Compat.Preset)
+        ImagesAttestPanel.Visibility = ImageAttestationVisible(AiProviderId, ai.Compat.Preset)
             ? Visibility.Visible : Visibility.Collapsed;
 
         // L'attestation est RÉVOQUÉE par le modèle à toute écriture du préréglage ou du
         // modèle (§7.13.9) : la case doit suivre cet effacement sans rappeler son
         // gestionnaire, qui la réécrirait aussitôt.
-        bool avant = _initializing;
+        bool before = _initializing;
         _initializing = true;
         ImagesAttestBox.IsChecked = ai.Compat.ImagesAttested;
-        _initializing = avant;
+        _initializing = before;
     }
 
     /// <summary>§7.13.9 — l'activation demande le consentement image, une seule fois et
@@ -898,12 +898,12 @@ public partial class SettingsWindow
 
         if (enabled && !_settings.Current.Ai.ImagesConsentGiven)
         {
-            bool accepte = MessageBox.Show(
-                TexteConsentementImages(AiProviderId),
+            bool accepted = MessageBox.Show(
+                ImagesConsentText(AiProviderId),
                 Loc.T("Param_Ia_Image_Dialogue_Titre"),
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
-            if (!accepte)
+            if (!accepted)
             {
                 _initializing = true;
                 AttachImagesBox.IsChecked = false;
@@ -934,20 +934,20 @@ public partial class SettingsWindow
     {
         if (_initializing) return;
 
-        bool lire = SpeakAnswerBox.IsChecked == true;
-        _settings.Current.Ai.Compat.SpeakAnswer = lire;
+        bool read = SpeakAnswerBox.IsChecked == true;
+        _settings.Current.Ai.Compat.SpeakAnswer = read;
         Save();
-        _log.Info($"Lecture de la réponse à voix haute {(lire ? "activée" : "désactivée")} (§7.20.2).");
+        _log.Info($"Lecture de la réponse à voix haute {(read ? "activée" : "désactivée")} (§7.20.2).");
     }
 
     private void OnImagesAttestedChanged(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
 
-        bool atteste = ImagesAttestBox.IsChecked == true;
-        _settings.Current.Ai.Compat.ImagesAttested = atteste;
+        bool attested = ImagesAttestBox.IsChecked == true;
+        _settings.Current.Ai.Compat.ImagesAttested = attested;
         Save();
-        _log.Info($"Attestation « le modèle accepte les images » {(atteste ? "donnée" : "retirée")} (§7.18.6).");
+        _log.Info($"Attestation « le modèle accepte les images » {(attested ? "donnée" : "retirée")} (§7.18.6).");
         RefreshImagesUi();
     }
 }

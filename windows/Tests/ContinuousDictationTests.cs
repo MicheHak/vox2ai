@@ -50,7 +50,7 @@ public class ContinuousDictationTests
         var audio = new float[200];
         long sessionSamples = 0, audioBase = 0;
 
-        for (int lot = 0; lot < 300; lot++)
+        for (int batch = 0; batch < 300; batch++)
         {
             for (int k = 0; k < 7; k++)
             {

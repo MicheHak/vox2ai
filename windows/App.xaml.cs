@@ -59,7 +59,7 @@ public partial class App : Application
     /// <summary>Reste de molette du geste global et horodatage du dernier cran (§7.16.4) :
     /// un pavé tactile envoie des deltas partiels, et un reste périmé ne doit pas
     /// s'ajouter à une pichenette.</summary>
-    private int _wheelResidu;
+    private int _wheelRemainder;
     private int _wheelTick;
     private ModelDownloader? _downloader;
     private UpdateService? _updateService;
@@ -83,18 +83,18 @@ public partial class App : Application
 
     // §17.5 point 2 : la cause du refus de `RegisterHotKey` au démarrage, retenue pour
     // l'écran de conflit du parcours — null quand le raccourci a bien été pris.
-    private string? _conflitDeRaccourciAuDemarrage;
+    private string? _hotkeyConflictAtStartup;
 
     // §3.4 point 6 : le moteur ne se charge qu'APRÈS la bascule du modèle, et une seule
     // fois — le parcours peut le réclamer depuis le fil de l'installation comme depuis le
     // fil d'interface (fin du téléchargement, puis fermeture de la fenêtre).
-    private int _chargementDuMoteurDemarre;
+    private int _engineLoadStarted;
 
     // §17.10 point 3 : le parcours de premier lancement, tant qu'il est ouvert. Non nul,
     // il capte les appuis de raccourci global : l'écran ③ les fait avancer, l'écran ④ en
     // fait une session d'essai, les autres les ignorent — aucun n'ouvre de dictée
     // ordinaire. Lu et écrit sur le fil d'interface uniquement.
-    private OnboardingWindow? _parcours;
+    private OnboardingWindow? _onboarding;
 
     private MenuItem? _dictateMenuItem;
 
@@ -164,8 +164,8 @@ public partial class App : Application
         // borné la valeur (§10.1 point 3), une langue inconnue retomberait de toute
         // façon sur la culture neutre (le français).
         // `Resources` seul désignerait ici le ResourceDictionary d'Application : chemin complet.
-        var langue = VoxLocal.Resources.Loc.Appliquer(_settings.Current.Appearance.Language);
-        _log.Info($"Langue de l'interface : {langue.Name}");
+        var language = VoxLocal.Resources.Loc.Apply(_settings.Current.Appearance.Language);
+        _log.Info($"Langue de l'interface : {language.Name}");
 
         // §7.10.6 : le réglage utilisateur arbitre avec les réglages Windows. Posé
         // après le chargement des paramètres, il réémet les jetons de couleur.
@@ -328,9 +328,9 @@ public partial class App : Application
             // au PARCOURS — il fait avancer l'écran ③ (§17.4, ③) ou ouvre la session
             // d'essai de l'écran ④ (§17.10 point 1), et il n'ouvre JAMAIS une dictée
             // ordinaire : l'écran ③ annonce « rien ne sera transcrit », il doit dire vrai.
-            if (_parcours is not null)
+            if (_onboarding is not null)
             {
-                _parcours.SignalerAppui(id);
+                _onboarding.SignalPress(id);
                 return;
             }
 
@@ -344,7 +344,7 @@ public partial class App : Application
             // §17.5 point 2 : pendant le parcours de premier lancement, l'écran de conflit
             // prend la place de l'écran ③ — ni notification, ni fenêtre de paramètres par
             // dessus l'accueil. La cause est retenue telle quelle pour cet écran.
-            _conflitDeRaccourciAuDemarrage = hotkeyError;
+            _hotkeyConflictAtStartup = hotkeyError;
             if (_settings.Current.Onboarding.Completed)
             {
                 // §6.4 : au démarrage, notification + ouverture des paramètres
@@ -444,10 +444,10 @@ public partial class App : Application
         // service. Le badge est le bon endroit par la leçon 166 (Annexe D) : c'est là que
         // l'œil se trouve quand l'IA travaille. Badge désactivé ⇒ pas d'incrustation, mais
         // Échap fonctionne quand même — la commande ne dépend pas de son affichage.
-        _speech!.SpeakingChanged += parle => Dispatcher.BeginInvoke(new Action(() =>
+        _speech!.SpeakingChanged += speaking => Dispatcher.BeginInvoke(new Action(() =>
         {
-            _speechSpeaking = parle;
-            if (parle)
+            _speechSpeaking = speaking;
+            if (speaking)
             {
                 _escapeHook!.Install();
                 _badge?.ShowActivity(Loc.T("App_Badge_Lecture"));
@@ -552,16 +552,16 @@ public partial class App : Application
 
         // §3.5 : la présence du modèle est CONSTATÉE ici, une fois, et donnée à la
         // fonction pure — qui ne touche ni au disque ni aux réglages.
-        bool modelePresent = SpeechEngine.Validate().IsValid;
+        bool modelPresent = SpeechEngine.Validate().IsValid;
 
-        switch (OnboardingFlow.StartupRoute(_settings!.Current.Onboarding, modelePresent))
+        switch (OnboardingFlow.StartupRoute(_settings!.Current.Onboarding, modelPresent))
         {
-            case StartupRouteKind.Parcours:
-                LancerLeParcours(modelePresent);
+            case StartupRouteKind.Onboarding:
+                StartOnboarding(modelPresent);
                 break;
 
-            case StartupRouteKind.Telechargement:
-                ReparerLeModeleManquant();
+            case StartupRouteKind.Download:
+                RepairMissingModel();
                 break;
 
             default:
@@ -576,7 +576,7 @@ public partial class App : Application
     /// une barre de progression, pas sept écrans devant quelqu'un qui utilise
     /// l'application depuis six mois.
     /// </summary>
-    private void ReparerLeModeleManquant()
+    private void RepairMissingModel()
     {
         _log!.Info("Modèle absent alors que le parcours est terminé — écran de téléchargement, réparation (§17.8).");
         var window = new ModelDownloadWindow(_log!, _downloader!);
@@ -602,83 +602,83 @@ public partial class App : Application
     /// câble les collaborateurs de la fenêtre, chacun testé de son côté, et laisse le
     /// parcours se dérouler pendant que l'état reste <c>Loading</c>.
     /// </summary>
-    private void LancerLeParcours(bool modelePresent)
+    private void StartOnboarding(bool modelPresent)
     {
-        int etape = _settings!.Current.Onboarding.Step;
-        _log!.Info($"Premier lancement — parcours d'accueil, reprise à l'étape {etape} " +
-                   $"(§17.7) ; modèle déjà présent : {modelePresent}.");
+        int step = _settings!.Current.Onboarding.Step;
+        _log!.Info($"Premier lancement — parcours d'accueil, reprise à l'étape {step} " +
+                   $"(§17.7) ; modèle déjà présent : {modelPresent}.");
 
         // ⟳ L'installation du modèle (§3.4), observée par l'écran d'attente CONDITIONNEL :
         // elle part à la sortie de l'écran ① et court derrière les écrans suivants (§17.4).
-        var telechargement = new OnboardingDownload(
+        var download = new OnboardingDownload(
             _log,
-            (phase, pourcentage, jeton) => _downloader!.DownloadAndInstallAsync(phase, pourcentage, jeton),
-            modelePresent);
+            (phase, percent, token) => _downloader!.DownloadAndInstallAsync(phase, percent, token),
+            modelPresent);
 
         // §3.4 point 6 : le moteur ne se charge qu'une fois la bascule faite. Modèle déjà
         // là, on charge tout de suite — l'écran ④ a besoin d'un moteur prêt pour démontrer
         // une vraie dictée (§17.4, ④) ; sinon, à la fin réussie de l'installation.
-        if (modelePresent) DemarrerLeChargementDuMoteur();
-        else telechargement.Fini += (_, _) => { if (telechargement.ModelePret) DemarrerLeChargementDuMoteur(); };
+        if (modelPresent) StartEngineLoad();
+        else download.Finished += (_, _) => { if (download.ModelReady) StartEngineLoad(); };
 
         // ② Le micro de l'écran ② (§17.4, ②) : de la transmission vers les briques
         // existantes. Il est jeté avec le parcours — ses deux abonnements COM/audio ne
         // doivent pas survivre à la fenêtre (§17.10 point 5).
-        using var micros = new MicroDuParcours(_devices!, _capture!, _log);
+        using var mics = new OnboardingMicDevice(_devices!, _capture!, _log);
 
-        var fenetre = new OnboardingWindow(etape)
+        var onboardingWindow = new OnboardingWindow(step)
         {
             // Les trois sauts conditionnels du §17.3 partent de l'état constaté, jamais
             // deviné : modèle prêt, raccourci refusé au démarrage, IA déjà configurée.
-            Etat = new OnboardingState(modelePresent,
-                                       _conflitDeRaccourciAuDemarrage is not null,
+            State = new OnboardingState(modelPresent,
+                                       _hotkeyConflictAtStartup is not null,
                                        _settings.Current.Ai.Enabled),
-            LibelleRaccourciDicter = _settings.Current.Hotkey.Display,
-            LibelleRaccourciRetoucher = _settings.Current.SelectionRewrite.Hotkey.Display,
+            DictateHotkeyLabel = _settings.Current.Hotkey.Display,
+            RewriteHotkeyLabel = _settings.Current.SelectionRewrite.Hotkey.Display,
 
             // §17.10 point 16 : la mention de l'écran ⑥ décrit ce qui EST, pas ce que la
             // maquette supposait — la palette de favoris est active par défaut (§7.17.1).
-            DicteeContinueActive = _settings.Current.Transcription.ContinuousEnabled,
-            PaletteDeFavorisActive = _settings.Current.Favorites.PaletteEnabled,
+            ContinuousDictationActive = _settings.Current.Transcription.ContinuousEnabled,
+            FavoritesPaletteActive = _settings.Current.Favorites.PaletteEnabled,
             // §17.4 ② : l'exacte surface dont l'écran ② a besoin du micro, servie par les
             // vraies briques (§5.1.2, §5.2) — aucun chemin audio neuf (§17.10 points 5, 7).
-            Micros = micros,
-            Accueil = new OnboardingWelcome(_settings, _log,
-                                            AppliquerLaLangue,
-                                            () => telechargement.Demarrer()),
-            Micro = new OnboardingMicro(_settings, _log,
-                                        () => System.Diagnostics.Process.Start(MicCheck.ReglagesDeConfidentialite())),
-            Touche = new OnboardingHotkey(_settings, _log, EssayerDEnregistrerLeRaccourci,
-                                          _conflitDeRaccourciAuDemarrage),
-            Telechargement = telechargement,
-            Essai = new OnboardingTrial(_log, _session!),
+            MicDevice = mics,
+            Welcome = new OnboardingWelcome(_settings, _log,
+                                            ApplyLanguage,
+                                            () => download.Start()),
+            Mic = new OnboardingMic(_settings, _log,
+                                        () => System.Diagnostics.Process.Start(MicCheck.PrivacySettings())),
+            Hotkey = new OnboardingHotkey(_settings, _log, TryRegisterHotkey,
+                                          _hotkeyConflictAtStartup),
+            Download = download,
+            Trial = new OnboardingTrial(_log, _session!),
             // §17.10 point 8 : une clé retenue arme AUSSI le geste « Retoucher » — et son
             // raccourci part vraiment, sinon l'écran ⑥ ne l'enseignera pas.
-            Ia = new OnboardingIa(_settings, _credentials!, _log, ActiverLaRetoucheDeSelection),
-            Fin = new OnboardingFin(_settings, _log),
-            SurChangementDEcran = PersisterLEtapeDuParcours,
+            Ai = new OnboardingAi(_settings, _credentials!, _log, EnableSelectionRewrite),
+            Finish = new OnboardingFinish(_settings, _log),
+            OnScreenChanged = PersistOnboardingStep,
 
             // §17.10 point 1 : la session d'essai de l'écran ④ — sans cible, sans sonde de
             // focus, sans repli presse-papiers. §17.10 point 7 : et elle se termine par son
             // orchestrateur quand on quitte l'écran, jamais en coupant sa capture.
-            BasculerLEssai = BasculerLaDicteeDEssai,
-            TerminerLEssaiEnCours = TerminerLaDicteeDEssai,
+            ToggleTrial = ToggleTrialDictation,
+            EndRunningTrial = EndTrialDictation,
         };
 
         // §17.10 point 3 : à partir d'ici, les appuis de raccourci global appartiennent au
         // parcours. Posé AVANT le premier affichage : l'écran de reprise peut être le ③.
-        _parcours = fenetre;
+        _onboarding = onboardingWindow;
 
         // §17.10 point 12 : l'écran ④ distingue le chargement du moteur de l'écoute réelle.
         // Les deux lui sont POUSSÉS — il ne va rien constater lui-même.
-        fenetre.SignalerLeMoteur(_engine!.IsLoaded);
-        void SuivreLEtat(object? _, AppStateChangedEventArgs args)
+        onboardingWindow.SignalEngine(_engine!.IsLoaded);
+        void TrackState(object? _, AppStateChangedEventArgs args)
             => Dispatcher.BeginInvoke(new Action(() =>
             {
-                fenetre.SignalerLeMoteur(_engine!.IsLoaded);
-                fenetre.SignalerLaSession(args.To is AppState.Listening or AppState.Speaking);
+                onboardingWindow.SignalEngine(_engine!.IsLoaded);
+                onboardingWindow.SignalSession(args.To is AppState.Listening or AppState.Speaking);
             }));
-        _state!.StateChanged += SuivreLEtat;
+        _state!.StateChanged += TrackState;
 
         try
         {
@@ -690,20 +690,20 @@ public partial class App : Application
             // de raccourci à la place de l'écran ③, l'attente à la place de l'écran ④ —,
             // exactement comme `NextStep` l'aurait fait si l'on y était arrivé par le
             // parcours normal. Ils ne sont jamais persistés (§17.7) : ils se déduisent.
-            fenetre.Afficher(OnboardingFlow.Reprendre(etape, fenetre.Etat));
+            onboardingWindow.ShowScreen(OnboardingFlow.Resume(step, onboardingWindow.State));
 
             // §17.10 point 13 : reprendre à l'écran ② ou ③, c'est ne jamais revisiter
             // l'écran ①, donc ne jamais déclencher le départ du téléchargement. On le
             // reconstruit ici, après l'affichage — les prérequis de l'étape reprise, pas
             // ceux du premier écran.
-            ReconstruireLesPrerequis(fenetre, telechargement);
+            RebuildPrerequisites(onboardingWindow, download);
 
-            fenetre.ShowDialog();
+            onboardingWindow.ShowDialog();
         }
         finally
         {
-            _state.StateChanged -= SuivreLEtat;
-            _parcours = null;
+            _state.StateChanged -= TrackState;
+            _onboarding = null;
         }
 
         // §17.10 point 10 : la fermeture n'annule la tentative que si c'est un ABANDON.
@@ -713,22 +713,22 @@ public partial class App : Application
         if (!_settings.Current.Onboarding.Completed)
         {
             _log.Info("Parcours abandonné avant la fin — la tentative d'installation est annulée (§5.3 du plan 31).");
-            telechargement.Annuler();
-            telechargement.Dispose();
+            download.Cancel();
+            download.Dispose();
         }
-        else if (telechargement.Etat == TelechargementEtat.EnCours)
+        else if (download.State == DownloadState.IsRunning)
         {
             // Elle court encore : on ne la jette pas, on attend sa fin. L'application reste
             // `Loading` jusque-là, comme pendant tout le parcours (§4.3), et le jeton
             // d'annulation vit jusqu'à la fin du processus — l'annuler ici serait
             // exactement l'erreur que ce correctif ferme.
             _log.Info("Parcours terminé, installation encore en cours — elle continue (§17.6).");
-            telechargement.Fini += (_, _) => Dispatcher.BeginInvoke(new Action(ConclureLInstallation));
+            download.Finished += (_, _) => Dispatcher.BeginInvoke(new Action(ConcludeInstallation));
             return;
         }
 
-        telechargement.Dispose();
-        ConclureLInstallation();
+        download.Dispose();
+        ConcludeInstallation();
     }
 
     /// <summary>
@@ -737,11 +737,11 @@ public partial class App : Application
     /// Appelée depuis le fil d'interface — directement, ou par la fin d'une installation
     /// que la fin volontaire du parcours a laissée courir (§17.10 point 10).
     /// </summary>
-    private void ConclureLInstallation()
+    private void ConcludeInstallation()
     {
         if (SpeechEngine.Validate().IsValid)
         {
-            DemarrerLeChargementDuMoteur();
+            StartEngineLoad();
             return;
         }
 
@@ -762,17 +762,17 @@ public partial class App : Application
     /// une fois ») et par <see cref="OnboardingDownload.Demarrer"/> : on ne contourne ni le
     /// compteur, ni le verrou `install.lock` (§3.4 point 7).</para>
     /// </summary>
-    private void ReconstruireLesPrerequis(OnboardingWindow fenetre, OnboardingDownload telechargement)
+    private void RebuildPrerequisites(OnboardingWindow window, OnboardingDownload download)
     {
-        if (!OnboardingFlow.DepartARattraper(
-                fenetre.EcranCourant,
-                telechargement.ModelePret,
-                telechargement.Etat != TelechargementEtat.PasDemarre))
+        if (!OnboardingFlow.PendingDownloadStart(
+                window.CurrentScreen,
+                download.ModelReady,
+                download.State != DownloadState.NotStarted))
             return;
 
-        _log!.Info($"Parcours repris à l'écran {fenetre.EcranCourant} : le téléchargement du "
+        _log!.Info($"Parcours repris à l'écran {window.CurrentScreen} : le téléchargement du "
                   + "modèle n'avait jamais démarré — départ maintenant (§17.10 point 13).");
-        fenetre.Accueil?.Quitter();
+        window.Welcome?.Leave();
     }
 
     /// <summary>
@@ -797,41 +797,41 @@ public partial class App : Application
     /// (§6.7) : la combinaison reste libre pour les autres applications. Il l'est ici
     /// parce que le réglage vient, à l'instant, de passer à vrai.</para>
     /// </summary>
-    private bool ActiverLaRetoucheDeSelection()
+    private bool EnableSelectionRewrite()
     {
         var selection = _settings!.Current.SelectionRewrite.Hotkey;
         if (_hotkeys!.TryRegister(HotkeyManager.SelectionRewriteId,
-                                  selection.Modifiers, selection.VirtualKey, out var erreur))
+                                  selection.Modifiers, selection.VirtualKey, out var error))
             return true;
 
         _log!.Warn("Parcours, écran ⑤ : raccourci de retouche refusé par Windows — "
-                   + erreur + " (§6.2, §17.10).");
+                   + error + " (§6.2, §17.10).");
         return false;
     }
 
-    private string? BasculerLaDicteeDEssai() => EssaiDeDictee().Basculer(_state!.State);
+    private string? ToggleTrialDictation() => DictationTrial().Toggle(_state!.State);
 
     /// <summary>
     /// §17.10 point 7 : termine une dictée d'essai encore vivante quand l'écran ④ est
     /// quitté — par l'ORCHESTRATEUR, et par une annulation : l'utilisateur passe à la
     /// suite, il n'attend pas le texte.
     /// </summary>
-    private void TerminerLaDicteeDEssai()
-        => EssaiDeDictee().TerminerSiVivante(_session?.IsActive == true);
+    private void EndTrialDictation()
+        => DictationTrial().EndIfAlive(_session?.IsActive == true);
 
     /// <summary>
     /// Le raccordement de la dictée d'essai à la vraie session (§17.10 point 1). Les trois
     /// délégués sont de la transmission pure : ce qui DÉCIDE, et surtout les ARGUMENTS
-    /// passés à <c>TryStart</c>, vivent dans <see cref="OnboardingDictee"/>, où ils sont
+    /// passés à <c>TryStart</c>, vivent dans <see cref="OnboardingDictation"/>, où ils sont
     /// éprouvés sans micro ni moteur.
     /// </summary>
-    private OnboardingDictee EssaiDeDictee() => new(
+    private OnboardingDictation DictationTrial() => new(
         _log!,
-        (ArgumentsDEssai arguments, out string? erreur) => _session!.TryStart(
-            arguments.Cible,
-            arguments.RepliPressePapiers,
-            out erreur,
-            targetHasTextInput: arguments.SondeDeFocus ? FocusProbe.HasTextInputAsync(arguments.Cible, _log!) : null),
+        (TrialArguments arguments, out string? error) => _session!.TryStart(
+            arguments.Target,
+            arguments.ClipboardFallback,
+            out error,
+            targetHasTextInput: arguments.FocusProbing ? FocusProbe.HasTextInputAsync(arguments.Target, _log!) : null),
         () => _session!.RequestStop(),
         () => _session!.Cancel(null));
 
@@ -840,27 +840,27 @@ public partial class App : Application
     /// journalisée et rien d'autre : elle ne coûte qu'une reprise plus en amont, là où
     /// <c>completed</c>, lui, ne s'écrit jamais sans un <c>PersistResult</c> réussi
     /// (§9.7, écran ⑦).</summary>
-    private void PersisterLEtapeDuParcours(OnboardingScreen ecran)
+    private void PersistOnboardingStep(OnboardingScreen screen)
     {
-        _settings!.Current.Onboarding.Step = OnboardingFlow.EtapeAPersister(ecran);
-        var ecriture = _settings.Save();
-        if (!ecriture.Succeeded)
-            _log!.Info("Parcours : étape non retenue — " + PersistResult.Describe(ecriture.Issue) + " (§17.7).");
+        _settings!.Current.Onboarding.Step = OnboardingFlow.StepToPersist(screen);
+        var write = _settings.Save();
+        if (!write.Succeeded)
+            _log!.Info("Parcours : étape non retenue — " + PersistResult.Describe(write.Issue) + " (§17.7).");
     }
 
     /// <summary>§17.4, ③ : l'essai d'enregistrement d'un raccourci de dictée, tel que
     /// l'écran ③ le demande. Le jugement est chez <see cref="OnboardingHotkey"/> ; ici,
     /// seulement l'appel système (§6.2).</summary>
-    private bool EssayerDEnregistrerLeRaccourci(uint modificateurs, uint toucheVirtuelle, out string? erreur)
-        => _hotkeys!.TryRegister(HotkeyManager.DictationId, modificateurs, toucheVirtuelle, out erreur);
+    private bool TryRegisterHotkey(uint modifiers, uint virtualKey, out string? error)
+        => _hotkeys!.TryRegister(HotkeyManager.DictationId, modifiers, virtualKey, out error);
 
     /// <summary>§3.4 point 6 : le chargement du moteur, une seule fois. Le parcours peut
     /// le réclamer depuis le fil de l'installation (fin du téléchargement) puis depuis le
     /// fil d'interface (fermeture de la fenêtre) : deux chargements concurrents sur une
     /// instance sherpa-onnx ne se font jamais (§5.8).</summary>
-    private void DemarrerLeChargementDuMoteur()
+    private void StartEngineLoad()
     {
-        if (Interlocked.Exchange(ref _chargementDuMoteurDemarre, 1) != 0) return;
+        if (Interlocked.Exchange(ref _engineLoadStarted, 1) != 0) return;
         StartModelLoad();
     }
 
@@ -896,7 +896,7 @@ public partial class App : Application
                     // vaut vrai sur une installation neuve : sans cette garde, un accueil qui
                     // annonce que tout reste hors ligne contacte le service de mise à jour
                     // (§17.9 point 1). La décision est une fonction pure, testée.
-                    if (OnboardingFlow.VerificationDeMajAutorisee(
+                    if (OnboardingFlow.UpdateCheckAllowed(
                             _settings!.Current.Behavior.CheckForUpdates, _settings.Current.Onboarding))
                         _ = _updateService!.CheckForUpdateAsync();
                 }
@@ -1076,14 +1076,14 @@ public partial class App : Application
     {
         if (_aiPower is null || !_aiPower.IsAvailable) return;
 
-        var maintenant = Environment.TickCount;
-        var reprise = unchecked(maintenant - _wheelTick) > 500;
-        _wheelTick = maintenant;
-        var (crans, residu) = WheelNotch.Accumulate(_wheelResidu, delta, reprise);
-        _wheelResidu = residu;
-        if (crans == 0) return;
+        var now = Environment.TickCount;
+        var resume = unchecked(now - _wheelTick) > 500;
+        _wheelTick = now;
+        var (notches, remainder) = WheelNotch.Accumulate(_wheelRemainder, delta, resume);
+        _wheelRemainder = remainder;
+        if (notches == 0) return;
 
-        if (!_aiPower.TryStep(crans, "molette globale", out var rung)) return;   // butée
+        if (!_aiPower.TryStep(notches, "molette globale", out var rung)) return;   // butée
         PowerHudWindow.Display(rung);
     }
 
@@ -1092,7 +1092,7 @@ public partial class App : Application
         _tray = new TaskbarIcon
         {
             ToolTipText = Loc.T("App_Tray_Demarrage"),
-            ContextMenu = ConstruireLeMenuDuTray(),
+            ContextMenu = BuildTrayMenu(),
             Icon = TrayIconFactory.For(AppState.Loading),
         };
         // §11.2 : double-clic sur l'icône = déclencher une dictée
@@ -1107,7 +1107,7 @@ public partial class App : Application
     /// sous une interface passée en anglais. Il se RECONSTRUIT donc quand l'écran ①
     /// tranche — ce n'est pas un rechargement à chaud général, c'est une surface nommée.
     /// </summary>
-    private ContextMenu ConstruireLeMenuDuTray()
+    private ContextMenu BuildTrayMenu()
     {
         var menu = new ContextMenu();
 
@@ -1163,17 +1163,17 @@ public partial class App : Application
     /// réactualisées ; tout le reste est construit après, et lira la nouvelle culture de
     /// lui-même. L'infobulle de l'icône, elle, se réécrit à chaque changement d'état.
     /// </summary>
-    private void AppliquerLaLangue(string langue)
+    private void ApplyLanguage(string language)
     {
-        Loc.Appliquer(langue);
+        Loc.Apply(language);
 
         if (_tray is not null)
         {
-            _tray.ContextMenu = ConstruireLeMenuDuTray();
+            _tray.ContextMenu = BuildTrayMenu();
             _tray.ToolTipText = Loc.T("App_Tray_Chargement");
         }
 
-        _badge?.AppliquerLesLibelles();
+        _badge?.ApplyLabels();
     }
 
     /// <summary>§7.19.2 — la dictée continue est armée : chaque fin de session non
@@ -1576,21 +1576,21 @@ public partial class App : Application
             // question. Un aperçu déjà fermé — la croix — rend « non jointe », ce qui est
             // très exactement ce que la croix voulait dire. La décision reste une fonction
             // PURE (`ImageAttachmentRule.Attachment`), testée sans réseau ni presse-papiers.
-            byte[]? imageJointe = null;
+            byte[]? attachedImage = null;
             if (question)
             {
-                imageJointe = ImageAttachmentRule.Attachment(
+                attachedImage = ImageAttachmentRule.Attachment(
                     capture.Image, _badge?.IsAttachmentAttached ?? false);
                 CloseAttachmentPreview();
-                if (imageJointe is not null)
+                if (attachedImage is not null)
                     // §13 : des dimensions et un poids, jamais un pixel.
                     _log!.Info($"§7.13.9 : image jointe à la question — {capture.Image!.Width} × " +
-                               $"{capture.Image.Height} px, {imageJointe.Length / 1024} Ko.");
+                               $"{capture.Image.Height} px, {attachedImage.Length / 1024} Ko.");
             }
 
             _badge!.ShowActivity(question ? Loc.T("App_Badge_Question") : Loc.T("App_Badge_Retouche"));
             var result = question
-                ? await _aiRewrite.AskAsync(instruction, imageJointe, cts.Token)
+                ? await _aiRewrite.AskAsync(instruction, attachedImage, cts.Token)
                 : await _aiRewrite.RewriteAsync(capture.Text!, instruction, cts.Token);
             _badge.ClearActivity();
 
@@ -1673,9 +1673,9 @@ public partial class App : Application
             context, image, freshness, AiRewriteService.DisplayNameOf(settings.Ai.Provider));
 
         // §13 : dimensions, poids et âge — jamais un pixel, jamais une vignette.
-        if (plan.Kind != AttachmentPlanKind.Aucun)
+        if (plan.Kind != AttachmentPlanKind.None)
             _log!.Info($"§7.13.9 : aperçu de la pièce jointe — {plan.Kind}, fraîcheur {freshness}" +
-                       (image is { Status: ClipboardImageStatus.Jointe }
+                       (image is { Status: ClipboardImageStatus.Attached }
                            ? $", {image.Width} × {image.Height} px, {(image.Jpeg?.Length ?? 0) / 1024} Ko."
                            : "."));
 
@@ -1695,10 +1695,10 @@ public partial class App : Application
         if (jpeg is not { Length: > 0 }) return null;
         try
         {
-            using var flux = new MemoryStream(jpeg);
-            var vignette = BitmapFrame.Create(flux, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            vignette.Freeze();
-            return vignette;
+            using var feed = new MemoryStream(jpeg);
+            var thumbnail = BitmapFrame.Create(feed, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            thumbnail.Freeze();
+            return thumbnail;
         }
         catch (Exception ex)
         {
@@ -1988,7 +1988,7 @@ public partial class App : Application
     private void TryShowUpdatePrompt()
     {
         if (_teardownDone || _updatePromptShown || _updateWindow is not null ||
-            _parcours is not null || _state?.State != AppState.Idle ||
+            _onboarding is not null || _state?.State != AppState.Idle ||
             string.IsNullOrWhiteSpace(_updateAvailableVersion) || _updateService is null)
             return;
 

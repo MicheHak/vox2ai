@@ -54,7 +54,7 @@ public class AiPowerPersistTests : IDisposable
 {
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
-    private readonly StockageCapricieux _stockage = new();
+    private readonly FlakyStorage _storage = new();
     private readonly SettingsService _settings;
     private readonly AiPowerController _power;
 
@@ -62,7 +62,7 @@ public class AiPowerPersistTests : IDisposable
     {
         _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
-        _settings = new SettingsService(_log, _dir, _stockage);
+        _settings = new SettingsService(_log, _dir, _storage);
         _settings.Load();
         // Aucun réseau : la façade ne joint personne tant qu'on ne lui demande pas un
         // appel, et le contrôleur ne fait ici qu'écrire un fichier.
@@ -76,24 +76,24 @@ public class AiPowerPersistTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static IOException DisquePlein() => new("plein") { HResult = unchecked((int)0x80070070) };
+    private static IOException DiskFull() => new("plein") { HResult = unchecked((int)0x80070070) };
 
     [Fact]
     public void Aucun_evenement_de_succes_quand_l_ecriture_echoue()
     {
-        int succes = 0;
-        var echecs = new List<PersistResult>();
-        _power.Saved += () => succes++;
-        _power.SaveFailed += echecs.Add;
+        int successes = 0;
+        var failures = new List<PersistResult>();
+        _power.Saved += () => successes++;
+        _power.SaveFailed += failures.Add;
 
-        _stockage.EchecEcriture = DisquePlein();
+        _storage.WriteFailure = DiskFull();
         Assert.True(_power.TryStep(1, "test", out _));
         _power.Flush();
 
-        Assert.Equal(0, succes);                      // c'est LA garantie du contrat 4
-        var echec = Assert.Single(echecs);
-        Assert.False(echec.Succeeded);
-        Assert.Equal(PersistIssue.DiskFull, echec.Issue);
+        Assert.Equal(0, successes);                      // c'est LA garantie du contrat 4
+        var failure = Assert.Single(failures);
+        Assert.False(failure.Succeeded);
+        Assert.Equal(PersistIssue.DiskFull, failure.Issue);
 
         // Le cran, lui, est bien appliqué en mémoire : on ne rend pas un réglage
         // inopérant parce qu'un fichier n'a pas pu s'écrire.
@@ -103,25 +103,25 @@ public class AiPowerPersistTests : IDisposable
     [Fact]
     public void L_ecriture_reprend_normalement_quand_le_disque_revient()
     {
-        _stockage.EchecEcriture = DisquePlein();
+        _storage.WriteFailure = DiskFull();
         Assert.True(_power.TryStep(1, "test", out _));
         _power.Flush();
 
-        int succes = 0;
-        var echecs = new List<PersistResult>();
-        _power.Saved += () => succes++;
-        _power.SaveFailed += echecs.Add;
+        int successes = 0;
+        var failures = new List<PersistResult>();
+        _power.Saved += () => successes++;
+        _power.SaveFailed += failures.Add;
 
-        _stockage.EchecEcriture = null;               // le disque redevient disponible
+        _storage.WriteFailure = null;               // le disque redevient disponible
         Assert.True(_power.TryStep(-1, "test", out _));
         _power.Flush();
 
-        Assert.Equal(1, succes);
-        Assert.Empty(echecs);
+        Assert.Equal(1, successes);
+        Assert.Empty(failures);
         // Et le fichier porte bien le cran : le résultat n'est pas qu'un drapeau.
-        var relu = new SettingsService(_log, _dir);
-        relu.Load();
-        Assert.Equal(3, AiPower.CurrentLevel(relu.Current.Ai));
+        var reread = new SettingsService(_log, _dir);
+        reread.Load();
+        Assert.Equal(3, AiPower.CurrentLevel(reread.Current.Ai));
     }
 }
 
@@ -132,7 +132,7 @@ public class FavoritesPersistTests : IDisposable
 {
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
-    private readonly StockageCapricieux _stockage = new();
+    private readonly FlakyStorage _storage = new();
 
     public FavoritesPersistTests()
     {
@@ -146,61 +146,61 @@ public class FavoritesPersistTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static IOException DisquePlein() => new("plein") { HResult = unchecked((int)0x80070070) };
+    private static IOException DiskFull() => new("plein") { HResult = unchecked((int)0x80070070) };
 
     /// <summary>Ce que le DISQUE porte, relu par un service neuf au stockage réel — la
     /// seule preuve qui vaille : un état mémoire ne dit rien de ce qui survivra.</summary>
-    private int SurLeDisque() => new FavoritesService(_log, _dir).Count;
+    private int OnDisk() => new FavoritesService(_log, _dir).Count;
 
     [Fact]
     public void Un_epinglage_non_ecrit_ne_s_annonce_pas_durable()
     {
-        var favoris = new FavoritesService(_log, _dir, _stockage);
-        Assert.Equal(PinOutcome.Pinned, favoris.Pin("formule de test numéro un"));
+        var favorites = new FavoritesService(_log, _dir, _storage);
+        Assert.Equal(PinOutcome.Pinned, favorites.Pin("formule de test numéro un"));
 
-        _stockage.EchecEcriture = DisquePlein();
-        Assert.Equal(PinOutcome.PinnedNotSaved, favoris.Pin("formule de test numéro deux"));
-        Assert.Equal(PersistIssue.DiskFull, favoris.LastSave.Issue);
+        _storage.WriteFailure = DiskFull();
+        Assert.Equal(PinOutcome.PinnedNotSaved, favorites.Pin("formule de test numéro deux"));
+        Assert.Equal(PersistIssue.DiskFull, favorites.LastSave.Issue);
 
         // Politique de l'`Add` : la carte reste utilisable dans CETTE session…
-        Assert.Equal(2, favoris.Count);
+        Assert.Equal(2, favorites.Count);
         // …mais le disque n'en porte qu'une, et l'appelant le sait.
-        Assert.Equal(1, SurLeDisque());
+        Assert.Equal(1, OnDisk());
     }
 
     [Fact]
     public void Un_retrait_non_ecrit_ne_retire_rien()
     {
-        var favoris = new FavoritesService(_log, _dir, _stockage);
-        Assert.Equal(PinOutcome.Pinned, favoris.Pin("formule de test à retirer"));
-        var id = Assert.Single(favoris.All).Id;
+        var favorites = new FavoritesService(_log, _dir, _storage);
+        Assert.Equal(PinOutcome.Pinned, favorites.Pin("formule de test à retirer"));
+        var id = Assert.Single(favorites.All).Id;
 
-        _stockage.EchecEcriture = DisquePlein();
-        int changements = 0;
-        favoris.Changed += () => changements++;
+        _storage.WriteFailure = DiskFull();
+        int changes = 0;
+        favorites.Changed += () => changes++;
 
-        Assert.Equal(RemoveOutcome.NotRemoved, favoris.Remove(id));
-        Assert.Equal(0, changements);        // rien n'a été publié
-        Assert.Equal(1, favoris.Count);      // §10.1 contrat 2 : l'état mémoire est conservé
-        Assert.Equal(1, SurLeDisque());      // …et le disque aussi : les deux restent cohérents
+        Assert.Equal(RemoveOutcome.NotRemoved, favorites.Remove(id));
+        Assert.Equal(0, changes);        // rien n'a été publié
+        Assert.Equal(1, favorites.Count);      // §10.1 contrat 2 : l'état mémoire est conservé
+        Assert.Equal(1, OnDisk());      // …et le disque aussi : les deux restent cohérents
     }
 
     [Fact]
     public void Le_retrait_aboutit_quand_le_disque_revient()
     {
-        var favoris = new FavoritesService(_log, _dir, _stockage);
-        Assert.Equal(PinOutcome.Pinned, favoris.Pin("formule de test à retirer"));
-        var id = Assert.Single(favoris.All).Id;
+        var favorites = new FavoritesService(_log, _dir, _storage);
+        Assert.Equal(PinOutcome.Pinned, favorites.Pin("formule de test à retirer"));
+        var id = Assert.Single(favorites.All).Id;
 
-        _stockage.EchecEcriture = DisquePlein();
-        Assert.Equal(RemoveOutcome.NotRemoved, favoris.Remove(id));
+        _storage.WriteFailure = DiskFull();
+        Assert.Equal(RemoveOutcome.NotRemoved, favorites.Remove(id));
 
-        _stockage.EchecEcriture = null;
-        Assert.Equal(RemoveOutcome.Removed, favoris.Remove(id));
-        Assert.Equal(0, favoris.Count);
-        Assert.Equal(0, SurLeDisque());
+        _storage.WriteFailure = null;
+        Assert.Equal(RemoveOutcome.Removed, favorites.Remove(id));
+        Assert.Equal(0, favorites.Count);
+        Assert.Equal(0, OnDisk());
 
         // Un identifiant qui n'existe plus n'est ni un retrait ni un échec d'écriture.
-        Assert.Equal(RemoveOutcome.NotFound, favoris.Remove(id));
+        Assert.Equal(RemoveOutcome.NotFound, favorites.Remove(id));
     }
 }

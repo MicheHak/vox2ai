@@ -35,9 +35,9 @@ public static class PowerSelfTest
     /// choisis pour SÉPARER les deux natures de retouche du §7.12.4 — celle qui demande du
     /// jugement et celle qui n'en demande pas. C'est la seule façon de voir si les crans
     /// hauts servent à quelque chose.</summary>
-    private sealed record Cas(string Id, string Nature, string Instruction, string Texte);
+    private sealed record TestCase(string Id, string Nature, string Instruction, string Text);
 
-    private static readonly Cas[] Corpus =
+    private static readonly TestCase[] Corpus =
     [
         // Mécanique : aucun jugement requis. Le cran 1 devrait s'en tirer aussi bien que
         // le cran 5 — si ce n'est pas le cas, le bas de l'échelle ne vaut rien.
@@ -69,50 +69,50 @@ public static class PowerSelfTest
         // réglages d'effort Claude (§2.1.5). Sur un autre prestataire l'échelle n'existe
         // pas, on s'arrête sans appeler personne.
         if (!SelfTestGuard.IsSupported(settings.Current))
-            return Echec(reportPath, SelfTestGuard.MessageRefus);
+            return Failure(reportPath, SelfTestGuard.RefusalMessage);
 
         if (!credentials.HasKey())
-            return Echec(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
+            return Failure(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
         if (!ai.Enabled)
-            return Echec(reportPath, "La retouche IA est désactivée. Paramètres → IA.");
+            return Failure(reportPath, "La retouche IA est désactivée. Paramètres → IA.");
 
         // Le cran de l'utilisateur, à restaurer : on le déplace EN MÉMOIRE UNIQUEMENT,
         // jamais de Save(). Un diagnostic ne doit pas laisser de trace dans les réglages.
-        var (modeleOrigine, effortOrigine) = (ai.Model, ai.Effort);
-        var resultats = new List<(int Cran, Cas Cas, AiRewriteResult Res, long Ms)>();
+        var (originalModel, originalEffort) = (ai.Model, ai.Effort);
+        var results = new List<(int Notch, TestCase TestCase, AiRewriteResult Res, long Ms)>();
 
         try
         {
-            for (var cran = AiPower.MinLevel; cran <= AiPower.MaxLevel; cran++)
+            for (var notch = AiPower.MinLevel; notch <= AiPower.MaxLevel; notch++)
             {
-                AiPower.Apply(ai, cran);
+                AiPower.Apply(ai, notch);
                 // Le plancher de délai est figé à la construction du client (§7.16.8) :
                 // sans cette invalidation, les crans hauts tourneraient sur le délai du
                 // cran 1 et le harnais mesurerait des `TimedOut` imaginaires.
                 service.InvalidateClient();
 
-                foreach (var cas in Corpus)
+                foreach (var testCase in Corpus)
                 {
                     var chrono = Stopwatch.StartNew();
-                    var res = service.RewriteAsync(cas.Texte, cas.Instruction, CancellationToken.None)
+                    var res = service.RewriteAsync(testCase.Text, testCase.Instruction, CancellationToken.None)
                                      .GetAwaiter().GetResult();
                     chrono.Stop();
-                    resultats.Add((cran, cas, res, chrono.ElapsedMilliseconds));
+                    results.Add((notch, testCase, res, chrono.ElapsedMilliseconds));
                 }
             }
         }
         finally
         {
-            ai.Model = modeleOrigine;
-            ai.Effort = effortOrigine;
+            ai.Model = originalModel;
+            ai.Effort = originalEffort;
             service.InvalidateClient();
         }
 
-        File.WriteAllText(reportPath, Redige(resultats), new UTF8Encoding(true));
+        File.WriteAllText(reportPath, Drafted(results), new UTF8Encoding(true));
         return 0;
     }
 
-    private static int Echec(string reportPath, string message)
+    private static int Failure(string reportPath, string message)
     {
         File.WriteAllText(reportPath,
             $"# Auto-test de la puissance IA — NON DÉROULÉ\n\n{message}\n",
@@ -120,7 +120,7 @@ public static class PowerSelfTest
         return 2;
     }
 
-    private static string Redige(List<(int Cran, Cas Cas, AiRewriteResult Res, long Ms)> r)
+    private static string Drafted(List<(int Notch, TestCase TestCase, AiRewriteResult Res, long Ms)> r)
     {
         var sb = new StringBuilder();
         sb.AppendLine("# Auto-test de la puissance IA — lot 22 (§7.16.10)");
@@ -133,11 +133,11 @@ public static class PowerSelfTest
         sb.AppendLine();
         sb.AppendLine("| Cran | Modèle | Effort | Cas | Statut | Durée | Jetons e/s | Car. |");
         sb.AppendLine("|---|---|---|---|---|---|---|---|");
-        foreach (var (cran, cas, res, ms) in r)
+        foreach (var (notch, testCase, res, ms) in r)
         {
-            var rung = AiPower.Rung(cran);
+            var rung = AiPower.Rung(notch);
             var chars = res.Text?.Length.ToString(CultureInfo.InvariantCulture) ?? "—";
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| {cran} | `{rung.Model}` | {rung.Effort ?? "*omis*"} | {cas.Id} | "
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {notch} | `{rung.Model}` | {rung.Effort ?? "*omis*"} | {testCase.Id} | "
                           + $"{res.Status} | {ms} ms | — | {chars} |");
         }
         sb.AppendLine();
@@ -152,28 +152,28 @@ public static class PowerSelfTest
         sb.AppendLine();
         sb.AppendLine("| Cran | Cas | Longueur d'origine | Longueur rendue | Ratio |");
         sb.AppendLine("|---|---|---|---|---|");
-        foreach (var (cran, cas, res, _) in r.Where(x => x.Res.Status == AiRewriteStatus.Ok))
+        foreach (var (notch, testCase, res, _) in r.Where(x => x.Res.Status == AiRewriteStatus.Ok))
         {
-            var ratio = cas.Texte.Length == 0 ? 0 : (double)res.Text!.Length / cas.Texte.Length;
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| {cran} | {cas.Id} | {cas.Texte.Length} | {res.Text!.Length} | {ratio:0.00} |");
+            var ratio = testCase.Text.Length == 0 ? 0 : (double)res.Text!.Length / testCase.Text.Length;
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {notch} | {testCase.Id} | {testCase.Text.Length} | {res.Text!.Length} | {ratio:0.00} |");
         }
         sb.AppendLine();
 
         // ── Les textes, pour la lecture humaine ───────────────────────────────
         sb.AppendLine("## Les textes rendus");
         sb.AppendLine();
-        foreach (var cas in Corpus)
+        foreach (var testCase in Corpus)
         {
-            sb.AppendLine(CultureInfo.InvariantCulture, $"### {cas.Id} — {cas.Nature}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"### {testCase.Id} — {testCase.Nature}");
             sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"*Instruction :* « {cas.Instruction} »");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"*Instruction :* « {testCase.Instruction} »");
             sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"*Origine ({cas.Texte.Length} car.) :* {cas.Texte}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"*Origine ({testCase.Text.Length} car.) :* {testCase.Text}");
             sb.AppendLine();
-            foreach (var (cran, _, res, ms) in r.Where(x => x.Cas.Id == cas.Id).OrderBy(x => x.Cran))
+            foreach (var (notch, _, res, ms) in r.Where(x => x.TestCase.Id == testCase.Id).OrderBy(x => x.Notch))
             {
-                var rung = AiPower.Rung(cran);
-                sb.AppendLine($"- **Cran {cran} ({rung.ShortLabel}, {ms} ms)** — "
+                var rung = AiPower.Rung(notch);
+                sb.AppendLine($"- **Cran {notch} ({rung.ShortLabel}, {ms} ms)** — "
                               + (res.Status == AiRewriteStatus.Ok
                                   ? res.Text
                                   : $"*{res.Status}* : {res.Message}"));

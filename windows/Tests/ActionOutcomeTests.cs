@@ -18,9 +18,9 @@ namespace VoxLocal.Tests;
 
 public class ActionOutcomeTests
 {
-    private static readonly string[] ChampState = ["state"];
+    private static readonly string[] StateField = ["state"];
 
-    private const string Outil = "mcp__claude_ai_Linear__save_issue";
+    private const string Tool = "mcp__claude_ai_Linear__save_issue";
 
     /// <summary>Un service jetable : <c>VerifyOutcome</c> ne touche que <c>_log</c>
     /// (aucun réglage, aucun CLI).</summary>
@@ -31,18 +31,18 @@ public class ActionOutcomeTests
     }
 
     private static ActionProposal Proposal(string arguments)
-        => new("Crée un ticket Linear", Outil, "claude.ai Linear", arguments);
+        => new("Crée un ticket Linear", Tool, "claude.ai Linear", arguments);
 
     // §7.14.9 (révision AST-06) : un appel d'outil ne se FABRIQUE plus avec un booléen
     // dont `false` voudrait dire « ça a marché ». Chaque montage nomme son issue, et
     // l'issue « on ne sait pas » (`Pending`) a désormais un nom — c'est tout l'objet du
     // constat. Ces deux fabriques existent pour que la migration ne recrée pas le défaut
     // sous un autre nom : aucun `new AgentToolCall(...)` sans issue explicite ici.
-    private static AgentToolCall Reussi(string id, string outil, string args)
-        => new(id, outil, args, ToolOutcome.Succeeded);
+    private static AgentToolCall Succeeded(string id, string tool, string args)
+        => new(id, tool, args, ToolOutcome.Succeeded);
 
-    private static AgentToolCall Echoue(string id, string args)
-        => new(id, Outil, args, ToolOutcome.Failed);
+    private static AgentToolCall Failed(string id, string args)
+        => new(id, Tool, args, ToolOutcome.Failed);
 
     // ─── VerifyOutcome : « le CLI a rendu du texte » ≠ « l'opération a eu lieu » ───
 
@@ -51,7 +51,7 @@ public class ActionOutcomeTests
     {
         // Le modèle a « répondu » sans jamais appeler l'outil confirmé — Annexe D 103.
         var run = new AgentRunResult(AgentStatus.Ok, "ACTION EXÉCUTÉE.",
-            Calls: new[] { Reussi("t1", "mcp__claude_ai_Linear__list_issues", "{}") });
+            Calls: new[] { Succeeded("t1", "mcp__claude_ai_Linear__list_issues", "{}") });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
 
@@ -64,8 +64,8 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
             Calls: new[]
             {
-                Echoue("t1", """{"title":"a"}"""),
-                Echoue("t2", """{"title":"a"}"""),
+                Failed("t1", """{"title":"a"}"""),
+                Failed("t2", """{"title":"a"}"""),
             });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
@@ -83,7 +83,7 @@ public class ActionOutcomeTests
     public void Un_appel_sans_resultat_ne_vaut_jamais_action_executee()
     {
         var run = new AgentRunResult(AgentStatus.Ok, "J'ai créé le ticket.",
-            Calls: new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""") });
+            Calls: new[] { new AgentToolCall("t1", Tool, """{"title":"a"}""") });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
 
@@ -100,8 +100,8 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
             Calls: new[]
             {
-                Reussi("t1", Outil, """{"title":"a"}"""),
-                new AgentToolCall("t2", Outil, """{"title":"a"}"""),
+                Succeeded("t1", Tool, """{"title":"a"}"""),
+                new AgentToolCall("t2", Tool, """{"title":"a"}"""),
             });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
@@ -114,24 +114,24 @@ public class ActionOutcomeTests
     [Fact]
     public void Un_effet_acquis_ou_indetermine_interdit_le_rejeu()
     {
-        var acquis = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
-            new[] { Reussi("t1", Outil, "{}") });
-        var indetermine = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
-            new[] { new AgentToolCall("t1", Outil, "{}") });
-        var rienAcquis = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
-            new[] { Echoue("t1", "{}") });
+        var acquired = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { Succeeded("t1", Tool, "{}") });
+        var undetermined = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { new AgentToolCall("t1", Tool, "{}") });
+        var nothingAcquired = new AgentRunResult(AgentStatus.Failed, "", "erreur CLI",
+            new[] { Failed("t1", "{}") });
 
         // §7.14.9 (révision AST-03) : la preuve d'exécution, pas un statut d'échec.
-        Assert.Equal(ExecutionEvidence.CompletedSucceeded, acquis.Evidence);
-        Assert.Equal(ExecutionEvidence.StartedOutcomeUnknown, indetermine.Evidence);
-        Assert.Equal(ExecutionEvidence.CompletedFailed, rienAcquis.Evidence);
+        Assert.Equal(ExecutionEvidence.CompletedSucceeded, acquired.Evidence);
+        Assert.Equal(ExecutionEvidence.StartedOutcomeUnknown, undetermined.Evidence);
+        Assert.Equal(ExecutionEvidence.CompletedFailed, nothingAcquired.Evidence);
 
         // AUCUN des trois ne rouvre un envoi automatique chez le tiers. Le troisième non
         // plus : le rejeu générique est supprimé — l'utilisateur, lui, reste libre de
         // relancer depuis la bulle, puisque la proposition n'est pas close.
-        Assert.False(ActionService.ShouldRetryStandalone(acquis));
-        Assert.False(ActionService.ShouldRetryStandalone(indetermine));
-        Assert.False(ActionService.ShouldRetryStandalone(rienAcquis));
+        Assert.False(ActionService.ShouldRetryStandalone(acquired));
+        Assert.False(ActionService.ShouldRetryStandalone(undetermined));
+        Assert.False(ActionService.ShouldRetryStandalone(nothingAcquired));
     }
 
     [Fact]
@@ -141,8 +141,8 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Ok, "C'est fait.",
             Calls: new[]
             {
-                Echoue("t1", """{"title":"a"}"""),
-                Reussi("t2", Outil, """{"title":"a"}"""),
+                Failed("t1", """{"title":"a"}"""),
+                Succeeded("t2", Tool, """{"title":"a"}"""),
             });
 
         var res = NewService().VerifyOutcome(run, Proposal("""{"title":"a"}"""));
@@ -165,18 +165,18 @@ public class ActionOutcomeTests
     [Fact]
     public void Seul_un_run_portant_un_effet_a_risque_passe_par_le_verdict()
     {
-        var acquis = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { Reussi("t1", Outil, "{}") });
-        var indetermine = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { new AgentToolCall("t1", Outil, "{}") });
-        var rienAcquis = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { Echoue("t1", "{}") });
-        var refus = AgentRunResult.Fail(AgentStatus.Blocked, "Outil inattendu.");
+        var acquired = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Succeeded("t1", Tool, "{}") });
+        var undetermined = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { new AgentToolCall("t1", Tool, "{}") });
+        var nothingAcquired = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
+            new[] { Failed("t1", "{}") });
+        var refusal = AgentRunResult.Fail(AgentStatus.Blocked, "Outil inattendu.");
 
-        Assert.True(ActionService.NeedsOutcomeVerdict(acquis));
-        Assert.True(ActionService.NeedsOutcomeVerdict(indetermine));
-        Assert.False(ActionService.NeedsOutcomeVerdict(rienAcquis));
-        Assert.False(ActionService.NeedsOutcomeVerdict(refus));
+        Assert.True(ActionService.NeedsOutcomeVerdict(acquired));
+        Assert.True(ActionService.NeedsOutcomeVerdict(undetermined));
+        Assert.False(ActionService.NeedsOutcomeVerdict(nothingAcquired));
+        Assert.False(ActionService.NeedsOutcomeVerdict(refusal));
     }
 
     /// <summary>Rouge avant la retouche : `FinalVerdict` rendait le run tel quel, donc
@@ -187,7 +187,7 @@ public class ActionOutcomeTests
     {
         var run = new AgentRunResult(AgentStatus.Failed, "J'ai créé le ticket.",
             "L'agent s'est terminé en erreur.",
-            new[] { Reussi("t1", Outil, """{"title":"a"}""") },
+            new[] { Succeeded("t1", Tool, """{"title":"a"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -206,7 +206,7 @@ public class ActionOutcomeTests
     {
         var run = new AgentRunResult(AgentStatus.Failed, "J'ai tenté la création.",
             "L'agent s'est terminé en erreur.",
-            new[] { new AgentToolCall("t1", Outil, """{"title":"a"}""") },
+            new[] { new AgentToolCall("t1", Tool, """{"title":"a"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -221,7 +221,7 @@ public class ActionOutcomeTests
     public void Un_echec_sans_effet_a_risque_laisse_la_reprise_offerte()
     {
         var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { Echoue("t1", """{"title":"a"}""") },
+            new[] { Failed("t1", """{"title":"a"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -237,7 +237,7 @@ public class ActionOutcomeTests
     {
         var run = new AgentRunResult(AgentStatus.Failed, "C'est fait.",
             "L'agent s'est terminé en erreur.",
-            new[] { Reussi("t1", Outil, """{"title":"b"}""") },
+            new[] { Succeeded("t1", Tool, """{"title":"b"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -265,8 +265,8 @@ public class ActionOutcomeTests
         var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
             new[]
             {
-                Reussi("t1", Outil, """{"title":"a"}"""),
-                new AgentToolCall("t2", Outil, """{"title":"a"}"""),
+                Succeeded("t1", Tool, """{"title":"a"}"""),
+                new AgentToolCall("t2", Tool, """{"title":"a"}"""),
             },
             CliTerminal.Failed, 1);
 
@@ -283,7 +283,7 @@ public class ActionOutcomeTests
     public void Un_effet_acquis_sans_texte_final_rend_quand_meme_un_compte_rendu()
     {
         var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { Reussi("t1", Outil, """{"title":"a"}""") },
+            new[] { Succeeded("t1", Tool, """{"title":"a"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -300,7 +300,7 @@ public class ActionOutcomeTests
     public void Une_action_non_executee_sans_texte_final_rend_quand_meme_un_compte_rendu()
     {
         var run = new AgentRunResult(AgentStatus.Failed, "", null,
-            new[] { Reussi("t1", "mcp__claude_ai_Linear__list_issues", "{}") },
+            new[] { Succeeded("t1", "mcp__claude_ai_Linear__list_issues", "{}") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -316,7 +316,7 @@ public class ActionOutcomeTests
     public void Un_verdict_qui_ne_ferme_pas_la_proposition_garde_son_texte_vide()
     {
         var run = new AgentRunResult(AgentStatus.Failed, "", "L'agent s'est terminé en erreur.",
-            new[] { Echoue("t1", """{"title":"a"}""") },
+            new[] { Failed("t1", """{"title":"a"}""") },
             CliTerminal.Failed, 1);
 
         var res = NewService().FinalVerdict(run, Proposal("""{"title":"a"}"""));
@@ -330,14 +330,14 @@ public class ActionOutcomeTests
     [Fact]
     public void Un_verdict_de_cloture_sans_message_a_une_phrase_de_repli()
     {
-        foreach (var statut in new[] { AgentStatus.Ok, AgentStatus.ToolFailed, AgentStatus.ToolUnknown })
+        foreach (var status in new[] { AgentStatus.Ok, AgentStatus.ToolFailed, AgentStatus.ToolUnknown })
         {
-            var res = ActionService.WithClosingReport(new AgentRunResult(statut, "", "   "));
+            var res = ActionService.WithClosingReport(new AgentRunResult(status, "", "   "));
             Assert.NotEqual("", res.Text.Trim());
         }
 
-        var ouvert = ActionService.WithClosingReport(new AgentRunResult(AgentStatus.Failed, "", null));
-        Assert.Equal("", ouvert.Text);
+        var open = ActionService.WithClosingReport(new AgentRunResult(AgentStatus.Failed, "", null));
+        Assert.Equal("", open.Text);
     }
 
     /// <summary>La fonction pure d'assemblage : le premier message dit l'essentiel (ne pas
@@ -345,16 +345,16 @@ public class ActionOutcomeTests
     [Fact]
     public void L_avis_d_effet_acquis_conserve_ce_qu_on_lui_donne()
     {
-        var seul = ActionService.EffectAcquiredNotice(null, null);
-        var deux = ActionService.EffectAcquiredNotice("erreur CLI", "  ");
-        var trois = ActionService.EffectAcquiredNotice("erreur CLI", "divergence");
+        var single = ActionService.EffectAcquiredNotice(null, null);
+        var two = ActionService.EffectAcquiredNotice("erreur CLI", "  ");
+        var three = ActionService.EffectAcquiredNotice("erreur CLI", "divergence");
 
-        Assert.Contains("ne la relancez pas", seul);
-        Assert.DoesNotContain("erreur CLI", seul);
-        Assert.Contains("erreur CLI", deux);
-        Assert.DoesNotContain("divergence", deux);         // une chaîne blanche n'est pas un message
-        Assert.Contains("erreur CLI", trois);
-        Assert.Contains("divergence", trois);
+        Assert.Contains("ne la relancez pas", single);
+        Assert.DoesNotContain("erreur CLI", single);
+        Assert.Contains("erreur CLI", two);
+        Assert.DoesNotContain("divergence", two);         // une chaîne blanche n'est pas un message
+        Assert.Contains("erreur CLI", three);
+        Assert.Contains("divergence", three);
     }
 
     // ─── DivergingFields / JsonEquivalent : la structure, jamais la valeur ───
@@ -363,23 +363,23 @@ public class ActionOutcomeTests
     public void Un_champ_reordonne_n_est_pas_une_divergence()
     {
         // Même contenu, ordre inversé : comparaison STRUCTURELLE ⇒ aucune divergence.
-        var champs = ActionService.DivergingFields(
+        var fields = ActionService.DivergingFields(
             """{"title":"a","state":"open"}""",
             """{"state":"open","title":"a"}""");
 
-        Assert.Empty(champs);
+        Assert.Empty(fields);
     }
 
     [Fact]
     public void Une_valeur_changee_rend_le_nom_du_champ_jamais_sa_valeur()
     {
-        var champs = ActionService.DivergingFields(
+        var fields = ActionService.DivergingFields(
             """{"title":"a","state":"open"}""",
             """{"title":"a","state":"closed"}""");
 
-        Assert.Equal(ChampState, champs);
+        Assert.Equal(StateField, fields);
         // §13 : le NOM du champ, jamais son contenu (« open »/« closed » sont de la donnée).
-        var joint = string.Join(",", champs);
+        var joint = string.Join(",", fields);
         Assert.DoesNotContain("open", joint);
         Assert.DoesNotContain("closed", joint);
     }

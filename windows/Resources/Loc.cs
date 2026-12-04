@@ -30,12 +30,12 @@ public static class Loc
 {
     // Nom de base du catalogue : `Resources/Strings.resx` sous le RootNamespace
     // `VoxLocal`. Le satellite `en` porte le même nom dans son propre assembly.
-    private const string NomDeBase = "VoxLocal.Resources.Strings";
+    private const string BaseName = "VoxLocal.Resources.Strings";
 
     private static readonly ResourceManager Catalogue =
-        new(NomDeBase, typeof(Loc).Assembly);
+        new(BaseName, typeof(Loc).Assembly);
 
-    private static CultureInfo _culture = LocalizationCatalog.ResoudreCulture(LocalizationCatalog.Neutre);
+    private static CultureInfo _culture = LocalizationCatalog.ResolveCulture(LocalizationCatalog.Neutral);
 
     /// <summary>La culture d'interface en vigueur. Posée par <see cref="Appliquer"/>.</summary>
     public static CultureInfo Culture => _culture;
@@ -46,9 +46,9 @@ public static class Loc
     /// inconnue retombe sur la neutre sans rien casser. Rend la culture retenue,
     /// pour le journal.
     /// </summary>
-    public static CultureInfo Appliquer(string? langue)
+    public static CultureInfo Apply(string? language)
     {
-        _culture = LocalizationCatalog.ResoudreCulture(langue);
+        _culture = LocalizationCatalog.ResolveCulture(language);
 
         // Les deux sont nécessaires : `DefaultThreadCurrentUICulture` pour les
         // threads à venir (audio, décodage, dispatcher), `CurrentUICulture` pour
@@ -59,7 +59,7 @@ public static class Loc
     }
 
     /// <summary>La chaîne visible de <paramref name="cle"/> dans la culture en vigueur.</summary>
-    public static string T(string cle) => TDans(cle, _culture);
+    public static string T(string key) => TIn(key, _culture);
 
     /// <summary>
     /// La chaîne visible de <paramref name="cle"/>, composée avec <paramref name="arguments"/>
@@ -72,8 +72,8 @@ public static class Loc
     /// <para>La composition est faite dans la culture COURANTE : les nombres et les dates
     /// s'écrivent comme l'utilisateur les lit (§ CA1305).</para>
     /// </summary>
-    public static string F(string cle, params object?[] arguments)
-        => string.Format(CultureInfo.CurrentCulture, T(cle), arguments);
+    public static string F(string key, params object?[] arguments)
+        => string.Format(CultureInfo.CurrentCulture, T(key), arguments);
 
     /// <summary>
     /// La chaîne visible de <paramref name="cle"/> dans une culture DONNÉE — réservée
@@ -85,24 +85,24 @@ public static class Loc
     /// forme courte, or dépendre de la culture en vigueur est exactement le contrat de
     /// <c>T</c>. Renommer retire le faux signal sans désarmer l'analyseur.</para>
     /// </summary>
-    public static string TDans(string cle, CultureInfo culture)
+    public static string TIn(string key, CultureInfo culture)
     {
-        if (string.IsNullOrEmpty(cle)) return "";
+        if (string.IsNullOrEmpty(key)) return "";
 
         try
         {
             // GetString rend NUL (il ne jette pas) quand la clé est absente ; il ne
             // jette que si le catalogue lui-même est introuvable — cas traité juste
             // en dessous.
-            return Catalogue.GetString(cle, culture) ?? cle;
+            return Catalogue.GetString(key, culture) ?? key;
         }
         catch (MissingManifestResourceException)
         {
-            return cle;
+            return key;
         }
         catch (MissingSatelliteAssemblyException)
         {
-            return cle;
+            return key;
         }
     }
 
@@ -113,28 +113,28 @@ public static class Loc
     /// et la garde ne garderait plus rien. Rend un dictionnaire vide si la culture
     /// n'a aucun catalogue propre.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string?> Instantane(CultureInfo culture)
+    internal static IReadOnlyDictionary<string, string?> Snapshot(CultureInfo culture)
     {
-        var lu = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var read = new Dictionary<string, string?>(StringComparer.Ordinal);
 
-        ResourceSet? jeu;
+        ResourceSet? set;
         try
         {
-            jeu = Catalogue.GetResourceSet(culture, createIfNotExists: true, tryParents: false);
+            set = Catalogue.GetResourceSet(culture, createIfNotExists: true, tryParents: false);
         }
         catch (MissingManifestResourceException)
         {
-            return lu;
+            return read;
         }
 
-        if (jeu is null) return lu;
+        if (set is null) return read;
 
-        foreach (System.Collections.DictionaryEntry entree in jeu)
+        foreach (System.Collections.DictionaryEntry entry in set)
         {
-            if (entree.Key is string cle)
-                lu[cle] = entree.Value as string;
+            if (entry.Key is string key)
+                read[key] = entry.Value as string;
         }
 
-        return lu;
+        return read;
     }
 }

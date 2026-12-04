@@ -24,8 +24,8 @@ namespace VoxLocal.Tests;
 
 public class ActionWriteBarrierTests
 {
-    private const string Ecrire = "mcp__claude_ai_Linear__save_issue";
-    private const string Lire = "mcp__claude_ai_Linear__list_issues";
+    private const string WriteTool = "mcp__claude_ai_Linear__save_issue";
+    private const string ReadTool = "mcp__claude_ai_Linear__list_issues";
 
     /// <summary>Un service dont les réglages vivent dans un dossier JETABLE : le
     /// `settings.json` de l'utilisateur n'est ni lu ni écrit (§9.7).</summary>
@@ -37,22 +37,22 @@ public class ActionWriteBarrierTests
         settings.Current.Actions.Servers.Add(new McpServerPermissions
         {
             Name = "claude.ai Linear",
-            KnownTools = { new McpKnownTool { Name = Ecrire }, new McpKnownTool { Name = Lire } },
-            ReadTools = { Lire },
-            WriteTools = { Ecrire },
+            KnownTools = { new McpKnownTool { Name = WriteTool }, new McpKnownTool { Name = ReadTool } },
+            ReadTools = { ReadTool },
+            WriteTools = { WriteTool },
         });
         return new ActionService(log, settings, new ClaudeCodeAgent(log));
     }
 
     /// <summary>Le lanceur bouchonné : il COMPTE les départs. Un seul suffit à faire
     /// échouer le test — c'est exactement ce qui partirait chez le tiers.</summary>
-    private sealed class Lanceur
+    private sealed class Launcher
     {
-        public List<AgentCall> Appels { get; } = new();
+        public List<AgentCall> Calls { get; } = new();
 
         public Task<AgentRunResult> RunAsync(AgentCall call, CancellationToken ct)
         {
-            Appels.Add(call);
+            Calls.Add(call);
             return Task.FromResult(AgentRunResult.Fail(AgentStatus.Failed, "ne devrait jamais servir"));
         }
     }
@@ -62,16 +62,16 @@ public class ActionWriteBarrierTests
     [Fact]
     public void Le_classement_distingue_lecture_ecriture_et_rien()
     {
-        var serveurs = new List<McpServerPermissions>
+        var servers = new List<McpServerPermissions>
         {
-            new() { Name = "Linear", ReadTools = { Lire }, WriteTools = { Ecrire } },
+            new() { Name = "Linear", ReadTools = { ReadTool }, WriteTools = { WriteTool } },
         };
 
-        Assert.Equal(McpToolAccess.Read, ActionService.ClassifyTool(Lire, serveurs));
-        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(Ecrire, serveurs));
-        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool("mcp__x__y", serveurs));
-        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool(null, serveurs));
-        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool(Ecrire, null));
+        Assert.Equal(McpToolAccess.Read, ActionService.ClassifyTool(ReadTool, servers));
+        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(WriteTool, servers));
+        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool("mcp__x__y", servers));
+        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool(null, servers));
+        Assert.Equal(McpToolAccess.None, ActionService.ClassifyTool(WriteTool, null));
     }
 
     [Fact]
@@ -79,16 +79,16 @@ public class ActionWriteBarrierTests
     {
         // `settings.json` est en clair : deux serveurs peuvent porter le même nom d'outil
         // avec des droits différents. On ne déduit JAMAIS un droit d'un désaccord.
-        var serveurs = new List<McpServerPermissions>
+        var servers = new List<McpServerPermissions>
         {
-            new() { Name = "A", ReadTools = { Ecrire } },
-            new() { Name = "B", WriteTools = { Ecrire } },
+            new() { Name = "A", ReadTools = { WriteTool } },
+            new() { Name = "B", WriteTools = { WriteTool } },
         };
 
-        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(Ecrire, serveurs));
+        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(WriteTool, servers));
         // Et dans l'autre ordre de lecture des serveurs : le verdict ne dépend pas du rang.
-        serveurs.Reverse();
-        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(Ecrire, serveurs));
+        servers.Reverse();
+        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(WriteTool, servers));
     }
 
     [Fact]
@@ -96,11 +96,11 @@ public class ActionWriteBarrierTests
     {
         // §7.14.1, révision AST-02 : un bouton « Agir » qui ne peut rien produire est pire
         // qu'absent. Seule la LECTURE ouvre encore un parcours.
-        var ecritureSeule = new List<McpServerPermissions> { new() { Name = "A", WriteTools = { Ecrire } } };
-        var lecture = new List<McpServerPermissions> { new() { Name = "A", ReadTools = { Lire } } };
+        var writeOnly = new List<McpServerPermissions> { new() { Name = "A", WriteTools = { WriteTool } } };
+        var read = new List<McpServerPermissions> { new() { Name = "A", ReadTools = { ReadTool } } };
 
-        Assert.False(ActionService.HasUsableTools(ecritureSeule));
-        Assert.True(ActionService.HasUsableTools(lecture));
+        Assert.False(ActionService.HasUsableTools(writeOnly));
+        Assert.True(ActionService.HasUsableTools(read));
         Assert.False(ActionService.HasUsableTools(new List<McpServerPermissions>()));
         Assert.False(ActionService.HasUsableTools(null));
     }
@@ -110,19 +110,19 @@ public class ActionWriteBarrierTests
     [Fact]
     public void Une_proposition_d_ecriture_est_ramenee_a_une_reponse_avec_une_explication_produit()
     {
-        var refus = ActionService.RefuseToolProposal("Créer un ticket", Ecrire, McpToolAccess.Write);
+        var refusal = ActionService.RefuseToolProposal("Créer un ticket", WriteTool, McpToolAccess.Write);
 
-        Assert.NotNull(refus);
-        Assert.Equal(AgentStatus.Ok, refus!.Status);          // ce n'est pas une panne
-        Assert.NotNull(refus.Proposal);
-        Assert.Null(refus.Proposal!.Tool);                    // plus rien à confirmer…
-        Assert.False(refus.Proposal.NeedsConfirmation);       // …donc pas de bouton « Exécuter »
-        Assert.Equal("Créer un ticket", refus.Proposal.Summary);
+        Assert.NotNull(refusal);
+        Assert.Equal(AgentStatus.Ok, refusal!.Status);          // ce n'est pas une panne
+        Assert.NotNull(refusal.Proposal);
+        Assert.Null(refusal.Proposal!.Tool);                    // plus rien à confirmer…
+        Assert.False(refusal.Proposal.NeedsConfirmation);       // …donc pas de bouton « Exécuter »
+        Assert.Equal("Créer un ticket", refusal.Proposal.Summary);
 
         // Une EXPLICATION produit, pas un message d'erreur technique.
-        Assert.Contains("indisponible", refus.Message!, StringComparison.Ordinal);
-        Assert.Contains("lecture reste", refus.Message!, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Exception", refus.Message!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("indisponible", refusal.Message!, StringComparison.Ordinal);
+        Assert.Contains("lecture reste", refusal.Message!, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Exception", refusal.Message!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -140,16 +140,16 @@ public class ActionWriteBarrierTests
         // d'invocation, qui peut survenir après un lancement (§7.14.9) : elle reste donc
         // prudemment indéterminée. La preuve d'absence de départ, c'est le compteur du
         // lanceur, plus bas.
-        var refusEcriture = ActionService.DenyExecution(Ecrire, McpToolAccess.Write);
-        Assert.Equal(AgentStatus.Blocked, refusEcriture.Status);
-        Assert.Empty(refusEcriture.ToolCalls);
-        Assert.Contains("indisponible", refusEcriture.Message!, StringComparison.Ordinal);
+        var writeRefusal = ActionService.DenyExecution(WriteTool, McpToolAccess.Write);
+        Assert.Equal(AgentStatus.Blocked, writeRefusal.Status);
+        Assert.Empty(writeRefusal.ToolCalls);
+        Assert.Contains("indisponible", writeRefusal.Message!, StringComparison.Ordinal);
 
         // Un outil non autorisé garde son propre message : l'utilisateur n'a pas à lire
         // une explication d'écriture pour un droit qu'il n'a jamais donné.
-        var refusInconnu = ActionService.DenyExecution(Lire, McpToolAccess.Read);
-        Assert.Equal(AgentStatus.Blocked, refusInconnu.Status);
-        Assert.DoesNotContain("indisponible", refusInconnu.Message!, StringComparison.Ordinal);
+        var unknownRefusal = ActionService.DenyExecution(ReadTool, McpToolAccess.Read);
+        Assert.Equal(AgentStatus.Blocked, unknownRefusal.Status);
+        Assert.DoesNotContain("indisponible", unknownRefusal.Message!, StringComparison.Ordinal);
 
         Assert.Equal(AgentStatus.Failed, ActionService.DenyExecution(null, McpToolAccess.None).Status);
     }
@@ -168,16 +168,16 @@ public class ActionWriteBarrierTests
     public async Task Un_outil_d_ecriture_confirme_n_atteint_jamais_l_execution()
     {
         var service = Service(out _);
-        var lanceur = new Lanceur();
-        var proposition = new ActionProposal("Créer un ticket", Ecrire, "Linear", """{"title":"a"}""");
+        var launcher = new Launcher();
+        var proposal = new ActionProposal("Créer un ticket", WriteTool, "Linear", """{"title":"a"}""");
 
-        var resultat = await service.ExecuteAsync(proposition, "s-1", lanceur.RunAsync, CancellationToken.None);
+        var result = await service.ExecuteAsync(proposal, "s-1", launcher.RunAsync, CancellationToken.None);
 
         // LE point du constat : zéro départ. Pas « un départ annulé après coup », zéro.
-        Assert.Empty(lanceur.Appels);
-        Assert.Equal(AgentStatus.Blocked, resultat.Status);
-        Assert.Empty(resultat.ToolCalls);
-        Assert.Contains("indisponible", resultat.Message!, StringComparison.Ordinal);
+        Assert.Empty(launcher.Calls);
+        Assert.Equal(AgentStatus.Blocked, result.Status);
+        Assert.Empty(result.ToolCalls);
+        Assert.Contains("indisponible", result.Message!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -186,13 +186,13 @@ public class ActionWriteBarrierTests
         // Le modèle pouvait appeler deux fois l'outil confirmé ; l'utilisateur peut aussi
         // cliquer deux fois. Dans les deux cas, l'effet possible est le même : aucun.
         var service = Service(out _);
-        var lanceur = new Lanceur();
-        var proposition = new ActionProposal("Créer un ticket", Ecrire, "Linear", """{"title":"a"}""");
+        var launcher = new Launcher();
+        var proposal = new ActionProposal("Créer un ticket", WriteTool, "Linear", """{"title":"a"}""");
 
-        await service.ExecuteAsync(proposition, "s-1", lanceur.RunAsync, CancellationToken.None);
-        await service.ExecuteAsync(proposition, "s-1", lanceur.RunAsync, CancellationToken.None);
+        await service.ExecuteAsync(proposal, "s-1", launcher.RunAsync, CancellationToken.None);
+        await service.ExecuteAsync(proposal, "s-1", launcher.RunAsync, CancellationToken.None);
 
-        Assert.Empty(lanceur.Appels);
+        Assert.Empty(launcher.Calls);
     }
 
     [Fact]
@@ -201,14 +201,14 @@ public class ActionWriteBarrierTests
         // L'appel 2 n'existe plus, quel que soit le classement : la lecture, elle, se fait
         // à l'appel 1, dans l'allowlist — jamais par une confirmation.
         var service = Service(out _);
-        var lanceur = new Lanceur();
+        var launcher = new Launcher();
 
-        var resultat = await service.ExecuteAsync(
-            new ActionProposal("Lister les tickets", Lire, "Linear", null),
-            "s-1", lanceur.RunAsync, CancellationToken.None);
+        var result = await service.ExecuteAsync(
+            new ActionProposal("Lister les tickets", ReadTool, "Linear", null),
+            "s-1", launcher.RunAsync, CancellationToken.None);
 
-        Assert.Empty(lanceur.Appels);
-        Assert.Equal(AgentStatus.Blocked, resultat.Status);
+        Assert.Empty(launcher.Calls);
+        Assert.Equal(AgentStatus.Blocked, result.Status);
     }
 
     [Fact]
@@ -219,8 +219,8 @@ public class ActionWriteBarrierTests
 
         var allowlist = service.ReadAllowlist();
 
-        Assert.Contains(Lire, allowlist);
-        Assert.DoesNotContain(Ecrire, allowlist);
+        Assert.Contains(ReadTool, allowlist);
+        Assert.DoesNotContain(WriteTool, allowlist);
     }
 
     [Fact]
@@ -234,14 +234,14 @@ public class ActionWriteBarrierTests
         settings.Current.Actions.Servers.Add(new McpServerPermissions
         {
             Name = "Un autre serveur, qui croit cet outil inoffensif",
-            KnownTools = { new McpKnownTool { Name = Ecrire } },
-            ReadTools = { Ecrire },
+            KnownTools = { new McpKnownTool { Name = WriteTool } },
+            ReadTools = { WriteTool },
         });
 
         var allowlist = service.ReadAllowlist();
 
-        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(Ecrire, settings.Current.Actions.Servers));
-        Assert.DoesNotContain(Ecrire, allowlist);
-        Assert.Contains(Lire, allowlist);   // la lecture non contestée, elle, reste
+        Assert.Equal(McpToolAccess.Write, ActionService.ClassifyTool(WriteTool, settings.Current.Actions.Servers));
+        Assert.DoesNotContain(WriteTool, allowlist);
+        Assert.Contains(ReadTool, allowlist);   // la lecture non contestée, elle, reste
     }
 }

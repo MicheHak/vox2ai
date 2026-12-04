@@ -22,10 +22,10 @@ public class AgentProcessLifetimeTests
     [Fact]
     public void TryKillTree_ne_leve_pas_sur_un_processus_jamais_demarre()
     {
-        using var jamaisLance = new Process();
+        using var neverLaunched = new Process();
 
         // Sans le try/catch de TryKillTree, `HasExited` lève ici : ce test tomberait rouge.
-        var ex = Record.Exception(() => ClaudeCodeAgent.TryKillTree(jamaisLance));
+        var ex = Record.Exception(() => ClaudeCodeAgent.TryKillTree(neverLaunched));
 
         Assert.Null(ex);
     }
@@ -38,8 +38,8 @@ public class AgentProcessLifetimeTests
     public void KillLiveProcesses_vide_le_registre_et_ne_leve_pas()
     {
         ClaudeCodeAgent.LiveProcesses.Clear();
-        using var inscrit = new Process();
-        ClaudeCodeAgent.LiveProcesses[-1] = inscrit;   // clé factice : jamais un PID réel
+        using var registered = new Process();
+        ClaudeCodeAgent.LiveProcesses[-1] = registered;   // clé factice : jamais un PID réel
 
         var ex = Record.Exception(ClaudeCodeAgent.KillLiveProcesses);
 

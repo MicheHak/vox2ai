@@ -18,10 +18,10 @@ namespace VoxLocal.Tests;
 
 public class McpPipeLineTests
 {
-    private static MemoryStream Flux(string contenu) => new(Encoding.UTF8.GetBytes(contenu));
+    private static MemoryStream Stream(string content) => new(Encoding.UTF8.GetBytes(content));
 
-    private static Task<string?> Lire(Stream flux) =>
-        McpPipeServer.ReadLineRawAsync(flux, McpPipeServer.ReadIdleTimeout, CancellationToken.None);
+    private static Task<string?> ReadTool(Stream feed) =>
+        McpPipeServer.ReadLineRawAsync(feed, McpPipeServer.ReadIdleTimeout, CancellationToken.None);
 
     /// <summary>Le cas nominal : une requête `dictate` (~100 octets), terminateur CRLF, et
     /// des octets APRÈS le `\n` — le protocole est d'une ligne par connexion, la suite du
@@ -30,11 +30,11 @@ public class McpPipeLineTests
     [Fact]
     public async Task Une_ligne_nominale_est_lue_intacte_et_le_retour_chariot_filtre()
     {
-        const string requete = "{\"op\":\"dictate\",\"reason\":\"question\",\"timeoutMs\":120000}";
+        const string request = "{\"op\":\"dictate\",\"reason\":\"question\",\"timeoutMs\":120000}";
 
-        string? ligne = await Lire(Flux(requete + "\r\n" + "octets ignorés"));
+        string? line = await ReadTool(Stream(request + "\r\n" + "octets ignorés"));
 
-        Assert.Equal(requete, ligne);
+        Assert.Equal(request, line);
     }
 
     /// <summary>La lecture se fait désormais par blocs de 4 Ko : une ligne plus longue
@@ -42,11 +42,11 @@ public class McpPipeLineTests
     [Fact]
     public async Task Une_ligne_plus_longue_qu_un_bloc_est_recollee_sans_perte()
     {
-        string longue = new('a', 10_000);
+        string longLine = new('a', 10_000);
 
-        string? ligne = await Lire(Flux(longue + "\n"));
+        string? line = await ReadTool(Stream(longLine + "\n"));
 
-        Assert.Equal(longue, ligne);
+        Assert.Equal(longLine, line);
     }
 
     /// <summary>La borne est un PLAFOND, pas une interdiction : exactement 64 Ko suivis du
@@ -55,11 +55,11 @@ public class McpPipeLineTests
     [Fact]
     public async Task Exactement_64_Ko_suivis_du_terminateur_restent_une_ligne_valide()
     {
-        string pile = new('a', McpPipeServer.MaxLineBytes);
+        string stack = new('a', McpPipeServer.MaxLineBytes);
 
-        string? ligne = await Lire(Flux(pile + "\n"));
+        string? line = await ReadTool(Stream(stack + "\n"));
 
-        Assert.Equal(McpPipeServer.MaxLineBytes, ligne?.Length);
+        Assert.Equal(McpPipeServer.MaxLineBytes, line?.Length);
     }
 
     /// <summary>Le déni de service du §3.4 : un client qui n'envoie jamais de `\n`. Sans le
@@ -68,11 +68,11 @@ public class McpPipeLineTests
     [Fact]
     public async Task Au_dela_de_64_Ko_sans_terminateur_la_lecture_rend_null()
     {
-        string trop = new('a', McpPipeServer.MaxLineBytes + 1);
+        string tooLong = new('a', McpPipeServer.MaxLineBytes + 1);
 
-        string? ligne = await Lire(Flux(trop));
+        string? line = await ReadTool(Stream(tooLong));
 
-        Assert.Null(ligne);
+        Assert.Null(line);
     }
 
     /// <summary>L'autre moitié du déni de service : la connexion ouverte et MUETTE. Sans le
@@ -82,13 +82,13 @@ public class McpPipeLineTests
     [Fact]
     public async Task Un_flux_muet_rend_null_au_bout_du_delai_d_inactivite()
     {
-        using var muet = new FluxMuet();
+        using var mute = new MuteStream();
 
-        var lecture = McpPipeServer.ReadLineRawAsync(
-            muet, TimeSpan.FromMilliseconds(200), CancellationToken.None);
+        var read = McpPipeServer.ReadLineRawAsync(
+            mute, TimeSpan.FromMilliseconds(200), CancellationToken.None);
 
-        Assert.Same(lecture, await Task.WhenAny(lecture, Task.Delay(TimeSpan.FromSeconds(5))));
-        Assert.Null(await lecture);
+        Assert.Same(read, await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Null(await read);
     }
 
     /// <summary>Un dépassement de borne vaut fin de flux (null), mais l'ARRÊT DU SERVEUR
@@ -97,15 +97,15 @@ public class McpPipeLineTests
     [Fact]
     public async Task L_arret_du_serveur_remonte_en_annulation_et_ne_rend_pas_null()
     {
-        using var arrete = new CancellationTokenSource();
-        arrete.Cancel();
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            McpPipeServer.ReadLineRawAsync(Flux("peu importe\n"), McpPipeServer.ReadIdleTimeout, arrete.Token));
+            McpPipeServer.ReadLineRawAsync(Stream("peu importe\n"), McpPipeServer.ReadIdleTimeout, stopped.Token));
     }
 
     /// <summary>Un flux ouvert qui ne rend JAMAIS un octet : le client hostile du §3.4.</summary>
-    private sealed class FluxMuet : Stream
+    private sealed class MuteStream : Stream
     {
         public override bool CanRead => true;
         public override bool CanSeek => false;

@@ -1,4 +1,4 @@
-// Tests/ParcoursTextesTests.cs — la langue, les textes et la reprise d'un téléchargement
+// Tests/OnboardingTextsTests.cs — la langue, les textes et la reprise d'un téléchargement
 // coupé (§18.4, §17.10 point 16, §3.4). Constats A01 à A04 et A06 de la relecture du
 // 14/09/2026.
 //
@@ -36,12 +36,12 @@ using Xunit;
 namespace VoxLocal.Tests;
 
 [Collection("WPF")]
-public class ParcoursTextesTests : IDisposable
+public class OnboardingTextsTests : IDisposable
 {
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
 
-    public ParcoursTextesTests()
+    public OnboardingTextsTests()
     {
         _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
@@ -63,19 +63,19 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void Un_profil_absent_recoit_la_langue_du_poste_avant_la_premiere_ecriture()
     {
-        var charges = new SettingsService(_log, _dir).Load();
+        var loaded = new SettingsService(_log, _dir).Load();
 
         // Jamais vide : « vide » veut dire « pas encore choisie », et l'écran ① doit
         // pouvoir montrer la ligne retenue (§17.4, ①).
-        Assert.False(string.IsNullOrEmpty(charges.Appearance.Language));
-        Assert.Contains(charges.Appearance.Language, LocalizationCatalog.LanguesAdmises);
+        Assert.False(string.IsNullOrEmpty(loaded.Appearance.Language));
+        Assert.Contains(loaded.Appearance.Language, LocalizationCatalog.AllowedLanguages);
 
         // Et c'est bien celle du poste (§18.4, §10.1 point 3).
-        Assert.Equal(LocalizationCatalog.BornerLangue(null, CultureInfo.InstalledUICulture),
-                     charges.Appearance.Language);
+        Assert.Equal(LocalizationCatalog.ClampLanguage(null, CultureInfo.InstalledUICulture),
+                     loaded.Appearance.Language);
 
         // Le FICHIER la porte : c'est lui que le démarrage suivant relira.
-        Assert.Equal(charges.Appearance.Language,
+        Assert.Equal(loaded.Appearance.Language,
                      new SettingsService(_log, _dir).Load().Appearance.Language);
     }
 
@@ -86,11 +86,11 @@ public class ParcoursTextesTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_dir, "settings.json"), "{ ceci n'est pas du JSON");
 
-        var charges = new SettingsService(_log, _dir).Load();
+        var loaded = new SettingsService(_log, _dir).Load();
 
-        Assert.False(string.IsNullOrEmpty(charges.Appearance.Language));
-        Assert.Equal(LocalizationCatalog.BornerLangue(null, CultureInfo.InstalledUICulture),
-                     charges.Appearance.Language);
+        Assert.False(string.IsNullOrEmpty(loaded.Appearance.Language));
+        Assert.Equal(LocalizationCatalog.ClampLanguage(null, CultureInfo.InstalledUICulture),
+                     loaded.Appearance.Language);
     }
 
     /// <summary>Et l'écran ① part donc de la langue RETENUE, pas du vide : c'est ce qui
@@ -98,13 +98,13 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void L_ecran_de_bienvenue_part_de_la_langue_que_le_fichier_porte()
     {
-        var reglages = new SettingsService(_log, _dir);
-        var charges = reglages.Load();
+        var settings = new SettingsService(_log, _dir);
+        var loaded = settings.Load();
 
-        var accueil = new OnboardingWelcome(reglages, _log, _ => { }, () => { });
+        var welcome = new OnboardingWelcome(settings, _log, _ => { }, () => { });
 
-        Assert.Equal(charges.Appearance.Language, accueil.LangueRetenue);
-        Assert.False(string.IsNullOrEmpty(accueil.LangueRetenue));
+        Assert.Equal(loaded.Appearance.Language, welcome.ChosenLanguage);
+        Assert.False(string.IsNullOrEmpty(welcome.ChosenLanguage));
     }
 
     // ═══════════ A02 — les surfaces déjà construites suivent le choix ════════════════════
@@ -116,22 +116,22 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void Le_titre_de_la_fenetre_du_parcours_suit_la_langue_choisie()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var avant = Loc.Culture;
+            var before = Loc.Culture;
             try
             {
-                Loc.Appliquer("fr");
-                var fenetre = new OnboardingWindow(0);
-                Assert.Equal(Loc.TDans("Parcours_Titre", new CultureInfo("fr")), fenetre.Title);
+                Loc.Apply("fr");
+                var window = new OnboardingWindow(0);
+                Assert.Equal(Loc.TIn("Parcours_Titre", new CultureInfo("fr")), window.Title);
 
-                Loc.Appliquer("en");
-                fenetre.Afficher(OnboardingScreen.Bonjour);
-                Assert.Equal(Loc.TDans("Parcours_Titre", new CultureInfo("en")), fenetre.Title);
+                Loc.Apply("en");
+                window.ShowScreen(OnboardingScreen.Welcome);
+                Assert.Equal(Loc.TIn("Parcours_Titre", new CultureInfo("en")), window.Title);
             }
             finally
             {
-                Loc.Appliquer(avant.TwoLetterISOLanguageName);
+                Loc.Apply(before.TwoLetterISOLanguageName);
             }
         });
     }
@@ -144,23 +144,23 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void Les_libelles_du_badge_sont_reapplicables_apres_un_changement_de_langue()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "UI", "BadgeWindow.xaml.cs"));
-        Assert.Contains("internal void AppliquerLesLibelles()", code, StringComparison.Ordinal);
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "UI", "BadgeWindow.xaml.cs"));
+        Assert.Contains("internal void ApplyLabels()", code, StringComparison.Ordinal);
 
-        var app = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
+        var app = File.ReadAllText(Path.Combine(RepoRoot(), "App.xaml.cs"));
 
-        // Le point d'appel : la langue de l'écran ① passe par `AppliquerLaLangue`, qui
+        // Le point d'appel : la langue de l'écran ① passe par `ApplyLanguage`, qui
         // reconstruit le menu de la zone de notification et réapplique le badge.
-        Assert.Contains("Accueil = new OnboardingWelcome(_settings, _log,\r\n                                            AppliquerLaLangue,",
+        Assert.Contains("Welcome = new OnboardingWelcome(_settings, _log,\r\n                                            ApplyLanguage,",
                         app.Replace("\r\n", "\r\n"), StringComparison.Ordinal);
 
-        var methode = app.IndexOf("private void AppliquerLaLangue(string langue)", StringComparison.Ordinal);
-        Assert.True(methode > 0, "App n'expose plus d'application de la langue");
+        var method = app.IndexOf("private void ApplyLanguage(string language)", StringComparison.Ordinal);
+        Assert.True(method > 0, "App n'expose plus d'application de la langue");
 
-        var corps = app.Substring(methode, Math.Min(900, app.Length - methode));
-        Assert.Contains("Loc.Appliquer(langue)", corps, StringComparison.Ordinal);
-        Assert.Contains("ConstruireLeMenuDuTray()", corps, StringComparison.Ordinal);
-        Assert.Contains("AppliquerLesLibelles()", corps, StringComparison.Ordinal);
+        var body = app.Substring(method, Math.Min(900, app.Length - method));
+        Assert.Contains("Loc.Apply(language)", body, StringComparison.Ordinal);
+        Assert.Contains("BuildTrayMenu()", body, StringComparison.Ordinal);
+        Assert.Contains("ApplyLabels()", body, StringComparison.Ordinal);
     }
 
     // ═══════════ A03 — les erreurs visibles du parcours se traduisent ════════════════════
@@ -172,13 +172,13 @@ public class ParcoursTextesTests : IDisposable
     [InlineData("Hotkey_Touche_Maj")]
     [InlineData("Audio_AucunMicro")]
     [InlineData("Audio_MicroIntrouvable_Format")]
-    public void Les_erreurs_visibles_du_parcours_existent_dans_les_deux_cultures(string cle)
+    public void Les_erreurs_visibles_du_parcours_existent_dans_les_deux_cultures(string key)
     {
-        var fr = Loc.TDans(cle, new CultureInfo("fr"));
-        var en = Loc.TDans(cle, new CultureInfo("en"));
+        var fr = Loc.TIn(key, new CultureInfo("fr"));
+        var en = Loc.TIn(key, new CultureInfo("en"));
 
-        Assert.NotEqual(cle, fr);          // `Loc.T` rend la CLÉ quand elle manque
-        Assert.NotEqual(cle, en);
+        Assert.NotEqual(key, fr);          // `Loc.T` rend la CLÉ quand elle manque
+        Assert.NotEqual(key, en);
         Assert.NotEqual(fr, en);           // et l'anglais n'est pas resté français
     }
 
@@ -187,12 +187,12 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void La_touche_majuscule_se_nomme_Shift_en_anglais()
     {
-        Assert.Equal("Maj", Loc.TDans("Hotkey_Touche_Maj", new CultureInfo("fr")));
-        Assert.Equal("Shift", Loc.TDans("Hotkey_Touche_Maj", new CultureInfo("en")));
+        Assert.Equal("Maj", Loc.TIn("Hotkey_Touche_Maj", new CultureInfo("fr")));
+        Assert.Equal("Shift", Loc.TIn("Hotkey_Touche_Maj", new CultureInfo("en")));
 
         // Ctrl, Alt et Win, eux, sont gravés pareil sur les deux claviers.
-        foreach (var cle in new[] { "Hotkey_Touche_Ctrl", "Hotkey_Touche_Alt", "Hotkey_Touche_Win" })
-            Assert.Equal(Loc.TDans(cle, new CultureInfo("fr")), Loc.TDans(cle, new CultureInfo("en")));
+        foreach (var key in new[] { "Hotkey_Touche_Ctrl", "Hotkey_Touche_Alt", "Hotkey_Touche_Win" })
+            Assert.Equal(Loc.TIn(key, new CultureInfo("fr")), Loc.TIn(key, new CultureInfo("en")));
     }
 
     // ═══════════ A04 — un texte ne décrit que ce qui est affiché ═════════════════════════
@@ -204,15 +204,15 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void Le_sous_titre_des_gestes_compte_les_lignes_reellement_rendues()
     {
-        Assert.Equal("Parcours_Gestes_SousTitre_Un", OnboardingGestes.CleDuSousTitre(1));
-        Assert.Equal("Parcours_Gestes_SousTitre", OnboardingGestes.CleDuSousTitre(2));
+        Assert.Equal("Parcours_Gestes_SousTitre_Un", OnboardingGestures.SubtitleKey(1));
+        Assert.Equal("Parcours_Gestes_SousTitre", OnboardingGestures.SubtitleKey(2));
 
         // Et les deux disent bien un nombre différent, dans les deux cultures.
         foreach (var culture in new[] { "fr", "en" })
         {
-            var un = Loc.TDans("Parcours_Gestes_SousTitre_Un", new CultureInfo(culture));
-            var deux = Loc.TDans("Parcours_Gestes_SousTitre", new CultureInfo(culture));
-            Assert.NotEqual(un, deux);
+            var one = Loc.TIn("Parcours_Gestes_SousTitre_Un", new CultureInfo(culture));
+            var two = Loc.TIn("Parcours_Gestes_SousTitre", new CultureInfo(culture));
+            Assert.NotEqual(one, two);
         }
     }
 
@@ -226,21 +226,21 @@ public class ParcoursTextesTests : IDisposable
     [InlineData(true, false, "Parcours_Gestes_Mention_Continue")]
     [InlineData(true, true, "Parcours_Gestes_Mention_ToutActif")]
     public void La_mention_de_l_ecran_des_gestes_decrit_l_etat_reel(
-        bool continu, bool palette, string attendue)
-        => Assert.Equal(attendue, OnboardingGestes.CleDeLaMention(continu, palette));
+        bool continuous, bool palette, string expected)
+        => Assert.Equal(expected, OnboardingGestures.MentionKey(continuous, palette));
 
     /// <summary>Le cas du PARC : palette active, dictée continue non — c'est le défaut de
     /// `Settings.CreateDefault()`, donc ce que voit quelqu'un qui installe.</summary>
     [Fact]
     public void Le_defaut_d_une_installation_neuve_ne_dit_pas_d_activer_la_palette()
     {
-        var neufs = Settings.CreateDefault();
+        var fresh = Settings.CreateDefault();
 
-        Assert.True(neufs.Favorites.PaletteEnabled);
-        Assert.False(neufs.Transcription.ContinuousEnabled);
+        Assert.True(fresh.Favorites.PaletteEnabled);
+        Assert.False(fresh.Transcription.ContinuousEnabled);
         Assert.Equal("Parcours_Gestes_Mention_Palette",
-                     OnboardingGestes.CleDeLaMention(neufs.Transcription.ContinuousEnabled,
-                                                     neufs.Favorites.PaletteEnabled));
+                     OnboardingGestures.MentionKey(fresh.Transcription.ContinuousEnabled,
+                                                     fresh.Favorites.PaletteEnabled));
     }
 
     /// <summary>L'écran de conflit ne propose aucune combinaison : il ne peut pas en
@@ -250,11 +250,11 @@ public class ParcoursTextesTests : IDisposable
     [InlineData("en")]
     public void L_ecran_de_conflit_ne_declare_pas_libres_des_suggestions_inexistantes(string culture)
     {
-        var texte = Loc.TDans("Parcours_Conflit_SousTitre", new CultureInfo(culture));
+        var text = Loc.TIn("Parcours_Conflit_SousTitre", new CultureInfo(culture));
 
-        Assert.DoesNotContain("libres", texte, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Celles-ci", texte, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("these", texte, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("libres", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Celles-ci", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("these", text, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Et sur la VRAIE fenêtre : l'écran ⑥ à une seule ligne porte bien le
@@ -262,26 +262,26 @@ public class ParcoursTextesTests : IDisposable
     [Fact]
     public void La_vue_des_gestes_accorde_son_sous_titre_au_nombre_de_lignes()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var fenetre = new OnboardingWindow(0)
+            var window = new OnboardingWindow(0)
             {
-                Etat = new OnboardingState(ModelePret: true, RaccourciEnConflit: false, IaConfiguree: false),
+                State = new OnboardingState(ModelReady: true, HotkeyInConflict: false, AiConfigured: false),
             };
-            fenetre.Afficher(OnboardingScreen.Gestes);
+            window.ShowScreen(OnboardingScreen.Gestures);
 
-            var sousTitre = (TextBlock)fenetre.FindName("SousTitreTexte");
-            Assert.Equal(Loc.T("Parcours_Gestes_SousTitre_Un"), sousTitre.Text);
+            var subtitle = (TextBlock)window.FindName("SubtitleText");
+            Assert.Equal(Loc.T("Parcours_Gestes_SousTitre_Un"), subtitle.Text);
 
-            fenetre.Etat = fenetre.Etat with { IaConfiguree = true, RetoucheActive = true };
-            fenetre.Afficher(OnboardingScreen.Gestes);
-            Assert.Equal(Loc.T("Parcours_Gestes_SousTitre"), sousTitre.Text);
+            window.State = window.State with { AiConfigured = true, RewriteEnabled = true };
+            window.ShowScreen(OnboardingScreen.Gestures);
+            Assert.Equal(Loc.T("Parcours_Gestes_SousTitre"), subtitle.Text);
         });
     }
 
     // ═══════════ A06 — une panne passagère ne détruit pas le partiel ═════════════════════
 
-    private const string Valideur = "\"etag-de-test\"";
+    private const string Validator = "\"etag-de-test\"";
 
     /// <summary>
     /// Le cœur d'A06 : 503, 500, 429, 408 — des indisponibilités. Le partiel est CONSERVÉ,
@@ -296,58 +296,58 @@ public class ParcoursTextesTests : IDisposable
     [InlineData(404)]
     [InlineData(403)]
     public void Une_reponse_passagere_conserve_le_partiel(int code)
-        => Assert.Equal(ModelPartialCache.VerdictDeReprise.IndisponibilitePassagere,
-                        ModelPartialCache.Verdict(code, 2_000, Valideur, null, -1));
+        => Assert.Equal(ModelPartialCache.ResumeVerdict.TransientUnavailability,
+                        ModelPartialCache.Verdict(code, 2_000, Validator, null, -1));
 
     /// <summary>Trois preuves, et trois seulement, condamnent un partiel (§3.4).</summary>
     [Fact]
     public void Seules_trois_preuves_condamnent_le_partiel()
     {
         // 416 : le serveur dit que la plage est impossible.
-        Assert.Equal(ModelPartialCache.VerdictDeReprise.PartielCondamne,
-                     ModelPartialCache.Verdict(416, 2_000, Valideur, Valideur, 10_000));
+        Assert.Equal(ModelPartialCache.ResumeVerdict.PartialDoomed,
+                     ModelPartialCache.Verdict(416, 2_000, Validator, Validator, 10_000));
 
         // Valideur différent : l'archive a changé sous nos pieds.
-        Assert.Equal(ModelPartialCache.VerdictDeReprise.PartielCondamne,
-                     ModelPartialCache.Verdict(206, 2_000, Valideur, "\"autre\"", 10_000));
+        Assert.Equal(ModelPartialCache.ResumeVerdict.PartialDoomed,
+                     ModelPartialCache.Verdict(206, 2_000, Validator, "\"autre\"", 10_000));
 
         // Partiel plus gros que l'annoncé : ce n'est plus un partiel.
-        Assert.Equal(ModelPartialCache.VerdictDeReprise.PartielCondamne,
-                     ModelPartialCache.Verdict(206, 10_000, Valideur, Valideur, 10_000));
+        Assert.Equal(ModelPartialCache.ResumeVerdict.PartialDoomed,
+                     ModelPartialCache.Verdict(206, 10_000, Validator, Validator, 10_000));
     }
 
     /// <summary>Le chemin nominal : 206 et partiel compatible ⇒ on ajoute à la suite.</summary>
     [Fact]
     public void Un_206_compatible_poursuit_le_telechargement()
-        => Assert.Equal(ModelPartialCache.VerdictDeReprise.Poursuivre,
-                        ModelPartialCache.Verdict(206, 2_000, Valideur, Valideur, 10_000));
+        => Assert.Equal(ModelPartialCache.ResumeVerdict.Continue,
+                        ModelPartialCache.Verdict(206, 2_000, Validator, Validator, 10_000));
 
     /// <summary>La garde de non-régression : le code ne doit plus supprimer le partiel sur
     /// la seule absence de 206. C'est la ligne exacte que le rapport pointait.</summary>
     [Fact]
     public void Le_telechargement_ne_purge_le_partiel_que_sur_un_verdict_de_condamnation()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "Services", "ModelDownloader.cs"));
-        var purge = code.IndexOf("ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);\n                reprise = false;",
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "Services", "ModelDownloader.cs"));
+        var purge = code.IndexOf("ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);\n                resume = false;",
                                  StringComparison.Ordinal);
         if (purge < 0)
         {
-            purge = code.IndexOf("ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);\r\n                reprise = false;",
+            purge = code.IndexOf("ModelPartialCache.Remove(modelsDir, ParakeetArchive, _log);\r\n                resume = false;",
                                  StringComparison.Ordinal);
         }
 
         Assert.True(purge > 0, "la purge du partiel sur réponse a disparu de ModelDownloader");
 
-        var avant = code.Substring(Math.Max(0, purge - 500), Math.Min(500, purge));
-        Assert.Contains("VerdictDeReprise.PartielCondamne", avant, StringComparison.Ordinal);
+        var before = code.Substring(Math.Max(0, purge - 500), Math.Min(500, purge));
+        Assert.Contains("ResumeVerdict.PartialDoomed", before, StringComparison.Ordinal);
     }
 
     // ────────────────────────────────────────────────────────────────────────── outillage
 
-    private static void SurUnThreadSta(Action action)
+    private static void OnAStaThread(Action action)
     {
-        Exception? capturee = null;
-        var fil = new Thread(() =>
+        Exception? captured = null;
+        var thread = new Thread(() =>
         {
             try
             {
@@ -368,7 +368,7 @@ public class ParcoursTextesTests : IDisposable
             }
             catch (Exception ex)
             {
-                capturee = ex;
+                captured = ex;
             }
             finally
             {
@@ -376,19 +376,19 @@ public class ParcoursTextesTests : IDisposable
             }
         });
 
-        fil.SetApartmentState(ApartmentState.STA);
-        fil.Start();
-        Assert.True(fil.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
-        if (capturee is not null) throw capturee;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
+        if (captured is not null) throw captured;
     }
 
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

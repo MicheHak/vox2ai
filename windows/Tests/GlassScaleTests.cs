@@ -89,10 +89,10 @@ public class GlassScaleTests
         RunOnStaThread(() => WithAllowMotion(false, () =>
         {
             var scale = new ScaleTransform(0.5, 0.5);
-            bool acheve = false;
+            bool completed = false;
             GlassScale.Animate(scale, from: null, to: 1.0, milliseconds: 100,
-                onCompleted: () => acheve = true);
-            Assert.True(acheve, "Le retour onCompleted doit être appelé même sans ressort.");
+                onCompleted: () => completed = true);
+            Assert.True(completed, "Le retour onCompleted doit être appelé même sans ressort.");
         }));
     }
 }

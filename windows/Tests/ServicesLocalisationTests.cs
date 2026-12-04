@@ -49,10 +49,10 @@ namespace VoxLocal.Tests;
 public class ServicesLocalisationTests
 {
     /// <summary>La culture neutre du catalogue, c'est-à-dire le français (§18.1).</summary>
-    private static readonly CultureInfo Neutre = CultureInfo.InvariantCulture;
+    private static readonly CultureInfo Neutral = CultureInfo.InvariantCulture;
 
     /// <summary>Les neuf fichiers que le lot [L3c] migre, chemins relatifs à la racine.</summary>
-    private static readonly string[] Fichiers =
+    private static readonly string[] Files =
     {
         "Services/ModelDownloader.cs",
         "Services/AnthropicApiProvider.cs",
@@ -79,7 +79,7 @@ public class ServicesLocalisationTests
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
-    private static readonly (string Cle, string Francais)[] Reference =
+    private static readonly (string Key, string French)[] Reference =
     {
         ("Actions_DecouverteIllisible",
             @"Réponse inattendue — impossible de lister les outils."),
@@ -299,88 +299,88 @@ public class ServicesLocalisationTests
         ("Hotkey_Touche_Win", @"Win"),
     };
 
-    private static string Normaliser(string valeur)
-        => valeur.Replace("\r\n", "\n", StringComparison.Ordinal);
+    private static string Normalise(string value)
+        => value.Replace("\r\n", "\n", StringComparison.Ordinal);
 
-    private static string Racine()
+    private static string Root()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
-        Assert.NotNull(dossier);
-        return dossier!.FullName;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
+        Assert.NotNull(folder);
+        return folder!.FullName;
     }
 
-    private static string Source(string relatif)
-        => File.ReadAllText(Path.Combine(Racine(), relatif.Replace('/', Path.DirectorySeparatorChar)));
+    private static string Source(string relative)
+        => File.ReadAllText(Path.Combine(Root(), relative.Replace('/', Path.DirectorySeparatorChar)));
 
-    private static string ToutesLesSources()
-        => string.Join("\n", Fichiers.Select(Source));
+    private static string AllSources()
+        => string.Join("\n", Files.Select(Source));
 
     // ─── Garde 1 : le catalogue rend le français d'avant ─────────────────────
 
     [Fact]
     public void Le_catalogue_neutre_rend_le_francais_d_avant_la_migration()
     {
-        var manquantes = new List<string>();
-        foreach (var (cle, francais) in Reference)
+        var missingKeys = new List<string>();
+        foreach (var (key, french) in Reference)
         {
-            var rendu = Loc.TDans(cle, Neutre);
-            if (!string.Equals(Normaliser(rendu), Normaliser(francais), StringComparison.Ordinal))
-                manquantes.Add($"{cle} : attendu « {francais} », rendu « {rendu} »");
+            var rendered = Loc.TIn(key, Neutral);
+            if (!string.Equals(Normalise(rendered), Normalise(french), StringComparison.Ordinal))
+                missingKeys.Add($"{key} : attendu « {french} », rendu « {rendered} »");
         }
 
-        Assert.Empty(manquantes);
+        Assert.Empty(missingKeys);
     }
 
     [Fact]
     public void L_anglais_definit_toutes_les_clefs_du_lot()
     {
-        var anglais = Loc.Instantane(CultureInfo.GetCultureInfo("en"));
-        var absentes = Reference
-            .Where(r => !anglais.TryGetValue(r.Cle, out var v) || string.IsNullOrWhiteSpace(v))
-            .Select(r => r.Cle)
+        var english = Loc.Snapshot(CultureInfo.GetCultureInfo("en"));
+        var missing = Reference
+            .Where(r => !english.TryGetValue(r.Key, out var v) || string.IsNullOrWhiteSpace(v))
+            .Select(r => r.Key)
             .ToList();
 
-        Assert.Empty(absentes);
+        Assert.Empty(missing);
     }
 
     // ─── Garde 2 : les clés de la table sont celles que le code emploie ──────
 
-    private static HashSet<string> CleesPoseesDansLeCode()
+    private static HashSet<string> KeysPlacedInCode()
     {
-        var sources = ToutesLesSources();
-        var trouvees = new HashSet<string>(StringComparer.Ordinal);
+        var sources = AllSources();
+        var found = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (Match m in Regex.Matches(sources, @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
-            trouvees.Add(m.Groups[1].Value);
+            found.Add(m.Groups[1].Value);
 
         // Révision du 14/09/2026 : une clé n'est pas toujours écrite DANS l'appel. Une
-        // fonction pure peut la rendre (`CleDuNom`, §18.2) — c'est même la forme que la
+        // fonction pure peut la rendre (`NameKey`, §18.2) — c'est même la forme que la
         // doctrine du dépôt préfère. Sans ce second balayage, la table aurait déclaré
         // orphelines quatre clés bel et bien posées, et la seule façon de la satisfaire
         // aurait été d'écrire la phrase en dur.
         foreach (Match m in Regex.Matches(sources, @"=>\s*""([A-Za-z0-9_]+)""\s*,"))
-            if (EstUneCleDeCatalogue(m.Groups[1].Value))
-                trouvees.Add(m.Groups[1].Value);
+            if (IsCatalogKey(m.Groups[1].Value))
+                found.Add(m.Groups[1].Value);
 
-        return trouvees;
+        return found;
     }
 
     [Fact]
     public void Chaque_clef_de_la_table_est_reellement_posee_dans_le_code()
     {
-        var posees = CleesPoseesDansLeCode();
-        var orphelines = Reference.Select(r => r.Cle).Where(c => !posees.Contains(c)).ToList();
-        Assert.Empty(orphelines);
+        var placed = KeysPlacedInCode();
+        var orphans = Reference.Select(r => r.Key).Where(c => !placed.Contains(c)).ToList();
+        Assert.Empty(orphans);
     }
 
     [Fact]
     public void Le_code_ne_reference_aucune_clef_absente_de_la_table()
     {
-        var connues = new HashSet<string>(Reference.Select(r => r.Cle), StringComparer.Ordinal);
-        var inventees = CleesPoseesDansLeCode().Where(c => !connues.Contains(c)).ToList();
-        Assert.Empty(inventees);
+        var known = new HashSet<string>(Reference.Select(r => r.Key), StringComparer.Ordinal);
+        var invented = KeysPlacedInCode().Where(c => !known.Contains(c)).ToList();
+        Assert.Empty(invented);
     }
 
     // ─── Garde 3 : les journaux restent en français ──────────────────────────
@@ -388,22 +388,22 @@ public class ServicesLocalisationTests
     [Fact]
     public void Aucun_message_de_journal_ne_passe_par_le_catalogue()
     {
-        var fautifs = new List<string>();
-        foreach (var fichier in Fichiers)
+        var offenders = new List<string>();
+        foreach (var file in Files)
         {
-            var lignes = Source(fichier).Split('\n');
-            for (int i = 0; i < lignes.Length; i++)
+            var rows = Source(file).Split('\n');
+            for (int i = 0; i < rows.Length; i++)
             {
-                var ligne = lignes[i];
-                if (ligne.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                if (!Regex.IsMatch(ligne, @"\b_?[Ll]og[!?]?\.(Info|Warn|Error|Debug)\(")) continue;
-                if (ligne.Contains("Loc.T(", StringComparison.Ordinal) ||
-                    ligne.Contains("Loc.F(", StringComparison.Ordinal))
-                    fautifs.Add($"{fichier}:{i + 1}");
+                var line = rows[i];
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (!Regex.IsMatch(line, @"\b_?[Ll]og[!?]?\.(Info|Warn|Error|Debug)\(")) continue;
+                if (line.Contains("Loc.T(", StringComparison.Ordinal) ||
+                    line.Contains("Loc.F(", StringComparison.Ordinal))
+                    offenders.Add($"{file}:{i + 1}");
             }
         }
 
-        Assert.Empty(fautifs);
+        Assert.Empty(offenders);
     }
 
     // ─── Garde 4 : plus de littéral en dur dans les appels recensés ──────────
@@ -416,7 +416,7 @@ public class ServicesLocalisationTests
     /// retours à la ligne : ici la valeur est le plus souvent seule sur sa ligne, l'appel
     /// ouvert sur la précédente. Un balayage ligne à ligne ne verrait rien.</para>
     /// </summary>
-    private static readonly string[] AppelsDInterface =
+    private static readonly string[] InterfaceCalls =
     {
         @"Message:\s*\$?""",
         @"Message\s*=\s*\$?""",
@@ -453,46 +453,46 @@ public class ServicesLocalisationTests
     /// §18.2. Un motif qui devinerait « ça ressemble à du technique » laisserait passer
     /// le prochain libellé oublié.
     /// </summary>
-    private static readonly string[] ListeBlanche = { "", "omis", "OK", "…" };
+    private static readonly string[] Allowlist = { "", "omis", "OK", "…" };
 
     /// <summary>
     /// Une valeur qui est une CLÉ de catalogue, et non une phrase : `Mot_Mot`, sans espace
-    /// ni accent. Une fonction pure qui rend des clés (`CleDuNom`, `CleDuMessage`…) tombe
+    /// ni accent. Une fonction pure qui rend des clés (`NameKey`, `MessageKey`…) tombe
     /// sous les mêmes motifs d'appel qu'un libellé en dur — sans cette distinction, la
     /// garde accuserait exactement le code qui fait ce qu'elle demande. Contre-testée.
     /// </summary>
-    private static bool EstUneCleDeCatalogue(string valeur)
-        => Regex.IsMatch(valeur, @"^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$");
+    private static bool IsCatalogKey(string value)
+        => Regex.IsMatch(value, @"^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$");
 
-    private static List<string> LitterauxEnDur(string fichier, string source)
+    private static List<string> HardcodedLiterals(string file, string source)
     {
         // Les commentaires sont blanchis LIGNE À LIGNE avant le balayage — un `Message:`
         // cité dans une explication n'est pas du code —, mais les lignes sont conservées
         // pour que le numéro rapporté reste celui du fichier.
-        var texte = string.Join('\n', source.Split('\n')
+        var text = string.Join('\n', source.Split('\n')
             .Select(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? "" : l));
 
-        var fautifs = new List<string>();
-        foreach (var appel in AppelsDInterface)
+        var offenders = new List<string>();
+        foreach (var call in InterfaceCalls)
         {
-            foreach (Match m in Regex.Matches(texte, appel + @"([^""]*)"""))
+            foreach (Match m in Regex.Matches(text, call + @"([^""]*)"""))
             {
-                var valeur = m.Groups[1].Value;
-                if (ListeBlanche.Contains(valeur, StringComparer.Ordinal)) continue;
-                if (EstUneCleDeCatalogue(valeur)) continue;
-                var ligne = texte.Take(m.Index).Count(c => c == '\n') + 1;
-                fautifs.Add($"{fichier}:{ligne} → « {valeur} »");
+                var value = m.Groups[1].Value;
+                if (Allowlist.Contains(value, StringComparer.Ordinal)) continue;
+                if (IsCatalogKey(value)) continue;
+                var line = text.Take(m.Index).Count(c => c == '\n') + 1;
+                offenders.Add($"{file}:{line} → « {value} »");
             }
         }
 
-        return fautifs;
+        return offenders;
     }
 
     [Fact]
     public void Aucun_litteral_en_dur_dans_les_appels_d_interface()
     {
-        var fautifs = Fichiers.SelectMany(f => LitterauxEnDur(f, Source(f))).ToList();
-        Assert.Empty(fautifs);
+        var offenders = Files.SelectMany(f => HardcodedLiterals(f, Source(f))).ToList();
+        Assert.Empty(offenders);
     }
 
     /// <summary>
@@ -514,8 +514,8 @@ public class ServicesLocalisationTests
     [InlineData("            new InjectionReport(InjectionOutcome.TargetLost,\n                \"Fenêtre cible perdue\"),")]
     [InlineData("                Message: \"Image trop lourde pour être jointe.\");")]
     [InlineData("    public void Cancel(string? notice = \"Dictée annulée\")")]
-    public void La_garde_attrape_un_litteral_reintroduit(string ligneContrefaite)
-        => Assert.NotEmpty(LitterauxEnDur("contrefaçon.cs", ligneContrefaite));
+    public void La_garde_attrape_un_litteral_reintroduit(string forgedLine)
+        => Assert.NotEmpty(HardcodedLiterals("contrefaçon.cs", forgedLine));
 
     /// <summary>
     /// Le pendant du contre-test : une fonction pure qui rend des CLÉS ne doit pas être
@@ -526,8 +526,8 @@ public class ServicesLocalisationTests
     [Theory]
     [InlineData("        _ => \"Hotkey_Nom_Autre\",")]
     [InlineData("        _ => \"Parcours_Pret_Titre\",")]
-    public void La_garde_ne_confond_pas_une_cle_avec_un_libelle(string ligne)
-        => Assert.Empty(LitterauxEnDur("clés.cs", ligne));
+    public void La_garde_ne_confond_pas_une_cle_avec_un_libelle(string line)
+        => Assert.Empty(HardcodedLiterals("clés.cs", line));
 
     // ─── Garde 5 : les causes du §3.4 rendent le texte d'avant ───────────────
 
@@ -540,27 +540,27 @@ public class ServicesLocalisationTests
     [Fact]
     public void Describe_rend_le_meme_texte_qu_avant_pour_chaque_cause()
     {
-        var attendus = Reference.ToDictionary(r => r.Cle, r => r.Francais, StringComparer.Ordinal);
-        var ecarts = new List<string>();
+        var expectedByKey = Reference.ToDictionary(r => r.Key, r => r.French, StringComparer.Ordinal);
+        var gaps = new List<string>();
 
         foreach (ModelInstallIssue cause in Enum.GetValues<ModelInstallIssue>())
         {
             // `Unknown` est le repli de l'énumération : il tombe sur la même branche par
             // défaut que les valeurs hors bornes, d'où la clé commune.
-            var attendu = attendus[cause == ModelInstallIssue.Unknown
+            var expected = expectedByKey[cause == ModelInstallIssue.Unknown
                 ? "Modele_Cause_Inattendu"
                 : "Modele_Cause_" + cause];
-            var rendu = ModelDownloader.Describe(cause);
-            if (!string.Equals(rendu, attendu, StringComparison.Ordinal))
-                ecarts.Add($"{cause} : attendu « {attendu} », rendu « {rendu} »");
+            var rendered = ModelDownloader.Describe(cause);
+            if (!string.Equals(rendered, expected, StringComparison.Ordinal))
+                gaps.Add($"{cause} : attendu « {expected} », rendu « {rendered} »");
         }
 
         // Le cas par défaut : une valeur hors énumération ne doit rien faire exploser.
-        var inattendu = ModelDownloader.Describe((ModelInstallIssue)999);
-        if (!string.Equals(inattendu, attendus["Modele_Cause_Inattendu"], StringComparison.Ordinal))
-            ecarts.Add($"défaut : rendu « {inattendu} »");
+        var unexpected = ModelDownloader.Describe((ModelInstallIssue)999);
+        if (!string.Equals(unexpected, expectedByKey["Modele_Cause_Inattendu"], StringComparison.Ordinal))
+            gaps.Add($"défaut : rendu « {unexpected} »");
 
-        Assert.Empty(ecarts);
+        Assert.Empty(gaps);
     }
 
     /// <summary>
@@ -572,8 +572,8 @@ public class ServicesLocalisationTests
     [Fact]
     public void La_sentinelle_vide_rend_l_avis_d_annulation_du_catalogue()
     {
-        Assert.Equal(Loc.T("Dictee_Annulee"), TranscriptionSession.AvisAnnulation(""));
-        Assert.Null(TranscriptionSession.AvisAnnulation(null));
-        Assert.Equal("Retouche annulée.", TranscriptionSession.AvisAnnulation("Retouche annulée."));
+        Assert.Equal(Loc.T("Dictee_Annulee"), TranscriptionSession.CancellationNotice(""));
+        Assert.Null(TranscriptionSession.CancellationNotice(null));
+        Assert.Equal("Retouche annulée.", TranscriptionSession.CancellationNotice("Retouche annulée."));
     }
 }

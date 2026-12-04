@@ -216,17 +216,17 @@ public partial class NoteBubbleWindow : Window
         // mesure. Acceptable une fois par CONFIGURATION de boutons ; à chaque survol ce
         // serait le double du coût qu'on vient d'essayer de réduire, payé avant même que
         // l'animation démarre.
-        double reprise = ActionsRow.ActualHeight;
+        double resume = ActionsRow.ActualHeight;
         ActionsRow.BeginAnimation(HeightProperty, null);
         ActionsRow.Height = double.NaN;
         UpdateLayout();
-        double naturelle = ActionsRow.ActualHeight;
-        ActionsRow.Height = reprise;
+        double natural = ActionsRow.ActualHeight;
+        ActionsRow.Height = resume;
         UpdateLayout();
 
         _naturalActionsKey = key;
-        _naturalActions = naturelle;
-        return naturelle;
+        _naturalActions = natural;
+        return natural;
     }
 
     /// <summary>Positionné par le gestionnaire : la dernière bulle créée respire.</summary>

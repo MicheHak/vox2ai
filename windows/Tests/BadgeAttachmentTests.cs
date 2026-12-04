@@ -83,7 +83,7 @@ public class BadgeAttachmentTests
 
     /// <summary>Une vignette minuscule mais RÉELLE : `Thumb.Source` doit pouvoir être
     /// comparée à quelque chose, et un `null` passerait tous les tests par accident.</summary>
-    private static BitmapSource Vignette()
+    private static BitmapSource Thumbnail()
     {
         var image = BitmapSource.Create(
             2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null,
@@ -92,8 +92,8 @@ public class BadgeAttachmentTests
         return image;
     }
 
-    private static void Clic(ButtonBase bouton)
-        => bouton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    private static void Click(ButtonBase button)
+        => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
     [Fact]
     public void UnePastilleAuReposNePromettRien()
@@ -121,7 +121,7 @@ public class BadgeAttachmentTests
             {
                 // On FOURNIT une vignette, exprès : l'état « avertissement » doit la
                 // refuser de lui-même (§7.13.9, étape 7), pas compter sur l'appelant.
-                badge.ShowAttachment(Vignette(), AttachmentPreviewMode.Avertissement,
+                badge.ShowAttachment(Thumbnail(), AttachmentPreviewMode.Warning,
                     "Images non prises en charge par ce prestataire — la question partira seule.");
 
                 Assert.Equal(Visibility.Visible, badge.AttachmentSlot.Visibility);
@@ -147,7 +147,7 @@ public class BadgeAttachmentTests
             var badge = NewBadge();
             try
             {
-                badge.ShowAttachment(Vignette(), AttachmentPreviewMode.Grisee, warning: null);
+                badge.ShowAttachment(Thumbnail(), AttachmentPreviewMode.Greyed, warning: null);
 
                 // Décision gelée 8 : rien ne part tant que le clic n'est pas venu.
                 Assert.False(badge.IsAttachmentAttached);
@@ -155,7 +155,7 @@ public class BadgeAttachmentTests
                 Assert.Equal(Visibility.Collapsed, badge.RemoveButton.Visibility);
                 Assert.Equal(AttachmentPreview.DimmedOpacity, badge.ThumbFrame.Opacity, 3);
 
-                Clic(badge.AttachButton);
+                Click(badge.AttachButton);
 
                 Assert.True(badge.IsAttachmentAttached);
                 Assert.Equal(Visibility.Collapsed, badge.AttachButton.Visibility);
@@ -174,11 +174,11 @@ public class BadgeAttachmentTests
             var badge = NewBadge();
             try
             {
-                badge.ShowAttachment(Vignette(), AttachmentPreviewMode.Jointe, warning: null);
+                badge.ShowAttachment(Thumbnail(), AttachmentPreviewMode.Attached, warning: null);
                 Assert.True(badge.IsAttachmentAttached);
                 Assert.NotNull(badge.Thumb.Source);
 
-                Clic(badge.RemoveButton);
+                Click(badge.RemoveButton);
 
                 // L'affordance disparaît exactement quand elle cesse d'agir (décision 10).
                 Assert.False(badge.IsAttachmentAttached);
@@ -197,7 +197,7 @@ public class BadgeAttachmentTests
             var badge = NewBadge();
             try
             {
-                badge.ShowAttachment(Vignette(), AttachmentPreviewMode.Jointe, warning: null);
+                badge.ShowAttachment(Thumbnail(), AttachmentPreviewMode.Attached, warning: null);
                 Assert.True(badge.IsAttachmentAttached);
 
                 // Idempotent : appelé en fin de dictée, puis de nouveau par le `finally`

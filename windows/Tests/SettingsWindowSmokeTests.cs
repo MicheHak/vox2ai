@@ -95,23 +95,23 @@ public class SettingsWindowSmokeTests
 
                 var provider = (ComboBox)window.FindName("AiProviderCombo");
                 var preset = (ComboBox)window.FindName("CompatPresetCombo");
-                var puissance = (BrandBadge)window.FindName("AiPowerBrand");
+                var power = (BrandBadge)window.FindName("AiPowerBrand");
 
                 // Au départ : Claude partout.
                 Assert.Equal(BrandKind.Claude, ((BrandChoice)provider.Items[0]).Brand.Kind);
-                Assert.Equal(BrandKind.Claude, puissance.Brand!.Kind);
+                Assert.Equal(BrandKind.Claude, power.Brand!.Kind);
 
                 // Chaque préréglage porte SA marque, et une seule a un tracé.
-                var marques = preset.Items.Cast<BrandChoice>().ToList();
-                Assert.Equal(SettingsBounds.CompatPresets.Length + 1, marques.Count);
-                Assert.Single(marques, m => m.Brand.Kind == BrandKind.OpenAi);
+                var brands = preset.Items.Cast<BrandChoice>().ToList();
+                Assert.Equal(SettingsBounds.CompatPresets.Length + 1, brands.Count);
+                Assert.Single(brands, m => m.Brand.Kind == BrandKind.OpenAi);
 
                 // Passage au compatible, préréglage OpenAI (le premier de la table).
                 provider.SelectedIndex =
                     Array.IndexOf(AiSettings.AvailableProviders, OpenAiCompatProvider.ProviderId);
                 preset.SelectedIndex = 0;
                 window.UpdateLayout();
-                Assert.Equal(BrandKind.OpenAi, puissance.Brand!.Kind);
+                Assert.Equal(BrandKind.OpenAi, power.Brand!.Kind);
                 Assert.Equal(BrandKind.OpenAi,
                     ((BrandChoice)provider.Items[provider.SelectedIndex]).Brand.Kind);
 
@@ -119,11 +119,11 @@ public class SettingsWindowSmokeTests
                 preset.SelectedIndex = Array.FindIndex(SettingsBounds.CompatPresets,
                     p => p.Id == "mistral");
                 window.UpdateLayout();
-                var apres = (BrandChoice)provider.Items[provider.SelectedIndex];
-                Assert.Equal(BrandKind.Neutre, apres.Brand.Kind);
-                Assert.Equal("Mistral", apres.Brand.Name);
+                var after = (BrandChoice)provider.Items[provider.SelectedIndex];
+                Assert.Equal(BrandKind.Neutral, after.Brand.Kind);
+                Assert.Equal("Mistral", after.Brand.Name);
                 // Et la sélection n'a pas sauté au remplacement de l'entrée.
-                Assert.Equal(OpenAiCompatProvider.ProviderId, apres.Id);
+                Assert.Equal(OpenAiCompatProvider.ProviderId, after.Id);
 
                 // Le GABARIT des deux listes fabrique UNE INSTANCE PAR USAGE, et c'est
                 // le piège évité (Annexe D 167) : un élément visuel posé en `Content` d'un
@@ -135,13 +135,13 @@ public class SettingsWindowSmokeTests
                 // liaisons, et le popup d'une liste ne se monte pas sans fenêtre réelle. La
                 // marque affichée est vérifiée autrement — sur la zone fermée, par
                 // `puissance.Brand` et les entrées `BrandChoice` ci-dessus.
-                var gabarit = (DataTemplate)window.FindResource("Ai.BrandChoice");
-                var vue1 = (DependencyObject)gabarit.LoadContent();
-                var vue2 = (DependencyObject)gabarit.LoadContent();
-                Assert.NotSame(vue1, vue2);
-                Assert.NotNull(BadgeDe(vue1));
-                Assert.NotNull(BadgeDe(vue2));
-                Assert.NotSame(BadgeDe(vue1), BadgeDe(vue2));
+                var template = (DataTemplate)window.FindResource("Ai.BrandChoice");
+                var view1 = (DependencyObject)template.LoadContent();
+                var view2 = (DependencyObject)template.LoadContent();
+                Assert.NotSame(view1, view2);
+                Assert.NotNull(BadgeOf(view1));
+                Assert.NotNull(BadgeOf(view2));
+                Assert.NotSame(BadgeOf(view1), BadgeOf(view2));
 
                 window.Close();
             });
@@ -214,13 +214,13 @@ public class SettingsWindowSmokeTests
     }
 
     /// <summary>Premier <see cref="BrandBadge"/> de l'arbre visuel, ou <c>null</c>.</summary>
-    private static BrandBadge? BadgeDe(DependencyObject racine)
+    private static BrandBadge? BadgeOf(DependencyObject root)
     {
-        if (racine is BrandBadge b) return b;
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(racine); i++)
+        if (root is BrandBadge b) return b;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
-            var trouve = BadgeDe(VisualTreeHelper.GetChild(racine, i));
-            if (trouve is not null) return trouve;
+            var found = BadgeOf(VisualTreeHelper.GetChild(root, i));
+            if (found is not null) return found;
         }
         return null;
     }
@@ -279,36 +279,36 @@ public class SettingsWindowSmokeTests
     {
         // La vérification est jouée HORS du thread STA : son continuation reviendrait
         // sinon sur le dispatcher que ce thread bloque. Faux flux — aucun réseau.
-        var flux = new FauxFluxDeMiseAJour();
+        var feed = new FakeUpdateFeed();
         var service = new UpdateService(
             TestLog.Create(),
             UpdateFeedResolver.Resolve("https://exemple.test/flux", "stable"),
-            _ => flux);
+            _ => feed);
         await service.CheckForUpdateAsync();
         Assert.Equal(UpdateCheckOutcome.UpdateAvailable, service.Status.Outcome);
 
         RunOnStaThread(() =>
         {
-            var avec = NewWindow(out _, updates: service);
-            avec.Show();
-            avec.UpdateLayout();
-            var ligne = (TextBlock)avec.FindName("UpdateStatusText");
-            Assert.Equal(Visibility.Visible, ligne.Visibility);
-            Assert.Contains("9.9.9", ligne.Text, StringComparison.Ordinal);
-            avec.Close();
+            var with = NewWindow(out _, updates: service);
+            with.Show();
+            with.UpdateLayout();
+            var line = (TextBlock)with.FindName("UpdateStatusText");
+            Assert.Equal(Visibility.Visible, line.Visibility);
+            Assert.Contains("9.9.9", line.Text, StringComparison.Ordinal);
+            with.Close();
 
             // Sans service (build de développement) : la ligne se tait, elle n'affirme rien.
-            var sans = NewWindow(out _);
-            sans.Show();
-            sans.UpdateLayout();
+            var without = NewWindow(out _);
+            without.Show();
+            without.UpdateLayout();
             Assert.Equal(Visibility.Collapsed,
-                ((TextBlock)sans.FindName("UpdateStatusText")).Visibility);
-            sans.Close();
+                ((TextBlock)without.FindName("UpdateStatusText")).Visibility);
+            without.Close();
         });
     }
 
     /// <summary>Flux de mise à jour factice : ni Velopack, ni réseau.</summary>
-    private sealed class FauxFluxDeMiseAJour : IUpdateFeed
+    private sealed class FakeUpdateFeed : IUpdateFeed
     {
         public bool IsInstalled => true;
 
@@ -329,12 +329,12 @@ public class SettingsWindowSmokeTests
         var service = new UpdateService(
             TestLog.Create(),
             UpdateFeedResolver.Resolve("https://exemple.test/flux", "stable"),
-            _ => new FauxFluxDeMiseAJour());
+            _ => new FakeUpdateFeed());
 
         RunOnStaThread(() =>
         {
-            var redemarrages = 0;
-            var window = new UpdateWindow(service, "9.9.9", () => redemarrages++);
+            var restarts = 0;
+            var window = new UpdateWindow(service, "9.9.9", () => restarts++);
             window.Show();
             window.UpdateLayout();
 
@@ -344,7 +344,7 @@ public class SettingsWindowSmokeTests
                 ((Button)window.FindName("LaterButton")).Content);
             Assert.Equal(VoxLocal.Resources.Loc.T("Update_MettreAJour_Bouton"),
                 ((Button)window.FindName("UpdateButton")).Content);
-            Assert.Equal(0, redemarrages);
+            Assert.Equal(0, restarts);
             window.Close();
         });
     }
@@ -442,16 +442,16 @@ public class SettingsWindowSmokeTests
             window.UpdateLayout();
 
             var meter = (PowerMeter)window.FindName("AiPowerMeter");
-            var valeur = (TextBlock)window.FindName("AiPowerValue");
-            var legende = (TextBlock)window.FindName("AiPowerLabel");
+            var value = (TextBlock)window.FindName("AiPowerValue");
+            var caption = (TextBlock)window.FindName("AiPowerLabel");
 
             var ai = settings.Current.Ai;
             // §7.16.2 (révision du 28/08/2026) : le cran du prestataire EN SERVICE — cette
             // fenêtre lit le vrai settings.json, qui peut être sur le compatible OpenAI.
-            var niveau = AiPower.CurrentLevel(ai);
-            Assert.Equal(niveau, meter.Level);
-            Assert.Equal($"{niveau}/{AiPower.MaxLevel}", valeur.Text);
-            Assert.Contains(AiPower.RungFor(ai, niveau).ShortLabel, legende.Text);
+            var level = AiPower.CurrentLevel(ai);
+            Assert.Equal(level, meter.Level);
+            Assert.Equal($"{level}/{AiPower.MaxLevel}", value.Text);
+            Assert.Contains(AiPower.RungFor(ai, level).ShortLabel, caption.Text);
             // L'info-bulle nomme la PAIRE réelle, pas le libellé du cran (§7.16.3).
             Assert.Contains(AiPower.PairFor(ai).Model, (string)meter.ToolTip);
 
@@ -486,22 +486,22 @@ public class SettingsWindowSmokeTests
                 var provider = (ComboBox)window.FindName("AiProviderCombo");
                 var preset = (ComboBox)window.FindName("CompatPresetCombo");
                 var baseUrl = (TextBox)window.FindName("CompatBaseUrlBox");
-                var modele = (TextBox)window.FindName("CompatModelBox");
-                var panneau = (FrameworkElement)window.FindName("CompatPanel");
-                var puissance = (FrameworkElement)window.FindName("AiPowerSection");
+                var model = (TextBox)window.FindName("CompatModelBox");
+                var panel = (FrameworkElement)window.FindName("CompatPanel");
+                var power = (FrameworkElement)window.FindName("AiPowerSection");
 
                 // Au départ : Claude, panneau masqué, échelle visible.
                 Assert.Equal(AnthropicApiProvider.ProviderId, settings.Current.Ai.Provider);
-                Assert.Equal(Visibility.Collapsed, panneau.Visibility);
-                Assert.Equal(Visibility.Visible, puissance.Visibility);
+                Assert.Equal(Visibility.Collapsed, panel.Visibility);
+                Assert.Equal(Visibility.Visible, power.Visibility);
 
                 // ── Compatible OpenAI ────────────────────────────────────────────
                 provider.SelectedIndex =
                     Array.IndexOf(AiSettings.AvailableProviders, OpenAiCompatProvider.ProviderId);
 
                 Assert.Equal(OpenAiCompatProvider.ProviderId, settings.Current.Ai.Provider);
-                Assert.Equal(Visibility.Visible, panneau.Visibility);
-                Assert.Equal(Visibility.Collapsed, puissance.Visibility);   // §2.1.5 du plan
+                Assert.Equal(Visibility.Visible, panel.Visibility);
+                Assert.Equal(Visibility.Collapsed, power.Visibility);   // §2.1.5 du plan
 
                 // ── Préréglage « groq » : la base URL vient de la TABLE ───────────
                 var iGroq = Array.FindIndex(SettingsBounds.CompatPresets, p => p.Id == "groq");
@@ -514,31 +514,31 @@ public class SettingsWindowSmokeTests
                 Assert.True(baseUrl.IsReadOnly);
 
                 // ── Modèle : champ TEXTE, aucun identifiant tiers dans le binaire ──
-                modele.Text = "  modele-de-test  ";
-                modele.RaiseEvent(new RoutedEventArgs(System.Windows.UIElement.LostFocusEvent, modele));
+                model.Text = "  modele-de-test  ";
+                model.RaiseEvent(new RoutedEventArgs(System.Windows.UIElement.LostFocusEvent, model));
                 Assert.Equal("modele-de-test", settings.Current.Ai.Compat.Model);
 
                 // Tout est passé par SettingsWindow.Save() : le FICHIER porte le choix.
-                var relu = new SettingsService(TestLog.Create(), dir);
-                relu.Load();
-                Assert.Equal(OpenAiCompatProvider.ProviderId, relu.Current.Ai.Provider);
-                Assert.Equal(SettingsBounds.CompatPresets[iGroq].BaseUrl, relu.Current.Ai.Compat.BaseUrl);
-                Assert.Equal("modele-de-test", relu.Current.Ai.Compat.Model);
+                var reread = new SettingsService(TestLog.Create(), dir);
+                reread.Load();
+                Assert.Equal(OpenAiCompatProvider.ProviderId, reread.Current.Ai.Provider);
+                Assert.Equal(SettingsBounds.CompatPresets[iGroq].BaseUrl, reread.Current.Ai.Compat.BaseUrl);
+                Assert.Equal("modele-de-test", reread.Current.Ai.Compat.Model);
 
                 // ── Retour sur Claude ────────────────────────────────────────────
                 provider.SelectedIndex =
                     Array.IndexOf(AiSettings.AvailableProviders, AnthropicApiProvider.ProviderId);
 
                 Assert.Equal(AnthropicApiProvider.ProviderId, settings.Current.Ai.Provider);
-                Assert.Equal(Visibility.Collapsed, panneau.Visibility);
-                Assert.Equal(Visibility.Visible, puissance.Visibility);
+                Assert.Equal(Visibility.Collapsed, panel.Visibility);
+                Assert.Equal(Visibility.Visible, power.Visibility);
 
-                var relu2 = new SettingsService(TestLog.Create(), dir);
-                relu2.Load();
-                Assert.Equal(AnthropicApiProvider.ProviderId, relu2.Current.Ai.Provider);
+                var reread2 = new SettingsService(TestLog.Create(), dir);
+                reread2.Load();
+                Assert.Equal(AnthropicApiProvider.ProviderId, reread2.Current.Ai.Provider);
                 // Les réglages du prestataire compatible SURVIVENT à l'aller-retour : un
                 // prestataire n'écrase pas les champs de l'autre (§7.18.4).
-                Assert.Equal("modele-de-test", relu2.Current.Ai.Compat.Model);
+                Assert.Equal("modele-de-test", reread2.Current.Ai.Compat.Model);
 
                 window.Close();
             });
@@ -579,10 +579,10 @@ public class SettingsWindowSmokeTests
             // test affirmait « l'interrupteur est grisé » et ne passait que tant que les
             // actions n'étaient configurées nulle part — il a cassé à la première
             // configuration réelle, sans qu'aucun code de production ne soit en cause.
-            bool bulles = settings.Current.Bubble.Enabled;
-            bool unDroitAuMoins = settings.Current.Actions.Servers
+            bool bubbles = settings.Current.Bubble.Enabled;
+            bool atLeastOneRight = settings.Current.Actions.Servers
                 .Any(s => s.ReadTools.Count > 0 || s.WriteTools.Count > 0);
-            if (!bulles || !unDroitAuMoins)
+            if (!bubbles || !atLeastOneRight)
                 Assert.False(box.IsEnabled);   // rien à produire ⇒ rien à armer
             Assert.False(string.IsNullOrWhiteSpace(hint.Text));
 
@@ -607,34 +607,34 @@ public class SettingsWindowSmokeTests
     {
         var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        var stockage = new StockageCapricieux();
+        var storage = new FlakyStorage();
         try
         {
             RunOnStaThread(() =>
             {
-                var window = NewWindow(out _, dir, store: stockage);
+                var window = NewWindow(out _, dir, store: storage);
                 window.Show();
                 window.UpdateLayout();
 
-                var accuse = (TextBlock)window.FindName("SavedText");
-                var interrupteur = (CheckBox)window.FindName("SoundFeedbackBox");
+                var acknowledged = (TextBlock)window.FindName("SavedText");
+                var toggleSwitch = (CheckBox)window.FindName("SoundFeedbackBox");
 
                 // ERROR_DISK_FULL, tel que le CLR l'enveloppe — armé APRÈS le chargement.
-                stockage.EchecEcriture = new IOException("plein")
+                storage.WriteFailure = new IOException("plein")
                 {
                     HResult = unchecked((int)0x80070070),
                 };
-                interrupteur.IsChecked = interrupteur.IsChecked != true;
+                toggleSwitch.IsChecked = toggleSwitch.IsChecked != true;
 
-                Assert.DoesNotContain(PersistAnnouncement.Saved, accuse.Text, StringComparison.Ordinal);
-                Assert.Contains(PersistResult.Describe(PersistIssue.DiskFull), accuse.Text,
+                Assert.DoesNotContain(PersistAnnouncement.Saved, acknowledged.Text, StringComparison.Ordinal);
+                Assert.Contains(PersistResult.Describe(PersistIssue.DiskFull), acknowledged.Text,
                     StringComparison.Ordinal);
 
                 // Reprise : le disque redevient disponible, l'accusé revient — l'état
                 // « non enregistré » n'est pas définitif.
-                stockage.EchecEcriture = null;
-                interrupteur.IsChecked = interrupteur.IsChecked != true;
-                Assert.Equal(PersistAnnouncement.Saved, accuse.Text);
+                storage.WriteFailure = null;
+                toggleSwitch.IsChecked = toggleSwitch.IsChecked != true;
+                Assert.Equal(PersistAnnouncement.Saved, acknowledged.Text);
 
                 window.Close();
             });

@@ -193,19 +193,19 @@ public class NoteBubbleRestTests
 
     /// <summary>Lit une minuterie privée de la bulle (champs déclarés dans les partiels
     /// `xaml.cs` et `Reveal.cs` : même type, même réflexion).</summary>
-    private static DispatcherTimer? Minuterie(NoteBubbleWindow bubble, string champ)
+    private static DispatcherTimer? Timer(NoteBubbleWindow bubble, string field)
         => (DispatcherTimer?)typeof(NoteBubbleWindow)
-            .GetField(champ, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(bubble);
 
-    private static void Appeler(NoteBubbleWindow bubble, string methode, params object?[] args)
+    private static void Invoke(NoteBubbleWindow bubble, string method, params object?[] args)
         => typeof(NoteBubbleWindow)
-            .GetMethod(methode, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(bubble, args);
 
     /// <summary>Une minuterie nulle ou arrêtée : les deux valent « pas armée ».</summary>
-    private static bool EstArmee(NoteBubbleWindow bubble, string champ)
-        => Minuterie(bubble, champ)?.IsEnabled == true;
+    private static bool IsArmed(NoteBubbleWindow bubble, string field)
+        => Timer(bubble, field)?.IsEnabled == true;
 
     /// <summary>
     /// PLAN-25 §3.7 — après <c>Close()</c>, aucune des trois minuteries de la bulle n'est
@@ -230,25 +230,25 @@ public class NoteBubbleRestTests
             //      la fin de l'occupation arme les 260 ms ;
             //    • `SetWorkingStage` pose le compteur de secondes (§7.14.6) ;
             //    • `ArmMotionRest` demande le gel, réservé aux bulles non-récentes.
-            Appeler(bubble, "SetBusy", true);
-            Appeler(bubble, "SetWorkingStage", "Préparation", "Fg.Muted", "Préparation");
-            Appeler(bubble, "SetBusy", false);
+            Invoke(bubble, "SetBusy", true);
+            Invoke(bubble, "SetWorkingStage", "Préparation", "Fg.Muted", "Préparation");
+            Invoke(bubble, "SetBusy", false);
             bubble.IsNewest = false;
-            Appeler(bubble, "ArmMotionRest");
+            Invoke(bubble, "ArmMotionRest");
 
-            Assert.True(EstArmee(bubble, "_stageClock"), "Le compteur d'attente doit être armé.");
-            Assert.True(EstArmee(bubble, "_restTimer"), "Le gel du repos doit être armé.");
-            Assert.True(EstArmee(bubble, "_actionsTimer"), "La retombée des actions doit être armée.");
+            Assert.True(IsArmed(bubble, "_stageClock"), "Le compteur d'attente doit être armé.");
+            Assert.True(IsArmed(bubble, "_restTimer"), "Le gel du repos doit être armé.");
+            Assert.True(IsArmed(bubble, "_actionsTimer"), "La retombée des actions doit être armée.");
 
             // 2) Fermer, sans pomper le Dispatcher : aucune minuterie n'a pu tiquer
             //    d'elle-même (260 ms, 600 ms et 1 s d'intervalle).
             bubble.Close();
 
-            Assert.False(EstArmee(bubble, "_stageClock"),
+            Assert.False(IsArmed(bubble, "_stageClock"),
                 "OnClosed doit arrêter le compteur d'attente (PLAN-25 §3.7).");
-            Assert.False(EstArmee(bubble, "_restTimer"),
+            Assert.False(IsArmed(bubble, "_restTimer"),
                 "OnClosed doit arrêter le gel du repos (PLAN-25 §3.7).");
-            Assert.False(EstArmee(bubble, "_actionsTimer"),
+            Assert.False(IsArmed(bubble, "_actionsTimer"),
                 "OnClosed doit arrêter la retombée des actions (PLAN-25 §3.7).");
         }));
     }

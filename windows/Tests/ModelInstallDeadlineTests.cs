@@ -28,15 +28,15 @@ namespace VoxLocal.Tests;
 
 public sealed class ModelInstallDeadlineTests : IDisposable
 {
-    private const string Temoin = "modele-existant.txt";
-    private const string ContenuTemoin = "ensemble déjà installé";
+    private const string Marker = "modele-existant.txt";
+    private const string MarkerContent = "ensemble déjà installé";
 
     /// <summary>Le VAD rendu par le double : deux kilo-octets qui n'ont pas à être un
     /// vrai ONNX — rien ne le charge ici (CA1861 : un seul tableau, partagé).</summary>
-    private static readonly byte[] FauxVad = new byte[2048];
+    private static readonly byte[] FakeVad = new byte[2048];
 
     /// <summary>Ce que §3.5 déclarerait manquant quand la validation échoue.</summary>
-    private static readonly string[] Manquants = ["encoder"];
+    private static readonly string[] Missing = ["encoder"];
 
     private readonly string _dir;
     private readonly Logger _log;
@@ -47,7 +47,7 @@ public sealed class ModelInstallDeadlineTests : IDisposable
         Directory.CreateDirectory(_dir);
         _log = new Logger(Path.Combine(_dir, "journaux"));
         // Témoin de l'ensemble déjà en place : aucun échec ne doit y toucher.
-        File.WriteAllText(Path.Combine(_dir, Temoin), ContenuTemoin);
+        File.WriteAllText(Path.Combine(_dir, Marker), MarkerContent);
     }
 
     public void Dispose()
@@ -65,19 +65,19 @@ public sealed class ModelInstallDeadlineTests : IDisposable
     [Fact]
     public async Task EnTetesImmediats_CorpsQuiSeTait_Expire_sans_attente_infinie()
     {
-        using var transport = Transport(_ => Reponse(new FluxPilote(async (_, _, ct) =>
+        using var transport = Transport(_ => Response(new ControlledStream(async (_, _, ct) =>
         {
             await Task.Delay(Timeout.Infinite, ct);
             return 0;
         })));
 
-        var depart = DateTime.UtcNow;
-        var issue = await Installer(Telechargeur(transport), CancellationToken.None);
+        var start = DateTime.UtcNow;
+        var issue = await Installer(Downloader(transport), CancellationToken.None);
 
         Assert.Equal(ModelInstallIssue.TimedOut, issue.Issue);
-        Assert.True(DateTime.UtcNow - depart < TimeSpan.FromSeconds(10),
+        Assert.True(DateTime.UtcNow - start < TimeSpan.FromSeconds(10),
             "l'expiration doit venir de la borne d'inactivité, pas de l'échéance totale");
-        Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
+        Assert.Equal(MarkerContent, File.ReadAllText(Path.Combine(_dir, Marker)));
         Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
@@ -87,18 +87,18 @@ public sealed class ModelInstallDeadlineTests : IDisposable
     public async Task Annulation_pendant_le_corps_arrete_et_laisse_l_ensemble_en_place()
     {
         using var cts = new CancellationTokenSource();
-        using var transport = Transport(_ => Reponse(new FluxPilote((appel, tampon, ct) =>
+        using var transport = Transport(_ => Response(new ControlledStream((call, buffer, ct) =>
         {
-            if (appel == 0)
+            if (call == 0)
                 cts.Cancel();                 // l'utilisateur clique « Annuler »
             ct.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(tampon.Length);
+            return ValueTask.FromResult(buffer.Length);
         })));
 
-        var issue = await Installer(Telechargeur(transport), cts.Token);
+        var issue = await Installer(Downloader(transport), cts.Token);
 
         Assert.Equal(ModelInstallIssue.Canceled, issue.Issue);
-        Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
+        Assert.Equal(MarkerContent, File.ReadAllText(Path.Combine(_dir, Marker)));
         Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
@@ -110,38 +110,38 @@ public sealed class ModelInstallDeadlineTests : IDisposable
     [Fact]
     public async Task Annulation_pendant_l_extraction_arrete_reellement_la_decompression()
     {
-        const int Entrees = 1500;
-        var contenu = new byte[1024];
-        var archive = ArchiveTarBz2(Enumerable.Range(0, Entrees)
-            .Select(i => (Nom(i), contenu))
+        const int Entries = 1500;
+        var content = new byte[1024];
+        var archive = ArchiveTarBz2(Enumerable.Range(0, Entries)
+            .Select(i => (Name(i), content))
             .ToArray());
 
         using var cts = new CancellationTokenSource();
-        using var transport = Transport(_ => Reponse(new MemoryStream(archive)));
+        using var transport = Transport(_ => Response(new MemoryStream(archive)));
 
         // On annule dès que la PREMIÈRE entrée est sortie : la décompression est donc
         // déjà commencée — c'est ce que `Task.Run(action, ct)` ne pouvait pas arrêter.
-        var premier = Nom(0);
-        using var vu = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var guetteur = Task.Run(async () =>
+        var first = Name(0);
+        using var seen = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var watcher = Task.Run(async () =>
         {
-            while (Directory.GetFiles(_dir, premier, SearchOption.AllDirectories).Length == 0 && !vu.IsCancellationRequested)
+            while (Directory.GetFiles(_dir, first, SearchOption.AllDirectories).Length == 0 && !seen.IsCancellationRequested)
                 await Task.Delay(1, CancellationToken.None);
             cts.Cancel();
         }, CancellationToken.None);
 
-        var issue = await Installer(Telechargeur(transport), cts.Token);
-        await guetteur;
+        var issue = await Installer(Downloader(transport), cts.Token);
+        await watcher;
 
         Assert.Equal(ModelInstallIssue.Canceled, issue.Issue);
-        int sorties = Directory.GetFiles(_dir, "entree-*.bin", SearchOption.AllDirectories).Length;
+        int outputs = Directory.GetFiles(_dir, "entree-*.bin", SearchOption.AllDirectories).Length;
         // Au moins une entrée : l'annulation est bien tombée APRÈS le démarrage de la
         // décompression — sinon le test prouverait seulement que `Task.Run` refuse de
         // lancer un délégué sur un jeton déjà annulé, ce qui n'est pas le constat.
-        Assert.True(sorties >= 1, "l'annulation a précédé l'extraction : rien n'est prouvé");
-        Assert.True(sorties < Entrees,
-            $"l'extraction a continué jusqu'au bout ({sorties} entrées sur {Entrees})");
-        Assert.Equal(ContenuTemoin, File.ReadAllText(Path.Combine(_dir, Temoin)));
+        Assert.True(outputs >= 1, "l'annulation a précédé l'extraction : rien n'est prouvé");
+        Assert.True(outputs < Entries,
+            $"l'extraction a continué jusqu'au bout ({outputs} entrées sur {Entries})");
+        Assert.Equal(MarkerContent, File.ReadAllText(Path.Combine(_dir, Marker)));
         Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
@@ -155,43 +155,43 @@ public sealed class ModelInstallDeadlineTests : IDisposable
     {
         // (a) annulation volontaire
         using var cts = new CancellationTokenSource();
-        using var muet = Transport(_ => Reponse(new FluxPilote((appel, tampon, ct) =>
+        using var mute = Transport(_ => Response(new ControlledStream((call, buffer, ct) =>
         {
-            if (appel == 0)
+            if (call == 0)
                 cts.Cancel();
             ct.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(tampon.Length);
+            return ValueTask.FromResult(buffer.Length);
         })));
-        var annule = await Installer(Telechargeur(muet), cts.Token);
+        var cancelled = await Installer(Downloader(mute), cts.Token);
 
         // (b) délai dépassé
-        using var sourd = Transport(_ => Reponse(new FluxPilote(async (_, _, ct) =>
+        using var deaf = Transport(_ => Response(new ControlledStream(async (_, _, ct) =>
         {
             await Task.Delay(Timeout.Infinite, ct);
             return 0;
         })));
-        var delai = await Installer(Telechargeur(sourd), CancellationToken.None);
+        var delay = await Installer(Downloader(deaf), CancellationToken.None);
 
         // (c) disque plein — le double rend l'erreur système que l'écriture remonterait
         // (ERROR_DISK_FULL) : on ne remplit pas le disque de la machine de test.
-        using var plein = Transport(_ => Reponse(new FluxPilote((_, _, _) =>
+        using var full = Transport(_ => Response(new ControlledStream((_, _, _) =>
             throw new IOException("disque plein", unchecked((int)0x80070070)))));
-        var disque = await Installer(Telechargeur(plein), CancellationToken.None);
+        var disk = await Installer(Downloader(full), CancellationToken.None);
 
         // (d) archive invalide : des octets qui ne sont pas du bzip2.
-        using var corrompu = Transport(_ => Reponse(new MemoryStream(new byte[4096])));
-        var archive = await Installer(Telechargeur(corrompu), CancellationToken.None);
+        using var corrupted = Transport(_ => Response(new MemoryStream(new byte[4096])));
+        var archive = await Installer(Downloader(corrupted), CancellationToken.None);
 
-        Assert.Equal(ModelInstallIssue.Canceled, annule.Issue);
-        Assert.Equal(ModelInstallIssue.TimedOut, delai.Issue);
-        Assert.Equal(ModelInstallIssue.DiskFull, disque.Issue);
+        Assert.Equal(ModelInstallIssue.Canceled, cancelled.Issue);
+        Assert.Equal(ModelInstallIssue.TimedOut, delay.Issue);
+        Assert.Equal(ModelInstallIssue.DiskFull, disk.Issue);
         Assert.Equal(ModelInstallIssue.InvalidArchive, archive.Issue);
 
-        var libelles = new[] { annule.Message, delai.Message, disque.Message, archive.Message };
-        Assert.Equal(4, libelles.Distinct(StringComparer.Ordinal).Count());
+        var labels = new[] { cancelled.Message, delay.Message, disk.Message, archive.Message };
+        Assert.Equal(4, labels.Distinct(StringComparer.Ordinal).Count());
         // §13 : un libellé d'écran ne porte ni URL ni chemin.
-        Assert.DoesNotContain(libelles, m => m.Contains("http", StringComparison.OrdinalIgnoreCase));
-        Assert.All(libelles, m => Assert.False(string.IsNullOrWhiteSpace(m)));
+        Assert.DoesNotContain(labels, m => m.Contains("http", StringComparison.OrdinalIgnoreCase));
+        Assert.All(labels, m => Assert.False(string.IsNullOrWhiteSpace(m)));
     }
 
     // ─── 5. Le chemin nominal, qui protège la réécriture de l'extraction ───
@@ -202,16 +202,16 @@ public sealed class ModelInstallDeadlineTests : IDisposable
         var archive = ArchiveTarBz2(
             ("modele/encoder.onnx", new byte[512]),
             ("modele/tokens.txt", System.Text.Encoding.UTF8.GetBytes("jeton")));
-        using var transport = Transport(_ => Reponse(new MemoryStream(archive)));
+        using var transport = Transport(_ => Response(new MemoryStream(archive)));
 
-        var issue = await Installer(Telechargeur(transport), CancellationToken.None);
+        var issue = await Installer(Downloader(transport), CancellationToken.None);
 
         Assert.Equal(ModelInstallIssue.None, issue.Issue);
         Assert.True(issue.Succeeded);
         // AST-09b : l'ensemble est ACTIVÉ, donc versionné et désigné par le pointeur.
-        var actif = Assert.Single(Directory.GetDirectories(_dir, ModelSetLayout.SetPrefix + "*"));
-        Assert.Equal(512, new FileInfo(Path.Combine(actif, "modele", "encoder.onnx")).Length);
-        Assert.Equal("jeton", File.ReadAllText(Path.Combine(actif, "modele", "tokens.txt")));
+        var active = Assert.Single(Directory.GetDirectories(_dir, ModelSetLayout.SetPrefix + "*"));
+        Assert.Equal(512, new FileInfo(Path.Combine(active, "modele", "encoder.onnx")).Length);
+        Assert.Equal("jeton", File.ReadAllText(Path.Combine(active, "modele", "tokens.txt")));
         Assert.Empty(Directory.GetFiles(_dir, "*.download", SearchOption.AllDirectories));
     }
 
@@ -221,9 +221,9 @@ public sealed class ModelInstallDeadlineTests : IDisposable
     public async Task Ensemble_incomplet_apres_extraction_a_sa_propre_cause()
     {
         var archive = ArchiveTarBz2(("modele/tokens.txt", new byte[16]));
-        using var transport = Transport(_ => Reponse(new MemoryStream(archive)));
+        using var transport = Transport(_ => Response(new MemoryStream(archive)));
 
-        var issue = await Installer(Telechargeur(transport, modeleValide: false), CancellationToken.None);
+        var issue = await Installer(Downloader(transport, validModel: false), CancellationToken.None);
 
         Assert.Equal(ModelInstallIssue.Incomplete, issue.Issue);
         Assert.NotEqual(ModelDownloader.Describe(ModelInstallIssue.Network), issue.Message);
@@ -231,65 +231,65 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
     // ─── Outillage ───
 
-    private static string Nom(int i) => "entree-" + i.ToString("0000", CultureInfo.InvariantCulture) + ".bin";
+    private static string Name(int i) => "entree-" + i.ToString("0000", CultureInfo.InvariantCulture) + ".bin";
 
-    private ModelDownloader Telechargeur(HttpMessageHandler transport, bool modeleValide = true)
+    private ModelDownloader Downloader(HttpMessageHandler transport, bool validModel = true)
         => new(_log, transport, _dir,
-            d => new ModelValidation(modeleValide, d, null, null,
-                modeleValide ? Array.Empty<string>() : Manquants),
+            d => new ModelValidation(validModel, d, null, null,
+                validModel ? Array.Empty<string>() : Missing),
             TimeSpan.FromSeconds(30),
             TimeSpan.FromMilliseconds(300));
 
-    private static Task<ModelInstallResult> Installer(ModelDownloader telechargeur, CancellationToken ct)
-        => telechargeur.DownloadAndInstallAsync(
+    private static Task<ModelInstallResult> Installer(ModelDownloader downloader, CancellationToken ct)
+        => downloader.DownloadAndInstallAsync(
             new Progress<string>(_ => { }), new Progress<double>(_ => { }), ct);
 
     /// <summary>Le VAD est rendu en mémoire ; l'archive Parakeet suit le scénario.</summary>
-    private static FauxTransport Transport(Func<string, HttpResponseMessage> archive)
+    private static FakeTransport Transport(Func<string, HttpResponseMessage> archive)
         => new(url => url.EndsWith(".onnx", StringComparison.Ordinal)
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FauxVad) }
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeVad) }
             : archive(url));
 
-    private static HttpResponseMessage Reponse(Stream corps)
-        => new(HttpStatusCode.OK) { Content = new StreamContent(corps) };
+    private static HttpResponseMessage Response(Stream body)
+        => new(HttpStatusCode.OK) { Content = new StreamContent(body) };
 
-    private static byte[] ArchiveTarBz2(params (string Nom, byte[] Contenu)[] entrees)
+    private static byte[] ArchiveTarBz2(params (string Name, byte[] Content)[] entries)
     {
-        using var memoire = new MemoryStream();
-        using (var bz = new BZip2OutputStream(memoire) { IsStreamOwner = false })
+        using var memory = new MemoryStream();
+        using (var bz = new BZip2OutputStream(memory) { IsStreamOwner = false })
         using (var tar = new TarWriter(bz, TarEntryFormat.Pax, leaveOpen: true))
         {
-            foreach (var (nom, contenu) in entrees)
+            foreach (var (name, content) in entries)
             {
-                using var donnees = new MemoryStream(contenu);
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, nom) { DataStream = donnees });
+                using var data = new MemoryStream(content);
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
             }
         }
 
-        return memoire.ToArray();
+        return memory.ToArray();
     }
 
-    private sealed class FauxTransport : HttpMessageHandler
+    private sealed class FakeTransport : HttpMessageHandler
     {
-        private readonly Func<string, HttpResponseMessage> _repondre;
+        private readonly Func<string, HttpResponseMessage> _respond;
 
-        public FauxTransport(Func<string, HttpResponseMessage> repondre) => _repondre = repondre;
+        public FakeTransport(Func<string, HttpResponseMessage> respond) => _respond = respond;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(_repondre(request.RequestUri?.ToString() ?? ""));
+            => Task.FromResult(_respond(request.RequestUri?.ToString() ?? ""));
     }
 
     /// <summary>Corps de réponse piloté : le scénario décide, lecture par lecture, ce
     /// qui arrive — des octets, un silence, ou une erreur système.</summary>
-    private sealed class FluxPilote : Stream
+    private sealed class ControlledStream : Stream
     {
-        private readonly Func<int, Memory<byte>, CancellationToken, ValueTask<int>> _lire;
-        private int _appels;
+        private readonly Func<int, Memory<byte>, CancellationToken, ValueTask<int>> _read;
+        private int _calls;
 
-        public FluxPilote(Func<int, Memory<byte>, CancellationToken, ValueTask<int>> lire) => _lire = lire;
+        public ControlledStream(Func<int, Memory<byte>, CancellationToken, ValueTask<int>> read) => _read = read;
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            => _lire(_appels++, buffer, cancellationToken);
+            => _read(_calls++, buffer, cancellationToken);
 
         public override bool CanRead => true;
         public override bool CanSeek => false;

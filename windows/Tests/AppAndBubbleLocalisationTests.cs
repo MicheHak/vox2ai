@@ -37,10 +37,10 @@ namespace VoxLocal.Tests;
 public class AppAndBubbleLocalisationTests
 {
     /// <summary>La culture neutre du catalogue, c'est-à-dire le français (§18.1).</summary>
-    private static readonly CultureInfo Neutre = CultureInfo.InvariantCulture;
+    private static readonly CultureInfo Neutral = CultureInfo.InvariantCulture;
 
     /// <summary>Les six fichiers que le lot [L3b] migre, chemins relatifs à la racine.</summary>
-    private static readonly string[] Fichiers =
+    private static readonly string[] Files =
     {
         "App.xaml.cs",
         "UI/FavoritesWindow.xaml.cs",
@@ -56,14 +56,14 @@ public class AppAndBubbleLocalisationTests
     /// sans cette liste, la garde n° 2 ne verrait pas la différence entre une réutilisation
     /// volontaire et une clé inventée.
     /// </summary>
-    private static readonly string[] CleesEmprunteesAuXaml =
+    private static readonly string[] KeysBorrowedFromXaml =
     {
         "Note_Bandeau_Pret",   // le bandeau de repos, déjà migré avec NoteBubbleWindow.xaml
         "Parcours_Bandeau_Produit", // le même nom de marque sert au menu et aux notifications
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
-    private static readonly (string Cle, string Francais)[] Reference =
+    private static readonly (string Key, string French)[] Reference =
     {
         ("App_APropos_Corps",
             @"Vox2AI — dictée vocale 100 % locale." + "\n" + @"Parakeet TDT v3 via sherpa-onnx." + "\n" + @"" + "\n" + @"En cours de développement — lots 1-3 : socle, périphériques, capture."),
@@ -288,85 +288,85 @@ public class AppAndBubbleLocalisationTests
     /// normalisé en CRLF rendrait « \r\n » là où la source portait « \n ». Comparer sur
     /// le texte, pas sur la convention de fichier.
     /// </summary>
-    private static string Normaliser(string valeur) => valeur.Replace("\r\n", "\n", StringComparison.Ordinal);
+    private static string Normalise(string value) => value.Replace("\r\n", "\n", StringComparison.Ordinal);
 
-    private static string Racine()
+    private static string Root()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
-        Assert.NotNull(dossier);
-        return dossier!.FullName;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
+        Assert.NotNull(folder);
+        return folder!.FullName;
     }
 
-    private static string Source(string relatif)
-        => File.ReadAllText(Path.Combine(Racine(), relatif.Replace('/', Path.DirectorySeparatorChar)));
+    private static string Source(string relative)
+        => File.ReadAllText(Path.Combine(Root(), relative.Replace('/', Path.DirectorySeparatorChar)));
 
-    private static string ToutesLesSources()
-        => string.Join("\n", Fichiers.Select(Source));
+    private static string AllSources()
+        => string.Join("\n", Files.Select(Source));
 
     // ─── Garde 1 : le catalogue rend le français d'avant ─────────────────────
 
     [Fact]
     public void Le_catalogue_neutre_rend_le_francais_d_avant_la_migration()
     {
-        var manquantes = new List<string>();
-        foreach (var (cle, francais) in Reference)
+        var missingKeys = new List<string>();
+        foreach (var (key, french) in Reference)
         {
-            var rendu = Loc.TDans(cle, Neutre);
-            if (!string.Equals(Normaliser(rendu), Normaliser(francais), StringComparison.Ordinal))
-                manquantes.Add($"{cle} : attendu « {francais} », rendu « {rendu} »");
+            var rendered = Loc.TIn(key, Neutral);
+            if (!string.Equals(Normalise(rendered), Normalise(french), StringComparison.Ordinal))
+                missingKeys.Add($"{key} : attendu « {french} », rendu « {rendered} »");
         }
 
-        Assert.Empty(manquantes);
+        Assert.Empty(missingKeys);
     }
 
     [Fact]
     public void L_anglais_definit_toutes_les_clefs_du_lot()
     {
-        var anglais = Loc.Instantane(CultureInfo.GetCultureInfo("en"));
-        var absentes = Reference
-            .Where(r => !anglais.TryGetValue(r.Cle, out var v) || string.IsNullOrWhiteSpace(v))
-            .Select(r => r.Cle)
+        var english = Loc.Snapshot(CultureInfo.GetCultureInfo("en"));
+        var missing = Reference
+            .Where(r => !english.TryGetValue(r.Key, out var v) || string.IsNullOrWhiteSpace(v))
+            .Select(r => r.Key)
             .ToList();
 
-        Assert.Empty(absentes);
+        Assert.Empty(missing);
     }
 
     // ─── Garde 2 : les clés de la table sont celles que le code emploie ──────
 
     /// <summary>Les clés réellement citées par `Loc.T("…")` / `Loc.F("…", …)` dans les six fichiers.</summary>
-    private static HashSet<string> CleesPoseesDansLeCode()
+    private static HashSet<string> KeysPlacedInCode()
     {
-        var trouvees = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match m in Regex.Matches(ToutesLesSources(), @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
-            trouvees.Add(m.Groups[1].Value);
-        return trouvees;
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match m in Regex.Matches(AllSources(), @"Loc\.[TF]\(""([A-Za-z0-9_]+)"""))
+            found.Add(m.Groups[1].Value);
+        return found;
     }
 
     [Fact]
     public void Chaque_clef_de_la_table_est_reellement_posee_dans_le_code()
     {
-        var posees = CleesPoseesDansLeCode();
+        var placed = KeysPlacedInCode();
 
         // Les couloirs de la palette sont posés par une TABLE de clés, pas par un appel
-        // littéral : `Loc.T(Lanes[lane].NomCle)`. Ils se vérifient sur la source du nom.
+        // littéral : `Loc.T(Lanes[lane].KeyName)`. Ils se vérifient sur la source du nom.
         var source = Source("UI/FavoritesWindow.xaml.cs");
         foreach (Match m in Regex.Matches(source, @"""(Favoris_Couloir\d_(?:Nom|Indice))"""))
-            posees.Add(m.Groups[1].Value);
+            placed.Add(m.Groups[1].Value);
 
-        var orphelines = Reference.Select(r => r.Cle).Where(c => !posees.Contains(c)).ToList();
-        Assert.Empty(orphelines);
+        var orphans = Reference.Select(r => r.Key).Where(c => !placed.Contains(c)).ToList();
+        Assert.Empty(orphans);
     }
 
     [Fact]
     public void Le_code_ne_reference_aucune_clef_absente_de_la_table()
     {
-        var connues = new HashSet<string>(Reference.Select(r => r.Cle), StringComparer.Ordinal);
-        foreach (var empruntee in CleesEmprunteesAuXaml) connues.Add(empruntee);
+        var known = new HashSet<string>(Reference.Select(r => r.Key), StringComparer.Ordinal);
+        foreach (var borrowed in KeysBorrowedFromXaml) known.Add(borrowed);
 
-        var inventees = CleesPoseesDansLeCode().Where(c => !connues.Contains(c)).ToList();
-        Assert.Empty(inventees);
+        var invented = KeysPlacedInCode().Where(c => !known.Contains(c)).ToList();
+        Assert.Empty(invented);
     }
 
     // ─── Garde 3 : les journaux restent en français ──────────────────────────
@@ -374,22 +374,22 @@ public class AppAndBubbleLocalisationTests
     [Fact]
     public void Aucun_message_de_journal_ne_passe_par_le_catalogue()
     {
-        var fautifs = new List<string>();
-        foreach (var fichier in Fichiers)
+        var offenders = new List<string>();
+        foreach (var file in Files)
         {
-            var lignes = Source(fichier).Split('\n');
-            for (int i = 0; i < lignes.Length; i++)
+            var rows = Source(file).Split('\n');
+            for (int i = 0; i < rows.Length; i++)
             {
-                var ligne = lignes[i];
-                if (ligne.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                if (!Regex.IsMatch(ligne, @"_log[!?]?\.(Info|Warn|Error|Debug)\(")) continue;
-                if (ligne.Contains("Loc.T(", StringComparison.Ordinal) ||
-                    ligne.Contains("Loc.F(", StringComparison.Ordinal))
-                    fautifs.Add($"{fichier}:{i + 1}");
+                var line = rows[i];
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (!Regex.IsMatch(line, @"_log[!?]?\.(Info|Warn|Error|Debug)\(")) continue;
+                if (line.Contains("Loc.T(", StringComparison.Ordinal) ||
+                    line.Contains("Loc.F(", StringComparison.Ordinal))
+                    offenders.Add($"{file}:{i + 1}");
             }
         }
 
-        Assert.Empty(fautifs);
+        Assert.Empty(offenders);
     }
 
     // ─── Garde 4 : plus de littéral visible en dur dans les appels recensés ──
@@ -398,7 +398,7 @@ public class AppAndBubbleLocalisationTests
     /// Les appels qui posent un texte SOUS LES YEUX de l'utilisateur dans ces six fichiers.
     /// Le motif capture l'argument immédiat : un littéral y est une régression.
     /// </summary>
-    private static readonly string[] AppelsDInterface =
+    private static readonly string[] InterfaceCalls =
     {
         @"ShowTrayNotification\(\s*""",
         @"ShowStatus\(\s*""",
@@ -421,7 +421,7 @@ public class AppAndBubbleLocalisationTests
     /// les jetons de ressource. Un motif qui devinerait « ça ressemble à un identifiant »
     /// laisserait passer le prochain libellé oublié.
     /// </summary>
-    private static readonly string[] ListeBlanche =
+    private static readonly string[] Allowlist =
     {
         "Vox2AI",     // nom du produit — il ne se traduit pas
         "Ctrl Ctrl",    // le geste, écrit avec le nom de la touche Windows
@@ -430,28 +430,28 @@ public class AppAndBubbleLocalisationTests
     [Fact]
     public void Aucun_litteral_visible_en_dur_dans_les_appels_d_interface()
     {
-        var fautifs = new List<string>();
-        foreach (var fichier in Fichiers)
+        var offenders = new List<string>();
+        foreach (var file in Files)
         {
-            var lignes = Source(fichier).Split('\n');
-            for (int i = 0; i < lignes.Length; i++)
+            var rows = Source(file).Split('\n');
+            for (int i = 0; i < rows.Length; i++)
             {
-                var ligne = lignes[i];
-                if (ligne.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                if (ligne.TrimStart().StartsWith("///", StringComparison.Ordinal)) continue;
+                var line = rows[i];
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                if (line.TrimStart().StartsWith("///", StringComparison.Ordinal)) continue;
 
-                foreach (var appel in AppelsDInterface)
+                foreach (var call in InterfaceCalls)
                 {
-                    var m = Regex.Match(ligne, appel + @"([^""]*)""");
+                    var m = Regex.Match(line, call + @"([^""]*)""");
                     if (!m.Success) continue;
-                    var texte = m.Groups[1].Value;
-                    if (ListeBlanche.Contains(texte, StringComparer.Ordinal)) continue;
-                    fautifs.Add($"{fichier}:{i + 1} → « {texte} »");
+                    var text = m.Groups[1].Value;
+                    if (Allowlist.Contains(text, StringComparer.Ordinal)) continue;
+                    offenders.Add($"{file}:{i + 1} → « {text} »");
                 }
             }
         }
 
-        Assert.Empty(fautifs);
+        Assert.Empty(offenders);
     }
 
     /// <summary>
@@ -464,13 +464,13 @@ public class AppAndBubbleLocalisationTests
     [InlineData(@"            ShowTrayNotification(""Le modèle se charge encore."");")]
     [InlineData(@"        ShowStatus(""Texte inséré."");")]
     [InlineData(@"        var quit = new MenuItem { Header = ""Quitter"" };")]
-    public void La_garde_attrape_un_litteral_reintroduit(string ligneContrefaite)
+    public void La_garde_attrape_un_litteral_reintroduit(string forgedLine)
     {
-        var attrapee = AppelsDInterface
-            .Select(appel => Regex.Match(ligneContrefaite, appel + @"([^""]*)"""))
+        var caught = InterfaceCalls
+            .Select(call => Regex.Match(forgedLine, call + @"([^""]*)"""))
             .Where(m => m.Success)
-            .Any(m => !ListeBlanche.Contains(m.Groups[1].Value, StringComparer.Ordinal));
+            .Any(m => !Allowlist.Contains(m.Groups[1].Value, StringComparer.Ordinal));
 
-        Assert.True(attrapee);
+        Assert.True(caught);
     }
 }

@@ -30,53 +30,53 @@ namespace VoxLocal.Core;
 /// </summary>
 public sealed class OnboardingWelcome
 {
-    private readonly SettingsService _reglages;
+    private readonly SettingsService _settings;
     private readonly Logger _log;
-    private readonly Action<string> _appliquerLaLangue;
-    private readonly Action _demarrerLeTelechargement;
+    private readonly Action<string> _applyLanguage;
+    private readonly Action _startDownload;
 
     /// <param name="reglages">Le service de réglages : c'est SON <c>Save()</c> qui rend le
     /// <c>PersistResult</c> du §9.7 — jamais une écriture faite ici à la main.</param>
     /// <param name="log">Journal (§13) : la langue et la cause d'un échec, jamais un texte
     /// d'utilisateur.</param>
-    /// <param name="appliquerLaLangue">La bascule de l'interface, c'est-à-dire
+    /// <param name="applyLanguage">La bascule de l'interface, c'est-à-dire
     /// <c>Loc.Appliquer</c> en production (§18.3). Injectée : un test ne doit pas avoir à
     /// muter la culture du processus pour éprouver la décision.</param>
-    /// <param name="demarrerLeTelechargement">Le départ du téléchargement du modèle (§3.4).
+    /// <param name="startDownload">Le départ du téléchargement du modèle (§3.4).
     /// Il revient à l'appelant de ne PAS bloquer : le délégué rend la main tout de suite, le
     /// travail court derrière les écrans ② et ③ (§17.4, ①).</param>
     public OnboardingWelcome(
-        SettingsService reglages,
+        SettingsService settings,
         Logger log,
-        Action<string> appliquerLaLangue,
-        Action demarrerLeTelechargement)
+        Action<string> applyLanguage,
+        Action startDownload)
     {
-        _reglages = reglages;
+        _settings = settings;
         _log = log;
-        _appliquerLaLangue = appliquerLaLangue;
-        _demarrerLeTelechargement = demarrerLeTelechargement;
-        LangueRetenue = reglages.Current.Appearance.Language;
+        _applyLanguage = applyLanguage;
+        _startDownload = startDownload;
+        ChosenLanguage = settings.Current.Appearance.Language;
     }
 
     /// <summary>Les langues proposées par l'écran (§18.1) : celles du catalogue, jamais une
     /// liste écrite en dur dans la vue — en ajouter une, c'est un fichier
     /// <c>Strings.&lt;lang&gt;.resx</c> et une entrée là-bas, pas une retouche ici.</summary>
-    public static IReadOnlyList<string> LanguesOffertes => LocalizationCatalog.LanguesAdmises;
+    public static IReadOnlyList<string> OfferedLanguages => LocalizationCatalog.AllowedLanguages;
 
     /// <summary>
     /// La langue effectivement RETENUE, c'est-à-dire celle que le fichier porte. Elle ne
     /// bouge qu'après une écriture réussie (§9.7) : c'est la propriété qui interdit à
     /// l'écran d'annoncer un choix qui n'a pas été conservé.
     /// </summary>
-    public string LangueRetenue { get; private set; }
+    public string ChosenLanguage { get; private set; }
 
     /// <summary>Le résultat de la DERNIÈRE écriture tentée — ce que l'écran affiche quand
     /// elle a échoué (§10.1 contrat 1).</summary>
-    public PersistResult DerniereEcriture { get; private set; } = PersistResult.Ok;
+    public PersistResult LastWrite { get; private set; } = PersistResult.Ok;
 
     /// <summary>Le téléchargement du modèle a-t-il déjà été lancé par cet écran (§17.4, ①) —
     /// la garde du « exactement une fois ».</summary>
-    public bool TelechargementDemarre { get; private set; }
+    public bool DownloadStarted { get; private set; }
 
     /// <summary>
     /// La langue qu'on écrira pour une demande donnée. Fonction PURE : une langue admise
@@ -84,17 +84,17 @@ public sealed class OnboardingWelcome
     /// langue COURANTE — l'écran n'offre que des langues admises, et une valeur inventée ne
     /// doit pas pouvoir bouger le réglage, même par un appelant distrait.
     /// </summary>
-    public static string LangueAEcrire(string? demande, string courante)
+    public static string LanguageToWrite(string? requested, string current)
     {
-        if (demande is not null)
+        if (requested is not null)
         {
-            var net = demande.Trim();
-            foreach (var admise in LocalizationCatalog.LanguesAdmises)
-                if (string.Equals(net, admise, StringComparison.OrdinalIgnoreCase))
-                    return admise;
+            var net = requested.Trim();
+            foreach (var allowed in LocalizationCatalog.AllowedLanguages)
+                if (string.Equals(net, allowed, StringComparison.OrdinalIgnoreCase))
+                    return allowed;
         }
 
-        return courante;
+        return current;
     }
 
     /// <summary>
@@ -106,27 +106,27 @@ public sealed class OnboardingWelcome
     /// prochaine écriture réussie (celle d'un tout autre réglage) la persisterait par
     /// surprise.</para>
     /// </summary>
-    public PersistResult Choisir(string? langue)
+    public PersistResult Choose(string? language)
     {
-        var cible = LangueAEcrire(langue, LangueRetenue);
-        var precedente = _reglages.Current.Appearance.Language;
+        var target = LanguageToWrite(language, ChosenLanguage);
+        var previous = _settings.Current.Appearance.Language;
 
-        _reglages.Current.Appearance.Language = cible;
-        var ecriture = _reglages.Save();
-        DerniereEcriture = ecriture;
+        _settings.Current.Appearance.Language = target;
+        var write = _settings.Save();
+        LastWrite = write;
 
-        if (!ecriture.Succeeded)
+        if (!write.Succeeded)
         {
-            _reglages.Current.Appearance.Language = precedente;
-            _log.Info("Parcours, écran ① : langue « " + cible + " » NON retenue — "
-                      + PersistResult.Describe(ecriture.Issue) + " (§17.4).");
-            return ecriture;
+            _settings.Current.Appearance.Language = previous;
+            _log.Info("Parcours, écran ① : langue « " + target + " » NON retenue — "
+                      + PersistResult.Describe(write.Issue) + " (§17.4).");
+            return write;
         }
 
-        LangueRetenue = cible;
-        _appliquerLaLangue(cible);
-        _log.Info("Parcours, écran ① : langue de l'interface retenue — « " + cible + " » (§18.4).");
-        return ecriture;
+        ChosenLanguage = target;
+        _applyLanguage(target);
+        _log.Info("Parcours, écran ① : langue de l'interface retenue — « " + target + " » (§18.4).");
+        return write;
     }
 
     /// <summary>
@@ -135,15 +135,15 @@ public sealed class OnboardingWelcome
     /// l'application ne transcrirait rien). Lance le téléchargement du modèle exactement une
     /// fois, même si l'écran est revisité.
     /// </summary>
-    public void Quitter()
+    public void Leave()
     {
-        if (TelechargementDemarre) return;
+        if (DownloadStarted) return;
 
         // Le drapeau est posé AVANT l'appel : si le délégué jette, la porte reste fermée —
         // deux tentatives concurrentes iraient se cogner au verrou `install.lock` (§3.4
         // point 7), et le parcours doit l'OBSERVER, pas le mettre à l'épreuve.
-        TelechargementDemarre = true;
+        DownloadStarted = true;
         _log.Info("Parcours, écran ① quitté : départ du téléchargement du modèle (§17.4).");
-        _demarrerLeTelechargement();
+        _startDownload();
     }
 }

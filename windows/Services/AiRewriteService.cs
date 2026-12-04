@@ -314,16 +314,16 @@ public sealed class AiRewriteService
     /// il peut porter l'URL appelée, donc parfois la clé — et un diagnostic plus fin ne
     /// vaut pas de rouvrir cette porte.
     ///
-    /// <paramref name="dejaRepris"/> est la garde du « une seule fois » : sans elle, un
+    /// <paramref name="alreadyResumed"/> est la garde du « une seule fois » : sans elle, un
     /// prestataire qui répond 400 quoi qu'il arrive ferait boucler l'appel. Elle est
-    /// redondante avec <paramref name="imageJointe"/> chez qui rejoue en abandonnant les
+    /// redondante avec <paramref name="attachedImage"/> chez qui rejoue en abandonnant les
     /// octets — et c'est voulu : la borne ne dépend pas de la discipline de l'appelant.
     ///
     /// Fonction pure, comme tout ce qui décide d'un envoi réseau (doctrine
     /// <c>BuildInvocation</c>, Annexe D 92-93) : les quatre cas se réfutent sans réseau.
     /// </summary>
-    internal static bool ShouldRetryWithoutImage(int code, bool imageJointe, bool dejaRepris)
-        => code == 400 && imageJointe && !dejaRepris;
+    internal static bool ShouldRetryWithoutImage(int code, bool attachedImage, bool alreadyResumed)
+        => code == 400 && attachedImage && !alreadyResumed;
 
     /// <summary>§7.13.7 — pas de <c>kind</c> ici, contrairement à la retouche : une
     /// réponse n'a rien à classer. Il n'existe aucun texte d'origine qu'elle pourrait
@@ -396,7 +396,7 @@ public sealed class AiRewriteService
     /// d'une casse inattendue est une installation Anthropic. La résolution est ORDINALE —
     /// Sanitize a déjà ramené tout identifiant inattendu au défaut, la casse n'a plus à
     /// être devinée ici.</summary>
-    private IAiProvider Prestataire
+    private IAiProvider Provider
         => _providers.TryGetValue(_settings.Current.Ai.Provider ?? string.Empty, out var p)
             ? p
             : _providers[AnthropicApiProvider.ProviderId];
@@ -407,13 +407,13 @@ public sealed class AiRewriteService
     /// (§2.1.5 du plan). Jamais null — <c>anthropic</c> est toujours au registre. Ce
     /// n'est PAS une porte pour demander « est-ce Anthropic ? » : on interroge
     /// <see cref="IAiProvider.Capabilities"/>, jamais <see cref="IAiProvider.Id"/>.</summary>
-    public IAiProvider CurrentProvider => Prestataire;
+    public IAiProvider CurrentProvider => Provider;
 
     /// <summary>Vrai si le bouton IA doit apparaître dans les bulles (§7.12.1). Chaque
     /// prestataire répond pour lui-même : « disponible » ne veut pas partout dire « une clé
     /// existe » (§2.1.1 — Ollama local n'en a pas). Chez <c>anthropic</c>, c'est bien
     /// « activé ET clé présente », comme avant le plan 27.</summary>
-    public bool IsAvailable => Prestataire.IsAvailable;
+    public bool IsAvailable => Provider.IsAvailable;
 
     /// <summary>
     /// §7.18.8, §9.8 — le nom d'affichage d'un identifiant de prestataire, sans avoir à
@@ -439,7 +439,7 @@ public sealed class AiRewriteService
     /// <summary>Le prestataire cache sa clé et son client HTTP : les reconstruire à chaque
     /// appel jetterait le pool de connexions. §7.18.2 — la façade délègue au prestataire
     /// COURANT, seul à savoir ce qu'il tient.</summary>
-    public void InvalidateClient() => Prestataire.InvalidateClient();
+    public void InvalidateClient() => Provider.InvalidateClient();
 
     /// <summary>
     /// §7.15.6, piège 9 — TOUS les modèles de <see cref="AiSettings.AvailableModels"/>
@@ -515,7 +515,7 @@ public sealed class AiRewriteService
     /// Ne lève jamais : toute erreur revient en <see cref="AiRewriteResult"/> affichable.
     /// </summary>
     public Task<AiRewriteResult> RewriteAsync(string text, string instruction, CancellationToken ct)
-        => Prestataire.RewriteAsync(text, instruction, ct);
+        => Provider.RewriteAsync(text, instruction, ct);
 
     /// <summary>
     /// §7.13.7 — répond à <paramref name="question"/>, sans texte de départ. Rend toujours
@@ -526,14 +526,14 @@ public sealed class AiRewriteService
     /// juger — la capacité, le réglage et le consentement ont été tranchés en amont.
     /// </summary>
     public Task<AiRewriteResult> AskAsync(string question, byte[]? imageJpeg, CancellationToken ct)
-        => Prestataire.AskAsync(question, imageJpeg, ct);
+        => Provider.AskAsync(question, imageJpeg, ct);
 
     /// <summary>Bouton « Tester la clé » (§9.8) : la clé et le modèle sont ceux de la
     /// SAISIE en cours, jamais ceux enregistrés. §7.18.2 — routage pur, et il le faut : la
     /// clé FACULTATIVE du prestataire compatible (§2.1.1) interdit de refuser ici sur une
     /// saisie vide, c'est au prestataire d'en juger.</summary>
     public Task<AiRewriteResult> TestKeyAsync(string apiKey, string model, CancellationToken ct)
-        => Prestataire.TestKeyAsync(apiKey, model, ct);
+        => Provider.TestKeyAsync(apiKey, model, ct);
 
     // ─── Correction automatique de la dictée (§7.15, lot 20) ─────────────────
 
@@ -666,11 +666,11 @@ public sealed class AiRewriteService
     /// même nonce, par uniformité du délimiteur.</summary>
     public static string BuildCorrectorMessage(string text, IReadOnlyList<string> terms, string nonce)
     {
-        var texte = $"<texte-{nonce}>\n{text}\n</texte-{nonce}>";
+        var wrappedText = $"<texte-{nonce}>\n{text}\n</texte-{nonce}>";
         if (terms.Count == 0)
-            return texte;
+            return wrappedText;
 
-        return $"<termes-{nonce}>\n{string.Join("\n", terms)}\n</termes-{nonce}>\n\n{texte}";
+        return $"<termes-{nonce}>\n{string.Join("\n", terms)}\n</termes-{nonce}>\n\n{wrappedText}";
     }
 
     /// <summary>
@@ -693,7 +693,7 @@ public sealed class AiRewriteService
     /// fail-open silencieux de l'appelant ne bouge pas, il lit le STATUT et jamais le
     /// prestataire. Ne lève jamais.</summary>
     public Task<AiRewriteResult> CorrectAsync(string text, CancellationToken ct)
-        => Prestataire.CorrectAsync(text, ct);
+        => Provider.CorrectAsync(text, ct);
 
     // ─── Erreurs → message français (§13) ────────────────────────────────────
 

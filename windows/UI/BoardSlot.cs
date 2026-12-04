@@ -96,11 +96,11 @@ public sealed class BoardSlot : INotifyPropertyChanged
 
     /// <summary>Le nom de la propriété d'abord, les dérivées ensuite : en C# un
     /// <c>params</c> se met en dernier, donc pas de <c>CallerMemberName</c> ici.</summary>
-    private void Set(ref bool champ, bool valeur, string nom, params string[] derives)
+    private void Set(ref bool field, bool value, string name, params string[] derives)
     {
-        if (champ == valeur) return;
-        champ = valeur;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nom));
+        if (field == value) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         foreach (var derive in derives)
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(derive));
     }

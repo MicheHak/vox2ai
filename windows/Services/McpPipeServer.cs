@@ -237,9 +237,9 @@ public sealed class McpPipeServer : IDisposable
         catch (OperationCanceledException)
         {
             // §13 : des octets, jamais le texte transcrit.
-            bool arret = ct.IsCancellationRequested;
-            log.Warn($"Serveur MCP : réponse non délivrée ({(arret ? "arrêt du serveur" : "client qui ne lit pas")}) — {bytes.Length} octets abandonnés.");
-            return arret ? SendOutcome.Aborted : SendOutcome.TimedOut;
+            bool stop = ct.IsCancellationRequested;
+            log.Warn($"Serveur MCP : réponse non délivrée ({(stop ? "arrêt du serveur" : "client qui ne lit pas")}) — {bytes.Length} octets abandonnés.");
+            return stop ? SendOutcome.Aborted : SendOutcome.TimedOut;
         }
         catch (Exception ex)
         {

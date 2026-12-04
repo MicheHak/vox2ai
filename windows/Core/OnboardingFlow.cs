@@ -25,64 +25,64 @@ namespace VoxLocal.Core;
 public enum OnboardingScreen
 {
     /// <summary>① Bonjour et langue — le téléchargement du modèle part d'ici (§17.4).</summary>
-    Bonjour = 0,
+    Welcome = 0,
 
     /// <summary>② Micro — onde en direct, verdict de <c>MicCheck</c> (§17.4).</summary>
-    Micro = 1,
+    Mic = 1,
 
     /// <summary>③ Touche — l'appui réel fait avancer (§17.4).</summary>
-    Touche = 2,
+    Hotkey = 2,
 
     /// <summary>④ Première dictée — par écoute de la session, sans injection (§17.4).</summary>
-    Dictee = 3,
+    Dictation = 3,
 
     /// <summary>⑤ IA, facultative — saisie de la clé, aucun appel réseau (§17.4).</summary>
-    Ia = 4,
+    Ai = 4,
 
     /// <summary>⑥ Gestes — deux raccourcis, pas quatre (§17.4).</summary>
-    Gestes = 5,
+    Gestures = 5,
 
     /// <summary>⑦ C'est prêt — `onboarding.completed`, sous `PersistResult` (§17.4).</summary>
-    Pret = 6,
+    Ready = 6,
 
     /// <summary>⟳ Attente, CONDITIONNEL : seulement si le modèle n'est pas prêt quand la
     /// première dictée est atteinte (§17.4). Hors des bornes 0..6 : jamais persisté.</summary>
-    Attente = 100,
+    Waiting = 100,
 
     /// <summary>Écran de panne « Cette touche est déjà prise » (§17.5 point 2), inséré à
     /// la place de l'écran ③. Hors des bornes 0..6 : jamais persisté.</summary>
-    ConflitTouche = 101,
+    HotkeyConflict = 101,
 }
 
 /// <summary>Les deux gestes enseignés à l'écran ⑥ (§17.4, ⑥). Deux, pas quatre.</summary>
 public enum OnboardingGesture
 {
     /// <summary>Dicter — le raccourci principal (§6.1). Toujours présent.</summary>
-    Dicter = 0,
+    Dictate = 0,
 
     /// <summary>Retoucher — n'existe que si une IA a été configurée à l'écran ⑤.</summary>
-    Retoucher = 1,
+    Rewrite = 1,
 }
 
 /// <summary>
 /// L'état de la machine dont dépendent les sauts conditionnels du §17.3. Un
 /// enregistrement en lecture seule : la fonction de navigation ne le mute jamais.
 /// </summary>
-/// <param name="ModelePret">Le modèle est installé et validé (§3.5) — l'écran d'attente
+/// <param name="ModelReady">Le modèle est installé et validé (§3.5) — l'écran d'attente
 /// est alors sauté.</param>
-/// <param name="RaccourciEnConflit"><c>TryRegister</c> a échoué au démarrage (§6.2) —
+/// <param name="HotkeyInConflict"><c>TryRegister</c> a échoué au démarrage (§6.2) —
 /// l'écran de conflit remplace alors l'écran ③.</param>
-/// <param name="IaConfiguree">Une clé a réellement été saisie à l'écran ⑤ (§7.12.1) —
+/// <param name="AiConfigured">Une clé a réellement été saisie à l'écran ⑤ (§7.12.1) —
 /// sans elle, « Retoucher » disparaît de l'écran ⑥.</param>
-/// <param name="RetoucheActive">§17.10 point 8 : le raccourci de retouche (§7.13) a
+/// <param name="RewriteEnabled">§17.10 point 8 : le raccourci de retouche (§7.13) a
 /// réellement été enregistré sur cette machine. Défaut <c>false</c> : qui ne dit rien ne
 /// promet rien — un geste enseigné doit fonctionner, et une construction qui n'en parle
 /// pas ne peut pas l'affirmer.</param>
 public readonly record struct OnboardingState(
-    bool ModelePret,
-    bool RaccourciEnConflit,
-    bool IaConfiguree,
-    bool RetoucheActive = false);
+    bool ModelReady,
+    bool HotkeyInConflict,
+    bool AiConfigured,
+    bool RewriteEnabled = false);
 
 /// <summary>
 /// Ce que le démarrage ouvre (§17.8) — deux chemins qui ne se fondent jamais, plus le cas
@@ -94,11 +94,11 @@ public enum StartupRouteKind
     Normal = 0,
 
     /// <summary>Premier lancement — <c>OnboardingWindow</c>, un accueil (§17.4).</summary>
-    Parcours = 1,
+    Onboarding = 1,
 
     /// <summary>Modèle absent alors que le parcours est terminé — <c>ModelDownloadWindow</c>,
     /// une réparation (§3.4, §11), inchangée.</summary>
-    Telechargement = 2,
+    Download = 2,
 }
 
 /// <summary>
@@ -108,54 +108,54 @@ public static class OnboardingFlow
 {
     /// <summary>Le nombre de points de progression affichés (§17.2) : six, pour les six
     /// écrans qui précèdent le dernier — « C'est prêt » n'est pas une étape à parcourir.</summary>
-    public const int NombreDePoints = 6;
+    public const int DotCount = 6;
 
     /// <summary>
     /// L'écran suivant quand on valide l'écran courant (§17.3). Porte les deux sauts
     /// conditionnels de navigation ; le troisième (« Retoucher ») est un contenu d'écran
     /// et vit dans <see cref="Gestes"/>.
     /// </summary>
-    public static OnboardingScreen NextStep(OnboardingScreen courant, OnboardingState etat) => courant switch
+    public static OnboardingScreen NextStep(OnboardingScreen current, OnboardingState state) => current switch
     {
         // ① → ② : rien de conditionnel, le téléchargement part en arrière-plan (§17.4).
-        OnboardingScreen.Bonjour => OnboardingScreen.Micro,
+        OnboardingScreen.Welcome => OnboardingScreen.Mic,
 
         // ② → ③, ou l'écran de conflit À SA PLACE si la touche était déjà prise (§17.5).
-        OnboardingScreen.Micro => ApresLeMicro(etat),
+        OnboardingScreen.Mic => AfterMic(state),
 
         // ③ (ou le conflit résolu) → ④, en passant par l'attente SI le modèle n'est pas
         // prêt. Sur une connexion correcte, l'attente ne se montre jamais (§17.3 point 1).
-        OnboardingScreen.Touche or OnboardingScreen.ConflitTouche => ApresLaTouche(etat),
+        OnboardingScreen.Hotkey or OnboardingScreen.HotkeyConflict => AfterHotkey(state),
 
         // ⟳ → ④ quand le modèle est là, ⑤ sinon (§17.10 point 11) : « Continuer » sur
         // l'attente ou sur la panne réseau SAUTE l'essai, qui ne pourrait rien démontrer.
         // C'est le pendant exact du premier saut du §17.3 — l'attente est sautée quand le
         // modèle est prêt, l'essai est sauté quand il ne l'est pas.
-        OnboardingScreen.Attente => ApresLAttente(etat),
+        OnboardingScreen.Waiting => AfterWaiting(state),
 
-        OnboardingScreen.Dictee => OnboardingScreen.Ia,
-        OnboardingScreen.Ia => OnboardingScreen.Gestes,
-        OnboardingScreen.Gestes => OnboardingScreen.Pret,
+        OnboardingScreen.Dictation => OnboardingScreen.Ai,
+        OnboardingScreen.Ai => OnboardingScreen.Gestures,
+        OnboardingScreen.Gestures => OnboardingScreen.Ready,
 
         // ⑦ est terminal : la fenêtre se ferme, elle ne navigue pas plus loin.
-        OnboardingScreen.Pret => OnboardingScreen.Pret,
+        OnboardingScreen.Ready => OnboardingScreen.Ready,
 
         // Une valeur inconnue ramène au premier écran, jamais une exception : le contrat
         // du §17.3 vaut aussi pour une valeur qu'un fichier de réglages aurait inventée.
-        _ => OnboardingScreen.Bonjour,
+        _ => OnboardingScreen.Welcome,
     };
 
     /// <summary>
     /// « Passer » (§17.6) : saute droit au dernier écran, depuis n'importe quel autre.
     /// Il ne fait PAS d'autre chose — le téléchargement du modèle continue derrière, sans
     /// lui l'application ne transcrirait rien. Sur le dernier écran, « Passer » n'existe
-    /// pas (<see cref="PasserDisponible"/>) et la fonction n'y bouge rien.
+    /// pas (<see cref="SkipAvailable"/>) et la fonction n'y bouge rien.
     /// </summary>
-    public static OnboardingScreen Passer(OnboardingScreen courant)
-        => PasserDisponible(courant) ? OnboardingScreen.Pret : courant;
+    public static OnboardingScreen Skip(OnboardingScreen current)
+        => SkipAvailable(current) ? OnboardingScreen.Ready : current;
 
     /// <summary>« Passer » est présent sur tous les écrans SAUF le dernier (§17.6).</summary>
-    public static bool PasserDisponible(OnboardingScreen ecran) => ecran != OnboardingScreen.Pret;
+    public static bool SkipAvailable(OnboardingScreen screen) => screen != OnboardingScreen.Ready;
 
     /// <summary>
     /// La reprise à l'étape (§17.7) : l'écran où le parcours avait été interrompu. La
@@ -163,8 +163,8 @@ public static class OnboardingFlow
     /// on la borne malgré tout ici, parce qu'une fonction pure ne suppose jamais que son
     /// appelant a fait le travail.
     /// </summary>
-    public static OnboardingScreen Reprendre(int etape)
-        => (OnboardingScreen)SettingsBounds.ClampOnboardingStep(etape);
+    public static OnboardingScreen Resume(int step)
+        => (OnboardingScreen)SettingsBounds.ClampOnboardingStep(step);
 
     /// <summary>
     /// La reprise à l'étape, RÉÉVALUÉE d'après l'état de la machine (§17.10 point 13).
@@ -177,15 +177,15 @@ public static class OnboardingFlow
     /// remplacés si l'on y était arrivé par le parcours normal. La reprise applique donc
     /// les mêmes substitutions, et pas d'autres.</para>
     /// </summary>
-    public static OnboardingScreen Reprendre(int etape, OnboardingState etat)
+    public static OnboardingScreen Resume(int step, OnboardingState state)
     {
-        var ecran = Reprendre(etape);
+        var screen = Resume(step);
 
-        return ecran switch
+        return screen switch
         {
-            OnboardingScreen.Touche when etat.RaccourciEnConflit => OnboardingScreen.ConflitTouche,
-            OnboardingScreen.Dictee when !etat.ModelePret => OnboardingScreen.Attente,
-            _ => ecran,
+            OnboardingScreen.Hotkey when state.HotkeyInConflict => OnboardingScreen.HotkeyConflict,
+            OnboardingScreen.Dictation when !state.ModelReady => OnboardingScreen.Waiting,
+            _ => screen,
         };
     }
 
@@ -198,34 +198,34 @@ public static class OnboardingFlow
     /// préalable. Le scénario est celui du rapport — reprise à l'étape 2 sans modèle,
     /// « Continuer » ⇒ attente, 0 tentative, pour toujours.</para>
     /// </summary>
-    /// <param name="ecranDeReprise">L'écran où le parcours reprend.</param>
-    /// <param name="modelePret">Le modèle est déjà installé et valide (§3.5).</param>
-    /// <param name="dejaDemarre">Une tentative a déjà été lancée dans CETTE exécution.</param>
-    public static bool DepartARattraper(OnboardingScreen ecranDeReprise, bool modelePret, bool dejaDemarre)
-        => ecranDeReprise != OnboardingScreen.Bonjour && !modelePret && !dejaDemarre;
+    /// <param name="resumeScreen">L'écran où le parcours reprend.</param>
+    /// <param name="modelReady">Le modèle est déjà installé et valide (§3.5).</param>
+    /// <param name="alreadyStarted">Une tentative a déjà été lancée dans CETTE exécution.</param>
+    public static bool PendingDownloadStart(OnboardingScreen resumeScreen, bool modelReady, bool alreadyStarted)
+        => resumeScreen != OnboardingScreen.Welcome && !modelReady && !alreadyStarted;
 
     /// <summary>
     /// L'étape à écrire dans <c>onboarding.step</c> pour l'écran donné (§17.7). Les écrans
     /// conditionnels n'en sont pas : ils rendent l'étape nominale dont ils tiennent la
     /// place — l'attente rend ④ (la dictée est bien ce qui suit), le conflit rend ③.
     /// </summary>
-    public static int EtapeAPersister(OnboardingScreen ecran) => ecran switch
+    public static int StepToPersist(OnboardingScreen screen) => screen switch
     {
-        OnboardingScreen.Attente => (int)OnboardingScreen.Dictee,
-        OnboardingScreen.ConflitTouche => (int)OnboardingScreen.Touche,
-        _ => SettingsBounds.ClampOnboardingStep((int)ecran),
+        OnboardingScreen.Waiting => (int)OnboardingScreen.Dictation,
+        OnboardingScreen.HotkeyConflict => (int)OnboardingScreen.Hotkey,
+        _ => SettingsBounds.ClampOnboardingStep((int)screen),
     };
 
     /// <summary>Un écran conditionnel ou de panne — jamais un point de reprise (§17.7).</summary>
-    public static bool EstConditionnel(OnboardingScreen ecran)
-        => ecran is OnboardingScreen.Attente or OnboardingScreen.ConflitTouche;
+    public static bool IsConditional(OnboardingScreen screen)
+        => screen is OnboardingScreen.Waiting or OnboardingScreen.HotkeyConflict;
 
     /// <summary>
-    /// Le point de progression allumé (0 à <see cref="NombreDePoints"/> − 1), ou −1 quand
+    /// Le point de progression allumé (0 à <see cref="DotCount"/> − 1), ou −1 quand
     /// les points ne s'affichent pas — c'est-à-dire sur le dernier écran (§17.2).
     /// </summary>
-    public static int PointActif(OnboardingScreen ecran)
-        => ecran == OnboardingScreen.Pret ? -1 : Math.Clamp(EtapeAPersister(ecran), 0, NombreDePoints - 1);
+    public static int ActiveDot(OnboardingScreen screen)
+        => screen == OnboardingScreen.Ready ? -1 : Math.Clamp(StepToPersist(screen), 0, DotCount - 1);
 
     /// <summary>
     /// Les gestes enseignés à l'écran ⑥ (§17.4, ⑥) — le troisième saut conditionnel du
@@ -238,10 +238,10 @@ public static class OnboardingFlow
     /// `selectionRewrite.enabled` restait faux et son raccourci n'avait jamais été
     /// enregistré — l'écran enseignait un geste qui ne produisait rien.</para>
     /// </summary>
-    public static IReadOnlyList<OnboardingGesture> Gestes(OnboardingState etat)
-        => etat.IaConfiguree && etat.RetoucheActive
-            ? new[] { OnboardingGesture.Dicter, OnboardingGesture.Retoucher }
-            : new[] { OnboardingGesture.Dicter };
+    public static IReadOnlyList<OnboardingGesture> Gestures(OnboardingState state)
+        => state.AiConfigured && state.RewriteEnabled
+            ? new[] { OnboardingGesture.Dictate, OnboardingGesture.Rewrite }
+            : new[] { OnboardingGesture.Dictate };
 
     /// <summary>
     /// Le gabarit d'un écran (§17.2) : les CLÉS du catalogue (§18.1) de son titre, de sa
@@ -252,20 +252,20 @@ public static class OnboardingFlow
     /// raccourci de dictée, qui vient de <c>HotkeySettings</c> et jamais d'un « Ctrl + ² »
     /// codé en dur — sur une disposition non française, le capuchon dirait faux (§17.4).</para>
     /// </summary>
-    public static (string Titre, string SousTitre, string Bouton) Libelles(OnboardingScreen ecran) => ecran switch
+    public static (string Title, string Subtitle, string Button) Labels(OnboardingScreen screen) => screen switch
     {
-        OnboardingScreen.Bonjour => ("Parcours_Bonjour_Titre", "Parcours_Bonjour_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Micro => ("Parcours_Micro_Titre", "Parcours_Micro_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Touche => ("Parcours_Touche_Titre", "Parcours_Touche_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Attente => ("Parcours_Attente_Titre", "Parcours_Attente_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.ConflitTouche => ("Parcours_Conflit_Titre", "Parcours_Conflit_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Dictee => ("Parcours_Dictee_Titre_Format", "Parcours_Dictee_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Ia => ("Parcours_Ia_Titre", "Parcours_Ia_SousTitre", "Parcours_Continuer"),
-        OnboardingScreen.Gestes => ("Parcours_Gestes_Titre", "Parcours_Gestes_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Welcome => ("Parcours_Bonjour_Titre", "Parcours_Bonjour_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Mic => ("Parcours_Micro_Titre", "Parcours_Micro_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Hotkey => ("Parcours_Touche_Titre", "Parcours_Touche_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Waiting => ("Parcours_Attente_Titre", "Parcours_Attente_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.HotkeyConflict => ("Parcours_Conflit_Titre", "Parcours_Conflit_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Dictation => ("Parcours_Dictee_Titre_Format", "Parcours_Dictee_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Ai => ("Parcours_Ia_Titre", "Parcours_Ia_SousTitre", "Parcours_Continuer"),
+        OnboardingScreen.Gestures => ("Parcours_Gestes_Titre", "Parcours_Gestes_SousTitre", "Parcours_Continuer"),
         // ⑦ : le seul écran dont le bouton n'est pas « Continuer » — on ne continue plus,
         // on commence (maquette `Fin.dc.html`).
-        OnboardingScreen.Pret => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format", "Parcours_Commencer"),
-        _ => Libelles(OnboardingScreen.Bonjour),
+        OnboardingScreen.Ready => ("Parcours_Pret_Titre", "Parcours_Pret_SousTitre_Format", "Parcours_Commencer"),
+        _ => Labels(OnboardingScreen.Welcome),
     };
 
     /// <summary>
@@ -282,19 +282,19 @@ public static class OnboardingFlow
     /// <param name="onboarding">Le nœud <c>onboarding</c> des réglages (§10.1). Un nœud
     /// absent ou nul a déjà été réparé en <c>Completed = true</c> par sa fabrique — un
     /// fichier antérieur au parcours appartient à une installation existante.</param>
-    /// <param name="modelePresent">Le modèle est installé et valide (§3.5).</param>
-    public static StartupRouteKind StartupRoute(OnboardingSettings onboarding, bool modelePresent)
+    /// <param name="modelPresent">Le modèle est installé et valide (§3.5).</param>
+    public static StartupRouteKind StartupRoute(OnboardingSettings onboarding, bool modelPresent)
     {
         ArgumentNullException.ThrowIfNull(onboarding);
 
         // §17.8 premier point : le premier lancement, et lui seul, ouvre le parcours — qui
         // pilote lui-même le téléchargement (§17.4, ①). L'état du modèle ne change rien
         // ici : un modèle déjà présent fait seulement SAUTER l'écran d'attente (§17.3).
-        if (!onboarding.Completed) return StartupRouteKind.Parcours;
+        if (!onboarding.Completed) return StartupRouteKind.Onboarding;
 
         // §17.8 deuxième point : parcours terminé mais modèle absent (dossier supprimé,
         // installation corrompue) ⇒ le chemin actuel, `ModelDownloadWindow`, inchangé.
-        if (!modelePresent) return StartupRouteKind.Telechargement;
+        if (!modelPresent) return StartupRouteKind.Download;
 
         return StartupRouteKind.Normal;
     }
@@ -313,22 +313,22 @@ public static class OnboardingFlow
     /// assumé — le démarrage suivant la fera, et une installation qui vient d'être posée
     /// est par construction la plus récente que l'utilisateur ait pu obtenir.</para>
     /// </summary>
-    public static bool VerificationDeMajAutorisee(bool reglageActif, OnboardingSettings? onboarding)
-        => reglageActif && onboarding is { Completed: true };
+    public static bool UpdateCheckAllowed(bool settingEnabled, OnboardingSettings? onboarding)
+        => settingEnabled && onboarding is { Completed: true };
 
     // ------------------------------------------------------------------ sauts internes
 
-    private static OnboardingScreen ApresLeMicro(OnboardingState etat)
-        => etat.RaccourciEnConflit ? OnboardingScreen.ConflitTouche : OnboardingScreen.Touche;
+    private static OnboardingScreen AfterMic(OnboardingState state)
+        => state.HotkeyInConflict ? OnboardingScreen.HotkeyConflict : OnboardingScreen.Hotkey;
 
-    private static OnboardingScreen ApresLaTouche(OnboardingState etat)
-        => etat.ModelePret ? OnboardingScreen.Dictee : OnboardingScreen.Attente;
+    private static OnboardingScreen AfterHotkey(OnboardingState state)
+        => state.ModelReady ? OnboardingScreen.Dictation : OnboardingScreen.Waiting;
 
     /// <summary>
     /// §17.10 point 11 : quitter l'attente — ou sa panne réseau — sans modèle saute
     /// l'écran ④. Un écran de première dictée sans moteur n'a rien à démontrer : il
     /// afficherait une invitation à appuyer sur un raccourci qui ne peut rien ouvrir.
     /// </summary>
-    private static OnboardingScreen ApresLAttente(OnboardingState etat)
-        => etat.ModelePret ? OnboardingScreen.Dictee : OnboardingScreen.Ia;
+    private static OnboardingScreen AfterWaiting(OnboardingState state)
+        => state.ModelReady ? OnboardingScreen.Dictation : OnboardingScreen.Ai;
 }

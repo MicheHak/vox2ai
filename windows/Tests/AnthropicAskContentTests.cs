@@ -24,46 +24,46 @@ public class AnthropicAskContentTests
     [Fact]
     public void Sans_image_le_contenu_reste_la_chaine_d_aujourd_hui()
     {
-        var contenu = AnthropicApiProvider.BuildAskContent("quelle heure est-il", null);
+        var content = AnthropicApiProvider.BuildAskContent("quelle heure est-il", null);
 
-        Assert.True(contenu.TryPickString(out var texte));
-        Assert.Equal("quelle heure est-il", texte);
+        Assert.True(content.TryPickString(out var text));
+        Assert.Equal("quelle heure est-il", text);
         // Pas même un tableau d'UN bloc texte : ce serait une autre requête pour tous
         // les appels sans image.
-        Assert.False(contenu.TryPickContentBlockParams(out _));
+        Assert.False(content.TryPickContentBlockParams(out _));
     }
 
     [Fact]
     public void Un_tableau_vide_d_octets_n_est_pas_une_image()
     {
         // Un encodage raté ne doit pas changer la forme de la requête.
-        var contenu = AnthropicApiProvider.BuildAskContent("bonjour", []);
+        var content = AnthropicApiProvider.BuildAskContent("bonjour", []);
 
-        Assert.True(contenu.TryPickString(out var texte));
-        Assert.Equal("bonjour", texte);
+        Assert.True(content.TryPickString(out var text));
+        Assert.Equal("bonjour", text);
     }
 
     [Fact]
     public void Avec_image_deux_blocs_l_image_puis_la_question()
     {
-        var contenu = AnthropicApiProvider.BuildAskContent("que vois-tu", Pixels);
+        var content = AnthropicApiProvider.BuildAskContent("que vois-tu", Pixels);
 
-        Assert.False(contenu.TryPickString(out _));
-        Assert.True(contenu.TryPickContentBlockParams(out var blocs));
-        Assert.Equal(2, blocs.Count);
+        Assert.False(content.TryPickString(out _));
+        Assert.True(content.TryPickContentBlockParams(out var blocks));
+        Assert.Equal(2, blocks.Count);
 
-        Assert.True(blocs[0].TryPickImage(out var image));
-        Assert.True(blocs[1].TryPickText(out var texte));
-        Assert.Equal("que vois-tu", texte!.Text);
+        Assert.True(blocks[0].TryPickImage(out var image));
+        Assert.True(blocks[1].TryPickText(out var text));
+        Assert.Equal("que vois-tu", text!.Text);
     }
 
     [Fact]
     public void La_source_est_le_base64_JPEG_des_octets_recus()
     {
-        var contenu = AnthropicApiProvider.BuildAskContent("que vois-tu", Pixels);
+        var content = AnthropicApiProvider.BuildAskContent("que vois-tu", Pixels);
 
-        Assert.True(contenu.TryPickContentBlockParams(out var blocs));
-        Assert.True(blocs[0].TryPickImage(out var image));
+        Assert.True(content.TryPickContentBlockParams(out var blocks));
+        Assert.True(blocks[0].TryPickImage(out var image));
         Assert.True(image!.Source.TryPickBase64Image(out var source));
         Assert.Equal(Convert.ToBase64String(Pixels), source!.Data);
         // Le SDK enveloppe le type de média (une valeur inconnue reste transportable) :

@@ -21,27 +21,27 @@ public class ImageSettingsUiTests
     public void Les_textes_image_nomment_le_prestataire_choisi()
     {
         const string claude = AnthropicApiProvider.ProviderDisplayName;
-        const string autre = OpenAiCompatProvider.ProviderDisplayName;
+        const string other = OpenAiCompatProvider.ProviderDisplayName;
 
-        foreach (var texte in new[]
+        foreach (var text in new[]
                  {
-                     SettingsWindow.TexteConsentementImages(AnthropicApiProvider.ProviderId),
-                     SettingsWindow.LegendeImages(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.ImagesConsentText(AnthropicApiProvider.ProviderId),
+                     SettingsWindow.ImagesCaption(AnthropicApiProvider.ProviderId),
                  })
         {
-            Assert.Contains(claude, texte, StringComparison.Ordinal);
-            Assert.DoesNotContain(autre, texte, StringComparison.Ordinal);
+            Assert.Contains(claude, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(other, text, StringComparison.Ordinal);
         }
 
-        foreach (var texte in new[]
+        foreach (var text in new[]
                  {
-                     SettingsWindow.TexteConsentementImages(OpenAiCompatProvider.ProviderId),
-                     SettingsWindow.LegendeImages(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.ImagesConsentText(OpenAiCompatProvider.ProviderId),
+                     SettingsWindow.ImagesCaption(OpenAiCompatProvider.ProviderId),
                  })
         {
-            Assert.Contains(autre, texte, StringComparison.Ordinal);
+            Assert.Contains(other, text, StringComparison.Ordinal);
             // Le point qui compte : plus une trace du destinataire d'origine.
-            Assert.DoesNotContain("Anthropic", texte, StringComparison.Ordinal);
+            Assert.DoesNotContain("Anthropic", text, StringComparison.Ordinal);
         }
     }
 
@@ -54,9 +54,9 @@ public class ImageSettingsUiTests
         foreach (var id in new string?[] { null, "", "  ", "ANTHROPIC", "inconnu" })
         {
             Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
-                SettingsWindow.TexteConsentementImages(id), StringComparison.Ordinal);
+                SettingsWindow.ImagesConsentText(id), StringComparison.Ordinal);
             Assert.Contains(AnthropicApiProvider.ProviderDisplayName,
-                SettingsWindow.LegendeImages(id), StringComparison.Ordinal);
+                SettingsWindow.ImagesCaption(id), StringComparison.Ordinal);
         }
     }
 
@@ -66,13 +66,13 @@ public class ImageSettingsUiTests
     [Fact]
     public void Le_consentement_image_est_un_texte_distinct_des_deux_autres()
     {
-        var image = SettingsWindow.TexteConsentementImages(AnthropicApiProvider.ProviderId);
+        var image = SettingsWindow.ImagesConsentText(AnthropicApiProvider.ProviderId);
 
-        Assert.NotEqual(SettingsWindow.TexteConsentementRetouche(AnthropicApiProvider.ProviderId), image);
-        Assert.NotEqual(SettingsWindow.TexteConsentementCorrection(AnthropicApiProvider.ProviderId), image);
+        Assert.NotEqual(SettingsWindow.RewriteConsentText(AnthropicApiProvider.ProviderId), image);
+        Assert.NotEqual(SettingsWindow.CorrectionConsentText(AnthropicApiProvider.ProviderId), image);
         Assert.DoesNotContain("Rien d'autre ne sort jamais", image, StringComparison.Ordinal);
         Assert.DoesNotContain("Rien d'autre ne sort jamais",
-            SettingsWindow.LegendeImages(AnthropicApiProvider.ProviderId), StringComparison.Ordinal);
+            SettingsWindow.ImagesCaption(AnthropicApiProvider.ProviderId), StringComparison.Ordinal);
         // Ce qui change par rapport aux deux autres : ce ne sont plus des caractères qui
         // sortent (§13).
         Assert.Contains("PIXELS", image, StringComparison.Ordinal);
@@ -84,11 +84,11 @@ public class ImageSettingsUiTests
     [Fact]
     public void La_legende_image_borne_la_promesse_de_confidentialite()
     {
-        var legende = SettingsWindow.LegendeImages(AnthropicApiProvider.ProviderId);
+        var caption = SettingsWindow.ImagesCaption(AnthropicApiProvider.ProviderId);
 
-        Assert.Contains("disque", legende, StringComparison.Ordinal);
-        Assert.Contains("journal", legende, StringComparison.Ordinal);
-        Assert.Contains("Win+V", legende, StringComparison.Ordinal);
+        Assert.Contains("disque", caption, StringComparison.Ordinal);
+        Assert.Contains("journal", caption, StringComparison.Ordinal);
+        Assert.Contains("Win+V", caption, StringComparison.Ordinal);
     }
 
     // ─── La visibilité de l'attestation (§7.18.6, décision §2.4-15) ─────────────────
@@ -100,12 +100,12 @@ public class ImageSettingsUiTests
     public void L_attestation_est_masquee_sur_le_prestataire_de_reference()
     {
         foreach (var preset in new[] { "openai", "mistral", "groq", "ollama", "custom" })
-            Assert.False(SettingsWindow.AttestationImagesVisible(
+            Assert.False(SettingsWindow.ImageAttestationVisible(
                 AnthropicApiProvider.ProviderId, preset));
 
         // Repli du §7.18.2 : tout ce qui n'est pas le compatible est Anthropic.
         foreach (var id in new string?[] { null, "", "inconnu", "ANTHROPIC" })
-            Assert.False(SettingsWindow.AttestationImagesVisible(id, "mistral"));
+            Assert.False(SettingsWindow.ImageAttestationVisible(id, "mistral"));
     }
 
     /// <summary>Le cœur de la tâche : masquée sur le préréglage OpenAI (seul vérifié le
@@ -119,13 +119,13 @@ public class ImageSettingsUiTests
         {
             // Une seule source de vérité : la table vérifiée du §7.18.6. Si un préréglage
             // y devient « vrai », la case disparaît du même geste.
-            bool attendu = !SettingsBounds.CompatPresetSupportsImages(preset);
-            Assert.Equal(attendu, SettingsWindow.AttestationImagesVisible(
+            bool expected = !SettingsBounds.CompatPresetSupportsImages(preset);
+            Assert.Equal(expected, SettingsWindow.ImageAttestationVisible(
                 OpenAiCompatProvider.ProviderId, preset));
         }
 
         // Explicite, pour que la régression saute aux yeux si la table changeait :
-        Assert.False(SettingsWindow.AttestationImagesVisible(OpenAiCompatProvider.ProviderId, "openai"));
-        Assert.True(SettingsWindow.AttestationImagesVisible(OpenAiCompatProvider.ProviderId, "mistral"));
+        Assert.False(SettingsWindow.ImageAttestationVisible(OpenAiCompatProvider.ProviderId, "openai"));
+        Assert.True(SettingsWindow.ImageAttestationVisible(OpenAiCompatProvider.ProviderId, "mistral"));
     }
 }

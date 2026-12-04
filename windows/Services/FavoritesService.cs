@@ -119,7 +119,7 @@ public sealed class FavoritesService
         var trimmed = text?.Trim() ?? "";
         if (trimmed.Length == 0) return PinOutcome.Empty;
 
-        PersistResult ecriture;
+        PersistResult write;
         lock (_gate)
         {
             if (_entries.Any(e => string.Equals(e.Text.Trim(), trimmed, StringComparison.Ordinal)))
@@ -134,16 +134,16 @@ public sealed class FavoritesService
                 CreatedAt = DateTime.Now,
                 Slot = FirstFreeSlotLocked(),
             });
-            ecriture = SaveLocked(_entries);
+            write = SaveLocked(_entries);
         }
 
         _log.Info($"§7.17 : favori épinglé ({trimmed.Length} caractères) — " +
-                  PersistResult.Describe(ecriture.Issue) + ".");
+                  PersistResult.Describe(write.Issue) + ".");
         Changed?.Invoke();
         // §10.1 contrat 4 : la carte reste dans la palette de cette session (elle EST
         // dans `_entries`), mais l'appelant apprend qu'elle n'a pas été écrite et cesse
         // d'annoncer un épinglage durable.
-        return ecriture.Succeeded ? PinOutcome.Pinned : PinOutcome.PinnedNotSaved;
+        return write.Succeeded ? PinOutcome.Pinned : PinOutcome.PinnedNotSaved;
     }
 
     /// <summary>Retire une carte. §10.1 contrat 2 : le candidat SANS elle est persisté
@@ -153,18 +153,18 @@ public sealed class FavoritesService
     {
         lock (_gate)
         {
-            var candidat = _entries
+            var candidate = _entries
                 .Where(e => !string.Equals(e.Id, id, StringComparison.Ordinal)).ToList();
-            if (candidat.Count == _entries.Count) return RemoveOutcome.NotFound;
+            if (candidate.Count == _entries.Count) return RemoveOutcome.NotFound;
 
-            var ecriture = SaveLocked(candidat);
-            if (!ecriture.Succeeded)
+            var write = SaveLocked(candidate);
+            if (!write.Succeeded)
             {
                 _log.Info("§7.17 : retrait de favori abandonné — " +
-                          PersistResult.Describe(ecriture.Issue) + ".");
+                          PersistResult.Describe(write.Issue) + ".");
                 return RemoveOutcome.NotRemoved;   // pas de faux accusé de suppression
             }
-            _entries = candidat;
+            _entries = candidate;
         }
         _log.Info("§7.17 : favori retiré.");
         Changed?.Invoke();
@@ -215,9 +215,9 @@ public sealed class FavoritesService
     /// nouveau favori. Sous verrou : appelée depuis <see cref="Pin"/>.</summary>
     private int FirstFreeSlotLocked()
     {
-        var occupees = new HashSet<int>(_entries.Where(e => e.Slot >= 0).Select(e => e.Slot));
+        var taken = new HashSet<int>(_entries.Where(e => e.Slot >= 0).Select(e => e.Slot));
         for (int i = 0; i < MaxEntries; i++)
-            if (!occupees.Contains(i)) return i;
+            if (!taken.Contains(i)) return i;
         return _entries.Count;
     }
 
@@ -230,16 +230,16 @@ public sealed class FavoritesService
     /// </summary>
     private static void AssignMissingSlots(List<FavoriteEntry> entries)
     {
-        var prises = new HashSet<int>();
+        var taken = new HashSet<int>();
         foreach (var entry in entries.Where(e => e.Slot >= 0).OrderBy(e => e.Slot))
-            if (!prises.Add(entry.Slot)) entry.Slot = -1;   // doublon : à replacer
+            if (!taken.Add(entry.Slot)) entry.Slot = -1;   // doublon : à replacer
 
-        int libre = 0;
+        int free = 0;
         foreach (var entry in entries.Where(e => e.Slot < 0))
         {
-            while (prises.Contains(libre)) libre++;
-            entry.Slot = libre;
-            prises.Add(libre);
+            while (taken.Contains(free)) free++;
+            entry.Slot = free;
+            taken.Add(free);
         }
     }
 
@@ -311,9 +311,9 @@ public sealed class FavoritesService
     {
         max = Math.Max(1, max);   // un plafond nul viderait le plateau
         if (entries.Count <= max) return 0;
-        int ecartees = entries.Count - max;
-        entries.RemoveRange(max, ecartees);
-        return ecartees;
+        int discarded = entries.Count - max;
+        entries.RemoveRange(max, discarded);
+        return discarded;
     }
 
     private void Load()
@@ -328,9 +328,9 @@ public sealed class FavoritesService
                 // à la main restait sinon intégralement en mémoire, et réécrit tel quel : la
                 // borne ne mordait qu'au prochain Pin. Tronquer AVANT d'identifier et de ranger
                 // les cartes, pour ne rien calculer sur des entrées écartées.
-                int ecartees = CapLoaded(_entries, MaxEntries);
-                if (ecartees > 0)
-                    _log.Info($"§7.17 : {ecartees} favori(s) au-delà du plafond écarté(s) au chargement.");
+                int discarded = CapLoaded(_entries, MaxEntries);
+                if (discarded > 0)
+                    _log.Info($"§7.17 : {discarded} favori(s) au-delà du plafond écarté(s) au chargement.");
                 // Un fichier écrit à la main peut arriver sans identifiant : sans lui, la
                 // carte serait impossible à retirer et à compter.
                 foreach (var entry in _entries.Where(e => string.IsNullOrWhiteSpace(e.Id)))
@@ -360,7 +360,7 @@ public sealed class FavoritesService
     /// persiste un candidat avant de le publier (§10.1 contrat 2). L'écriture atomique
     /// elle-même ne change pas (contrat 5) : elle vit maintenant dans
     /// <see cref="AtomicWrite"/>, partagée par les trois services.</summary>
-    private PersistResult SaveLocked(List<FavoriteEntry> aEcrire) =>
-        LastSave = AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(aEcrire, JsonOpts),
+    private PersistResult SaveLocked(List<FavoriteEntry> toWrite) =>
+        LastSave = AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(toWrite, JsonOpts),
             _log, "favorites.json");
 }

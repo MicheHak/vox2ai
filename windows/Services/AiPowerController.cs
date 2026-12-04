@@ -44,7 +44,7 @@ public sealed class AiPowerController
     }
 
     /// <summary>Origine du dernier geste, pour le journal (« bulle », « badge », « paramètres »).</summary>
-    private string _origine = "inconnue";
+    private string _origin = "inconnue";
 
     /// <summary>§7.12.1 — sans clé ni consentement, la puissance n'a aucun sens et le geste
     /// doit rester MUET : une fonctionnalité en ligne ne s'annonce pas d'elle-même sur une
@@ -69,9 +69,9 @@ public sealed class AiPowerController
     /// Aucun prestataire — service pas encore construit — vaut « non », comme avant :
     /// l'événement repart intact vers l'application dessous (§7.12.1).</para>
     /// </summary>
-    public static bool WheelApplies(Settings settings, IAiProvider? prestataire)
+    public static bool WheelApplies(Settings settings, IAiProvider? provider)
         => settings.Ai.PowerWheelGlobal
-           && prestataire is { IsAvailable: true, Capabilities.SupportsPowerScale: true };
+           && provider is { IsAvailable: true, Capabilities.SupportsPowerScale: true };
 
     /// <summary>Le cran courant, DÉDUIT de la paire (modèle, effort) du prestataire EN
     /// SERVICE — jamais stocké (Annexe D 120). Claude ou, depuis la révision du 28/08/2026,
@@ -104,13 +104,13 @@ public sealed class AiPowerController
     /// </summary>
     /// <returns>Faux si rien n'a bougé (butée haute ou basse) — l'appelant n'a alors ni
     /// toast ni journal à produire.</returns>
-    public bool TryStep(int notches, string origine, out AiRung rung)
+    public bool TryStep(int notches, string origin, out AiRung rung)
     {
-        var cible = AiPower.Step(Level, notches);
-        rung = AiPower.RungFor(_settings.Current.Ai, cible);
-        if (!AiPower.ApplyFor(_settings.Current.Ai, cible)) return false;
+        var target = AiPower.Step(Level, notches);
+        rung = AiPower.RungFor(_settings.Current.Ai, target);
+        if (!AiPower.ApplyFor(_settings.Current.Ai, target)) return false;
 
-        _origine = origine;
+        _origin = origin;
         // Le plancher de délai est figé à la construction du client (§7.16.8) : franchir
         // un cran qui le change exige de le reconstruire. Sans danger en plein appel —
         // InvalidateClient ne fait que lâcher la référence, l'appel en vol garde la sienne.
@@ -123,8 +123,8 @@ public sealed class AiPowerController
     }
 
     /// <summary>Pose un cran absolu (pas-à-pas de la fenêtre de paramètres).</summary>
-    public bool TrySet(int level, string origine, out AiRung rung)
-        => TryStep(Math.Clamp(level, AiPower.MinLevel, AiPower.MaxLevel) - Level, origine, out rung);
+    public bool TrySet(int level, string origin, out AiRung rung)
+        => TryStep(Math.Clamp(level, AiPower.MinLevel, AiPower.MaxLevel) - Level, origin, out rung);
 
     /// <summary>
     /// Écrit maintenant si une écriture est en attente. À appeler à la fermeture : sans
@@ -137,24 +137,24 @@ public sealed class AiPowerController
         _saveTimer.Stop();
 
         var ai = _settings.Current.Ai;
-        var ecriture = _settings.Save();
+        var write = _settings.Save();
         // §13 : le cran, le modèle, l'effort et l'ORIGINE du geste — des catégories, pas
         // du contenu. Jamais le texte de la bulle, ni sa longueur, ni l'instruction : un
         // changement de réglage n'est pas une opération sur un texte. Une ligne par valeur
         // STABILISÉE, pas une par encoche.
         // La paire du prestataire EN SERVICE, modèle masqué s'il a la forme d'une clé
         // (§7.18.5 — sur le compatible, c'est une saisie libre).
-        var (modele, effort) = AiPower.PairFor(ai);
+        var (model, effort) = AiPower.PairFor(ai);
         _log.Info($"§7.16 : puissance IA → cran {AiPower.CurrentLevel(ai)} " +
-                  $"({modele}, effort {effort ?? "omis"}), " +
-                  $"origine {_origine} — {PersistResult.Describe(ecriture.Issue)}.");
+                  $"({model}, effort {effort ?? "omis"}), " +
+                  $"origine {_origin} — {PersistResult.Describe(write.Issue)}.");
 
         // §10.1 contrat 4 : le cran est appliqué en mémoire de toute façon (c'est le
         // point 1 de l'ordre décrit en tête), mais on n'annonce « enregistré » que si le
         // fichier l'est vraiment. Le minuteur reste arrêté : pas de réessai automatique,
         // il écraserait un changement plus récent (§10.1 contrat 5). Le geste SUIVANT
         // relancera l'anti-rebond et, si le disque est revenu, réussira normalement.
-        if (ecriture.Succeeded) Saved?.Invoke();
-        else SaveFailed?.Invoke(ecriture);
+        if (write.Succeeded) Saved?.Invoke();
+        else SaveFailed?.Invoke(write);
     }
 }

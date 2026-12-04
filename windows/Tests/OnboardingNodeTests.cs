@@ -31,18 +31,18 @@ public sealed class OnboardingNodeTests : IDisposable
         ReadCommentHandling = JsonCommentHandling.Skip,
     };
 
-    private readonly string _dossier = Path.Combine(
+    private readonly string _folder = Path.Combine(
         Path.GetTempPath(), "VoxLocalTests-onboarding-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
-        try { Directory.Delete(_dossier, recursive: true); } catch (IOException) { /* au mieux */ }
+        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { /* au mieux */ }
         catch (UnauthorizedAccessException) { /* au mieux */ }
     }
 
     /// <summary>Désérialise SANS assainir : l'état exact dans lequel `Load` remet l'objet
     /// avant d'appeler `Sanitize`, nœuds nuls et nœuds absents compris.</summary>
-    private static Settings Deserialiser(string json)
+    private static Settings Deserialise(string json)
         => JsonSerializer.Deserialize<Settings>(json, JsonCamel)!;
 
     // ─── §10.1 point 4 : réparer n'est pas armer — et ici cela se lit à l'envers ───
@@ -50,7 +50,7 @@ public sealed class OnboardingNodeTests : IDisposable
     [Fact]
     public void Un_noeud_onboarding_nul_se_repare_en_parcours_termine()
     {
-        var s = Deserialiser(
+        var s = Deserialise(
             """{ "version": 2, "onboarding": null, "history": { "maxEntries": 42 }, "badge": { "opacity": 0.55 } }""");
 
         SettingsService.Sanitize(s);
@@ -69,7 +69,7 @@ public sealed class OnboardingNodeTests : IDisposable
         // Le cas du PARC, et le seul qui ne se voit pas en relisant le code : le nœud n'est
         // pas nul, il est ABSENT. Si le défaut de la propriété était un `new()`, sept écrans
         // d'installation s'ouvriraient sur chaque machine déjà installée.
-        var s = Deserialiser("""{ "version": 2, "history": { "maxEntries": 42 } }""");
+        var s = Deserialise("""{ "version": 2, "history": { "maxEntries": 42 } }""");
 
         SettingsService.Sanitize(s);
 
@@ -93,7 +93,7 @@ public sealed class OnboardingNodeTests : IDisposable
     {
         // §17.7 : tuer l'application au troisième écran ne renvoie pas au premier — et
         // surtout, la réparation ne doit pas passer par là pour le déclarer terminé.
-        var s = Deserialiser("""{ "onboarding": { "completed": false, "step": 3 } }""");
+        var s = Deserialise("""{ "onboarding": { "completed": false, "step": 3 } }""");
 
         SettingsService.Sanitize(s);
 
@@ -111,14 +111,14 @@ public sealed class OnboardingNodeTests : IDisposable
     [InlineData(7, 0)]
     [InlineData(int.MaxValue, 0)]
     [InlineData(int.MinValue, 0)]
-    public void Une_etape_hors_bornes_est_ramenee_dans_l_intervalle(int ecrit, int attendu)
+    public void Une_etape_hors_bornes_est_ramenee_dans_l_intervalle(int written, int expected)
     {
         var s = Settings.CreateDefault();
-        s.Onboarding.Step = ecrit;
+        s.Onboarding.Step = written;
 
         SettingsService.Sanitize(s);
 
-        Assert.Equal(attendu, s.Onboarding.Step);
+        Assert.Equal(expected, s.Onboarding.Step);
     }
 
     // ─── §10.1 point 5 : `Sanitize` reste idempotente ───
@@ -126,15 +126,15 @@ public sealed class OnboardingNodeTests : IDisposable
     [Fact]
     public void Deux_appels_a_Sanitize_donnent_exactement_le_meme_resultat()
     {
-        var s = Deserialiser(
+        var s = Deserialise(
             """{ "onboarding": { "completed": false, "step": 99 }, "badge": { "opacity": 0.55 } }""");
 
         SettingsService.Sanitize(s);
-        var apresUn = JsonSerializer.Serialize(s, JsonCamel);
+        var afterOne = JsonSerializer.Serialize(s, JsonCamel);
         SettingsService.Sanitize(s);
-        var apresDeux = JsonSerializer.Serialize(s, JsonCamel);
+        var afterTwo = JsonSerializer.Serialize(s, JsonCamel);
 
-        Assert.Equal(apresUn, apresDeux);
+        Assert.Equal(afterOne, afterTwo);
     }
 
     // ─── Le nœud voyage vraiment par le fichier ───
@@ -142,26 +142,26 @@ public sealed class OnboardingNodeTests : IDisposable
     [Fact]
     public void Le_noeud_survit_a_un_aller_retour_par_settings_json()
     {
-        Directory.CreateDirectory(_dossier);
-        using var log = new Logger(_dossier);
+        Directory.CreateDirectory(_folder);
+        using var log = new Logger(_folder);
 
         // Fichier absent ⇒ `CreateDefault` ⇒ le parcours est ARMÉ, et écrit tel quel.
-        var premier = new SettingsService(log, _dossier);
-        var neuf = premier.Load();
-        Assert.False(neuf.Onboarding.Completed);
+        var first = new SettingsService(log, _folder);
+        var fresh = first.Load();
+        Assert.False(fresh.Onboarding.Completed);
 
         // Le parcours avance puis se termine, par le chemin qui rend un `PersistResult` (§9.7).
-        neuf.Onboarding.Step = 4;
-        neuf.Onboarding.Completed = true;
-        Assert.True(premier.Save().Succeeded);
+        fresh.Onboarding.Step = 4;
+        fresh.Onboarding.Completed = true;
+        Assert.True(first.Save().Succeeded);
 
         // Le nom camelCase du nœud fait partie du contrat : un `Onboarding` dans le fichier
         // ne serait relu par personne.
-        var json = File.ReadAllText(Path.Combine(_dossier, "settings.json"));
+        var json = File.ReadAllText(Path.Combine(_folder, "settings.json"));
         Assert.Contains("\"onboarding\"", json, StringComparison.Ordinal);
 
-        var relu = new SettingsService(log, _dossier).Load();
-        Assert.True(relu.Onboarding.Completed);
-        Assert.Equal(4, relu.Onboarding.Step);
+        var reread = new SettingsService(log, _folder).Load();
+        Assert.True(reread.Onboarding.Completed);
+        Assert.Equal(4, reread.Onboarding.Step);
     }
 }

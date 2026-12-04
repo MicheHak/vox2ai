@@ -35,14 +35,14 @@ public class MicCheckTests : IDisposable
     /// chemin de la vérification du micro (§13). La persistance du périphérique choisi
     /// (§17.10 point 4) n'en est pas une : elle passe par `SettingsService.Save()`, le
     /// chemin à `PersistResult` du §9.7, et non par une écriture faite à la main.</summary>
-    private static readonly string[] EcrituresInterdites =
+    private static readonly string[] ForbiddenWrites =
     {
         "File.", "FileStream", "StreamWriter", "WaveFileWriter", "Directory.Create", "SaveTo",
     };
 
     private readonly Logger _log = TestLog.Create();
     private readonly string _dir;
-    private int _reglagesOuverts;
+    private int _settingsOpened;
 
     public MicCheckTests()
     {
@@ -65,14 +65,14 @@ public class MicCheckTests : IDisposable
     public void Un_silence_total_est_silencieux()
     {
         // Le refus de confidentialité de Windows : le flux existe et ne porte rien.
-        Assert.Equal(MicVerdict.Silencieux, MicCheck.Verdict(Fenetre(45, 0f)));
+        Assert.Equal(MicVerdict.Silent, MicCheck.Verdict(ReadingsWindow(45, 0f)));
     }
 
     [Fact]
     public void Un_souffle_sous_le_plancher_reste_silencieux()
     {
         // Un pilote qui rend des valeurs minuscules n'est pas « entendu » pour autant.
-        Assert.Equal(MicVerdict.Silencieux, MicCheck.Verdict(Fenetre(45, 0.003f)));
+        Assert.Equal(MicVerdict.Silent, MicCheck.Verdict(ReadingsWindow(45, 0.003f)));
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public class MicCheckTests : IDisposable
     {
         // Tant qu'on n'a rien mesuré, personne n'a été entendu : le bouton ne s'arme pas
         // « par défaut ». C'est la borne qui empêche un parcours d'avancer tout seul.
-        Assert.Equal(MicVerdict.Silencieux, MicCheck.Verdict(Array.Empty<float>()));
-        Assert.Equal(MicVerdict.Silencieux, MicCheck.Verdict(null));
+        Assert.Equal(MicVerdict.Silent, MicCheck.Verdict(Array.Empty<float>()));
+        Assert.Equal(MicVerdict.Silent, MicCheck.Verdict(null));
     }
 
     [Fact]
@@ -89,14 +89,14 @@ public class MicCheckTests : IDisposable
     {
         // Le micro de référence sort 1 à 3 % de l'amplitude utile (Annexe D) : avant que
         // l'AGC ne soit monté, c'est faible — mais ce n'est pas du silence.
-        Assert.Equal(MicVerdict.TropFaible, MicCheck.Verdict(Fenetre(45, 0.030f)));
+        Assert.Equal(MicVerdict.TooQuiet, MicCheck.Verdict(ReadingsWindow(45, 0.030f)));
     }
 
     [Fact]
     public void Un_signal_normal_est_entendu()
     {
         // Sous un gain visant 0,40 de crête (§5.3), la parole tient ce niveau de RMS.
-        Assert.Equal(MicVerdict.Entendu, MicCheck.Verdict(Fenetre(45, 0.150f)));
+        Assert.Equal(MicVerdict.Heard, MicCheck.Verdict(ReadingsWindow(45, 0.150f)));
     }
 
     [Fact]
@@ -105,12 +105,12 @@ public class MicCheckTests : IDisposable
         // La parole est intermittente par nature : les blancs entre les mots sont ceux que
         // le VAD clôt à 400 ms (§5.4). Une MOYENNE retomberait sous le seuil — d'où la
         // crête et le compte.
-        var fenetre = Fenetre(45, 0.004f);
-        fenetre[6] = 0.220f;
-        fenetre[7] = 0.180f;
-        fenetre[28] = 0.240f;
+        var window = ReadingsWindow(45, 0.004f);
+        window[6] = 0.220f;
+        window[7] = 0.180f;
+        window[28] = 0.240f;
 
-        Assert.Equal(MicVerdict.Entendu, MicCheck.Verdict(fenetre));
+        Assert.Equal(MicVerdict.Heard, MicCheck.Verdict(window));
     }
 
     [Fact]
@@ -118,20 +118,20 @@ public class MicCheckTests : IDisposable
     {
         // Un claquement de porte, une souris posée sur le bureau : une mesure forte isolée
         // n'est pas de la parole. Il en faut deux, soit ~130 ms — une syllabe.
-        var fenetre = Fenetre(45, 0.004f);
-        fenetre[12] = 0.400f;
+        var window = ReadingsWindow(45, 0.004f);
+        window[12] = 0.400f;
 
-        Assert.Equal(MicVerdict.TropFaible, MicCheck.Verdict(fenetre));
+        Assert.Equal(MicVerdict.TooQuiet, MicCheck.Verdict(window));
     }
 
     [Fact]
     public void Une_mesure_aberrante_ne_fait_jamais_jeter()
     {
         // Un verdict de micro ne doit pas pouvoir interrompre le parcours.
-        var fenetre = new[] { float.NaN, -1f, 0.200f, 0.210f };
-        Assert.Equal(MicVerdict.Entendu, MicCheck.Verdict(fenetre));
+        var window = new[] { float.NaN, -1f, 0.200f, 0.210f };
+        Assert.Equal(MicVerdict.Heard, MicCheck.Verdict(window));
 
-        Assert.Equal(MicVerdict.Silencieux, MicCheck.Verdict(new[] { float.NaN, -3f }));
+        Assert.Equal(MicVerdict.Silent, MicCheck.Verdict(new[] { float.NaN, -3f }));
     }
 
     // ---------------------------------------------------------- l'écran de panne (§17.5)
@@ -141,34 +141,34 @@ public class MicCheckTests : IDisposable
     {
         // Sur les premières mesures, un micro normal est encore silencieux : personne n'a
         // eu le temps de parler. L'accuser là serait une panne inventée.
-        Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.Silencieux, fenetreComplete: false));
-        Assert.True(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.Silencieux, fenetreComplete: true));
+        Assert.False(MicCheck.FailureToShow(captureOpened: true, MicVerdict.Silent, windowFull: false));
+        Assert.True(MicCheck.FailureToShow(captureOpened: true, MicVerdict.Silent, windowFull: true));
     }
 
     [Fact]
     public void Une_capture_qui_ne_souvre_pas_montre_la_panne_sans_attendre()
     {
         // Il n'y a rien à écouter : attendre trois secondes ne changerait rien.
-        Assert.True(MicCheck.PanneAAfficher(captureOuverte: false, MicVerdict.Silencieux, fenetreComplete: false));
+        Assert.True(MicCheck.FailureToShow(captureOpened: false, MicVerdict.Silent, windowFull: false));
     }
 
     /// <summary>
     /// Révision du 14/09/2026 (§17.10 point 6) : seul « Entendu » referme l'issue. La
-    /// rédaction d'origine tenait `TropFaible` pour « ça répond, donc ce n'est pas une
+    /// rédaction d'origine tenait `TooQuiet` pour « ça répond, donc ce n'est pas une
     /// panne » — mais un niveau durablement intermédiaire désarmait « Continuer » sans
     /// jamais offrir de sortie, et pouvait tenir cette impasse sans limite.
     /// </summary>
     [Fact]
     public void Un_micro_qui_repond_ne_montre_jamais_la_panne()
     {
-        Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.Entendu, fenetreComplete: true));
+        Assert.False(MicCheck.FailureToShow(captureOpened: true, MicVerdict.Heard, windowFull: true));
 
         // Tant que la fenêtre d'observation n'est pas pleine, on n'accuse personne : un
         // flux normal est encore faible sur les premières mesures.
-        Assert.False(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.TropFaible, fenetreComplete: false));
+        Assert.False(MicCheck.FailureToShow(captureOpened: true, MicVerdict.TooQuiet, windowFull: false));
 
         // Fenêtre pleine et toujours trop faible : l'issue s'ouvre (§17.10 point 6).
-        Assert.True(MicCheck.PanneAAfficher(captureOuverte: true, MicVerdict.TropFaible, fenetreComplete: true));
+        Assert.True(MicCheck.FailureToShow(captureOpened: true, MicVerdict.TooQuiet, windowFull: true));
     }
 
     [Fact]
@@ -177,12 +177,12 @@ public class MicCheckTests : IDisposable
         // §17.5 point 1 : `ms-settings:privacy-microphone`, JAMAIS un chemin d'exécutable —
         // il change d'une version de Windows à l'autre, l'URI non. Et `UseShellExecute`
         // n'est pas négociable : une URI de protocole n'est pas un programme.
-        var demande = MicCheck.ReglagesDeConfidentialite();
+        var requested = MicCheck.PrivacySettings();
 
-        Assert.Equal("ms-settings:privacy-microphone", demande.FileName);
-        Assert.True(demande.UseShellExecute);
-        Assert.DoesNotContain(".exe", demande.FileName, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(Path.DirectorySeparatorChar, demande.FileName);
+        Assert.Equal("ms-settings:privacy-microphone", requested.FileName);
+        Assert.True(requested.UseShellExecute);
+        Assert.DoesNotContain(".exe", requested.FileName, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.DirectorySeparatorChar, requested.FileName);
     }
 
     // ------------------------------------------------------- l'écran, mesure après mesure
@@ -190,33 +190,33 @@ public class MicCheckTests : IDisposable
     [Fact]
     public void Le_bouton_reste_desarme_tant_quon_na_pas_ete_entendu()
     {
-        var ecran = Ecran();
+        var screen = MicScreen();
 
-        Assert.False(ecran.PeutContinuer);
-        for (var i = 0; i < OnboardingMicro.FenetreMesures; i++) ecran.Mesurer(0.030f);
+        Assert.False(screen.CanContinue);
+        for (var i = 0; i < OnboardingMic.ReadingWindow; i++) screen.Measure(0.030f);
 
-        Assert.Equal(MicVerdict.TropFaible, ecran.Verdict);
-        Assert.False(ecran.PeutContinuer);
+        Assert.Equal(MicVerdict.TooQuiet, screen.Verdict);
+        Assert.False(screen.CanContinue);
 
         // §17.10 point 6 (révision du 14/09/2026) : la fenêtre est PLEINE et l'on n'a
         // toujours pas été entendu — l'issue s'ouvre. Avant, le bouton restait désarmé
         // sans que rien ne propose de passer outre, et « Passer » abandonnait tout le
         // reste de l'apprentissage.
-        Assert.True(ecran.EcranDePanne);
+        Assert.True(screen.FailureScreen);
     }
 
     [Fact]
     public void Deux_mesures_fortes_arment_le_bouton()
     {
-        var ecran = Ecran();
-        ecran.Mesurer(0.004f);
-        ecran.Mesurer(0.200f);
+        var screen = MicScreen();
+        screen.Measure(0.004f);
+        screen.Measure(0.200f);
 
-        Assert.False(ecran.PeutContinuer);   // une seule : un claquement
+        Assert.False(screen.CanContinue);   // une seule : un claquement
 
-        ecran.Mesurer(0.210f);
-        Assert.True(ecran.PeutContinuer);
-        Assert.Equal(MicVerdict.Entendu, ecran.Verdict);
+        screen.Measure(0.210f);
+        Assert.True(screen.CanContinue);
+        Assert.Equal(MicVerdict.Heard, screen.Verdict);
     }
 
     [Fact]
@@ -224,37 +224,37 @@ public class MicCheckTests : IDisposable
     {
         // Sans anneau, « entendu une fois » vaudrait « entendu pour toujours » : l'écran
         // resterait vert sur un micro débranché après la phrase.
-        var ecran = Ecran();
-        for (var i = 0; i < OnboardingMicro.FenetreMesures; i++) ecran.Mesurer(0.150f);
-        Assert.Equal(MicVerdict.Entendu, ecran.Verdict);
+        var screen = MicScreen();
+        for (var i = 0; i < OnboardingMic.ReadingWindow; i++) screen.Measure(0.150f);
+        Assert.Equal(MicVerdict.Heard, screen.Verdict);
 
-        for (var i = 0; i < OnboardingMicro.FenetreMesures; i++) ecran.Mesurer(0f);
-        Assert.Equal(MicVerdict.Silencieux, ecran.Verdict);
-        Assert.True(ecran.FenetreComplete);
-        Assert.True(ecran.EcranDePanne);
+        for (var i = 0; i < OnboardingMic.ReadingWindow; i++) screen.Measure(0f);
+        Assert.Equal(MicVerdict.Silent, screen.Verdict);
+        Assert.True(screen.WindowFull);
+        Assert.True(screen.FailureScreen);
     }
 
     [Fact]
     public void Un_micro_muet_bascule_sur_la_panne_une_fois_ecoute()
     {
-        var ecran = Ecran();
+        var screen = MicScreen();
 
-        for (var i = 0; i < OnboardingMicro.FenetreMesures - 1; i++) ecran.Mesurer(0f);
-        Assert.False(ecran.EcranDePanne);    // pas encore écouté jusqu'au bout
+        for (var i = 0; i < OnboardingMic.ReadingWindow - 1; i++) screen.Measure(0f);
+        Assert.False(screen.FailureScreen);    // pas encore écouté jusqu'au bout
 
-        ecran.Mesurer(0f);
-        Assert.True(ecran.EcranDePanne);
+        screen.Measure(0f);
+        Assert.True(screen.FailureScreen);
     }
 
     [Fact]
     public void Une_ouverture_ratee_montre_la_panne_immediatement()
     {
-        var ecran = Ecran();
-        ecran.OuvertureRatee();
+        var screen = MicScreen();
+        screen.OpenFailed();
 
-        Assert.False(ecran.CaptureOuverte);
-        Assert.True(ecran.EcranDePanne);
-        Assert.False(ecran.PeutContinuer);
+        Assert.False(screen.CaptureOpen);
+        Assert.True(screen.FailureScreen);
+        Assert.False(screen.CanContinue);
     }
 
     [Fact]
@@ -262,40 +262,40 @@ public class MicCheckTests : IDisposable
     {
         // Les mesures du micro précédent ne disent rien du nouveau : les garder ferait
         // passer pour « entendu » un périphérique qu'on n'a pas encore écouté.
-        var ecran = Ecran();
-        for (var i = 0; i < OnboardingMicro.FenetreMesures; i++) ecran.Mesurer(0.150f);
-        Assert.True(ecran.PeutContinuer);
+        var screen = MicScreen();
+        for (var i = 0; i < OnboardingMic.ReadingWindow; i++) screen.Measure(0.150f);
+        Assert.True(screen.CanContinue);
 
-        ecran.OuvertureReussie();
+        screen.OpenSucceeded();
 
-        Assert.Empty(ecran.Mesures);
-        Assert.False(ecran.FenetreComplete);
-        Assert.False(ecran.PeutContinuer);
-        Assert.False(ecran.EcranDePanne);
+        Assert.Empty(screen.Readings);
+        Assert.False(screen.WindowFull);
+        Assert.False(screen.CanContinue);
+        Assert.False(screen.FailureScreen);
     }
 
     [Fact]
     public void Continuer_quand_meme_arme_le_bouton_et_referme_la_panne()
     {
         // §17.5 point 1 : on n'enferme personne dont le micro ne répond pas.
-        var ecran = Ecran();
-        ecran.OuvertureRatee();
+        var screen = MicScreen();
+        screen.OpenFailed();
 
-        ecran.ContinuerQuandMeme();
+        screen.ContinueAnyway();
 
-        Assert.True(ecran.PeutContinuer);
-        Assert.False(ecran.EcranDePanne);
-        Assert.False(ecran.CaptureOuverte);   // on ne prétend pas avoir réparé le micro
+        Assert.True(screen.CanContinue);
+        Assert.False(screen.FailureScreen);
+        Assert.False(screen.CaptureOpen);   // on ne prétend pas avoir réparé le micro
     }
 
     [Fact]
     public void Ouvrir_les_reglages_passe_par_le_delegue_une_fois()
     {
-        var ecran = Ecran();
+        var screen = MicScreen();
 
-        ecran.OuvrirLesReglagesDeConfidentialite();
+        screen.OpenPrivacySettings();
 
-        Assert.Equal(1, _reglagesOuverts);
+        Assert.Equal(1, _settingsOpened);
     }
 
     // ------------------------------------------------------ §13 : rien sur le disque
@@ -305,65 +305,65 @@ public class MicCheckTests : IDisposable
     {
         // Deux preuves, parce qu'aucune ne suffit seule : ce qu'un cycle complet laisse sur
         // le disque (rien), et ce que le code de ce chemin s'autorise à écrire (rien).
-        var dossier = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dossier);
+        var folder = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
 
-        var avant = FichiersAudioTemporaires();
+        var before = TempAudioFiles();
         try
         {
-            var ecran = Ecran();
-            for (var i = 0; i < OnboardingMicro.FenetreMesures * 2; i++)
-                ecran.Mesurer(i % 3 == 0 ? 0.180f : 0.004f);
+            var screen = MicScreen();
+            for (var i = 0; i < OnboardingMic.ReadingWindow * 2; i++)
+                screen.Measure(i % 3 == 0 ? 0.180f : 0.004f);
 
-            ecran.OuvertureRatee();
-            ecran.OuvrirLesReglagesDeConfidentialite();
-            ecran.ContinuerQuandMeme();
-            MicCheck.ReglagesDeConfidentialite();
+            screen.OpenFailed();
+            screen.OpenPrivacySettings();
+            screen.ContinueAnyway();
+            MicCheck.PrivacySettings();
 
-            Assert.Empty(Directory.GetFileSystemEntries(dossier));
-            Assert.Equal(avant, FichiersAudioTemporaires());
+            Assert.Empty(Directory.GetFileSystemEntries(folder));
+            Assert.Equal(before, TempAudioFiles());
         }
         finally
         {
-            try { Directory.Delete(dossier, recursive: true); } catch { /* au mieux */ }
+            try { Directory.Delete(folder, recursive: true); } catch { /* au mieux */ }
         }
 
-        foreach (var fichier in new[] { "Core/MicCheck.cs", "Core/OnboardingMicro.cs" })
+        foreach (var file in new[] { "Core/MicCheck.cs", "Core/OnboardingMic.cs" })
         {
-            var texte = File.ReadAllText(Path.Combine(RacineDepot(), fichier));
-            var code = SansCommentaires(texte);
+            var text = File.ReadAllText(Path.Combine(RepoRoot(), file));
+            var code = WithoutComments(text);
 
-            foreach (var ecriture in EcrituresInterdites)
+            foreach (var write in ForbiddenWrites)
                 Assert.False(
-                    code.Contains(ecriture, StringComparison.Ordinal),
-                    fichier + " écrit sur le disque (« " + ecriture + " ») : §13 l'interdit sur ce chemin.");
+                    code.Contains(write, StringComparison.Ordinal),
+                    file + " écrit sur le disque (« " + write + " ») : §13 l'interdit sur ce chemin.");
         }
     }
 
     // ---------------------------------------------------------------------- outillage
 
-    private OnboardingMicro Ecran() => new(Reglages(), _log, () => _reglagesOuverts++);
+    private OnboardingMic MicScreen() => new(NewSettingsService(), _log, () => _settingsOpened++);
 
-    private SettingsService Reglages(IPersistentStore? stockage = null)
-        => new(_log, _dir, stockage);
+    private SettingsService NewSettingsService(IPersistentStore? storage = null)
+        => new(_log, _dir, storage);
 
-    private static float[] Fenetre(int mesures, float niveau)
+    private static float[] ReadingsWindow(int readings, float level)
     {
-        var fenetre = new float[mesures];
-        Array.Fill(fenetre, niveau);
-        return fenetre;
+        var window = new float[readings];
+        Array.Fill(window, level);
+        return window;
     }
 
     /// <summary>Les fichiers d'allure audio posés à la racine du dossier temporaire : un
     /// enregistrement de diagnostic y atterrirait, et c'est précisément ce qu'on interdit.</summary>
-    private static List<string> FichiersAudioTemporaires()
+    private static List<string> TempAudioFiles()
     {
-        var trouves = new List<string>();
-        foreach (var motif in ExtensionsAudio)
-            trouves.AddRange(Directory.GetFiles(Path.GetTempPath(), motif, SearchOption.TopDirectoryOnly));
+        var found = new List<string>();
+        foreach (var pattern in ExtensionsAudio)
+            found.AddRange(Directory.GetFiles(Path.GetTempPath(), pattern, SearchOption.TopDirectoryOnly));
 
-        trouves.Sort(StringComparer.Ordinal);
-        return trouves;
+        found.Sort(StringComparer.Ordinal);
+        return found;
     }
 
     /// <summary>
@@ -371,28 +371,28 @@ public class MicCheckTests : IDisposable
     /// l'est pas, le test ÉCHOUE — il ne passe jamais par défaut (un test vert faute de
     /// fichier serait pire que pas de test du tout).
     /// </summary>
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 
-    /// <summary>Les commentaires retirés : l'en-tête de `OnboardingMicro` PARLE d'écriture
+    /// <summary>Les commentaires retirés : l'en-tête de `OnboardingMic` PARLE d'écriture
     /// sur disque pour l'interdire — les balayer donnerait un faux positif.</summary>
-    private static string SansCommentaires(string source)
+    private static string WithoutComments(string source)
     {
-        var propre = new System.Text.StringBuilder(source.Length);
-        foreach (var ligne in source.Split('\n'))
+        var clean = new System.Text.StringBuilder(source.Length);
+        foreach (var line in source.Split('\n'))
         {
-            var net = ligne.TrimStart();
+            var net = line.TrimStart();
             if (net.StartsWith("//", StringComparison.Ordinal)) continue;
-            propre.Append(ligne).Append('\n');
+            clean.Append(line).Append('\n');
         }
 
-        return propre.ToString();
+        return clean.ToString();
     }
 }

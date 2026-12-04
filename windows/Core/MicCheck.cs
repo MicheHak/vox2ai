@@ -12,15 +12,15 @@
 // de 0,40 et monte jusqu'à ×15, parce que le micro de référence sort 1 à 3 % de
 // l'amplitude utile (Annexe D). D'où les deux bornes :
 //
-//   - `PlancherSilence` (0,010) — en dessous, il n'arrive RIEN. Un micro réellement ouvert
+//   - `SilenceFloor` (0,010) — en dessous, il n'arrive RIEN. Un micro réellement ouvert
 //     porte toujours un souffle ; un flux muet est la signature du refus de confidentialité
 //     de Windows, la panne micro la plus fréquente et la plus muette (§17.5 point 1).
-//   - `SeuilEntendu` (0,080) — de la parole, pas du bruit de pièce. Sous le gain visant
+//   - `HeardThreshold` (0,080) — de la parole, pas du bruit de pièce. Sous le gain visant
 //     0,40 de crête, la parole tient un RMS de l'ordre de 0,10 ; le souffle d'une pièce
 //     calme, même amplifié ×15 depuis le plancher de bruit de l'AGC (0,006), reste sous
 //     cette borne.
 //
-// Et il en faut DEUX au-dessus (`MesuresEntendues`) : à 15 mesures par seconde, une seule
+// Et il en faut DEUX au-dessus (`HeardReadings`) : à 15 mesures par seconde, une seule
 // suffirait à armer le bouton sur un claquement de porte. Deux mesures, ce sont ~130 ms de
 // signal — une syllabe. La parole est intermittente par nature (les blancs entre les mots
 // sont ceux mêmes que le VAD clôt à 400 ms, §5.4) : la fenêtre regarde donc la CRÊTE et un
@@ -34,13 +34,13 @@ namespace VoxLocal.Core;
 public enum MicVerdict
 {
     /// <summary>Rien n'arrive : micro coupé, ou accès refusé par Windows (§17.5 point 1).</summary>
-    Silencieux = 0,
+    Silent = 0,
 
     /// <summary>Quelque chose arrive, mais trop faible pour être de la parole utile.</summary>
-    TropFaible = 1,
+    TooQuiet = 1,
 
     /// <summary>On a été entendu — et c'est ce qui arme « Continuer » (§17.4, ②).</summary>
-    Entendu = 2,
+    Heard = 2,
 }
 
 /// <summary>
@@ -50,20 +50,20 @@ public enum MicVerdict
 public static class MicCheck
 {
     /// <summary>Sous cette valeur, le flux ne porte rien du tout (voir l'en-tête).</summary>
-    public const float PlancherSilence = 0.010f;
+    public const float SilenceFloor = 0.010f;
 
     /// <summary>Au-dessus de cette valeur, c'est de la parole et non du bruit de pièce.</summary>
-    public const float SeuilEntendu = 0.080f;
+    public const float HeardThreshold = 0.080f;
 
     /// <summary>Le nombre de mesures fortes exigées : une seule serait un claquement.</summary>
-    public const int MesuresEntendues = 2;
+    public const int HeardReadings = 2;
 
     /// <summary>
     /// La page des réglages de confidentialité du micro de Windows (§17.5 point 1). Une
     /// URI de protocole, JAMAIS un chemin d'exécutable en dur : le chemin change d'une
     /// version de Windows à l'autre, l'URI non.
     /// </summary>
-    public const string UriConfidentialite = "ms-settings:privacy-microphone";
+    public const string PrivacyUri = "ms-settings:privacy-microphone";
 
     /// <summary>
     /// Le verdict d'une fenêtre de mesures de RMS (§17.4, ②). Fonction PURE.
@@ -72,26 +72,26 @@ public static class MicCheck
     /// mesuré, on n'a été entendu par personne — le bouton reste désarmé, il ne s'arme
     /// jamais « par défaut ».</para>
     /// </summary>
-    public static MicVerdict Verdict(IReadOnlyList<float>? fenetre)
+    public static MicVerdict Verdict(IReadOnlyList<float>? window)
     {
-        if (fenetre is null || fenetre.Count == 0) return MicVerdict.Silencieux;
+        if (window is null || window.Count == 0) return MicVerdict.Silent;
 
-        var crete = 0f;
-        var fortes = 0;
+        var peak = 0f;
+        var loud = 0;
 
-        foreach (var mesure in fenetre)
+        foreach (var reading in window)
         {
             // Une mesure aberrante (NaN, négative) est ignorée plutôt que de faire jeter :
             // un verdict de micro ne doit pas pouvoir interrompre le parcours.
-            if (float.IsNaN(mesure) || mesure <= 0f) continue;
+            if (float.IsNaN(reading) || reading <= 0f) continue;
 
-            if (mesure > crete) crete = mesure;
-            if (mesure >= SeuilEntendu) fortes++;
+            if (reading > peak) peak = reading;
+            if (reading >= HeardThreshold) loud++;
         }
 
-        if (crete < PlancherSilence) return MicVerdict.Silencieux;
+        if (peak < SilenceFloor) return MicVerdict.Silent;
 
-        return fortes >= MesuresEntendues ? MicVerdict.Entendu : MicVerdict.TropFaible;
+        return loud >= HeardReadings ? MicVerdict.Heard : MicVerdict.TooQuiet;
     }
 
     /// <summary>
@@ -103,15 +103,15 @@ public static class MicCheck
     /// l'avoir écouté : sur les premières mesures, un flux normal est encore silencieux —
     /// personne n'a eu le temps de parler.</para>
     ///
-    /// <para>Révision du 14/09/2026 (§17.10 point 6) : <see cref="MicVerdict.TropFaible"/>
+    /// <para>Révision du 14/09/2026 (§17.10 point 6) : <see cref="MicVerdict.TooQuiet"/>
     /// y donne droit AUSSI. La rédaction d'origine ne comptait que le silence total : un
     /// niveau durablement intermédiaire — micro de portable mal placé, gain système au
     /// plancher — désarmait « Continuer » sans jamais offrir de sortie, et pouvait tenir
     /// cette impasse sans limite. « Passer » n'était pas une issue : il abandonne tout le
     /// reste de l'apprentissage.</para>
     /// </summary>
-    public static bool PanneAAfficher(bool captureOuverte, MicVerdict verdict, bool fenetreComplete)
-        => !captureOuverte || (fenetreComplete && verdict != MicVerdict.Entendu);
+    public static bool FailureToShow(bool captureOpened, MicVerdict verdict, bool windowFull)
+        => !captureOpened || (windowFull && verdict != MicVerdict.Heard);
 
     /// <summary>
     /// Le titre de l'écran de panne (§17.5 point 1, §17.10 point 6). Fonction PURE : « On
@@ -119,15 +119,15 @@ public static class MicCheck
     /// l'utilisateur irait chercher une panne d'accès là où il n'y a qu'un niveau bas, et
     /// c'est exactement la fausse piste que le §17.5 refuse.
     /// </summary>
-    public static string CleDuTitreDePanne(bool captureOuverte, MicVerdict verdict)
-        => captureOuverte && verdict == MicVerdict.TropFaible
+    public static string FailureTitleKey(bool captureOpened, MicVerdict verdict)
+        => captureOpened && verdict == MicVerdict.TooQuiet
             ? "Parcours_Micro_Faible_Titre"
             : "Parcours_Micro_Panne_Titre";
 
-    /// <summary>La ligne de sous-titre qui va avec <see cref="CleDuTitreDePanne"/>.
+    /// <summary>La ligne de sous-titre qui va avec <see cref="FailureTitleKey"/>.
     /// Fonction PURE, même raison.</summary>
-    public static string CleDuSousTitreDePanne(bool captureOuverte, MicVerdict verdict)
-        => captureOuverte && verdict == MicVerdict.TropFaible
+    public static string FailureSubtitleKey(bool captureOpened, MicVerdict verdict)
+        => captureOpened && verdict == MicVerdict.TooQuiet
             ? "Parcours_Micro_Faible_SousTitre"
             : "Parcours_Micro_Panne_SousTitre";
 
@@ -139,6 +139,6 @@ public static class MicCheck
     /// <para><c>UseShellExecute</c> est <c>true</c> et n'est pas négociable : une URI de
     /// protocole n'est pas un exécutable, le shell seul sait à qui la donner.</para>
     /// </summary>
-    public static ProcessStartInfo ReglagesDeConfidentialite()
-        => new(UriConfidentialite) { UseShellExecute = true };
+    public static ProcessStartInfo PrivacySettings()
+        => new(PrivacyUri) { UseShellExecute = true };
 }

@@ -117,7 +117,7 @@ public static class SelectionCapture
                  (result.Text is null ? "" : $" ({result.Text.Length} caractères)"));
         // §13 : le verdict, des dimensions et un POIDS — jamais un pixel, jamais une
         // empreinte. Le cas « aucune image » ne dit rien : c'est le plus courant.
-        if (result.Image is { } image && image.Status != ClipboardImageStatus.Aucune)
+        if (result.Image is { } image && image.Status != ClipboardImageStatus.None)
             log.Info($"§7.13.9 : pièce jointe image — {image.Status} " +
                      $"({image.Width}×{image.Height}, {image.Jpeg?.Length ?? 0} octets)");
         return result;
@@ -180,7 +180,7 @@ public static class SelectionCapture
             // branche ne restaure rien parce qu'elle n'a rien touché.
             var image = captureImage
                 ? ClipboardImageReader.Read(
-                    sequenceBefore, Win32.GetClipboardSequenceNumber, () => OuvrirImage(log))
+                    sequenceBefore, Win32.GetClipboardSequenceNumber, () => OpenImage(log))
                 : null;
             return new(SelectionCaptureStatus.NothingSelected,
                 Message: Loc.T("Selection_AucunTexte"))
@@ -285,31 +285,31 @@ public static class SelectionCapture
     /// issues distinctes, parce qu'elles ne se disent pas de la même façon — trouvée,
     /// aucune image (silence, étape 5), presse-papiers illisible (avertissement, étape 6).
     /// </summary>
-    private static ClipboardImageProbe OuvrirImage(Logger log)
+    private static ClipboardImageProbe OpenImage(Logger log)
     {
         try
         {
             BitmapSource? source = null;
-            bool contientImage = false;
-            bool lu = TryClipboard(() =>
+            bool containsImage = false;
+            bool read = TryClipboard(() =>
             {
-                contientImage = Clipboard.ContainsImage();
-                if (contientImage) source = Clipboard.GetImage();
+                containsImage = Clipboard.ContainsImage();
+                if (containsImage) source = Clipboard.GetImage();
             });
 
-            if (!lu)
+            if (!read)
             {
                 log.Info("§7.13.9 : presse-papiers inaccessible — aucune image lue.");
-                return ClipboardImageProbe.Illisible();
+                return ClipboardImageProbe.Unreadable();
             }
 
             if (source is null)
-                return contientImage ? ClipboardImageProbe.Illisible() : ClipboardImageProbe.Aucune();
+                return containsImage ? ClipboardImageProbe.Unreadable() : ClipboardImageProbe.None();
 
             // Figer le bitmap : TransformedBitmap exige une source figée, et la source
             // vient d'un thread STA qui meurt à la fin de la capture.
             if (source.CanFreeze) source.Freeze();
-            return ClipboardImageProbe.Trouvee(new BitmapClipboardImageSource(source));
+            return ClipboardImageProbe.Found(new BitmapClipboardImageSource(source));
         }
         catch (Exception ex)
         {
@@ -317,7 +317,7 @@ public static class SelectionCapture
             // exception que la boucle de reprise du §8.3 ne couvre pas. C'est « illisible »
             // (étape 6), jamais une panne de la question.
             log.Error("§7.13.9 : lecture de l'image du presse-papiers impossible", ex);
-            return ClipboardImageProbe.Illisible();
+            return ClipboardImageProbe.Unreadable();
         }
     }
 
@@ -351,11 +351,11 @@ public static class SelectionCapture
                 // décide d'un format qu'il ne gère pas nativement.
                 var opaque = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
 
-                var encodeur = new JpegBitmapEncoder { QualityLevel = ClipboardImageReader.JpegQuality };
-                encodeur.Frames.Add(BitmapFrame.Create(opaque));
-                using var flux = new MemoryStream();
-                encodeur.Save(flux);
-                return flux.ToArray();
+                var encoder = new JpegBitmapEncoder { QualityLevel = ClipboardImageReader.JpegQuality };
+                encoder.Frames.Add(BitmapFrame.Create(opaque));
+                using var feed = new MemoryStream();
+                encoder.Save(feed);
+                return feed.ToArray();
             }
             catch (Exception)
             {

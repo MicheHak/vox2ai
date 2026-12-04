@@ -21,8 +21,8 @@ namespace VoxLocal.Tests;
 
 public class StartupRouteTests
 {
-    private static OnboardingSettings Noeud(bool termine, int etape = 0)
-        => new() { Completed = termine, Step = etape };
+    private static OnboardingSettings Node(bool done, int step = 0)
+        => new() { Completed = done, Step = step };
 
     // ------------------------------------------------------------ les quatre situations
 
@@ -31,15 +31,15 @@ public class StartupRouteTests
     {
         // Le cas du premier lancement : rien n'est fait, et le modèle n'est pas encore là
         // (installeur léger, §3.2). C'est le parcours qui pilotera le téléchargement.
-        Assert.Equal(StartupRouteKind.Parcours,
-                     OnboardingFlow.StartupRoute(Noeud(termine: false), modelePresent: false));
+        Assert.Equal(StartupRouteKind.Onboarding,
+                     OnboardingFlow.StartupRoute(Node(done: false), modelPresent: false));
     }
 
     [Fact]
     public void Une_installation_terminee_avec_son_modele_ne_montre_aucun_ecran()
     {
         Assert.Equal(StartupRouteKind.Normal,
-                     OnboardingFlow.StartupRoute(Noeud(termine: true, etape: 6), modelePresent: true));
+                     OnboardingFlow.StartupRoute(Node(done: true, step: 6), modelPresent: true));
     }
 
     [Fact]
@@ -47,8 +47,8 @@ public class StartupRouteTests
     {
         // §17.8 deuxième point : dossier supprimé, installation corrompue. Une réparation
         // courte et sans cérémonie — surtout pas sept écrans d'accueil.
-        Assert.Equal(StartupRouteKind.Telechargement,
-                     OnboardingFlow.StartupRoute(Noeud(termine: true, etape: 6), modelePresent: false));
+        Assert.Equal(StartupRouteKind.Download,
+                     OnboardingFlow.StartupRoute(Node(done: true, step: 6), modelPresent: false));
     }
 
     [Fact]
@@ -57,8 +57,8 @@ public class StartupRouteTests
         // Modèle déjà installé (le téléchargement avait abouti avant la coupure) : cela ne
         // termine pas le parcours pour autant. `step` dit où reprendre (§17.7), il ne dit
         // jamais s'il faut reprendre.
-        Assert.Equal(StartupRouteKind.Parcours,
-                     OnboardingFlow.StartupRoute(Noeud(termine: false, etape: 3), modelePresent: true));
+        Assert.Equal(StartupRouteKind.Onboarding,
+                     OnboardingFlow.StartupRoute(Node(done: false, step: 3), modelPresent: true));
     }
 
     // --------------------------------------- « ne revoit jamais les sept écrans » (§17.8)
@@ -69,13 +69,13 @@ public class StartupRouteTests
         // Toutes les étapes plausibles, y compris hors bornes (un `settings.json` édité à
         // la main, §10.1 point 2), et les deux états possibles du modèle : `completed`
         // suffit à fermer le parcours, quoi que dise le reste du nœud.
-        for (int etape = -3; etape <= 9; etape++)
+        for (int step = -3; step <= 9; step++)
         {
-            foreach (bool modele in new[] { true, false })
+            foreach (bool model in new[] { true, false })
             {
-                var route = OnboardingFlow.StartupRoute(Noeud(termine: true, etape), modele);
-                Assert.NotEqual(StartupRouteKind.Parcours, route);
-                Assert.Equal(modele ? StartupRouteKind.Normal : StartupRouteKind.Telechargement, route);
+                var route = OnboardingFlow.StartupRoute(Node(done: true, step), model);
+                Assert.NotEqual(StartupRouteKind.Onboarding, route);
+                Assert.Equal(model ? StartupRouteKind.Normal : StartupRouteKind.Download, route);
             }
         }
     }
@@ -86,10 +86,10 @@ public class StartupRouteTests
         // §10.1 point 4 : un nœud absent ou nul appartient à un fichier ANTÉRIEUR au
         // parcours, donc à une installation existante. Le réparer en « pas terminé »
         // rejouerait l'accueil à tout le parc au premier redémarrage après la mise à jour.
-        var repare = OnboardingSettings.CreateRepaired();
+        var repaired = OnboardingSettings.CreateRepaired();
 
-        Assert.Equal(StartupRouteKind.Normal, OnboardingFlow.StartupRoute(repare, modelePresent: true));
-        Assert.Equal(StartupRouteKind.Telechargement, OnboardingFlow.StartupRoute(repare, modelePresent: false));
+        Assert.Equal(StartupRouteKind.Normal, OnboardingFlow.StartupRoute(repaired, modelPresent: true));
+        Assert.Equal(StartupRouteKind.Download, OnboardingFlow.StartupRoute(repaired, modelPresent: false));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class StartupRouteTests
     {
         // Un `null` ne vaut pas « installation neuve » : la réparation du §10.1 a lieu au
         // chargement des réglages, pas ici, et deviner à ce point-là rejouerait le parcours.
-        Assert.Throws<ArgumentNullException>(() => OnboardingFlow.StartupRoute(null!, modelePresent: true));
+        Assert.Throws<ArgumentNullException>(() => OnboardingFlow.StartupRoute(null!, modelPresent: true));
     }
 
     // -------------------------------------------- la garde : deux chemins qui ne fondent pas
@@ -105,7 +105,7 @@ public class StartupRouteTests
     [Fact]
     public void Chacun_des_deux_ecrans_na_quun_seul_point_douverture()
     {
-        var code = SansCommentaires(SourceDeApp());
+        var code = WithoutComments(AppSource());
 
         Assert.Equal(1, Occurrences(code, "new OnboardingWindow("));
         Assert.Equal(1, Occurrences(code, "new ModelDownloadWindow("));
@@ -114,15 +114,15 @@ public class StartupRouteTests
     [Fact]
     public void Le_parcours_nouvre_jamais_lecran_de_reparation_et_reciproquement()
     {
-        var code = SansCommentaires(SourceDeApp());
+        var code = WithoutComments(AppSource());
 
-        var parcours = CorpsDeMethode(code, "LancerLeParcours");
-        Assert.Contains("new OnboardingWindow(", parcours, StringComparison.Ordinal);
-        Assert.DoesNotContain("ModelDownloadWindow", parcours, StringComparison.Ordinal);
+        var onboarding = MethodBody(code, "StartOnboarding");
+        Assert.Contains("new OnboardingWindow(", onboarding, StringComparison.Ordinal);
+        Assert.DoesNotContain("ModelDownloadWindow", onboarding, StringComparison.Ordinal);
 
-        var reparation = CorpsDeMethode(code, "ReparerLeModeleManquant");
-        Assert.Contains("new ModelDownloadWindow(", reparation, StringComparison.Ordinal);
-        Assert.DoesNotContain("Onboarding", reparation, StringComparison.Ordinal);
+        var repair = MethodBody(code, "RepairMissingModel");
+        Assert.Contains("new ModelDownloadWindow(", repair, StringComparison.Ordinal);
+        Assert.DoesNotContain("Onboarding", repair, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,66 +130,66 @@ public class StartupRouteTests
     {
         // §17.8 : le choix est la fonction pure, et rien d'autre. Un `if` sur `completed`
         // écrit à la main ici serait un second décideur, non testé, qui divergerait.
-        var demarrage = CorpsDeMethode(SansCommentaires(SourceDeApp()), "EnsureModelThenLoad");
+        var startup = MethodBody(WithoutComments(AppSource()), "EnsureModelThenLoad");
 
-        Assert.Contains("OnboardingFlow.StartupRoute(", demarrage, StringComparison.Ordinal);
-        Assert.DoesNotContain("new OnboardingWindow(", demarrage, StringComparison.Ordinal);
-        Assert.DoesNotContain("new ModelDownloadWindow(", demarrage, StringComparison.Ordinal);
-        Assert.DoesNotContain("Completed", demarrage, StringComparison.Ordinal);
+        Assert.Contains("OnboardingFlow.StartupRoute(", startup, StringComparison.Ordinal);
+        Assert.DoesNotContain("new OnboardingWindow(", startup, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ModelDownloadWindow(", startup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Completed", startup, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------------- outillage
 
-    private static string SourceDeApp()
+    private static string AppSource()
     {
-        var chemin = Path.Combine(RacineDepot(), "App.xaml.cs");
-        Assert.True(File.Exists(chemin), "App.xaml.cs introuvable : " + chemin);
-        return File.ReadAllText(chemin);
+        var path = Path.Combine(RepoRoot(), "App.xaml.cs");
+        Assert.True(File.Exists(path), "App.xaml.cs introuvable : " + path);
+        return File.ReadAllText(path);
     }
 
     /// <summary>Retire commentaires de ligne, de bloc et de documentation : ils citent les
     /// deux fenêtres pour dire laquelle ouvre quoi, et doivent pouvoir continuer.</summary>
-    private static string SansCommentaires(string source)
+    private static string WithoutComments(string source)
         => Regex.Replace(Regex.Replace(source, @"/\*.*?\*/", " ", RegexOptions.Singleline), @"//[^\n]*", " ");
 
-    private static int Occurrences(string source, string motif)
+    private static int Occurrences(string source, string pattern)
     {
-        int compte = 0;
-        for (int i = source.IndexOf(motif, StringComparison.Ordinal); i >= 0;
-             i = source.IndexOf(motif, i + motif.Length, StringComparison.Ordinal))
-            compte++;
-        return compte;
+        int count = 0;
+        for (int i = source.IndexOf(pattern, StringComparison.Ordinal); i >= 0;
+             i = source.IndexOf(pattern, i + pattern.Length, StringComparison.Ordinal))
+            count++;
+        return count;
     }
 
     /// <summary>Le corps d'une méthode, par équilibre des accolades depuis sa déclaration.
     /// Les interpolations (`{etape}`) s'équilibrent d'elles-mêmes.</summary>
-    private static string CorpsDeMethode(string code, string nom)
+    private static string MethodBody(string code, string name)
     {
-        var declaration = Regex.Match(code, @"\bprivate\b[^\n]*\b" + nom + @"\s*\(");
-        Assert.True(declaration.Success, "méthode introuvable dans App.xaml.cs : " + nom);
+        var declaration = Regex.Match(code, @"\bprivate\b[^\n]*\b" + name + @"\s*\(");
+        Assert.True(declaration.Success, "méthode introuvable dans App.xaml.cs : " + name);
 
-        int ouvrante = code.IndexOf('{', declaration.Index);
-        Assert.True(ouvrante > 0, "corps introuvable pour " + nom);
+        int opening = code.IndexOf('{', declaration.Index);
+        Assert.True(opening > 0, "corps introuvable pour " + name);
 
-        int profondeur = 0;
-        for (int i = ouvrante; i < code.Length; i++)
+        int depth = 0;
+        for (int i = opening; i < code.Length; i++)
         {
-            if (code[i] == '{') profondeur++;
-            else if (code[i] == '}' && --profondeur == 0)
-                return code.Substring(ouvrante, i - ouvrante + 1);
+            if (code[i] == '{') depth++;
+            else if (code[i] == '}' && --depth == 0)
+                return code.Substring(opening, i - opening + 1);
         }
 
-        Assert.Fail("accolades déséquilibrées autour de " + nom);
+        Assert.Fail("accolades déséquilibrées autour de " + name);
         return "";
     }
 
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

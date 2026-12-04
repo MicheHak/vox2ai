@@ -29,7 +29,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: null,
             seenTick: 0, currentTick: 1_000);
 
-        Assert.Equal(ClipboardFreshness.Inconnue, verdict);
+        Assert.Equal(ClipboardFreshness.Unknown, verdict);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: Sequence + 1,
             seenTick: 10_000, currentTick: 11_000);
 
-        Assert.Equal(ClipboardFreshness.Inconnue, verdict);
+        Assert.Equal(ClipboardFreshness.Unknown, verdict);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: Sequence,
             seenTick: 1_000, currentTick: 1_000 + 59_000);
 
-        Assert.Equal(ClipboardFreshness.Fraiche, verdict);
+        Assert.Equal(ClipboardFreshness.Fresh, verdict);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: Sequence,
             seenTick: 1_000, currentTick: 1_000 + 61_000);
 
-        Assert.Equal(ClipboardFreshness.Ancienne, verdict);
+        Assert.Equal(ClipboardFreshness.Stale, verdict);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: Sequence,
             seenTick: 0, currentTick: ClipboardFreshnessRule.FreshWindowMs);
 
-        Assert.Equal(ClipboardFreshness.Ancienne, verdict);
+        Assert.Equal(ClipboardFreshness.Stale, verdict);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class ClipboardFreshnessTests
             currentSequence: Sequence, seenSequence: Sequence,
             seenTick: 500_000, currentTick: 1_000);
 
-        Assert.Equal(ClipboardFreshness.Inconnue, verdict);
+        Assert.Equal(ClipboardFreshness.Unknown, verdict);
     }
 
     [Fact]
@@ -104,10 +104,10 @@ public class ClipboardFreshnessTests
 
         // Et c'est bien CE seuil qu'applique l'appel sans argument.
         Assert.Equal(
-            ClipboardFreshness.Fraiche,
+            ClipboardFreshness.Fresh,
             ClipboardFreshnessRule.Evaluate(Sequence, Sequence, 0, 59_999));
         Assert.Equal(
-            ClipboardFreshness.Ancienne,
+            ClipboardFreshness.Stale,
             ClipboardFreshnessRule.Evaluate(Sequence, Sequence, 0, 60_001));
     }
 
@@ -117,10 +117,10 @@ public class ClipboardFreshnessTests
         // La confirmation des 60 s à l'usage est un reste humain : le jour où la
         // valeur bouge, elle bouge à l'appel, pas dans la règle.
         Assert.Equal(
-            ClipboardFreshness.Ancienne,
+            ClipboardFreshness.Stale,
             ClipboardFreshnessRule.Evaluate(Sequence, Sequence, 0, 20_000, thresholdMs: 10_000));
         Assert.Equal(
-            ClipboardFreshness.Fraiche,
+            ClipboardFreshness.Fresh,
             ClipboardFreshnessRule.Evaluate(Sequence, Sequence, 0, 20_000, thresholdMs: 120_000));
     }
 }
@@ -151,7 +151,7 @@ public class ClipboardSequenceWatchTests
         watch.Note(Sequence, tick: 0);
 
         Assert.False(watch.IsArmed);
-        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 10));
+        Assert.Equal(ClipboardFreshness.Unknown, watch.Freshness(Sequence, currentTick: 10));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class ClipboardSequenceWatchTests
         watch.Note(Sequence, tick: 1_000);
 
         Assert.Equal((Sequence, 1_000L), watch.Seen);
-        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence, currentTick: 1_500));
+        Assert.Equal(ClipboardFreshness.Fresh, watch.Freshness(Sequence, currentTick: 1_500));
     }
 
     [Fact]
@@ -176,9 +176,9 @@ public class ClipboardSequenceWatchTests
         watch.Note(Sequence, tick: 1_000);
         watch.Note(Sequence + 1, tick: 90_000);
 
-        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence + 1, currentTick: 90_100));
+        Assert.Equal(ClipboardFreshness.Fresh, watch.Freshness(Sequence + 1, currentTick: 90_100));
         // Et l'ancienne séquence n'est plus datée du tout : pas « ancienne », inconnue.
-        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 90_100));
+        Assert.Equal(ClipboardFreshness.Unknown, watch.Freshness(Sequence, currentTick: 90_100));
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public class ClipboardSequenceWatchTests
         watch.Disarm();
         watch.Arm();
 
-        Assert.Equal(ClipboardFreshness.Inconnue, watch.Freshness(Sequence, currentTick: 1_100));
+        Assert.Equal(ClipboardFreshness.Unknown, watch.Freshness(Sequence, currentTick: 1_100));
         Assert.Null(watch.Seen.Sequence);
     }
 
@@ -204,7 +204,7 @@ public class ClipboardSequenceWatchTests
         watch.Arm();
         watch.Note(Sequence, tick: 0);
 
-        Assert.Equal(ClipboardFreshness.Fraiche, watch.Freshness(Sequence, currentTick: 59_999));
-        Assert.Equal(ClipboardFreshness.Ancienne, watch.Freshness(Sequence, currentTick: 60_000));
+        Assert.Equal(ClipboardFreshness.Fresh, watch.Freshness(Sequence, currentTick: 59_999));
+        Assert.Equal(ClipboardFreshness.Stale, watch.Freshness(Sequence, currentTick: 60_000));
     }
 }

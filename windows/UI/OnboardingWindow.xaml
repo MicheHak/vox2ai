@@ -12,7 +12,7 @@
         FontFamily="{StaticResource Glass.Font}"
         Foreground="#F7F9FC"
         Background="#0A0C12"
-        MouseLeftButtonDown="OnFondPresse">
+        MouseLeftButtonDown="OnBackdropPressed">
     <!-- §17.1/§17.2 : UNE fenêtre qui change de page — jamais sept fenêtres (sept fois le
          risque de focus du §7.17.6, et aucune transition possible). Le gabarit ne bouge pas
          d'un écran à l'autre : bandeau, titre, UNE ligne de sous-titre, le contenu, un
@@ -40,17 +40,17 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <glass:SquircleBorder x:Name="Fond" CornerRadius="24"
+                        <glass:SquircleBorder x:Name="Backdrop" CornerRadius="24"
                                               Background="#F2FFFFFF"
                                               Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </glass:SquircleBorder>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Fond" Property="Background" Value="#FFFFFFFF" />
+                                <Setter TargetName="Backdrop" Property="Background" Value="#FFFFFFFF" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Fond" Property="Background" Value="#33FFFFFF" />
+                                <Setter TargetName="Backdrop" Property="Background" Value="#33FFFFFF" />
                                 <Setter Property="Foreground" Value="#66F7F9FC" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -82,7 +82,7 @@
         <!-- Une ligne de langue de l'écran ① (§17.4, ①), maquette `Main.dc.html` : une
              rangée basse, discrète, qui s'éclaire quand elle est retenue. L'état retenu est
              posé par le code-behind sur `Background`/`BorderBrush`/`Foreground` — d'où les
-             `TemplateBinding` : la liste vient de `OnboardingWelcome.LanguesOffertes`, pas
+             `TemplateBinding` : la liste vient de `OnboardingWelcome.OfferedLanguages`, pas
              d'un balisage qu'il faudrait rouvrir pour ajouter une langue (§18.1). -->
         <Style x:Key="Parcours.Langue" TargetType="Button">
             <Setter Property="Height" Value="48" />
@@ -172,7 +172,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <glass:SquircleBorder x:Name="Fond" CornerRadius="20"
+                        <glass:SquircleBorder x:Name="Backdrop" CornerRadius="20"
                                               Background="#0FFFFFFF"
                                               BorderBrush="#29FFFFFF"
                                               BorderThickness="1"
@@ -181,7 +181,7 @@
                         </glass:SquircleBorder>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Fond" Property="Background" Value="#1FFFFFFF" />
+                                <Setter TargetName="Backdrop" Property="Background" Value="#1FFFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -197,7 +197,7 @@
             <Setter Property="Height" Value="104" />
             <!-- La largeur MINIMALE d'un capuchon à une seule touche (« ² », « D »), celle
                  de `Touche.dc.html`. Un modificateur (« Ctrl », « Alt ») est plus large :
-                 la vue la pose par `OnboardingHotkey.LargeurDuCapuchon`, parce qu'elle
+                 la vue la pose par `OnboardingHotkey.KeycapWidth`, parce qu'elle
                  dépend du CONTENU, que seul le libellé réel connaît (constat A05). -->
             <Setter Property="MinWidth" Value="88" />
             <Setter Property="Margin" Value="7,0,7,0" />
@@ -331,8 +331,8 @@
                 </Ellipse.Fill>
                 <Ellipse.RenderTransform>
                     <TransformGroup>
-                        <ScaleTransform x:Name="Aura1Echelle" CenterX="300" CenterY="280" />
-                        <TranslateTransform x:Name="Aura1Decalage" />
+                        <ScaleTransform x:Name="Aura1Scale" CenterX="300" CenterY="280" />
+                        <TranslateTransform x:Name="Aura1Offset" />
                     </TransformGroup>
                 </Ellipse.RenderTransform>
             </Ellipse>
@@ -345,8 +345,8 @@
                 </Ellipse.Fill>
                 <Ellipse.RenderTransform>
                     <TransformGroup>
-                        <ScaleTransform x:Name="Aura2Echelle" CenterX="280" CenterY="260" />
-                        <TranslateTransform x:Name="Aura2Decalage" />
+                        <ScaleTransform x:Name="Aura2Scale" CenterX="280" CenterY="260" />
+                        <TranslateTransform x:Name="Aura2Offset" />
                     </TransformGroup>
                 </Ellipse.RenderTransform>
             </Ellipse>
@@ -359,8 +359,8 @@
                 </Ellipse.Fill>
                 <Ellipse.RenderTransform>
                     <TransformGroup>
-                        <ScaleTransform x:Name="Aura3Echelle" CenterX="290" CenterY="270" />
-                        <TranslateTransform x:Name="Aura3Decalage" />
+                        <ScaleTransform x:Name="Aura3Scale" CenterX="290" CenterY="270" />
+                        <TranslateTransform x:Name="Aura3Offset" />
                     </TransformGroup>
                 </Ellipse.RenderTransform>
             </Ellipse>
@@ -373,8 +373,8 @@
                 </Ellipse.Fill>
                 <Ellipse.RenderTransform>
                     <TransformGroup>
-                        <ScaleTransform x:Name="Aura4Echelle" CenterX="215" CenterY="200" />
-                        <TranslateTransform x:Name="Aura4Decalage" />
+                        <ScaleTransform x:Name="Aura4Scale" CenterX="215" CenterY="200" />
+                        <TranslateTransform x:Name="Aura4Offset" />
                     </TransformGroup>
                 </Ellipse.RenderTransform>
             </Ellipse>
@@ -408,9 +408,9 @@
                            VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold"
                            Foreground="#85F7F9FC" />
             </StackPanel>
-            <Button x:Name="PasserBouton" Content="{loc:T Parcours_Passer}"
+            <Button x:Name="SkipButton" Content="{loc:T Parcours_Passer}"
                     HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Style="{StaticResource Parcours.Lien}" Click="OnPasserClick" />
+                    Style="{StaticResource Parcours.Lien}" Click="OnSkipClick" />
         </Grid>
 
         <!-- Couche 4 — le gabarit : titre, UNE ligne de sous-titre, le contenu de l'écran,
@@ -418,10 +418,10 @@
              (§17.4) ; tout le reste est commun aux sept écrans. -->
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                     Margin="48,46,48,48" MaxWidth="560">
-            <TextBlock x:Name="TitreTexte" HorizontalAlignment="Center" TextAlignment="Center"
+            <TextBlock x:Name="TitleText" HorizontalAlignment="Center" TextAlignment="Center"
                        FontFamily="{StaticResource Glass.Font.Display}"
                        FontSize="52" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock x:Name="SousTitreTexte" HorizontalAlignment="Center" TextAlignment="Center"
+            <TextBlock x:Name="SubtitleText" HorizontalAlignment="Center" TextAlignment="Center"
                        Margin="0,10,0,0" FontSize="14.5" TextWrapping="Wrap"
                        Foreground="#85F7F9FC" />
             <!-- §17.10 point 15 : le contenu est BORNÉ. Sans cette hauteur maximale, une
@@ -429,23 +429,23 @@
                  haute de 720 — le bouton et les instructions disparaissaient, et « Passer »
                  restait la seule issue visible (constat G10). Ce qui déborde DÉFILE, dans
                  l'écran qui le produit ; rien n'est jamais poussé dehors. -->
-            <ContentControl x:Name="Contenu" HorizontalAlignment="Center" Margin="0,28,0,0"
+            <ContentControl x:Name="ScreenSlot" HorizontalAlignment="Center" Margin="0,28,0,0"
                             MaxHeight="330" />
-            <Button x:Name="BoutonPrincipal" Margin="0,28,0,0"
-                    Style="{StaticResource Parcours.Bouton}" Click="OnSuivantClick" />
+            <Button x:Name="PrimaryButton" Margin="0,28,0,0"
+                    Style="{StaticResource Parcours.Bouton}" Click="OnNextClick" />
         </StackPanel>
 
         <!-- Couche 4 bis — la frontière de confidentialité de l'écran ⑤ (§17.4, ⑤). Elle
              vit AU BAS de la page, comme dans `Ia.dc.html`, et non glissée dans le contenu
              au-dessus du bouton : c'est la phrase qui engage tout le produit, et sa place
              en dit autant que ses mots (constat A05). Masquée partout ailleurs. -->
-        <TextBlock x:Name="FrontiereTexte" Text="{loc:T Parcours_Ia_Frontiere}"
+        <TextBlock x:Name="TextBoundary" Text="{loc:T Parcours_Ia_Frontiere}"
                    HorizontalAlignment="Center" VerticalAlignment="Bottom" TextAlignment="Center"
                    Margin="48,0,48,48" FontSize="12" Foreground="#5CF7F9FC"
                    TextWrapping="Wrap" Visibility="Collapsed" />
 
         <!-- Couche 5 — les points de progression (§17.2), peuplés par le code-behind
-             d'après `OnboardingFlow.NombreDePoints` : six points pour les six écrans qui
+             d'après `OnboardingFlow.DotCount` : six points pour les six écrans qui
              précèdent le dernier. Masqués sur « C'est prêt ». -->
         <StackPanel x:Name="Points" Orientation="Horizontal"
                     HorizontalAlignment="Center" VerticalAlignment="Bottom"

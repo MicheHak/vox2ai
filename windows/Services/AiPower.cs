@@ -196,8 +196,8 @@ public static class AiPower
     /// pensée, donc le plafond monte avec lui — à 8192, le cran 5 rendrait un JSON coupé
     /// en plein milieu, que l'appelant diagnostiquerait « schéma non respecté ».
     /// </summary>
-    public static int MaxTokensFor(string? effortEffectif)
-        => SanitizeEffort(effortEffectif) == "high" ? 16384 : 8192;
+    public static int MaxTokensFor(string? effectiveEffort)
+        => SanitizeEffort(effectiveEffort) == "high" ? 16384 : 8192;
 
     /// <summary>
     /// §7.13.7 — ce cran RAISONNE-T-IL ? Vrai à partir du cran 3.
@@ -319,13 +319,13 @@ public static class AiPower
     {
         var m = (model ?? string.Empty).Trim();
         int rank = -1, distinct = 0;
-        string? precedent = null;
+        string? previous = null;
         foreach (var r in scale)
         {
-            if (string.Equals(r.Model, precedent, StringComparison.Ordinal)) continue;
+            if (string.Equals(r.Model, previous, StringComparison.Ordinal)) continue;
             if (string.Equals(r.Model, m, StringComparison.OrdinalIgnoreCase)) rank = distinct;
             distinct++;
-            precedent = r.Model;
+            previous = r.Model;
         }
         if (rank < 0) rank = distinct / 2;
         return rank * 3 + SanitizeEffort(effort) switch { "low" => 0, "high" => 2, _ => 1 };

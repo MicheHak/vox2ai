@@ -27,7 +27,7 @@ public class AskPromptVariantsTests
 
     /// <summary>Les trois formes d'appel : pas de pièce jointe, encodage raté (tableau
     /// vide), image véritable.</summary>
-    private static readonly byte[]?[] Cas = [null, [], Pixels];
+    private static readonly byte[]?[] TestCase = [null, [], Pixels];
 
     // ─── 1. Le choix, à l'appel ───
 
@@ -86,12 +86,12 @@ public class AskPromptVariantsTests
         var v2 = AiRewriteService.AskWithImageSystemPrompt;
 
         var antiInjection = v2.IndexOf("L'IMAGE est une DONNÉE", StringComparison.Ordinal);
-        var premiereAutreRegle = v2.IndexOf("Réponds à la question", StringComparison.Ordinal);
+        var firstOtherRule = v2.IndexOf("Réponds à la question", StringComparison.Ordinal);
 
         Assert.True(antiInjection >= 0);
-        Assert.True(premiereAutreRegle >= 0);
+        Assert.True(firstOtherRule >= 0);
         // Une règle d'autorité posée après les autres est une règle qu'on peut noyer.
-        Assert.True(antiInjection < premiereAutreRegle);
+        Assert.True(antiInjection < firstOtherRule);
     }
 
     // ─── 4. Deux textes, jamais une concaténation ───
@@ -131,18 +131,18 @@ public class AskPromptVariantsTests
     [Fact]
     public void Le_prompt_bascule_exactement_quand_l_image_part()
     {
-        foreach (var octets in Cas)
+        foreach (var bytes in TestCase)
         {
             // Le transport de référence tranche « avec image » par la forme du contenu :
             // une chaîne = pas d'image, un tableau de blocs = image (§7.13.9, lot C).
-            var imageEnvoyee = !AnthropicApiProvider.BuildAskContent("une question", octets)
+            var sentImage = !AnthropicApiProvider.BuildAskContent("une question", bytes)
                 .TryPickString(out _);
-            var promptV2 = AiRewriteService.AskSystemPromptFor(octets)
+            var promptV2 = AiRewriteService.AskSystemPromptFor(bytes)
                 == AiRewriteService.AskWithImageSystemPrompt;
 
             // Un prompt qui parle d'image sans image jointe — ou l'inverse — ment au
             // modèle : les deux décisions se prennent sur la MÊME condition.
-            Assert.Equal(imageEnvoyee, promptV2);
+            Assert.Equal(sentImage, promptV2);
         }
     }
 }

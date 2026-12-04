@@ -1,4 +1,4 @@
-// UI/Controls/OndeDuMicro.cs — l'onde de l'écran ② du parcours (§17.4 ②, maquette
+// UI/Controls/MicWaveform.cs — l'onde de l'écran ② du parcours (§17.4 ②, maquette
 // `Micro.dc.html`).
 //
 // Pourquoi un contrôle de plus, alors que `LevelMeter` existe ? Parce qu'ils ne disent pas
@@ -29,29 +29,29 @@ namespace VoxLocal.UI.Controls;
 /// L'onde multibarre de l'écran ② (§17.4, ②). Jamais focusable (§7.2), jamais animée
 /// d'elle-même : c'est la voix qui la fait bouger.
 /// </summary>
-public sealed class OndeDuMicro : FrameworkElement
+public sealed class MicWaveform : FrameworkElement
 {
     /// <summary>Le nombre de barres, celui de la maquette `Micro.dc.html`.</summary>
-    public const int NombreDeBarres = 29;
+    public const int BarCount = 29;
 
     /// <summary>La largeur d'une barre et l'espace entre deux, en pixels.</summary>
-    private const double LargeurDeBarre = 5;
-    private const double Ecart = 10;
+    private const double BarWidth = 5;
+    private const double Gap = 10;
 
     /// <summary>La CRÊTE de l'onde au repos : elle ne disparaît pas dans le silence, elle
     /// s'abaisse. Une onde absente se lirait « c'est cassé » ; une onde haute devant un
     /// micro muet mentirait.</summary>
-    public const double PartAuRepos = 0.10;
+    public const double RestShare = 0.10;
 
     /// <summary>Le plancher visuel d'une barre : aucune ne s'efface tout à fait, sans quoi
     /// l'onde se réduirait à une poignée de points au centre.</summary>
-    public const double PlancherVisuel = 0.03;
+    public const double VisualFloor = 0.03;
 
     public static readonly DependencyProperty LevelProperty = DependencyProperty.Register(
-        nameof(Level), typeof(double), typeof(OndeDuMicro),
+        nameof(Level), typeof(double), typeof(MicWaveform),
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public OndeDuMicro()
+    public MicWaveform()
     {
         Focusable = false;
     }
@@ -76,29 +76,29 @@ public sealed class OndeDuMicro : FrameworkElement
     /// <param name="index">Le rang de la barre, de 0 à <paramref name="total"/> − 1.</param>
     /// <param name="total">Le nombre de barres.</param>
     /// <param name="niveau">Le RMS normalisé 0..1 ; hors bornes, il est ramené dedans.</param>
-    public static double PartDeLaBarre(int index, int total, double niveau)
+    public static double BarShare(int index, int total, double level)
     {
-        if (total <= 1) return PartAuRepos;
+        if (total <= 1) return RestShare;
 
         // Une mesure aberrante (NaN) vaut zéro plutôt que de faire jeter : un vumètre ne
         // doit pas pouvoir interrompre le parcours — même doctrine que `MicCheck.Verdict`.
-        var borne = double.IsNaN(niveau) ? 0.0 : Math.Clamp(niveau, 0.0, 1.0);
+        var bound = double.IsNaN(level) ? 0.0 : Math.Clamp(level, 0.0, 1.0);
 
         // La cloche : 1 au centre, ~0,25 aux extrémités. `Math.Cos` sur un demi-tour donne
         // la courbe sans table ni allocation.
         var position = (index / (double)(total - 1) * 2.0) - 1.0;      // −1 … +1
-        var cloche = 0.25 + (0.75 * Math.Cos(position * Math.PI / 2.0));
+        var bell = 0.25 + (0.75 * Math.Cos(position * Math.PI / 2.0));
 
         // L'amplitude va de la crête au repos à la pleine hauteur ; la cloche la répartit.
-        var amplitude = PartAuRepos + (borne * (1.0 - PartAuRepos));
-        return Math.Clamp(amplitude * cloche, PlancherVisuel, 1.0);
+        var amplitude = RestShare + (bound * (1.0 - RestShare));
+        return Math.Clamp(amplitude * bell, VisualFloor, 1.0);
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var largeur = (NombreDeBarres * LargeurDeBarre) + ((NombreDeBarres - 1) * Ecart);
-        var hauteur = double.IsInfinity(availableSize.Height) ? 96 : availableSize.Height;
-        return new Size(largeur, hauteur);
+        var width = (BarCount * BarWidth) + ((BarCount - 1) * Gap);
+        var height = double.IsInfinity(availableSize.Height) ? 96 : availableSize.Height;
+        return new Size(width, height);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -107,18 +107,18 @@ public sealed class OndeDuMicro : FrameworkElement
         double h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        var brosse = Level >= 0.85 ? GlassTheme.Brush("Glass.State.Speaking") : GlassTheme.EnergyFill;
-        var pas = (LargeurDeBarre + Ecart);
-        var depart = (w - ((NombreDeBarres * LargeurDeBarre) + ((NombreDeBarres - 1) * Ecart))) / 2.0;
-        var rayon = LargeurDeBarre / 2.0;
+        var brush = Level >= 0.85 ? GlassTheme.Brush("Glass.State.Speaking") : GlassTheme.EnergyFill;
+        var step = (BarWidth + Gap);
+        var start = (w - ((BarCount * BarWidth) + ((BarCount - 1) * Gap))) / 2.0;
+        var radius = BarWidth / 2.0;
 
-        for (var i = 0; i < NombreDeBarres; i++)
+        for (var i = 0; i < BarCount; i++)
         {
-            var hauteur = Math.Max(LargeurDeBarre, h * PartDeLaBarre(i, NombreDeBarres, Level));
-            var x = depart + (i * pas);
-            var y = (h - hauteur) / 2.0;
+            var height = Math.Max(BarWidth, h * BarShare(i, BarCount, Level));
+            var x = start + (i * step);
+            var y = (h - height) / 2.0;
             drawingContext.DrawRoundedRectangle(
-                brosse, null, new Rect(x, y, LargeurDeBarre, hauteur), rayon, rayon);
+                brush, null, new Rect(x, y, BarWidth, height), radius, radius);
         }
     }
 }

@@ -51,7 +51,7 @@ public partial class FavoritesWindow : Window
     /// <para>§18 : la table porte des CLÉS de catalogue, pas des libellés — un tableau
     /// statique est construit une fois pour toutes, avant même que la culture ne soit
     /// posée ; y figer du français rendrait la palette insensible à la langue.</para></summary>
-    private static readonly (string NomCle, string IndiceCle, Color Dot)[] Lanes =
+    private static readonly (string KeyName, string KeyIndex, Color Dot)[] Lanes =
     {
         ("Favoris_Couloir1_Nom", "Favoris_Couloir1_Indice", Color.FromRgb(0x7C, 0x5C, 0xFF)),
         ("Favoris_Couloir2_Nom", "Favoris_Couloir2_Indice", Color.FromRgb(0x2E, 0xA6, 0xFF)),
@@ -157,9 +157,9 @@ public partial class FavoritesWindow : Window
         // seul l'Acrylic « blur-behind » rend réellement le bureau ici. En cas de refus
         // (transparence coupée, contraste élevé, GPU faible) : le dégradé opaque de la
         // maquette, règle 11.7 — et un refus est un signal, donc journalisé (§10.3).
-        bool flou = WindowBackdrop.TryApplyBlurBehind(this, BlurTint);
-        Root.Background = flou ? ScrimBoard() : OpaqueBoard();
-        if (!flou) _log.Info("§7.17.3 : flou d'arrière-plan refusé — plateau sur fond opaque (règle 11.7).");
+        bool blur = WindowBackdrop.TryApplyBlurBehind(this, BlurTint);
+        Root.Background = blur ? ScrimBoard() : OpaqueBoard();
+        if (!blur) _log.Info("§7.17.3 : flou d'arrière-plan refusé — plateau sur fond opaque (règle 11.7).");
     }
 
     /// <summary>Teinte de l'accent Acrylic, format AABBGGRR : ~8 % de <c>#0B0C0F</c>
@@ -312,67 +312,67 @@ public partial class FavoritesWindow : Window
         string query = SearchBox.Text;
         bool searching = query.Trim().Length > 0;
 
-        var parSlot = new Dictionary<int, FavoriteEntry>();
-        foreach (var entry in all.Where(e => e.Slot >= 0)) parSlot[entry.Slot] = entry;
+        var bySlot = new Dictionary<int, FavoriteEntry>();
+        foreach (var entry in all.Where(e => e.Slot >= 0)) bySlot[entry.Slot] = entry;
 
         // Toujours les cinq couloirs de la maquette, et toujours un couloir libre APRÈS la
         // dernière carte : un plateau sans place libre n'est plus un plateau.
-        int derniere = parSlot.Count == 0 ? 0 : parSlot.Keys.Max() + 1;
-        int couloirs = Math.Max(Lanes.Length, ((derniere + PerLane - 1) / PerLane) + 1);
+        int last = bySlot.Count == 0 ? 0 : bySlot.Keys.Max() + 1;
+        int lanes = Math.Max(Lanes.Length, ((last + PerLane - 1) / PerLane) + 1);
 
-        var vue = new List<BoardLane>(couloirs);
-        int trouves = 0;
+        var seen = new List<BoardLane>(lanes);
+        int found = 0;
         _best = null;
-        _slots = new List<BoardSlot>(couloirs * PerLane);
+        _slots = new List<BoardSlot>(lanes * PerLane);
 
-        for (int lane = 0; lane < couloirs; lane++)
+        for (int lane = 0; lane < lanes; lane++)
         {
-            var cases = new List<BoardSlot>(PerLane);
-            int occupees = 0;
+            var slots = new List<BoardSlot>(PerLane);
+            int taken = 0;
             for (int col = 0; col < PerLane; col++)
             {
                 int index = lane * PerLane + col;
-                parSlot.TryGetValue(index, out var entry);
-                if (entry is not null) occupees++;
-                bool correspond = entry is not null && (!searching || FavoritesService.Matches(entry, query));
-                if (correspond) trouves++;
+                bySlot.TryGetValue(index, out var entry);
+                if (entry is not null) taken++;
+                bool matches = entry is not null && (!searching || FavoritesService.Matches(entry, query));
+                if (matches) found++;
 
                 var slot = new BoardSlot
                 {
                     Index = index,
                     Entry = entry,
-                    SearchOpacity = !searching || correspond ? 1.0 : 0.24,
+                    SearchOpacity = !searching || matches ? 1.0 : 0.24,
                 };
-                if (correspond) _best ??= slot;
-                cases.Add(slot);
+                if (matches) _best ??= slot;
+                slots.Add(slot);
                 _slots.Add(slot);
             }
 
-            var (nom, indice, teinte) = lane < Lanes.Length
-                ? (Loc.T(Lanes[lane].NomCle), Loc.T(Lanes[lane].IndiceCle), Lanes[lane].Dot)
+            var (name, hintIndex, tint) = lane < Lanes.Length
+                ? (Loc.T(Lanes[lane].KeyName), Loc.T(Lanes[lane].KeyIndex), Lanes[lane].Dot)
                 : (Loc.F("Favoris_Couloir_Rangee_Format", lane + 1), "", Lanes[lane % Lanes.Length].Dot);
 
-            vue.Add(new BoardLane
+            seen.Add(new BoardLane
             {
-                Name = nom,
-                Hint = indice,
-                Dot = teinte,
-                Count = $"{occupees.ToString(CultureInfo.CurrentCulture)} / {PerLane.ToString(CultureInfo.CurrentCulture)}",
-                Slots = cases,
+                Name = name,
+                Hint = hintIndex,
+                Dot = tint,
+                Count = $"{taken.ToString(CultureInfo.CurrentCulture)} / {PerLane.ToString(CultureInfo.CurrentCulture)}",
+                Slots = slots,
             });
         }
 
-        Board.ItemsSource = vue;
+        Board.ItemsSource = seen;
 
         SearchHint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SearchClear.Visibility = query.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         CountText.Text = searching
-            ? trouves switch
+            ? found switch
             {
                 0 => Loc.T("Favoris_Compte_AucunResultat"),
                 1 => Loc.T("Favoris_Compte_UnResultat"),
-                _ => Loc.F("Favoris_Compte_Resultats_Format", trouves),
+                _ => Loc.F("Favoris_Compte_Resultats_Format", found),
             }
             : all.Count switch
             {
@@ -501,21 +501,21 @@ public partial class FavoritesWindow : Window
     /// </summary>
     private void ShowGhost(BoardSlot slot, Point at)
     {
-        var carte = CardElementOf(slot);
-        if (carte is null || carte.ActualWidth <= 0 || carte.ActualHeight <= 0) return;
+        var card = CardElementOf(slot);
+        if (card is null || card.ActualWidth <= 0 || card.ActualHeight <= 0) return;
 
-        double echelle = VisualTreeHelper.GetDpi(carte).DpiScaleX;
+        double scale = VisualTreeHelper.GetDpi(card).DpiScaleX;
         var portrait = new RenderTargetBitmap(
-            (int)Math.Ceiling(carte.ActualWidth * echelle),
-            (int)Math.Ceiling(carte.ActualHeight * echelle),
-            96 * echelle, 96 * echelle, PixelFormats.Pbgra32);
-        portrait.Render(carte);
+            (int)Math.Ceiling(card.ActualWidth * scale),
+            (int)Math.Ceiling(card.ActualHeight * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        portrait.Render(card);
         portrait.Freeze();
 
-        Ghost.Width = carte.ActualWidth;
-        Ghost.Height = carte.ActualHeight;
-        GhostTilt.CenterX = carte.ActualWidth / 2;
-        GhostTilt.CenterY = carte.ActualHeight / 2;
+        Ghost.Width = card.ActualWidth;
+        Ghost.Height = card.ActualHeight;
+        GhostTilt.CenterX = card.ActualWidth / 2;
+        GhostTilt.CenterY = card.ActualHeight / 2;
         Ghost.Fill = new ImageBrush(portrait) { Stretch = Stretch.Fill };
         Ghost.Visibility = Visibility.Visible;
         MoveGhost(at);
@@ -548,14 +548,14 @@ public partial class FavoritesWindow : Window
         return null;
     }
 
-    private static IEnumerable<FrameworkElement> Descendants(DependencyObject racine)
+    private static IEnumerable<FrameworkElement> Descendants(DependencyObject root)
     {
-        int n = VisualTreeHelper.GetChildrenCount(racine);
+        int n = VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < n; i++)
         {
-            var enfant = VisualTreeHelper.GetChild(racine, i);
-            if (enfant is FrameworkElement fe) yield return fe;
-            foreach (var petit in Descendants(enfant)) yield return petit;
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement fe) yield return fe;
+            foreach (var small in Descendants(child)) yield return small;
         }
     }
 
@@ -569,8 +569,8 @@ public partial class FavoritesWindow : Window
         MoveGhost(e.GetPosition(this));
 
         // La case survolée s'allume, une seule à la fois.
-        var vise = SlotFrom(e.OriginalSource);
-        foreach (var s in _slots) s.IsOver = ReferenceEquals(s, vise);
+        var target = SlotFrom(e.OriginalSource);
+        foreach (var s in _slots) s.IsOver = ReferenceEquals(s, target);
     }
 
     private void OnSlotDrop(object sender, DragEventArgs e)
@@ -651,12 +651,12 @@ public partial class FavoritesWindow : Window
     /// </summary>
     private void OnPinClipboardClick(object sender, RoutedEventArgs e)
     {
-        string? texte = null;
-        for (int essai = 0; essai < 3 && texte is null; essai++)
+        string? text = null;
+        for (int trial = 0; trial < 3 && text is null; trial++)
         {
             try
             {
-                texte = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+                text = Clipboard.ContainsText() ? Clipboard.GetText() : "";
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {
@@ -664,13 +664,13 @@ public partial class FavoritesWindow : Window
             }
         }
 
-        if (texte is null)
+        if (text is null)
         {
             ShowToast(Loc.T("Favoris_Toast_PressePapiersInaccessible"));
             return;
         }
 
-        ShowToast(_favorites.Pin(texte) switch
+        ShowToast(_favorites.Pin(text) switch
         {
             PinOutcome.Pinned => Loc.T("Favoris_Toast_Epingle"),
             // §10.1 contrat 4 : la carte est bien là, mais pas sur le disque — on le dit

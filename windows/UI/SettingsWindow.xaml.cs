@@ -58,7 +58,7 @@ public partial class SettingsWindow : Window
 
     /// <summary>Reste de molette du pas-à-pas de puissance, et horodatage du dernier
     /// événement — un pavé tactile envoie des deltas partiels (§7.16.4).</summary>
-    private int _powerWheelResidu;
+    private int _powerWheelRemainder;
     private int _powerWheelTimestamp;
     private readonly Action _hotkeyChanged;
 
@@ -327,12 +327,12 @@ public partial class SettingsWindow : Window
     /// résultat de l'écriture, jamais supposé. Un échec nomme sa cause et RESTE affiché —
     /// le minuteur de 2,4 s ne le concerne pas —, et il ne promet rien : le réglage est
     /// bien appliqué en mémoire, il ne survivra simplement pas à la fermeture.</para></summary>
-    private void Announce(PersistResult resultat)
+    private void Announce(PersistResult result)
     {
-        SavedText.Text = PersistAnnouncement.For(resultat);
+        SavedText.Text = PersistAnnouncement.For(result);
         SavedText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
         _savedTimer.Stop();
-        if (PersistAnnouncement.FadesAway(resultat)) _savedTimer.Start();
+        if (PersistAnnouncement.FadesAway(result)) _savedTimer.Start();
     }
 
     /// <summary>L'accusé de succès, pour les chemins qui écrivent AILLEURS et n'ont qu'à

@@ -23,7 +23,7 @@ public static class SelfTestGuard
 {
     /// <summary>La ligne unique du rapport quand la garde refuse. Ici et pas dans les
     /// deux harnais : un message dupliqué diverge au premier reformulage.</summary>
-    public const string MessageRefus =
+    public const string RefusalMessage =
         "Auto-test réservé au prestataire Anthropic (§7.18.8) : "
         + "Paramètres → IA → Prestataire.";
 

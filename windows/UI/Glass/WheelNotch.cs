@@ -30,15 +30,15 @@ public static class WheelNotch
     /// cela, 119 accumulés il y a cinq minutes plus une pichenette feraient un cran.
     /// </param>
     /// <returns>Les crans à appliquer (signés) et le nouveau reste.</returns>
-    public static (int Crans, int Residu) Accumulate(int residu, int delta, bool reprise)
+    public static (int Notches, int Remainder) Accumulate(int remainder, int delta, bool resume)
     {
         // Somme en long : une traîne d'inertie ne doit pas pouvoir déborder et repartir
         // dans l'autre sens.
-        long total = (reprise ? 0 : residu) + (long)delta;
+        long total = (resume ? 0 : remainder) + (long)delta;
         // La troncature vers zéro de C# fait exactement ce qu'il faut des négatifs :
         // -121 / 120 = -1, reste -1. Un changement de sens s'auto-annule donc — 119 suivi
         // de -119 rend zéro cran et zéro reste, au lieu d'un cran vers le bas.
-        long crans = total / Delta;
-        return ((int)crans, (int)(total - crans * Delta));
+        long notches = total / Delta;
+        return ((int)notches, (int)(total - notches * Delta));
     }
 }

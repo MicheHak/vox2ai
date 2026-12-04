@@ -52,7 +52,7 @@ public partial class NoteBubbleWindow : Window
     /// <summary>Reste de molette et horodatage du dernier événement (§7.16.4) : un pavé
     /// tactile envoie des deltas partiels, et un reste vieux de cinq minutes ne doit pas
     /// s'ajouter à une pichenette pour faire un cran.</summary>
-    private int _wheelResidu;
+    private int _wheelRemainder;
     private int _wheelTimestamp;
 
     /// <summary>Un refus de molette se journalise UNE fois par épisode d'occupation, pas
@@ -154,12 +154,12 @@ public partial class NoteBubbleWindow : Window
         _stageClock.Tick += (_, _) =>
         {
             if (_closing) { StopStageClock(); return; }
-            int secondes = (int)(DateTime.UtcNow - _stageStarted).TotalSeconds;
+            int seconds = (int)(DateTime.UtcNow - _stageStarted).TotalSeconds;
             // Avant 3 s, le compteur ne ferait que clignoter sur une attente qu'on ne
             // voit pas passer.
-            if (secondes < 3) return;
-            StatusText.Text = $"{_stageLabel} {secondes} s";
-            ActivityChanged?.Invoke($"{_stageBadge} {secondes} s");
+            if (seconds < 3) return;
+            StatusText.Text = $"{_stageLabel} {seconds} s";
+            ActivityChanged?.Invoke($"{_stageBadge} {seconds} s");
         };
         _stageClock.Start();
     }
@@ -432,8 +432,8 @@ public partial class NoteBubbleWindow : Window
         if (_power is null || !_power.IsAvailable) return;
         // §7.16.4 : Ctrl+Alt. Ctrl seul est le zoom dans à peu près tout, et le geste doit
         // être LE MÊME ici et dans le hook global.
-        const ModifierKeys requis = ModifierKeys.Control | ModifierKeys.Alt;
-        if ((Keyboard.Modifiers & requis) != requis) return;   // molette nue = défilement
+        const ModifierKeys required = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Keyboard.Modifiers & required) != required) return;   // molette nue = défilement
         e.Handled = true;
 
         if (IsBusy || _closing || _editing || _pendingProposal is not null)
@@ -449,14 +449,14 @@ public partial class NoteBubbleWindow : Window
         }
 
         // Reprise : un nouveau geste jette le reste du précédent (§7.16.4).
-        var reprise = unchecked(e.Timestamp - _wheelTimestamp) > 500;
+        var resume = unchecked(e.Timestamp - _wheelTimestamp) > 500;
         _wheelTimestamp = e.Timestamp;
-        var (crans, residu) = WheelNotch.Accumulate(_wheelResidu, e.Delta, reprise);
-        _wheelResidu = residu;
-        if (crans == 0) return;
+        var (notches, remainder) = WheelNotch.Accumulate(_wheelRemainder, e.Delta, resume);
+        _wheelRemainder = remainder;
+        if (notches == 0) return;
 
         // Tous les crans d'un coup : une rafale donne UNE incrustation et UNE écriture.
-        if (!_power.TryStep(crans, "bulle", out var rung)) return;   // butée : rien à dire
+        if (!_power.TryStep(notches, "bulle", out var rung)) return;   // butée : rien à dire
         // §7.16.5 : la bulle DÉDIÉE, jamais le toast ni le bandeau de cette bulle-ci — le
         // texte qu'elle porte est ce qu'on est venu lire.
         PowerHudWindow.Display(rung);

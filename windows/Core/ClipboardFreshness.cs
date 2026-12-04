@@ -17,18 +17,18 @@ internal enum ClipboardFreshness
 {
     /// <summary>Séquence horodatée par l'écouteur, et plus jeune que le seuil :
     /// l'image est jointe <b>d'office</b> (décision 6).</summary>
-    Fraiche,
+    Fresh,
 
     /// <summary>Séquence horodatée, mais plus vieille que le seuil : l'aperçu
     /// s'affiche grisé, rien ne part sans un clic sur « Joindre » (décision 8).</summary>
-    Ancienne,
+    Stale,
 
     /// <summary>Aucun âge mesurable — écouteur non inscrit, séquence jamais vue
     /// (contenu copié avant le démarrage de VoxLocal), séquence discordante, ou
     /// horodatages incohérents. Traité comme <see cref="Ancienne"/> à l'usage
     /// (clic requis), mais distinct : ce n'est pas « vieux », c'est « on ne sait
     /// pas », et l'aperçu ne l'annonce pas de la même façon (décision 8).</summary>
-    Inconnue,
+    Unknown,
 }
 
 /// <summary>
@@ -65,15 +65,15 @@ internal static class ClipboardFreshnessRule
     {
         // Rien d'horodaté : l'écouteur n'est pas là, ou le contenu a été copié
         // avant le démarrage de VoxLocal.
-        if (seenSequence is not uint vue)
-            return ClipboardFreshness.Inconnue;
+        if (seenSequence is not uint seen)
+            return ClipboardFreshness.Unknown;
 
         // Décision 7 — identité stricte : l'âge vaut pour UNE séquence, et pour
         // elle seule. Une copie intercalée depuis l'horodatage rendrait l'âge
         // mesuré sans rapport avec ce qu'on s'apprête à joindre ; on préfère
         // demander un clic plutôt qu'annoncer l'âge d'une autre image.
-        if (vue != currentSequence)
-            return ClipboardFreshness.Inconnue;
+        if (seen != currentSequence)
+            return ClipboardFreshness.Unknown;
 
         // Un tick qui RECULE ne peut pas venir d'une même horloge monotone : le
         // couple horodaté n'est pas comparable au relevé courant. Sans ce test,
@@ -81,12 +81,12 @@ internal static class ClipboardFreshnessRule
         // d'âge inconnu partirait d'office. C'est le sens de la mesure qui
         // tombe, pas seulement un cas limite.
         if (currentTick < seenTick)
-            return ClipboardFreshness.Inconnue;
+            return ClipboardFreshness.Unknown;
 
         // Strictement « moins de 60 s » : au seuil exact, on demande le clic.
         return currentTick - seenTick < thresholdMs
-            ? ClipboardFreshness.Fraiche
-            : ClipboardFreshness.Ancienne;
+            ? ClipboardFreshness.Fresh
+            : ClipboardFreshness.Stale;
     }
 }
 
@@ -103,30 +103,30 @@ internal static class ClipboardFreshnessRule
 /// </summary>
 internal sealed class ClipboardSequenceWatch
 {
-    private readonly object _verrou = new();
+    private readonly object _lock = new();
     private uint? _sequence;
     private long _tick;
-    private bool _inscrit;
+    private bool _registered;
 
     /// <summary>L'écouteur est-il inscrit auprès de Windows ? Faux tant que
     /// <see cref="Arm"/> n'a pas réussi, ou après <see cref="Disarm"/>.</summary>
     internal bool IsArmed
     {
-        get { lock (_verrou) return _inscrit; }
+        get { lock (_lock) return _registered; }
     }
 
     /// <summary>Dernier couple relevé — pour le journal et les tests. <c>null</c>
     /// quand rien n'a été horodaté.</summary>
     internal (uint? Sequence, long Tick) Seen
     {
-        get { lock (_verrou) return (_sequence, _tick); }
+        get { lock (_lock) return (_sequence, _tick); }
     }
 
     /// <summary>L'inscription auprès de Windows a réussi : les
     /// <c>WM_CLIPBOARDUPDATE</c> vont arriver.</summary>
     internal void Arm()
     {
-        lock (_verrou) _inscrit = true;
+        lock (_lock) _registered = true;
     }
 
     /// <summary>
@@ -138,9 +138,9 @@ internal sealed class ClipboardSequenceWatch
     /// </summary>
     internal void Disarm()
     {
-        lock (_verrou)
+        lock (_lock)
         {
-            _inscrit = false;
+            _registered = false;
             _sequence = null;
             _tick = 0;
         }
@@ -153,7 +153,7 @@ internal sealed class ClipboardSequenceWatch
     /// </summary>
     internal void Note(uint sequence, long tick)
     {
-        lock (_verrou)
+        lock (_lock)
         {
             _sequence = sequence;
             _tick = tick;
@@ -171,9 +171,9 @@ internal sealed class ClipboardSequenceWatch
         long currentTick,
         long thresholdMs = ClipboardFreshnessRule.FreshWindowMs)
     {
-        lock (_verrou)
+        lock (_lock)
         {
-            if (!_inscrit) return ClipboardFreshness.Inconnue;
+            if (!_registered) return ClipboardFreshness.Unknown;
             return ClipboardFreshnessRule.Evaluate(
                 currentSequence, _sequence, _tick, currentTick, thresholdMs);
         }

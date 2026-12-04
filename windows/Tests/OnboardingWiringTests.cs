@@ -1,4 +1,4 @@
-// Tests/ParcoursRaccordementTests.cs — les RACCORDEMENTS du parcours de premier
+// Tests/OnboardingWiringTests.cs — les RACCORDEMENTS du parcours de premier
 // lancement (§17.10), et eux seuls.
 //
 // Raison d'être, et elle est nommée à l'Annexe D 186 : la campagne du plan 31 s'est close
@@ -7,7 +7,7 @@
 // CLASSES. Douze mutations sur vingt-cinq ont survécu à la suite complète, toutes du même
 // patron : la classe fait ce qu'il faut, personne ne l'appelle. Neutraliser le gestionnaire
 // d'appui de la vue laissait 16 tests `OnboardingHotkeyTests` verts ; renvoyer « terminé »
-// sans jamais appeler `OnboardingFin.Terminer` en laissait 12.
+// sans jamais appeler `OnboardingFinish.Terminer` en laissait 12.
 //
 // Ce fichier pose donc la question qu'aucun test de fonction pure ne pose : QUI appelle, et
 // AVEC QUELS ARGUMENTS. Les tests de la vue construisent la vraie fenêtre sur un thread STA
@@ -34,12 +34,12 @@ namespace VoxLocal.Tests;
 /// <summary>§17.10 points 1, 3, 7, 11, 12 et 14 — les raccordements, éprouvés sur la vraie
 /// vue et sur les seams d'<c>App</c>.</summary>
 [Collection("WPF")]
-public class ParcoursRaccordementTests : IDisposable
+public class OnboardingWiringTests : IDisposable
 {
     private readonly string _dir;
     private readonly Logger _log = TestLog.Create();
 
-    public ParcoursRaccordementTests()
+    public OnboardingWiringTests()
     {
         _dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
@@ -62,51 +62,51 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void La_dictee_d_essai_demarre_sans_cible_sans_repli_presse_papiers_et_sans_sonde_de_focus()
     {
-        ArgumentsDEssai? recus = null;
-        var essai = new OnboardingDictee(
+        TrialArguments? received = null;
+        var trial = new OnboardingDictation(
             _log,
-            (ArgumentsDEssai arguments, out string? erreur) => { recus = arguments; erreur = null; return true; },
+            (TrialArguments arguments, out string? error) => { received = arguments; error = null; return true; },
             () => Assert.Fail("aucun arrêt attendu depuis Idle"),
             () => Assert.Fail("aucune annulation attendue depuis Idle"));
 
-        Assert.Null(essai.Basculer(AppState.Idle));
+        Assert.Null(trial.Toggle(AppState.Idle));
 
-        Assert.NotNull(recus);
-        Assert.Equal(IntPtr.Zero, recus!.Value.Cible);
-        Assert.False(recus.Value.RepliPressePapiers);
-        Assert.False(recus.Value.SondeDeFocus);
+        Assert.NotNull(received);
+        Assert.Equal(IntPtr.Zero, received!.Value.Target);
+        Assert.False(received.Value.ClipboardFallback);
+        Assert.False(received.Value.FocusProbing);
 
         // Et d'un bloc, pour qu'un argument ajouté demain ne passe pas au travers.
-        Assert.Equal(new ArgumentsDEssai(IntPtr.Zero, false, false), recus.Value);
+        Assert.Equal(new TrialArguments(IntPtr.Zero, false, false), received.Value);
     }
 
     [Fact]
     public void Les_arguments_de_l_essai_sont_ceux_du_contrat_et_ne_dependent_de_rien()
-        => Assert.Equal(new ArgumentsDEssai(IntPtr.Zero, false, false), OnboardingDictee.Arguments());
+        => Assert.Equal(new TrialArguments(IntPtr.Zero, false, false), OnboardingDictation.Arguments());
 
     [Theory]
-    [InlineData(AppState.Idle, GesteDEssai.Demarrer)]
-    [InlineData(AppState.Listening, GesteDEssai.Arreter)]
-    [InlineData(AppState.Speaking, GesteDEssai.Arreter)]
-    [InlineData(AppState.Loading, GesteDEssai.Rien)]
-    [InlineData(AppState.Processing, GesteDEssai.Rien)]
-    [InlineData(AppState.Injecting, GesteDEssai.Rien)]
-    [InlineData(AppState.Error, GesteDEssai.Rien)]
-    public void L_appui_a_l_ecran_quatre_fait_ce_que_l_etat_permet(AppState etat, GesteDEssai attendu)
-        => Assert.Equal(attendu, OnboardingDictee.Geste(etat));
+    [InlineData(AppState.Idle, TrialGesture.Start)]
+    [InlineData(AppState.Listening, TrialGesture.Stop)]
+    [InlineData(AppState.Speaking, TrialGesture.Stop)]
+    [InlineData(AppState.Loading, TrialGesture.None)]
+    [InlineData(AppState.Processing, TrialGesture.None)]
+    [InlineData(AppState.Injecting, TrialGesture.None)]
+    [InlineData(AppState.Error, TrialGesture.None)]
+    public void L_appui_a_l_ecran_quatre_fait_ce_que_l_etat_permet(AppState state, TrialGesture expected)
+        => Assert.Equal(expected, OnboardingDictation.Gesture(state));
 
     /// <summary>Un refus de démarrage se DIT — et il se dit sur l'écran, pas en
     /// notification de la zone de notification, qui passerait derrière la fenêtre.</summary>
     [Fact]
     public void Un_refus_de_demarrage_remonte_son_message_pour_l_ecran()
     {
-        var essai = new OnboardingDictee(
+        var trial = new OnboardingDictation(
             _log,
-            (ArgumentsDEssai _, out string? erreur) => { erreur = "Aucun micro détecté."; return false; },
+            (TrialArguments _, out string? error) => { error = "Aucun micro détecté."; return false; },
             () => { },
             () => { });
 
-        Assert.Equal("Aucun micro détecté.", essai.Basculer(AppState.Idle));
+        Assert.Equal("Aucun micro détecté.", trial.Toggle(AppState.Idle));
     }
 
     // ══════════ §17.10 point 7 — une session d'essai se termine par son orchestrateur ══════
@@ -114,20 +114,20 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Quitter_l_ecran_quatre_annule_la_session_vivante_par_son_orchestrateur()
     {
-        var annulations = 0;
-        var arrets = 0;
-        var essai = new OnboardingDictee(
+        var cancellations = 0;
+        var stops = 0;
+        var trial = new OnboardingDictation(
             _log,
-            (ArgumentsDEssai _, out string? erreur) => { erreur = null; return true; },
-            () => arrets++,
-            () => annulations++);
+            (TrialArguments _, out string? error) => { error = null; return true; },
+            () => stops++,
+            () => cancellations++);
 
-        essai.TerminerSiVivante(sessionActive: true);
-        Assert.Equal(1, annulations);
-        Assert.Equal(0, arrets);
+        trial.EndIfAlive(sessionActive: true);
+        Assert.Equal(1, cancellations);
+        Assert.Equal(0, stops);
 
-        essai.TerminerSiVivante(sessionActive: false);
-        Assert.Equal(1, annulations);
+        trial.EndIfAlive(sessionActive: false);
+        Assert.Equal(1, cancellations);
     }
 
     // ══════════════ §17.10 point 11 — « Continuer » saute l'essai indisponible ════════════
@@ -135,11 +135,11 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Continuer_depuis_l_attente_saute_l_essai_quand_le_modele_manque()
     {
-        var sansModele = new OnboardingState(ModelePret: false, RaccourciEnConflit: false, IaConfiguree: false);
-        var avecModele = sansModele with { ModelePret = true };
+        var withoutModel = new OnboardingState(ModelReady: false, HotkeyInConflict: false, AiConfigured: false);
+        var withModel = withoutModel with { ModelReady = true };
 
-        Assert.Equal(OnboardingScreen.Ia, OnboardingFlow.NextStep(OnboardingScreen.Attente, sansModele));
-        Assert.Equal(OnboardingScreen.Dictee, OnboardingFlow.NextStep(OnboardingScreen.Attente, avecModele));
+        Assert.Equal(OnboardingScreen.Ai, OnboardingFlow.NextStep(OnboardingScreen.Waiting, withoutModel));
+        Assert.Equal(OnboardingScreen.Dictation, OnboardingFlow.NextStep(OnboardingScreen.Waiting, withModel));
     }
 
     // ═══════════ §17.10 point 2 — aucune vérification de mise à jour avant la fin ═════════
@@ -150,17 +150,17 @@ public class ParcoursRaccordementTests : IDisposable
     [InlineData(false, true, false)]
     [InlineData(false, false, false)]
     public void La_verification_des_mises_a_jour_attend_la_fin_du_parcours(
-        bool reglage, bool termine, bool attendu)
+        bool setting, bool done, bool expected)
     {
-        var onboarding = new OnboardingSettings { Completed = termine };
-        Assert.Equal(attendu, OnboardingFlow.VerificationDeMajAutorisee(reglage, onboarding));
+        var onboarding = new OnboardingSettings { Completed = done };
+        Assert.Equal(expected, OnboardingFlow.UpdateCheckAllowed(setting, onboarding));
     }
 
     /// <summary>Un nœud absent — donc pas encore lu — ne vaut jamais « parcours
     /// terminé » : dans le doute, on ne contacte personne.</summary>
     [Fact]
     public void Sans_noeud_onboarding_aucune_verification_ne_part()
-        => Assert.False(OnboardingFlow.VerificationDeMajAutorisee(true, null));
+        => Assert.False(OnboardingFlow.UpdateCheckAllowed(true, null));
 
     /// <summary>
     /// Le raccordement lui-même : <c>App</c> n'est pas instanciable dans une suite de
@@ -172,20 +172,20 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void L_appel_de_verification_des_mises_a_jour_est_sous_la_fonction_pure()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "App.xaml.cs"));
         var position = code.IndexOf("CheckForUpdateAsync", StringComparison.Ordinal);
         Assert.True(position > 0, "App.xaml.cs n'appelle plus CheckForUpdateAsync");
         Assert.Equal(-1, code.IndexOf("CheckForUpdateAsync", position + 1, StringComparison.Ordinal));
 
         // Les 400 caractères qui précèdent l'appel portent la condition qui l'autorise.
-        var avant = code.Substring(Math.Max(0, position - 400), Math.Min(400, position));
-        Assert.Contains("VerificationDeMajAutorisee", avant, StringComparison.Ordinal);
+        var before = code.Substring(Math.Max(0, position - 400), Math.Min(400, position));
+        Assert.Contains("UpdateCheckAllowed", before, StringComparison.Ordinal);
     }
 
     // ═══════════════ §17.10 point 3 — l'appui appartient au PARCOURS ══════════════════════
 
     /// <summary>
-    /// Le constat G03 : <c>SignalerAppui</c> existait, mais aucun appel de production ne
+    /// Le constat G03 : <c>SignalPress</c> existait, mais aucun appel de production ne
     /// lui transmettait <c>HotkeyPressed</c> — l'événement partait droit vers
     /// <c>ToggleDictation</c>. La garde exige que le gestionnaire rende la main au parcours
     /// AVANT d'envisager une dictée ordinaire, et elle rougit sur la mutation M04.
@@ -193,17 +193,17 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Le_gestionnaire_d_appui_rend_la_main_au_parcours_avant_toute_dictee_ordinaire()
     {
-        var code = File.ReadAllText(Path.Combine(RacineDepot(), "App.xaml.cs"));
-        var gestionnaire = code.IndexOf("_hotkeys.HotkeyPressed +=", StringComparison.Ordinal);
-        Assert.True(gestionnaire > 0, "le gestionnaire de raccourci global est introuvable");
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "App.xaml.cs"));
+        var handler = code.IndexOf("_hotkeys.HotkeyPressed +=", StringComparison.Ordinal);
+        Assert.True(handler > 0, "le gestionnaire de raccourci global est introuvable");
 
-        var bloc = code.Substring(gestionnaire, Math.Min(900, code.Length - gestionnaire));
-        var routage = bloc.IndexOf("_parcours.SignalerAppui", StringComparison.Ordinal);
-        var bascule = bloc.IndexOf("ToggleDictation()", StringComparison.Ordinal);
+        var block = code.Substring(handler, Math.Min(900, code.Length - handler));
+        var routing = block.IndexOf("_onboarding.SignalPress", StringComparison.Ordinal);
+        var toggle = block.IndexOf("ToggleDictation()", StringComparison.Ordinal);
 
-        Assert.True(routage > 0, "les appuis ne sont pas remis au parcours (§17.10 point 3)");
-        Assert.True(bascule > 0, "le gestionnaire ne bascule plus la dictée ordinaire");
-        Assert.True(routage < bascule,
+        Assert.True(routing > 0, "les appuis ne sont pas remis au parcours (§17.10 point 3)");
+        Assert.True(toggle > 0, "le gestionnaire ne bascule plus la dictée ordinaire");
+        Assert.True(routing < toggle,
                     "le parcours doit recevoir l'appui AVANT la dictée ordinaire (§17.10 point 3)");
     }
 
@@ -217,17 +217,17 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void A_l_ecran_de_la_touche_l_appui_de_dictee_fait_avancer_et_lui_seul()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var fenetre = Fenetre();
-            fenetre.Touche = new OnboardingHotkey(Reglages(), _log, Accepter);
-            fenetre.Afficher(OnboardingScreen.Touche);
+            var window = ReadingsWindow();
+            window.Hotkey = new OnboardingHotkey(NewSettingsService(), _log, Accept);
+            window.ShowScreen(OnboardingScreen.Hotkey);
 
-            fenetre.SignalerAppui(HotkeyManager.SelectionRewriteId);
-            Assert.Equal(OnboardingScreen.Touche, fenetre.EcranCourant);
+            window.SignalPress(HotkeyManager.SelectionRewriteId);
+            Assert.Equal(OnboardingScreen.Hotkey, window.CurrentScreen);
 
-            fenetre.SignalerAppui(HotkeyManager.DictationId);
-            Assert.NotEqual(OnboardingScreen.Touche, fenetre.EcranCourant);
+            window.SignalPress(HotkeyManager.DictationId);
+            Assert.NotEqual(OnboardingScreen.Hotkey, window.CurrentScreen);
         });
     }
 
@@ -239,24 +239,24 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void A_l_ecran_de_la_premiere_dictee_l_appui_ouvre_la_bascule_d_essai()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var bascules = 0;
-            var fenetre = Fenetre();
-            fenetre.BasculerLEssai = () => { bascules++; return null; };
-            fenetre.Afficher(OnboardingScreen.Dictee);
+            var toggles = 0;
+            var window = ReadingsWindow();
+            window.ToggleTrial = () => { toggles++; return null; };
+            window.ShowScreen(OnboardingScreen.Dictation);
 
-            fenetre.SignalerAppui(HotkeyManager.DictationId);
-            Assert.Equal(1, bascules);
+            window.SignalPress(HotkeyManager.DictationId);
+            Assert.Equal(1, toggles);
 
             // L'écran n'a pas navigué : l'appui DICTE, il ne valide pas.
-            Assert.Equal(OnboardingScreen.Dictee, fenetre.EcranCourant);
+            Assert.Equal(OnboardingScreen.Dictation, window.CurrentScreen);
 
             // La retouche et la dictée continue partagent la touche à un modificateur près
             // (§7.13, §7.19.2) : elles ne déclenchent pas l'essai.
-            fenetre.SignalerAppui(HotkeyManager.SelectionRewriteId);
-            fenetre.SignalerAppui(HotkeyManager.ContinuousId);
-            Assert.Equal(1, bascules);
+            window.SignalPress(HotkeyManager.SelectionRewriteId);
+            window.SignalPress(HotkeyManager.ContinuousId);
+            Assert.Equal(1, toggles);
         });
     }
 
@@ -266,20 +266,20 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Sur_les_autres_ecrans_l_appui_ne_declenche_aucune_dictee()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var bascules = 0;
-            var fenetre = Fenetre();
-            fenetre.BasculerLEssai = () => { bascules++; return null; };
+            var toggles = 0;
+            var window = ReadingsWindow();
+            window.ToggleTrial = () => { toggles++; return null; };
 
-            foreach (var ecran in new[] { OnboardingScreen.Bonjour, OnboardingScreen.Ia, OnboardingScreen.Gestes })
+            foreach (var screen in new[] { OnboardingScreen.Welcome, OnboardingScreen.Ai, OnboardingScreen.Gestures })
             {
-                fenetre.Afficher(ecran);
-                fenetre.SignalerAppui(HotkeyManager.DictationId);
-                Assert.Equal(ecran, fenetre.EcranCourant);
+                window.ShowScreen(screen);
+                window.SignalPress(HotkeyManager.DictationId);
+                Assert.Equal(screen, window.CurrentScreen);
             }
 
-            Assert.Equal(0, bascules);
+            Assert.Equal(0, toggles);
         });
     }
 
@@ -291,19 +291,19 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Quitter_l_ecran_de_la_premiere_dictee_fait_terminer_la_session_par_l_orchestrateur()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var fins = 0;
-            var fenetre = Fenetre();
-            fenetre.TerminerLEssaiEnCours = () => fins++;
-            fenetre.Afficher(OnboardingScreen.Dictee);
+            var finishes = 0;
+            var window = ReadingsWindow();
+            window.EndRunningTrial = () => finishes++;
+            window.ShowScreen(OnboardingScreen.Dictation);
 
-            ((Button)fenetre.FindName("BoutonPrincipal")).RaiseEvent(new RoutedEventArgs(ButtonBase_Click));
-            Assert.Equal(1, fins);
+            ((Button)window.FindName("PrimaryButton")).RaiseEvent(new RoutedEventArgs(ButtonBase_Click));
+            Assert.Equal(1, finishes);
 
-            fenetre.Afficher(OnboardingScreen.Dictee);
-            ((Button)fenetre.FindName("PasserBouton")).RaiseEvent(new RoutedEventArgs(ButtonBase_Click));
-            Assert.Equal(2, fins);
+            window.ShowScreen(OnboardingScreen.Dictation);
+            ((Button)window.FindName("SkipButton")).RaiseEvent(new RoutedEventArgs(ButtonBase_Click));
+            Assert.Equal(2, finishes);
         });
     }
 
@@ -312,16 +312,16 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void Fermer_le_parcours_pendant_une_dictee_la_fait_terminer_aussi()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var fins = 0;
-            var fenetre = Fenetre();
-            fenetre.TerminerLEssaiEnCours = () => fins++;
-            fenetre.Afficher(OnboardingScreen.Dictee);
-            fenetre.Show();
-            fenetre.Close();
+            var finishes = 0;
+            var window = ReadingsWindow();
+            window.EndRunningTrial = () => finishes++;
+            window.ShowScreen(OnboardingScreen.Dictation);
+            window.Show();
+            window.Close();
 
-            Assert.Equal(1, fins);
+            Assert.Equal(1, finishes);
         });
     }
 
@@ -333,54 +333,54 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void L_ecoute_de_la_session_est_posee_a_l_entree_de_l_ecran_quatre_et_retiree_a_la_sortie()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var source = new SourceDeDicteeDouble();
-            var essai = new OnboardingTrial(_log, source);
-            var fenetre = Fenetre();
-            fenetre.Essai = essai;
+            var source = new DictationSourceDouble();
+            var trial = new OnboardingTrial(_log, source);
+            var window = ReadingsWindow();
+            window.Trial = trial;
 
-            fenetre.Afficher(OnboardingScreen.Ia);
-            Assert.False(essai.Ecoute);
+            window.ShowScreen(OnboardingScreen.Ai);
+            Assert.False(trial.Listening);
 
-            fenetre.Afficher(OnboardingScreen.Dictee);
-            Assert.True(essai.Ecoute);
+            window.ShowScreen(OnboardingScreen.Dictation);
+            Assert.True(trial.Listening);
 
             // Et ce qui arrive PENDANT l'écran arrive bien jusqu'à l'écran.
-            source.Publier("bonjour");
-            Assert.Equal("bonjour", essai.Texte);
+            source.Publish("bonjour");
+            Assert.Equal("bonjour", trial.Text);
 
-            fenetre.Afficher(OnboardingScreen.Ia);
-            Assert.False(essai.Ecoute);
+            window.ShowScreen(OnboardingScreen.Ai);
+            Assert.False(trial.Listening);
 
             // Une dictée faite après la sortie ne repeint plus rien (§5.6.1).
-            source.Publier("après coup");
-            Assert.Equal("bonjour", essai.Texte);
+            source.Publish("après coup");
+            Assert.Equal("bonjour", trial.Text);
         });
     }
 
     // ═════════════ §17.10 point 12 — l'écran ④ distingue quatre états ═════════════════════
 
     [Theory]
-    [InlineData(false, false, "", EssaiEtape.MoteurEnChargement)]
-    [InlineData(true, false, "", EssaiEtape.PretAAppuyer)]
-    [InlineData(true, false, "   ", EssaiEtape.PretAAppuyer)]
-    [InlineData(true, true, "", EssaiEtape.Ecoute)]
-    [InlineData(true, false, "bonjour", EssaiEtape.Resultat)]
-    [InlineData(false, false, "bonjour", EssaiEtape.Resultat)]
+    [InlineData(false, false, "", TrialStep.EngineLoading)]
+    [InlineData(true, false, "", TrialStep.ReadyToPress)]
+    [InlineData(true, false, "   ", TrialStep.ReadyToPress)]
+    [InlineData(true, true, "", TrialStep.Listening)]
+    [InlineData(true, false, "bonjour", TrialStep.Result)]
+    [InlineData(false, false, "bonjour", TrialStep.Result)]
     public void L_ecran_de_la_premiere_dictee_dit_ou_l_on_en_est(
-        bool moteurPret, bool sessionActive, string texte, EssaiEtape attendue)
-        => Assert.Equal(attendue, OnboardingTrial.Etape(moteurPret, sessionActive, texte));
+        bool engineReady, bool sessionActive, string text, TrialStep expected)
+        => Assert.Equal(expected, OnboardingTrial.Step(engineReady, sessionActive, text));
 
     /// <summary>« Écoute en cours… » n'appartient qu'à l'écoute : c'est la phrase que le
     /// constat G11 trouvait affichée avant tout appui et sans moteur.</summary>
     [Fact]
     public void L_indication_d_ecoute_n_appartient_qu_a_l_ecoute()
     {
-        Assert.Equal("Parcours_Dictee_Ecoute", OnboardingTrial.CleDeLIndication(EssaiEtape.Ecoute));
-        Assert.Equal("Parcours_Dictee_Appuyer", OnboardingTrial.CleDeLIndication(EssaiEtape.PretAAppuyer));
-        Assert.Equal("Parcours_Dictee_Chargement", OnboardingTrial.CleDeLIndication(EssaiEtape.MoteurEnChargement));
-        Assert.Equal("Parcours_Dictee_Reussi", OnboardingTrial.CleDeLIndication(EssaiEtape.Resultat));
+        Assert.Equal("Parcours_Dictee_Ecoute", OnboardingTrial.HintKey(TrialStep.Listening));
+        Assert.Equal("Parcours_Dictee_Appuyer", OnboardingTrial.HintKey(TrialStep.ReadyToPress));
+        Assert.Equal("Parcours_Dictee_Chargement", OnboardingTrial.HintKey(TrialStep.EngineLoading));
+        Assert.Equal("Parcours_Dictee_Reussi", OnboardingTrial.HintKey(TrialStep.Result));
     }
 
     /// <summary>Et sur la vraie fenêtre : l'indication suit ce que l'appelant POUSSE, et
@@ -388,18 +388,18 @@ public class ParcoursRaccordementTests : IDisposable
     [Fact]
     public void La_vue_n_annonce_l_ecoute_que_lorsqu_une_session_est_ouverte()
     {
-        SurUnThreadSta(() =>
+        OnAStaThread(() =>
         {
-            var fenetre = Fenetre();
-            fenetre.Afficher(OnboardingScreen.Dictee);
+            var window = ReadingsWindow();
+            window.ShowScreen(OnboardingScreen.Dictation);
 
-            var indication = Indication(fenetre);
+            var indication = Indication(window);
             Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Dictee_Chargement"), indication().Text);
 
-            fenetre.SignalerLeMoteur(true);
+            window.SignalEngine(true);
             Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Dictee_Appuyer"), indication().Text);
 
-            fenetre.SignalerLaSession(true);
+            window.SignalSession(true);
             Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Dictee_Ecoute"), indication().Text);
         });
     }
@@ -407,15 +407,15 @@ public class ParcoursRaccordementTests : IDisposable
     // ══════════════════ §17.10 point 14 — une étape hors bornes ramène au début ═══════════
 
     [Theory]
-    [InlineData(-1, OnboardingScreen.Bonjour)]
-    [InlineData(0, OnboardingScreen.Bonjour)]
-    [InlineData(3, OnboardingScreen.Dictee)]
-    [InlineData(6, OnboardingScreen.Pret)]
-    [InlineData(7, OnboardingScreen.Bonjour)]
-    [InlineData(99, OnboardingScreen.Bonjour)]
-    [InlineData(int.MaxValue, OnboardingScreen.Bonjour)]
-    public void Une_etape_hors_bornes_ramene_au_premier_ecran(int etape, OnboardingScreen attendu)
-        => Assert.Equal(attendu, OnboardingFlow.Reprendre(etape));
+    [InlineData(-1, OnboardingScreen.Welcome)]
+    [InlineData(0, OnboardingScreen.Welcome)]
+    [InlineData(3, OnboardingScreen.Dictation)]
+    [InlineData(6, OnboardingScreen.Ready)]
+    [InlineData(7, OnboardingScreen.Welcome)]
+    [InlineData(99, OnboardingScreen.Welcome)]
+    [InlineData(int.MaxValue, OnboardingScreen.Welcome)]
+    public void Une_etape_hors_bornes_ramene_au_premier_ecran(int step, OnboardingScreen expected)
+        => Assert.Equal(expected, OnboardingFlow.Resume(step));
 
     // ────────────────────────────────────────────────────────────────────────── outillage
 
@@ -423,26 +423,26 @@ public class ParcoursRaccordementTests : IDisposable
         .ButtonBase.ClickEvent;
 
     /// <summary>Une source de dictée qu'on pilote à la main : aucun micro, aucun moteur.</summary>
-    private sealed class SourceDeDicteeDouble : IEcouteDeDictee
+    private sealed class DictationSourceDouble : IDictationListener
     {
         public event Action<string>? AccumulatedTextChanged;
         public event Action<SessionResult>? SessionEnded;
 
-        public void Publier(string texte) => AccumulatedTextChanged?.Invoke(texte);
+        public void Publish(string text) => AccumulatedTextChanged?.Invoke(text);
 
-        public void Terminer(SessionResult resultat) => SessionEnded?.Invoke(resultat);
+        public void Complete(SessionResult result) => SessionEnded?.Invoke(result);
     }
 
-    private SettingsService Reglages()
+    private SettingsService NewSettingsService()
     {
-        var reglages = new SettingsService(_log, _dir);
-        reglages.Current.Hotkey = new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xDE, Display = "Ctrl + ²" };
-        return reglages;
+        var settings = new SettingsService(_log, _dir);
+        settings.Current.Hotkey = new HotkeySettings { Modifiers = 0x0002, VirtualKey = 0xDE, Display = "Ctrl + ²" };
+        return settings;
     }
 
-    private static bool Accepter(uint modificateurs, uint toucheVirtuelle, out string? erreur)
+    private static bool Accept(uint modifiers, uint virtualKey, out string? error)
     {
-        erreur = null;
+        error = null;
         return true;
     }
 
@@ -451,22 +451,22 @@ public class ParcoursRaccordementTests : IDisposable
     /// texte dicté vit dans un `ScrollViewer` BORNÉ : le premier `TextBlock` direct du
     /// panneau est donc l'indication, et le second l'alerte de démarrage.
     /// </summary>
-    private static Func<TextBlock> Indication(OnboardingWindow fenetre)
+    private static Func<TextBlock> Indication(OnboardingWindow window)
         => () =>
         {
-            var contenu = (StackPanel)((ContentControl)fenetre.FindName("Contenu")).Content;
-            return contenu.Children.OfType<TextBlock>().First();
+            var content = (StackPanel)((ContentControl)window.FindName("ScreenSlot")).Content;
+            return content.Children.OfType<TextBlock>().First();
         };
 
     /// <summary>La vraie fenêtre du parcours, construite comme en production — mais sans
     /// aucun collaborateur qui toucherait au micro, au moteur ou au disque : la coquille
     /// tolère leur absence (§17.1), et c'est le RACCORDEMENT qu'on éprouve.</summary>
-    private static OnboardingWindow Fenetre() => new(0);
+    private static OnboardingWindow ReadingsWindow() => new(0);
 
-    private static void SurUnThreadSta(Action action)
+    private static void OnAStaThread(Action action)
     {
-        Exception? capturee = null;
-        var fil = new Thread(() =>
+        Exception? captured = null;
+        var thread = new Thread(() =>
         {
             try
             {
@@ -492,7 +492,7 @@ public class ParcoursRaccordementTests : IDisposable
             }
             catch (Exception ex)
             {
-                capturee = ex;
+                captured = ex;
             }
             finally
             {
@@ -500,19 +500,19 @@ public class ParcoursRaccordementTests : IDisposable
             }
         });
 
-        fil.SetApartmentState(ApartmentState.STA);
-        fil.Start();
-        Assert.True(fil.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
-        if (capturee is not null) throw capturee;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "Le thread STA ne s'est pas terminé.");
+        if (captured is not null) throw captured;
     }
 
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 }

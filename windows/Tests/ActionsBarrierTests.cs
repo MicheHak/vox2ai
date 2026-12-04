@@ -16,21 +16,21 @@ namespace VoxLocal.Tests;
 
 public class ActionsBarrierTests
 {
-    private static readonly string[] OutilVoxlocal = ["mcp__voxlocal__ask_user"];
+    private static readonly string[] VoxlocalTool = ["mcp__voxlocal__ask_user"];
 
     /// <summary>Le relevé réel de cette machine (§7.14.3), voxlocal exclu comme le fait
     /// <c>ListServersAsync</c>.</summary>
-    private static readonly string[] Releve =
+    private static readonly string[] Survey =
     [
         "claude.ai Sentry", "claude.ai Linear", "claude.ai Gmail",
         "claude.ai higgsfield", "google-ads", "keyword-planner",
     ];
 
-    private const string LinearLire = "mcp__claude_ai_Linear__list_issues";
-    private const string LinearEcrire = "mcp__claude_ai_Linear__save_issue";
-    private const string LinearAutre = "mcp__claude_ai_Linear__delete_comment";
+    private const string LinearRead = "mcp__claude_ai_Linear__list_issues";
+    private const string LinearWrite = "mcp__claude_ai_Linear__save_issue";
+    private const string LinearOther = "mcp__claude_ai_Linear__delete_comment";
 
-    private static (List<string> Autorises, List<string> Refuses) Listes(
+    private static (List<string> Allowed, List<string> Refused) Lists(
         ClaudeCodeAgent.AgentInvocation plan)
     {
         var args = plan.Args.ToList();
@@ -47,18 +47,18 @@ public class ActionsBarrierTests
     {
         var plan = ClaudeCodeAgent.BuildInvocation(
             new AgentCall("prompt", Array.Empty<string>(), 120, DiscoveryServer: "claude.ai Linear"),
-            Releve);
+            Survey);
 
-        var (autorises, refuses) = Listes(plan);
+        var (allowed, refused) = Lists(plan);
 
         // LE défaut d'Annexe D 93, en une assertion.
-        Assert.DoesNotContain("mcp__claude_ai_Linear", refuses);
+        Assert.DoesNotContain("mcp__claude_ai_Linear", refused);
         // Les cinq autres serveurs, eux, restent refusés en bloc (Annexe D 92).
-        Assert.Contains("mcp__keyword-planner", refuses);
-        Assert.Contains("mcp__claude_ai_Sentry", refuses);
+        Assert.Contains("mcp__keyword-planner", refused);
+        Assert.Contains("mcp__claude_ai_Sentry", refused);
         Assert.Equal(5, plan.DeniedServerCount);
         // Une découverte n'autorise QUE le chargeur de schémas.
-        Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, autorises);
+        Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, allowed);
     }
 
     // ─── S5(b) : la découverte durcie refuse les écritures connues de sa cible ──
@@ -72,11 +72,11 @@ public class ActionsBarrierTests
             Name = "claude.ai Linear",
             KnownTools =
             {
-                new McpKnownTool { Name = LinearLire },
-                new McpKnownTool { Name = LinearEcrire },
+                new McpKnownTool { Name = LinearRead },
+                new McpKnownTool { Name = LinearWrite },
             },
-            ReadTools = { LinearLire },
-            WriteTools = { LinearEcrire },
+            ReadTools = { LinearRead },
+            WriteTools = { LinearWrite },
         });
         s.Actions.Servers.Add(new McpServerPermissions
         {
@@ -87,20 +87,20 @@ public class ActionsBarrierTests
 
         // Le point de vérité : SEULES les écritures connues de la cible — jamais ses
         // lectures, jamais les écritures d'un autre serveur.
-        var ecritures = ActionService.CachedWriteTools(s.Actions.Servers, "claude.ai Linear");
-        Assert.Equal(new[] { LinearEcrire }, ecritures.Select(t => t.Name).ToArray());
+        var writes = ActionService.CachedWriteTools(s.Actions.Servers, "claude.ai Linear");
+        Assert.Equal(new[] { LinearWrite }, writes.Select(t => t.Name).ToArray());
 
         // Passées en refus nominal pendant la découverte, la barrière les retire — sans
         // jamais refuser le serveur cible en bloc (Annexe D 93 : la panne totale du lot).
         var plan = ClaudeCodeAgent.BuildInvocation(
             new AgentCall("p", Array.Empty<string>(), 120,
-                KnownMcpTools: ecritures.Select(t => t.Name).ToList(),
+                KnownMcpTools: writes.Select(t => t.Name).ToList(),
                 DiscoveryServer: "claude.ai Linear"),
-            Releve);
-        var (autorises, refuses) = Listes(plan);
-        Assert.Contains(LinearEcrire, refuses);
-        Assert.DoesNotContain("mcp__claude_ai_Linear", refuses);
-        Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, autorises);
+            Survey);
+        var (allowed, refused) = Lists(plan);
+        Assert.Contains(LinearWrite, refused);
+        Assert.DoesNotContain("mcp__claude_ai_Linear", refused);
+        Assert.Equal(new[] { ClaudeCodeAgent.SchemaLoader }, allowed);
     }
 
     [Fact]
@@ -108,19 +108,19 @@ public class ActionsBarrierTests
     {
         // Le refus nominal masque l'écriture de ToolSearch (Annexe D 95) : la découverte
         // ne la rend plus. Sans réinjection, l'appelant l'effacerait du cache ET du droit.
-        var frais = new List<McpKnownTool> { new() { Name = LinearLire, Description = "Lister" } };
-        var connues = new List<McpKnownTool> { new() { Name = LinearEcrire, Description = "Écrire" } };
+        var fresh = new List<McpKnownTool> { new() { Name = LinearRead, Description = "Lister" } };
+        var known = new List<McpKnownTool> { new() { Name = LinearWrite, Description = "Écrire" } };
 
-        var rendus = ActionService.PreserveKnownWrites(frais, connues);
+        var rendered = ActionService.PreserveKnownWrites(fresh, known);
 
-        Assert.Contains(rendus, t => t.Name == LinearLire);
-        Assert.Contains(rendus, t => t.Name == LinearEcrire);   // survit à la redécouverte
+        Assert.Contains(rendered, t => t.Name == LinearRead);
+        Assert.Contains(rendered, t => t.Name == LinearWrite);   // survit à la redécouverte
 
         // Additif et dédupliqué : une écriture déjà rendue par la découverte n'est pas
         // doublée.
-        var sansDouble = ActionService.PreserveKnownWrites(
-            new List<McpKnownTool> { new() { Name = LinearEcrire } }, connues);
-        Assert.Single(sansDouble);
+        var withoutDuplicate = ActionService.PreserveKnownWrites(
+            new List<McpKnownTool> { new() { Name = LinearWrite } }, known);
+        Assert.Single(withoutDuplicate);
     }
 
     // ─── Annexe D 92 : un serveur stdio sans rapport bloquait tout ───────────
@@ -129,15 +129,15 @@ public class ActionsBarrierTests
     public void Tout_serveur_sans_outil_autorise_est_refuse_nommement()
     {
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", new[] { LinearLire }, 120), Releve);
+            new AgentCall("prompt", new[] { LinearRead }, 120), Survey);
 
-        var (_, refuses) = Listes(plan);
+        var (_, refused) = Lists(plan);
 
-        Assert.DoesNotContain("mcp__claude_ai_Linear", refuses);   // il fournit un outil autorisé
-        foreach (var autre in new[] { "mcp__claude_ai_Sentry", "mcp__claude_ai_Gmail",
+        Assert.DoesNotContain("mcp__claude_ai_Linear", refused);   // il fournit un outil autorisé
+        foreach (var other in new[] { "mcp__claude_ai_Sentry", "mcp__claude_ai_Gmail",
                                       "mcp__claude_ai_higgsfield", "mcp__google-ads",
                                       "mcp__keyword-planner" })
-            Assert.Contains(autre, refuses);
+            Assert.Contains(other, refused);
     }
 
     // ─── Annexe D 94/95 : le refus NOMINAL, seule barrière côté MCP ──────────
@@ -148,16 +148,16 @@ public class ActionsBarrierTests
         // Le cas qui compte : l'appel 1 ne doit pas pouvoir écrire, et le reçu `init` ne
         // voit PAS les outils MCP (Annexe D 94). Seul le refus nominal l'en empêche.
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", new[] { LinearLire }, 120,
-                KnownMcpTools: new[] { LinearLire, LinearEcrire, LinearAutre }),
-            Releve);
+            new AgentCall("prompt", new[] { LinearRead }, 120,
+                KnownMcpTools: new[] { LinearRead, LinearWrite, LinearOther }),
+            Survey);
 
-        var (autorises, refuses) = Listes(plan);
+        var (allowed, refused) = Lists(plan);
 
-        Assert.Contains(LinearLire, autorises);
-        Assert.Contains(LinearEcrire, refuses);
-        Assert.Contains(LinearAutre, refuses);
-        Assert.DoesNotContain(LinearLire, refuses);   // un refus l'emporterait sur l'autorisation
+        Assert.Contains(LinearRead, allowed);
+        Assert.Contains(LinearWrite, refused);
+        Assert.Contains(LinearOther, refused);
+        Assert.DoesNotContain(LinearRead, refused);   // un refus l'emporterait sur l'autorisation
         Assert.Equal(2, plan.DeniedToolCount);
     }
 
@@ -165,15 +165,15 @@ public class ActionsBarrierTests
     public void Appel_2_autorise_le_seul_outil_confirme_et_refuse_les_autres()
     {
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", new[] { LinearLire, LinearEcrire }, 120,
-                KnownMcpTools: new[] { LinearLire, LinearEcrire, LinearAutre },
+            new AgentCall("prompt", new[] { LinearRead, LinearWrite }, 120,
+                KnownMcpTools: new[] { LinearRead, LinearWrite, LinearOther },
                 SessionId: "3f2a7c10-9b4d-4e21-8a55-0c1d2e3f4a5b", Resume: true),
-            Releve);
+            Survey);
 
-        var (autorises, refuses) = Listes(plan);
+        var (allowed, refused) = Lists(plan);
 
-        Assert.Contains(LinearEcrire, autorises);
-        Assert.Contains(LinearAutre, refuses);        // pas l'allowlist d'écriture entière
+        Assert.Contains(LinearWrite, allowed);
+        Assert.Contains(LinearOther, refused);        // pas l'allowlist d'écriture entière
         Assert.Contains("--resume", plan.Args);
         Assert.DoesNotContain("--session-id", plan.Args);
     }
@@ -184,15 +184,15 @@ public class ActionsBarrierTests
         // Allonger la ligne de commande sans rien fermer de plus : le serveur entier est
         // déjà refusé.
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", new[] { LinearLire }, 120,
-                KnownMcpTools: new[] { LinearEcrire, "mcp__claude_ai_Sentry__update_issue" }),
-            Releve);
+            new AgentCall("prompt", new[] { LinearRead }, 120,
+                KnownMcpTools: new[] { LinearWrite, "mcp__claude_ai_Sentry__update_issue" }),
+            Survey);
 
-        var (_, refuses) = Listes(plan);
+        var (_, refused) = Lists(plan);
 
-        Assert.Contains("mcp__claude_ai_Sentry", refuses);
-        Assert.DoesNotContain("mcp__claude_ai_Sentry__update_issue", refuses);
-        Assert.Contains(LinearEcrire, refuses);       // Linear, lui, n'est pas refusé en bloc
+        Assert.Contains("mcp__claude_ai_Sentry", refused);
+        Assert.DoesNotContain("mcp__claude_ai_Sentry__update_issue", refused);
+        Assert.Contains(LinearWrite, refused);       // Linear, lui, n'est pas refusé en bloc
     }
 
     // ─── Annexe D 97 : --json-schema ajoute StructuredOutput au reçu ─────────
@@ -200,17 +200,17 @@ public class ActionsBarrierTests
     [Fact]
     public void Le_schema_json_ajoute_StructuredOutput_au_recu_et_lui_seul()
     {
-        var sans = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", Array.Empty<string>(), 120), Releve);
-        var avec = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("prompt", Array.Empty<string>(), 120, JsonSchema: """{"type":"object"}"""), Releve);
+        var without = ClaudeCodeAgent.BuildInvocation(
+            new AgentCall("prompt", Array.Empty<string>(), 120), Survey);
+        var with = ClaudeCodeAgent.BuildInvocation(
+            new AgentCall("prompt", Array.Empty<string>(), 120, JsonSchema: """{"type":"object"}"""), Survey);
 
         // Sans le drapeau, l'attendre masquerait un ajout futur du CLI.
-        Assert.DoesNotContain(ClaudeCodeAgent.StructuredOutputTool, sans.Expected);
-        Assert.Contains(ClaudeCodeAgent.StructuredOutputTool, avec.Expected);
-        Assert.Contains("--json-schema", avec.Args);
+        Assert.DoesNotContain(ClaudeCodeAgent.StructuredOutputTool, without.Expected);
+        Assert.Contains(ClaudeCodeAgent.StructuredOutputTool, with.Expected);
+        Assert.Contains("--json-schema", with.Args);
         // Il n'entre PAS dans l'allowlist : c'est le CLI qui l'expose, pas nous.
-        Assert.DoesNotContain(ClaudeCodeAgent.StructuredOutputTool, Listes(avec).Autorises);
+        Assert.DoesNotContain(ClaudeCodeAgent.StructuredOutputTool, Lists(with).Allowed);
     }
 
     // ─── §7.14.7, piège 9 : notre propre serveur, jamais ─────────────────────
@@ -222,25 +222,25 @@ public class ActionsBarrierTests
         Assert.False(ClaudeCodeAgent.IsAllowableMcpTool("Bash"));
         Assert.False(ClaudeCodeAgent.IsAllowableMcpTool("mcp__serveur"));
         Assert.False(ClaudeCodeAgent.IsAllowableMcpTool("mcp__x__y; rm -rf /"));
-        Assert.True(ClaudeCodeAgent.IsAllowableMcpTool(LinearEcrire));
+        Assert.True(ClaudeCodeAgent.IsAllowableMcpTool(LinearWrite));
 
         // Même passé de force, il n'entre dans aucune allowlist.
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("p", OutilVoxlocal, 120), Releve);
-        Assert.DoesNotContain("mcp__voxlocal__ask_user", Listes(plan).Autorises);
+            new AgentCall("p", VoxlocalTool, 120), Survey);
+        Assert.DoesNotContain("mcp__voxlocal__ask_user", Lists(plan).Allowed);
     }
 
     [Fact]
     public void Les_outils_integres_dangereux_sont_toujours_refuses()
     {
-        var (_, refuses) = Listes(ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("p", Array.Empty<string>(), 120), Releve));
+        var (_, refused) = Lists(ClaudeCodeAgent.BuildInvocation(
+            new AgentCall("p", Array.Empty<string>(), 120), Survey));
 
         // Pas seulement le disque (Annexe D 90) : le web, la programmation, la délégation.
-        foreach (var outil in new[] { "Bash", "PowerShell", "Write", "Edit", "Read",
+        foreach (var tool in new[] { "Bash", "PowerShell", "Write", "Edit", "Read",
                                       "Artifact", "CronCreate", "Workflow", "Task",
                                       "WebFetch", "SendMessage", "mcp__voxlocal" })
-            Assert.Contains(outil, refuses);
+            Assert.Contains(tool, refused);
     }
 
     [Fact]
@@ -256,26 +256,26 @@ public class ActionsBarrierTests
     [Fact]
     public void Les_arguments_confirmes_sont_rendus_lisibles_et_tronques()
     {
-        var proposition = new ActionProposal("Créer un ticket", LinearEcrire, "Ticket",
+        var proposal = new ActionProposal("Créer un ticket", LinearWrite, "Ticket",
             """{"title":"Corriger l'aura","description":"Une ligne\nsur deux"}""");
 
-        var rendu = proposition.DescribeArguments(maxPerValue: 10);
+        var rendered = proposal.DescribeArguments(maxPerValue: 10);
 
-        Assert.NotNull(rendu);
-        Assert.Contains("title : Corriger l", rendu);
-        Assert.Contains("…", rendu);                 // tronqué
-        Assert.DoesNotContain("\r", rendu);
+        Assert.NotNull(rendered);
+        Assert.Contains("title : Corriger l", rendered);
+        Assert.Contains("…", rendered);                 // tronqué
+        Assert.DoesNotContain("\r", rendered);
         // Les retours à la ligne d'une valeur ne cassent pas le rendu ligne-à-ligne.
-        Assert.Equal(2, rendu!.Split('\n').Length);
+        Assert.Equal(2, rendered!.Split('\n').Length);
     }
 
     [Fact]
     public void Une_proposition_sans_outil_n_appelle_aucune_confirmation()
     {
         Assert.False(new ActionProposal("La réponse est 42", null, null).NeedsConfirmation);
-        Assert.True(new ActionProposal("Créer", LinearEcrire, "T", "{}").NeedsConfirmation);
+        Assert.True(new ActionProposal("Créer", LinearWrite, "T", "{}").NeedsConfirmation);
         Assert.Null(new ActionProposal("R", null, null).DescribeArguments());
-        Assert.Null(new ActionProposal("R", LinearEcrire, "T", "pas du json").DescribeArguments());
+        Assert.Null(new ActionProposal("R", LinearWrite, "T", "pas du json").DescribeArguments());
     }
 
     // ─── §7.14.4 : un refus de sécurité n'est JAMAIS retenté ─────────────────
@@ -313,16 +313,16 @@ public class ActionsBarrierTests
         s.Actions.Servers.Add(new McpServerPermissions
         {
             Name = "claude.ai Linear",
-            KnownTools = { new McpKnownTool { Name = LinearLire, Description = "Lister" } },
-            ReadTools = { LinearLire, "mcp__claude_ai_Linear__disparu" },
+            KnownTools = { new McpKnownTool { Name = LinearRead, Description = "Lister" } },
+            ReadTools = { LinearRead, "mcp__claude_ai_Linear__disparu" },
             WriteTools = { "mcp__claude_ai_Linear__disparu_aussi" },
         });
 
         Sanitize(s);
 
-        var serveur = s.Actions.Find("claude.ai Linear")!;
-        Assert.Equal(new[] { LinearLire }, serveur.ReadTools);
-        Assert.Empty(serveur.WriteTools);
+        var server = s.Actions.Find("claude.ai Linear")!;
+        Assert.Equal(new[] { LinearRead }, server.ReadTools);
+        Assert.Empty(server.WriteTools);
     }
 
     [Fact]
@@ -333,18 +333,18 @@ public class ActionsBarrierTests
         s.Actions.Servers.Add(new McpServerPermissions
         {
             Name = "claude.ai Linear",
-            KnownTools = { new McpKnownTool { Name = LinearEcrire } },
-            ReadTools = { LinearEcrire },      // un fichier édité à la main
-            WriteTools = { LinearEcrire },
+            KnownTools = { new McpKnownTool { Name = LinearWrite } },
+            ReadTools = { LinearWrite },      // un fichier édité à la main
+            WriteTools = { LinearWrite },
         });
 
         Sanitize(s);
 
-        var serveur = s.Actions.Find("claude.ai Linear")!;
+        var server = s.Actions.Find("claude.ai Linear")!;
         // Sinon l'outil entrerait dans l'allowlist de l'appel 1, qui doit être en
         // lecture seule.
-        Assert.Empty(serveur.ReadTools);
-        Assert.Equal(new[] { LinearEcrire }, serveur.WriteTools);
+        Assert.Empty(server.ReadTools);
+        Assert.Equal(new[] { LinearWrite }, server.WriteTools);
     }
 
     [Fact]
@@ -366,23 +366,23 @@ public class ActionsBarrierTests
 
     // ─── §7.14.9 : « du texte rendu » n'est pas « l'opération a eu lieu » ───
 
-    private static string Flux(params string[] lignes) => string.Join("\n", lignes);
+    private static string Stream(params string[] rows) => string.Join("\n", rows);
 
     private const string Init = """{"type":"system","subtype":"init","tools":["ToolSearch"]}""";
 
     // Concaténation plutôt qu'un littéral brut interpolé : les accolades finales du JSON
     // collent au délimiteur et le compilateur ne sait plus les départager (CS9007).
-    private static string Usage(string id, string outil, string args)
+    private static string Usage(string id, string tool, string args)
         => "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\""
-           + id + "\",\"name\":\"" + outil + "\",\"input\":" + args + "}]}}";
+           + id + "\",\"name\":\"" + tool + "\",\"input\":" + args + "}]}}";
 
-    private static string Retour(string id, bool echec)
+    private static string ToolResult(string id, bool failure)
         => "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\""
-           + id + "\"" + (echec ? ",\"is_error\":true" : "") + ",\"content\":\"x\"}]}}";
+           + id + "\"" + (failure ? ",\"is_error\":true" : "") + ",\"content\":\"x\"}]}}";
 
-    private const string Fin = """{"type":"result","subtype":"success","num_turns":3,"result":"C'est fait."}""";
+    private const string Finish = """{"type":"result","subtype":"success","num_turns":3,"result":"C'est fait."}""";
 
-    private static HashSet<string> Attendus(params string[] n)
+    private static HashSet<string> Expected(params string[] n)
         => new(n.Append(ClaudeCodeAgent.SchemaLoader), StringComparer.Ordinal);
 
     [Fact]
@@ -390,26 +390,26 @@ public class ActionsBarrierTests
     {
         // Annexe D 103 : le modèle raconte l'échec en prose et le code de sortie reste 0.
         // Seul `is_error` du tool_result dit structurellement que rien n'a eu lieu.
-        var flux = Flux(Init, Usage("t1", LinearEcrire, """{"title":"x"}"""), Retour("t1", echec: true), Fin);
+        var feed = Stream(Init, Usage("t1", LinearWrite, """{"title":"x"}"""), ToolResult("t1", failure: true), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(LinearEcrire));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(LinearWrite));
 
-        Assert.Null(lu.Blocked);
-        Assert.Equal("C'est fait.", lu.Text);          // la prose ment, et on la garde telle quelle
-        var appel = Assert.Single(lu.Calls);
-        Assert.Equal(ToolOutcome.Failed, appel.Outcome); // le verdict, lui, ne ment pas
+        Assert.Null(read.Blocked);
+        Assert.Equal("C'est fait.", read.Text);          // la prose ment, et on la garde telle quelle
+        var call = Assert.Single(read.Calls);
+        Assert.Equal(ToolOutcome.Failed, call.Outcome); // le verdict, lui, ne ment pas
     }
 
     [Fact]
     public void Un_outil_qui_reussit_n_est_pas_marque_en_echec()
     {
-        var flux = Flux(Init, Usage("t1", LinearEcrire, """{"title":"x"}"""), Retour("t1", echec: false), Fin);
-        var appel = Assert.Single(ClaudeCodeAgent.ReadStream(flux, Attendus(LinearEcrire)).Calls);
+        var feed = Stream(Init, Usage("t1", LinearWrite, """{"title":"x"}"""), ToolResult("t1", failure: false), Finish);
+        var call = Assert.Single(ClaudeCodeAgent.ReadStream(feed, Expected(LinearWrite)).Calls);
         // §7.14.9 (AST-06) : la preuve est POSITIVE — un `tool_result` reçu sans
         // `is_error`. « Pas marqué en échec » ne prouvait rien, c'était le défaut même.
-        Assert.Equal(ToolOutcome.Succeeded, appel.Outcome);
-        Assert.Equal("t1", appel.Id);
-        Assert.Equal("""{"title":"x"}""", appel.ArgumentsJson);
+        Assert.Equal(ToolOutcome.Succeeded, call.Outcome);
+        Assert.Equal("t1", call.Id);
+        Assert.Equal("""{"title":"x"}""", call.ArgumentsJson);
     }
 
     [Fact]
@@ -417,23 +417,23 @@ public class ActionsBarrierTests
     {
         // §7.14.4, règle 6 — le seul contrôle qui voie les outils MCP : ce qui a été
         // APPELÉ, pas ce que le reçu exposait.
-        var flux = Flux(Init, Usage("t1", "mcp__claude_ai_Linear__delete_comment", "{}"), Retour("t1", false), Fin);
+        var feed = Stream(Init, Usage("t1", "mcp__claude_ai_Linear__delete_comment", "{}"), ToolResult("t1", false), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(LinearLire));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(LinearRead));
 
-        Assert.NotNull(lu.Blocked);
-        Assert.Contains("delete_comment", lu.Blocked);
-        Assert.Empty(lu.Text);                          // rien n'est rendu d'un appel abandonné
-        Assert.Empty(lu.Calls);
+        Assert.NotNull(read.Blocked);
+        Assert.Contains("delete_comment", read.Blocked);
+        Assert.Empty(read.Text);                          // rien n'est rendu d'un appel abandonné
+        Assert.Empty(read.Calls);
     }
 
     [Fact]
     public void Le_recu_abandonne_sur_un_outil_integre_inattendu()
     {
-        var flux = Flux("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Fin);
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus());
-        Assert.NotNull(lu.Blocked);
-        Assert.Contains("Bash", lu.Blocked);
+        var feed = Stream("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Finish);
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected());
+        Assert.NotNull(read.Blocked);
+        Assert.Contains("Bash", read.Blocked);
     }
 
     // ─── S5(a) : le message dépend du contrôle qui a déclenché (§7.14.7, piège 16) ──
@@ -443,15 +443,15 @@ public class ActionsBarrierTests
     {
         // Règle 6, *a posteriori* : le flux est relu APRÈS la fin du processus, l'effet a
         // pu avoir lieu — le message ne doit plus dire « annulée ».
-        var apposteriori = Flux(Init, Usage("t1", LinearAutre, "{}"), Retour("t1", echec: false), Fin);
-        var invocation = ClaudeCodeAgent.ReadStream(apposteriori, Attendus(LinearLire));
+        var afterTheFact = Stream(Init, Usage("t1", LinearOther, "{}"), ToolResult("t1", failure: false), Finish);
+        var invocation = ClaudeCodeAgent.ReadStream(afterTheFact, Expected(LinearRead));
         Assert.NotNull(invocation.Blocked);
         Assert.Equal(ClaudeCodeAgent.BlockOrigin.Invocation, invocation.BlockedBy);
 
         // Règle 5, préventif : le reçu `init` agit AVANT le premier jeton — « annulée »
         // reste vrai.
-        var recu = Flux("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Fin);
-        var receipt = ClaudeCodeAgent.ReadStream(recu, Attendus());
+        var received = Stream("""{"type":"system","subtype":"init","tools":["ToolSearch","Bash"]}""", Finish);
+        var receipt = ClaudeCodeAgent.ReadStream(received, Expected());
         Assert.NotNull(receipt.Blocked);
         Assert.Equal(ClaudeCodeAgent.BlockOrigin.Receipt, receipt.BlockedBy);
 
@@ -469,16 +469,16 @@ public class ActionsBarrierTests
     public void Le_modele_et_l_effort_partent_bien_sur_la_ligne_de_commande()
     {
         var plan = ClaudeCodeAgent.BuildInvocation(
-            new AgentCall("p", Array.Empty<string>(), 240, Model: "sonnet", Effort: "low"), Releve);
+            new AgentCall("p", Array.Empty<string>(), 240, Model: "sonnet", Effort: "low"), Survey);
 
         var args = plan.Args.ToList();
         Assert.Equal("sonnet", args[args.IndexOf("--model") + 1]);
         Assert.Equal("low", args[args.IndexOf("--effort") + 1]);
 
         // Absents = modèle de session, mesuré 3× plus lent (Annexe D 102).
-        var sans = ClaudeCodeAgent.BuildInvocation(new AgentCall("p", Array.Empty<string>(), 240), Releve);
-        Assert.DoesNotContain("--model", sans.Args);
-        Assert.DoesNotContain("--effort", sans.Args);
+        var without = ClaudeCodeAgent.BuildInvocation(new AgentCall("p", Array.Empty<string>(), 240), Survey);
+        Assert.DoesNotContain("--model", without.Args);
+        Assert.DoesNotContain("--effort", without.Args);
     }
 
     [Fact]

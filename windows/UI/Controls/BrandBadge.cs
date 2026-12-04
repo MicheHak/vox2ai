@@ -42,21 +42,21 @@ public sealed class BrandBadge : FrameworkElement
     /// indépendantes laisseraient un tracé s'étirer.</summary>
     public static readonly DependencyProperty SizeProperty = DependencyProperty.Register(
         nameof(Size), typeof(double), typeof(BrandBadge),
-        new FrameworkPropertyMetadata(TailleBandeau,
+        new FrameworkPropertyMetadata(BannerSize,
             FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender,
             OnRebuild));
 
     /// <summary>Taille dans un bandeau de bulle et dans une liste déroulante : la hauteur
     /// d'x du texte qui l'accompagne, pas davantage.</summary>
-    public const double TailleBandeau = 13;
+    public const double BannerSize = 13;
 
     /// <summary>Taille dans l'incrustation de puissance (§7.16.5), où le badge voisine une
     /// jauge et des libellés plus grands.</summary>
-    public const double TailleHud = 16;
+    public const double HudSize = 16;
 
     /// <summary>Opacité de la pastille de repli. Assez pour se détacher du verre, assez
     /// peu pour ne pas concurrencer les vraies marques, qui sont pleines.</summary>
-    private const double OpacitePastille = 0.16;
+    private const double PillOpacity = 0.16;
 
     public BrandBadge()
     {
@@ -83,8 +83,8 @@ public sealed class BrandBadge : FrameworkElement
     }
 
     private Geometry? _trace;
-    private FormattedText? _lettre;
-    private Brush _pinceau = Brushes.Black;
+    private FormattedText? _letter;
+    private Brush _brush = Brushes.Black;
 
     private static void OnRebuild(DependencyObject d, DependencyPropertyChangedEventArgs e)
         => ((BrandBadge)d).Rebuild();
@@ -99,18 +99,18 @@ public sealed class BrandBadge : FrameworkElement
     /// </summary>
     private void Rebuild()
     {
-        var marque = Brand;
-        _pinceau = marque?.OwnBrush ?? Ink ?? Brushes.Black;
+        var brand = Brand;
+        _brush = brand?.OwnBrush ?? Ink ?? Brushes.Black;
         _trace = null;
-        _lettre = null;
-        if (marque is null || Size <= 0) return;
+        _letter = null;
+        if (brand is null || Size <= 0) return;
 
-        if (marque.Glyph is Geometry source)
+        if (brand.Glyph is Geometry source)
         {
             var b = source.Bounds;
-            var cote = Math.Max(b.Width, b.Height);
-            if (cote <= 0) return;
-            var k = Size / cote;
+            var side = Math.Max(b.Width, b.Height);
+            if (side <= 0) return;
+            var k = Size / side;
             var tg = new TransformGroup();
             // Centré : les deux tracés n'ont pas le même rapport largeur/hauteur, et
             // sans recentrage la fleur d'OpenAI se décalerait d'un pixel vers la gauche
@@ -129,28 +129,28 @@ public sealed class BrandBadge : FrameworkElement
 
         // Repli neutre : l'initiale du préréglage. CurrentCulture, comme partout où le
         // dépôt formate ce qui s'affiche (Annexe D 152).
-        _lettre = new FormattedText(marque.Initial, CultureInfo.CurrentCulture,
+        _letter = new FormattedText(brand.Initial, CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
             new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold,
                 FontStretches.Normal),
-            Size * 0.62, _pinceau, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            Size * 0.62, _brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
     {
         if (_trace is not null)
         {
-            drawingContext.DrawGeometry(_pinceau, null, _trace);
+            drawingContext.DrawGeometry(_brush, null, _trace);
             return;
         }
 
-        if (_lettre is null) return;
+        if (_letter is null) return;
 
         var r = Size / 2;
-        drawingContext.PushOpacity(OpacitePastille);
-        drawingContext.DrawEllipse(_pinceau, null, new Point(r, r), r, r);
+        drawingContext.PushOpacity(PillOpacity);
+        drawingContext.DrawEllipse(_brush, null, new Point(r, r), r, r);
         drawingContext.Pop();
-        drawingContext.DrawText(_lettre, new Point(r - _lettre.Width / 2, r - _lettre.Height / 2));
+        drawingContext.DrawText(_letter, new Point(r - _letter.Width / 2, r - _letter.Height / 2));
     }
 
     /// <summary>Le DPI change quand la fenêtre passe d'un écran à l'autre : le texte de la

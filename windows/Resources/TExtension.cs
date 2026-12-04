@@ -27,12 +27,12 @@ public sealed class TExtension : MarkupExtension
     public TExtension() { }
 
     /// <summary>Constructeur positionnel — forme courante `{loc:T Commun_Continuer}`.</summary>
-    public TExtension(string cle) => Cle = cle;
+    public TExtension(string key) => Key = key;
 
     /// <summary>La clé du catalogue (§18.1). Jamais un texte français : ce serait
     /// précisément le littéral en dur que la garde n° 2 du §18.5 traque.</summary>
-    public string Cle { get; set; } = "";
+    public string Key { get; set; } = "";
 
     /// <inheritdoc />
-    public override object ProvideValue(IServiceProvider serviceProvider) => Loc.T(Cle);
+    public override object ProvideValue(IServiceProvider serviceProvider) => Loc.T(Key);
 }

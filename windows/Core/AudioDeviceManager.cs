@@ -157,13 +157,13 @@ public sealed class AudioDeviceManager : IDisposable
         var fallback = GetDefaultCaptureDevice();
         if (fallback is null)
             return new DeviceResolution(null, DeviceResolutionKind.NoDevice, Loc.T("Audio_AucunMicro"));
-        var demande = audio.DeviceName ?? audio.DeviceId;
+        var requested = audio.DeviceName ?? audio.DeviceId;
 
         // §18.2 : le JOURNAL reste en français, la NOTICE part à l'écran et se traduit.
         // Les confondre laissait la phrase française sous une interface anglaise (A03).
-        _log.Warn($"Micro « {demande} » introuvable, utilisation du périphérique par défaut");
+        _log.Warn($"Micro « {requested} » introuvable, utilisation du périphérique par défaut");
         return new DeviceResolution(fallback, DeviceResolutionKind.FallbackToDefault,
-                                    Loc.F("Audio_MicroIntrouvable_Format", demande));
+                                    Loc.F("Audio_MicroIntrouvable_Format", requested));
     }
 
     public void Dispose()

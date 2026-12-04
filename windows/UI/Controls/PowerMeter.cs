@@ -71,18 +71,18 @@ public sealed class PowerMeter : FrameworkElement
     private static void OnLevelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var meter = (PowerMeter)d;
-        var cible = FractionOf((int)e.NewValue);
+        var target = FractionOf((int)e.NewValue);
 
         // Règle 11.5 : en mouvement réduit on SUPPRIME l'animation, on ne la remplace pas
         // par un créneau — la valeur est posée directement.
         if (!GlassEnvironment.AllowMotion)
         {
             meter.BeginAnimation(FillProperty, null);
-            meter.SetValue(FillProperty, cible);
+            meter.SetValue(FillProperty, target);
             return;
         }
 
-        meter.BeginAnimation(FillProperty, new DoubleAnimation(cible, TimeSpan.FromMilliseconds(FillMs))
+        meter.BeginAnimation(FillProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(FillMs))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
         });
@@ -99,8 +99,8 @@ public sealed class PowerMeter : FrameworkElement
 
         // Jamais plus court qu'un rond : une capsule tronquée est illisible. Même règle
         // que le vumètre, et même dégradé — les deux décrivent la même énergie.
-        double rempli = Math.Max(h, w * Math.Clamp(Fill, 0.0, 1.0));
+        double filled = Math.Max(h, w * Math.Clamp(Fill, 0.0, 1.0));
         drawingContext.DrawRoundedRectangle(GlassTheme.EnergyFill, null,
-            new Rect(0, 0, rempli, h), radius, radius);
+            new Rect(0, 0, filled, h), radius, radius);
     }
 }

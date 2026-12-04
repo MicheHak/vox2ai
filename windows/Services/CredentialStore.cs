@@ -165,7 +165,7 @@ public sealed class CredentialStore
     /// `credentials.dat` ; les autres prennent `credentials-{id}.dat`.</summary>
     private string PathFor(string providerId) => Path.Combine(
         _dir,
-        Verifie(providerId) == DefaultProviderId ? "credentials.dat" : $"credentials-{providerId}.dat");
+        Verified(providerId) == DefaultProviderId ? "credentials.dat" : $"credentials-{providerId}.dat");
 
     /// <summary>§7.18.7 — entropie par prestataire : deux prestataires ne peuvent pas
     /// se relire l'un l'autre, même si l'on renomme leurs fichiers.</summary>
@@ -178,17 +178,17 @@ public sealed class CredentialStore
     /// chemin, les caractères réservés de Windows et les identifiants à rallonge. Le
     /// message ne répète JAMAIS la valeur reçue : un appelant qui inverse ses arguments
     /// passerait une clé API ici, et elle finirait dans une trace d'exception (§13).</summary>
-    private static string Verifie(string providerId)
+    private static string Verified(string providerId)
     {
         ArgumentNullException.ThrowIfNull(providerId);
-        if (!EstIdentifiantValide(providerId))
+        if (!IsValidId(providerId))
             throw new ArgumentException(
                 "Identifiant de prestataire invalide (motif attendu : [a-z0-9-], 1 à 32 caractères).",
                 nameof(providerId));
         return providerId;
     }
 
-    private static bool EstIdentifiantValide(string providerId)
+    private static bool IsValidId(string providerId)
     {
         if (providerId.Length is 0 or > 32) return false;
         foreach (var c in providerId)

@@ -33,7 +33,7 @@ namespace VoxLocal.Tests;
 public class XamlLocalisationTests
 {
     /// <summary>La culture neutre du catalogue, c'est-à-dire le français (§18.1).</summary>
-    private static readonly System.Globalization.CultureInfo Neutre =
+    private static readonly System.Globalization.CultureInfo Neutral =
         System.Globalization.CultureInfo.InvariantCulture;
 
     /// <summary>
@@ -42,13 +42,13 @@ public class XamlLocalisationTests
     /// libellé se glisse dans l'exception. Un test vérifie plus bas qu'elle n'est pas
     /// du poids mort — chaque entrée est réellement présente dans l'arbre.
     /// </summary>
-    private static readonly string[] SymbolesAutorises =
+    private static readonly string[] AllowedSymbols =
     {
         "sk-ant-…",  // le FORMAT d'une clé Anthropic affiché en filigrane, pas une phrase
     };
 
     // Table de référence — fichier, attribut, clé du catalogue, puis le français d'AVANT.
-    private static readonly (string Fichier, string Attribut, string Cle, string Francais)[] Reference =
+    private static readonly (string File, string Attribute, string Key, string French)[] Reference =
     {
         ("UI/NoteBubbleWindow.xaml", "Title", "Note_Titre", "Vox2AI Note"),
         ("UI/NoteBubbleWindow.xaml", "ToolTip", "Note_Deplacer_Infobulle", "Glisser n'importe où sur la carte pour la déplacer"),
@@ -102,13 +102,13 @@ public class XamlLocalisationTests
     [Fact]
     public void Aucun_litteral_visible_ne_subsiste_dans_les_xaml_de_l_interface()
     {
-        var restants = new List<string>();
+        var remaining = new List<string>();
 
-        foreach (var chemin in FichiersXaml())
-            foreach (var trouve in Reperer(File.ReadAllText(chemin), SymbolesAutorises))
-                restants.Add($"{Path.GetFileName(chemin)} : {trouve}");
+        foreach (var path in XamlFiles())
+            foreach (var found in Locate(File.ReadAllText(path), AllowedSymbols))
+                remaining.Add($"{Path.GetFileName(path)} : {found}");
 
-        Assert.True(restants.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", restants));
+        Assert.True(remaining.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", remaining));
     }
 
     [Fact]
@@ -116,8 +116,8 @@ public class XamlLocalisationTests
     {
         // Une garde qui ne lit aucun fichier passerait toujours : c'est le pire des
         // tests verts. Les six fenêtres de `UI/` sont le plancher.
-        var fichiers = FichiersXaml();
-        Assert.True(fichiers.Count >= 6, "fenêtres balayées : " + fichiers.Count);
+        var files = XamlFiles();
+        Assert.True(files.Count >= 6, "fenêtres balayées : " + files.Count);
     }
 
     [Fact]
@@ -134,11 +134,11 @@ public class XamlLocalisationTests
             </Window>
             """;
 
-        var trouves = Reperer(fixture, SymbolesAutorises);
+        var found = Locate(fixture, AllowedSymbols);
 
-        Assert.Equal(2, trouves.Count);
-        Assert.Contains(trouves, t => t.Contains("Enregistrer", StringComparison.Ordinal));
-        Assert.Contains(trouves, t => t.Contains("Ferme sans rien garder", StringComparison.Ordinal));
+        Assert.Equal(2, found.Count);
+        Assert.Contains(found, t => t.Contains("Enregistrer", StringComparison.Ordinal));
+        Assert.Contains(found, t => t.Contains("Ferme sans rien garder", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public class XamlLocalisationTests
             </Window>
             """;
 
-        Assert.Empty(Reperer(fixture, SymbolesAutorises));
+        Assert.Empty(Locate(fixture, AllowedSymbols));
     }
 
     [Fact]
@@ -166,14 +166,14 @@ public class XamlLocalisationTests
         // Balayage de l'arbre RÉEL sans liste blanche : ce qui remonte doit être
         // exactement ce que la liste nomme. Une entrée devenue inutile — un libellé
         // migré depuis — ferait échouer ce test au lieu de dormir dans le fichier.
-        var sansListe = new List<string>();
-        foreach (var chemin in FichiersXaml())
-            sansListe.AddRange(Reperer(File.ReadAllText(chemin), Array.Empty<string>()));
+        var withoutList = new List<string>();
+        foreach (var path in XamlFiles())
+            withoutList.AddRange(Locate(File.ReadAllText(path), Array.Empty<string>()));
 
-        foreach (var symbole in SymbolesAutorises)
-            Assert.Contains(sansListe, t => t.Contains(symbole, StringComparison.Ordinal));
+        foreach (var symbol in AllowedSymbols)
+            Assert.Contains(withoutList, t => t.Contains(symbol, StringComparison.Ordinal));
 
-        Assert.Equal(SymbolesAutorises.Length, sansListe.Count);
+        Assert.Equal(AllowedSymbols.Length, withoutList.Count);
     }
 
     // ---------------------------------------------------------------- la non-régression
@@ -181,42 +181,42 @@ public class XamlLocalisationTests
     [Fact]
     public void Chaque_libelle_migre_rend_le_francais_d_avant_la_migration()
     {
-        var ecarts = new List<string>();
+        var gaps = new List<string>();
 
-        foreach (var (_, _, cle, francais) in Reference)
+        foreach (var (_, _, key, french) in Reference)
         {
-            var rendu = Loc.TDans(cle, Neutre);
-            if (!string.Equals(rendu, francais, StringComparison.Ordinal))
-                ecarts.Add($"{cle} : rendu « {rendu} » au lieu de « {francais} »");
+            var rendered = Loc.TIn(key, Neutral);
+            if (!string.Equals(rendered, french, StringComparison.Ordinal))
+                gaps.Add($"{key} : rendu « {rendered} » au lieu de « {french} »");
         }
 
-        Assert.True(ecarts.Count == 0, string.Join(" | ", ecarts));
+        Assert.True(gaps.Count == 0, string.Join(" | ", gaps));
     }
 
     [Fact]
     public void Chaque_cle_de_la_table_est_reellement_posee_dans_son_fichier()
     {
-        var absentes = new List<string>();
+        var missing = new List<string>();
 
-        foreach (var groupe in Reference.GroupBy(r => r.Fichier, StringComparer.Ordinal))
+        foreach (var group in Reference.GroupBy(r => r.File, StringComparer.Ordinal))
         {
-            var xaml = SansCommentaires(File.ReadAllText(Path.Combine(RacineDepot(), groupe.Key.Replace('/', Path.DirectorySeparatorChar))));
-            foreach (var (_, attribut, cle, _) in groupe)
+            var xaml = WithoutComments(File.ReadAllText(Path.Combine(RepoRoot(), group.Key.Replace('/', Path.DirectorySeparatorChar))));
+            foreach (var (_, attribute, key, _) in group)
             {
-                if (!xaml.Contains($"{attribut}=\"{{loc:T {cle}}}\"", StringComparison.Ordinal))
-                    absentes.Add($"{groupe.Key} : {attribut}=\"{{loc:T {cle}}}\"");
+                if (!xaml.Contains($"{attribute}=\"{{loc:T {key}}}\"", StringComparison.Ordinal))
+                    missing.Add($"{group.Key} : {attribute}=\"{{loc:T {key}}}\"");
             }
         }
 
-        Assert.True(absentes.Count == 0, "clés jamais posées dans le XAML : " + string.Join(" | ", absentes));
+        Assert.True(missing.Count == 0, "clés jamais posées dans le XAML : " + string.Join(" | ", missing));
     }
 
     [Fact]
     public void La_table_de_reference_n_a_ni_doublon_de_cle_ni_libelle_vide()
     {
         Assert.NotEmpty(Reference);
-        Assert.Equal(Reference.Length, Reference.Select(r => r.Cle).Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain(Reference, r => string.IsNullOrWhiteSpace(r.Francais));
+        Assert.Equal(Reference.Length, Reference.Select(r => r.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(Reference, r => string.IsNullOrWhiteSpace(r.French));
     }
 
     [Fact]
@@ -225,21 +225,21 @@ public class XamlLocalisationTests
         // `Loc.T` d'une clé inconnue rend la CLÉ (contrat du §18.3) : l'écran afficherait
         // « Note_Titre » sans que rien ne casse. Cette garde couvre TOUTES les clés
         // posées, y compris celles des lots passés — une faute de frappe se voit ici.
-        var orphelines = new List<string>();
+        var orphans = new List<string>();
 
-        foreach (var chemin in FichiersXaml())
+        foreach (var path in XamlFiles())
         {
-            var xaml = SansCommentaires(File.ReadAllText(chemin));
+            var xaml = WithoutComments(File.ReadAllText(path));
             foreach (Match m in Regex.Matches(xaml, @"\{loc:T ([A-Za-z0-9_]+)\}"))
             {
-                var cle = m.Groups[1].Value;
-                var rendu = Loc.TDans(cle, Neutre);
-                if (string.IsNullOrWhiteSpace(rendu) || string.Equals(rendu, cle, StringComparison.Ordinal))
-                    orphelines.Add($"{Path.GetFileName(chemin)} : {cle}");
+                var key = m.Groups[1].Value;
+                var rendered = Loc.TIn(key, Neutral);
+                if (string.IsNullOrWhiteSpace(rendered) || string.Equals(rendered, key, StringComparison.Ordinal))
+                    orphans.Add($"{Path.GetFileName(path)} : {key}");
             }
         }
 
-        Assert.True(orphelines.Count == 0, "clés posées mais absentes du catalogue : " + string.Join(" | ", orphelines));
+        Assert.True(orphans.Count == 0, "clés posées mais absentes du catalogue : " + string.Join(" | ", orphans));
     }
 
     // ---------------------------------------------------------------------- le balayage
@@ -249,24 +249,24 @@ public class XamlLocalisationTests
     /// portent encore un littéral. Aucun accès disque, aucun état — c'est ce qui permet
     /// de la prouver sur une fixture autant que sur l'arbre réel.
     /// </summary>
-    private static List<string> Reperer(string xaml, IReadOnlyCollection<string> listeBlanche)
+    private static List<string> Locate(string xaml, IReadOnlyCollection<string> allowlist)
     {
-        var trouves = new List<string>();
+        var found = new List<string>();
 
-        foreach (Match m in Regex.Matches(SansCommentaires(xaml), @"\b(Text|Content|Header|ToolTip|Title)=""([^""]*)"""))
+        foreach (Match m in Regex.Matches(WithoutComments(xaml), @"\b(Text|Content|Header|ToolTip|Title)=""([^""]*)"""))
         {
             // Les entités XML décodées AVANT le test des lettres : « &#x2715; » porte
             // un « x » dans le fichier et pas la moindre lettre à l'écran.
-            var valeur = WebUtility.HtmlDecode(m.Groups[2].Value);
+            var value = WebUtility.HtmlDecode(m.Groups[2].Value);
 
-            if (valeur.StartsWith('{')) continue;
-            if (!valeur.Any(char.IsLetter)) continue;
-            if (listeBlanche.Contains(valeur, StringComparer.Ordinal)) continue;
+            if (value.StartsWith('{')) continue;
+            if (!value.Any(char.IsLetter)) continue;
+            if (allowlist.Contains(value, StringComparer.Ordinal)) continue;
 
-            trouves.Add($"{m.Groups[1].Value}=\"{valeur}\"");
+            found.Add($"{m.Groups[1].Value}=\"{value}\"");
         }
 
-        return trouves;
+        return found;
     }
 
     // ---------------------------------------------------------------------- outillage
@@ -276,27 +276,27 @@ public class XamlLocalisationTests
     /// ne l'est pas, le test ÉCHOUE — il ne passe jamais par défaut (un test vert faute
     /// de fichier serait pire que pas de test du tout).
     /// </summary>
-    private static string RacineDepot()
+    private static string RepoRoot()
     {
-        var dossier = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dossier is not null && !File.Exists(Path.Combine(dossier.FullName, "VoxLocal.csproj")))
-            dossier = dossier.Parent;
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
+            folder = folder.Parent;
 
-        Assert.True(dossier is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
-        return dossier!.FullName;
+        Assert.True(folder is not null, "racine du dépôt introuvable depuis " + AppContext.BaseDirectory);
+        return folder!.FullName;
     }
 
     /// <summary>Les XAML de l'interface, lus depuis le dépôt : la migration se prouve sur
     /// le FICHIER, pas sur une copie compilée en BAML où les valeurs sont résolues.</summary>
-    private static List<string> FichiersXaml()
+    private static List<string> XamlFiles()
     {
-        var dossier = Path.Combine(RacineDepot(), "UI");
-        Assert.True(Directory.Exists(dossier), "dossier introuvable : " + dossier);
-        return Directory.GetFiles(dossier, "*.xaml").OrderBy(c => c, StringComparer.Ordinal).ToList();
+        var folder = Path.Combine(RepoRoot(), "UI");
+        Assert.True(Directory.Exists(folder), "dossier introuvable : " + folder);
+        return Directory.GetFiles(folder, "*.xaml").OrderBy(c => c, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>Les commentaires XML retirés : ils citent des libellés et des attributs
     /// sans rien afficher à l'écran — les balayer donnerait des faux positifs.</summary>
-    private static string SansCommentaires(string xaml)
+    private static string WithoutComments(string xaml)
         => Regex.Replace(xaml, "<!--.*?-->", "", RegexOptions.Singleline);
 }

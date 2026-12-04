@@ -98,9 +98,9 @@ public sealed class AnthropicApiProvider : IAiProvider
     /// d'épingler ce détail, et ne coûte rien sur un chemin aussi froid.</summary>
     private void DisposeClient()
     {
-        if (_client is IDisposable jetable)
+        if (_client is IDisposable disposable)
         {
-            try { jetable.Dispose(); }
+            try { disposable.Dispose(); }
             catch (Exception ex) { _log.Warn("Libération du client IA impossible", ex); }
         }
     }
@@ -175,7 +175,7 @@ public sealed class AnthropicApiProvider : IAiProvider
         var model = _settings.Current.Ai.Model;
         // §7.16 : le CRAN de puissance, déduit de la paire (modèle, effort) — jamais
         // persisté sous ce nom, cf. AiPower.
-        var niveau = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
+        var level = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
         // null ⇒ le champ `effort` est OMIS de la requête (cran 1 / Haiku). AiPower.EffortFor
         // replie SupportsEffort : la garde du piège 9 est impossible à contourner, même
         // avec un settings.json qui associerait Haiku à un effort élevé.
@@ -187,7 +187,7 @@ public sealed class AnthropicApiProvider : IAiProvider
         // plus bas). Sans eux les crans 4 et 5, tous deux Opus, seraient indiscernables au
         // journal : une plainte « c'est lent » ou « ça a coûté cher » resterait
         // indiagnostiquable — l'angle mort exact qui a rendu l'Annexe D 113 invisible.
-        _log.Info($"Retouche IA démarrée (cran {niveau}, modèle {model}, " +
+        _log.Info($"Retouche IA démarrée (cran {level}, modèle {model}, " +
                   $"effort {effort ?? "omis"}, texte {text.Length} car., " +
                   $"instruction {instruction.Length} car.).");
 
@@ -270,10 +270,10 @@ public sealed class AnthropicApiProvider : IAiProvider
             // corrigé avant de rendre le cran atteignable.
             if (response.StopReason == "max_tokens")
             {
-                _log.Warn($"Retouche IA : sortie tronquée (max_tokens atteint au cran {niveau}, " +
+                _log.Warn($"Retouche IA : sortie tronquée (max_tokens atteint au cran {level}, " +
                           $"plafond {AiPower.MaxTokensFor(effort)}).");
                 return new(AiRewriteStatus.Failed,
-                    Message: niveau >= 4
+                    Message: level >= 4
                         ? Loc.T("Ia_TropLongPuissance")
                         : Loc.T("Ia_TropLongRetouche"));
             }
@@ -287,7 +287,7 @@ public sealed class AnthropicApiProvider : IAiProvider
             var usage = response.Usage;
             // §13 : la NATURE du travail est journalisable — c'est une catégorie, pas du
             // contenu. Elle explique la branche de remise qui suivra (§7.13.4).
-            _log.Info($"Retouche IA terminée en {elapsed:F1} s au cran {niveau} — " +
+            _log.Info($"Retouche IA terminée en {elapsed:F1} s au cran {level} — " +
                       $"{rewritten.Length} car., " +
                       $"nature {(kind == AiOutputKind.Draft ? "rédaction" : "retouche")}, " +
                       $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie" +
@@ -327,22 +327,22 @@ public sealed class AnthropicApiProvider : IAiProvider
             return new(AiRewriteStatus.NoKey, Message: Loc.T("Ia_AucuneCle"));
 
         var model = _settings.Current.Ai.Model;
-        var niveau = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
+        var level = AiPower.LevelOf(model, _settings.Current.Ai.Effort);
         var effort = AiPower.EffortFor(model, _settings.Current.Ai.Effort);
         // §7.13.7 : le raisonnement suit le CRAN, il n'est plus armé du seul fait qu'un
         // effort existe. GARDE-FOU et non gain de temps — mesuré depuis (Annexe D 133), la
         // pensée d'une question vaut 0 jeton au cran 3 et 30 au cran 5 : le modèle décline
         // de lui-même. Ce qui fait attendre, c'est la LONGUEUR de la réponse, traitée dans
         // le prompt. La coupure passe SOUS le cran 3 : le §7.16.2 ne bouge pas.
-        bool raisonne = effort is not null && AiPower.ThinksAt(niveau);
+        bool reasoned = effort is not null && AiPower.ThinksAt(level);
         var started = DateTime.UtcNow;
 
         // §13 : longueur, modèle, cran, effort — JAMAIS la question ni la réponse. Le
         // POIDS de la pièce jointe est journalisable au même titre (§7.13.9) ; ses pixels,
         // jamais.
-        _log.Info($"Question IA démarrée (cran {niveau}, modèle {model}, " +
+        _log.Info($"Question IA démarrée (cran {level}, modèle {model}, " +
                   $"effort {effort ?? "omis"}, " +
-                  $"raisonnement {(effort is null ? "omis" : raisonne ? "adaptatif" : "coupé")}, " +
+                  $"raisonnement {(effort is null ? "omis" : reasoned ? "adaptatif" : "coupé")}, " +
                   $"question {question.Length} car." +
                   $"{(imageJpeg is { Length: > 0 } ? $", image {imageJpeg.Length / 1024} Ko" : "")}).");
 
@@ -352,7 +352,7 @@ public sealed class AnthropicApiProvider : IAiProvider
         OutputConfig askOutput = new() { Format = askFormat };
         if (effort is not null)
         {
-            askThinking = raisonne ? new ThinkingConfigAdaptive() : new ThinkingConfigDisabled();
+            askThinking = reasoned ? new ThinkingConfigAdaptive() : new ThinkingConfigDisabled();
             askOutput = new OutputConfig { Effort = ToEffort(effort), Format = askFormat };
         }
 
@@ -360,7 +360,7 @@ public sealed class AnthropicApiProvider : IAiProvider
         // qu'il peut être rejoué UNE fois, sans image, sur un refus 400. Tout le reste —
         // prompt, budget, cran, schéma — est identique d'un essai à l'autre : seule la
         // pièce jointe change, et le prompt qui la suit (AskSystemPromptFor).
-        async Task<AiRewriteResult> Envoyer(byte[]? image)
+        async Task<AiRewriteResult> Send(byte[]? image)
         {
             var response = await GetClient(apiKey).Messages.Create(new MessageCreateParams
             {
@@ -400,7 +400,7 @@ public sealed class AnthropicApiProvider : IAiProvider
             // alors le mauvais coupable.
             if (response.StopReason == "max_tokens")
             {
-                _log.Warn($"Question IA : sortie tronquée (max_tokens au cran {niveau}, " +
+                _log.Warn($"Question IA : sortie tronquée (max_tokens au cran {level}, " +
                           $"plafond {AiPower.MaxTokensFor(effort)}).");
                 return new(AiRewriteStatus.Failed,
                     Message: Loc.T("Ia_ReponseTropLongue"));
@@ -414,7 +414,7 @@ public sealed class AnthropicApiProvider : IAiProvider
             }
 
             var usage = response.Usage;
-            _log.Info($"Question IA terminée en {elapsed:F1} s au cran {niveau} — " +
+            _log.Info($"Question IA terminée en {elapsed:F1} s au cran {level} — " +
                       $"réponse {answer.Length} car., " +
                       $"{usage?.InputTokens ?? 0} tokens entrée / {usage?.OutputTokens ?? 0} sortie" +
                       $"{ThinkingSuffix(usage)}.");
@@ -423,22 +423,22 @@ public sealed class AnthropicApiProvider : IAiProvider
 
         try
         {
-            return await Envoyer(imageJpeg).ConfigureAwait(false);
+            return await Send(imageJpeg).ConfigureAwait(false);
         }
         // Le TYPE de l'exception EST le code 400 : rien du corps de la réponse n'est lu
         // ici, pas davantage que dans `Classify` (§13). Une seule reprise, sans image —
-        // la garde `dejaRepris` est portée par la structure, il n'existe qu'un rejeu.
+        // la garde `alreadyResumed` est portée par la structure, il n'existe qu'un rejeu.
         catch (AnthropicBadRequestException) when (
-            AiRewriteService.ShouldRetryWithoutImage(400, imageJpeg is { Length: > 0 }, dejaRepris: false))
+            AiRewriteService.ShouldRetryWithoutImage(400, imageJpeg is { Length: > 0 }, alreadyResumed: false))
         {
             _log.Warn($"Question IA : refus (400) avec une image jointe " +
                       $"({imageJpeg!.Length / 1024} Ko) — une reprise, sans image (§7.13.9).");
             try
             {
-                var repli = await Envoyer(null).ConfigureAwait(false);
+                var fallback = await Send(null).ConfigureAwait(false);
                 // Le bandeau « image non envoyée » ne se pose que sur une RÉPONSE ; un
                 // second échec rend l'erreur normale du prestataire, sans mention.
-                return repli.Status == AiRewriteStatus.Ok ? repli with { ImageOmitted = true } : repli;
+                return fallback.Status == AiRewriteStatus.Ok ? fallback with { ImageOmitted = true } : fallback;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

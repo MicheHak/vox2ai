@@ -141,7 +141,7 @@ public class TranscriptPostProcessorTests
         Assert.Contains("TypeScript", seed);
         Assert.Contains("rebase", seed);
         // Exclus (collision française à distance 1-2) — jamais dans le seed par défaut :
-        foreach (var dangereux in new[] { "await", "code", "Claude", "request", "commit", "merge", "Linux" })
-            Assert.DoesNotContain(dangereux, seed);
+        foreach (var dangerous in new[] { "await", "code", "Claude", "request", "commit", "merge", "Linux" })
+            Assert.DoesNotContain(dangerous, seed);
     }
 }

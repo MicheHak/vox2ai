@@ -91,19 +91,19 @@ public sealed class UpdateService
             return;
         }
 
-        UpdateCandidate? candidat = null;
+        UpdateCandidate? candidate = null;
         try
         {
-            var flux = _factory(configuration);
-            if (!flux.IsInstalled)
+            var feed = _factory(configuration);
+            if (!feed.IsInstalled)
             {
                 _log.Info("Mises à jour : application non installée par Velopack — vérification ignorée.");
                 Publish(new UpdateCheckState(UpdateCheckOutcome.NotApplicable, _clock(), null));
                 return;
             }
 
-            candidat = await flux.CheckAsync();
-            if (candidat is null)
+            candidate = await feed.CheckAsync();
+            if (candidate is null)
             {
                 _log.Info($"Mises à jour : aucune nouvelle version disponible (canal {configuration.Channel}).");
                 Publish(new UpdateCheckState(UpdateCheckOutcome.UpToDate, _clock(), null));
@@ -112,13 +112,13 @@ public sealed class UpdateService
 
             lock (_gate)
             {
-                _used = flux;
-                _available = candidat;
+                _used = feed;
+                _available = candidate;
             }
 
-            _log.Info($"Mises à jour : version {candidat.Version} disponible — en attente du choix utilisateur.");
-            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidat.Version));
-            UpdateAvailable?.Invoke(candidat.Version);
+            _log.Info($"Mises à jour : version {candidate.Version} disponible — en attente du choix utilisateur.");
+            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidate.Version));
+            UpdateAvailable?.Invoke(candidate.Version);
         }
         catch (Exception ex)
         {
@@ -139,28 +139,28 @@ public sealed class UpdateService
         IProgress<int>? progress,
         CancellationToken cancellationToken = default)
     {
-        IUpdateFeed? flux;
-        UpdateCandidate? candidat;
+        IUpdateFeed? feed;
+        UpdateCandidate? candidate;
         lock (_gate)
         {
             if (_downloading) return UpdateDownloadOutcome.AlreadyDownloading;
-            flux = _used;
-            candidat = _available;
-            if (flux is null || candidat is null) return UpdateDownloadOutcome.NotAvailable;
+            feed = _used;
+            candidate = _available;
+            if (feed is null || candidate is null) return UpdateDownloadOutcome.NotAvailable;
             _downloading = true;
         }
 
-        Publish(new UpdateCheckState(UpdateCheckOutcome.Downloading, _clock(), candidat.Version));
-        _log.Info($"Mises à jour : téléchargement de la version {candidat.Version} demandé.");
+        Publish(new UpdateCheckState(UpdateCheckOutcome.Downloading, _clock(), candidate.Version));
+        _log.Info($"Mises à jour : téléchargement de la version {candidate.Version} demandé.");
 
         try
         {
-            await flux.DownloadAsync(candidat, progress, cancellationToken);
+            await feed.DownloadAsync(candidate, progress, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _log.Info("Mises à jour : téléchargement annulé par l'utilisateur.");
-            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidat.Version));
+            Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateAvailable, _clock(), candidate.Version));
             return UpdateDownloadOutcome.Canceled;
         }
         catch (Exception ex)
@@ -169,7 +169,7 @@ public sealed class UpdateService
             // pouvoir distinguer « je ne vois plus les mises à jour » de « la mise à
             // jour vue ne s'installe pas ». L'installation courante reste entière.
             _log.Warn("Mises à jour : paquet inutilisable", ex);
-            Publish(new UpdateCheckState(UpdateCheckOutcome.PackageRejected, _clock(), candidat.Version));
+            Publish(new UpdateCheckState(UpdateCheckOutcome.PackageRejected, _clock(), candidate.Version));
             return UpdateDownloadOutcome.Failed;
         }
         finally
@@ -180,11 +180,11 @@ public sealed class UpdateService
         lock (_gate)
         {
             _available = null;
-            _pending = candidat;
+            _pending = candidate;
         }
 
         _log.Info("Mises à jour : nouvelle version téléchargée, prête à être installée.");
-        Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateReady, _clock(), candidat.Version));
+        Publish(new UpdateCheckState(UpdateCheckOutcome.UpdateReady, _clock(), candidate.Version));
         UpdateDownloaded?.Invoke();
         return UpdateDownloadOutcome.Ready;
     }
@@ -195,18 +195,18 @@ public sealed class UpdateService
     /// </summary>
     public void ApplyPendingOnExit(bool restart = false)
     {
-        IUpdateFeed? flux;
-        UpdateCandidate? candidat;
+        IUpdateFeed? feed;
+        UpdateCandidate? candidate;
         lock (_gate)
         {
-            flux = _used;
-            candidat = _pending;
+            feed = _used;
+            candidate = _pending;
         }
 
-        if (flux is null || candidat is null) return;
+        if (feed is null || candidate is null) return;
         try
         {
-            flux.ApplyOnExit(candidat, restart);
+            feed.ApplyOnExit(candidate, restart);
             _log.Info(restart
                 ? "Mises à jour : installation et redémarrage programmés à la fermeture."
                 : "Mises à jour : installation programmée à la fermeture.");

@@ -24,9 +24,9 @@ public class ClipboardPrivacyTests
     // Écrits EN DUR, jamais relus depuis le code : un test qui reprend la chaîne qu'il
     // vérifie passerait sur une faute de frappe — or c'est Windows qui lit ces noms, au
     // caractère près, et qui ignore silencieusement ce qu'il ne reconnaît pas.
-    private const string Moniteurs = "ExcludeClipboardContentFromMonitorProcessing";
-    private const string Historique = "CanIncludeInClipboardHistory";
-    private const string Nuage = "CanUploadToCloudClipboard";
+    private const string Monitors = "ExcludeClipboardContentFromMonitorProcessing";
+    private const string History = "CanIncludeInClipboardHistory";
+    private const string Cloud = "CanUploadToCloudClipboard";
 
     [Fact]
     public void Le_texte_reste_collable()
@@ -39,9 +39,9 @@ public class ClipboardPrivacyTests
     }
 
     [Theory]
-    [InlineData(Moniteurs)]
-    [InlineData(Historique)]
-    [InlineData(Nuage)]
+    [InlineData(Monitors)]
+    [InlineData(History)]
+    [InlineData(Cloud)]
     public void Les_trois_formats_d_exclusion_sont_poses(string format)
     {
         var data = ClipboardPrivacy.BuildExcludedData("texte dicté");
@@ -49,19 +49,19 @@ public class ClipboardPrivacyTests
     }
 
     [Theory]
-    [InlineData(Moniteurs)]
-    [InlineData(Historique)]
-    [InlineData(Nuage)]
+    [InlineData(Monitors)]
+    [InlineData(History)]
+    [InlineData(Cloud)]
     public void Chaque_exclusion_porte_un_DWORD_nul(string format)
     {
         // Quatre octets à zéro, pas un booléen sérialisé : c'est ce que Windows lit.
         var data = ClipboardPrivacy.BuildExcludedData("texte dicté");
         var stream = Assert.IsAssignableFrom<Stream>(data.GetData(format));
-        var octets = new byte[8];
+        var bytes = new byte[8];
         stream.Position = 0;
-        int lus = stream.Read(octets, 0, octets.Length);
-        Assert.Equal(4, lus);
-        Assert.Equal(new byte[] { 0, 0, 0, 0 }, octets[..4]);
+        int read = stream.Read(bytes, 0, bytes.Length);
+        Assert.Equal(4, read);
+        Assert.Equal(new byte[] { 0, 0, 0, 0 }, bytes[..4]);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public class ClipboardPrivacyTests
         // Garde DISCRIMINANTE : un format ajouté par mégarde, ou l'un des trois retiré
         // « parce qu'il ne servait à rien », se voit ici et nulle part ailleurs.
         Assert.Equal(
-            new[] { Moniteurs, Historique, Nuage },
+            new[] { Monitors, History, Cloud },
             ClipboardPrivacy.ExclusionFormats);
     }
 
@@ -81,10 +81,10 @@ public class ClipboardPrivacyTests
         // `DataObject.SetText` refuse `null` par exception — d'où le repli sur la chaîne
         // vide dans le constructeur.
         var data = ClipboardPrivacy.BuildExcludedData("");
-        Assert.True(data.GetDataPresent(Historique));
+        Assert.True(data.GetDataPresent(History));
 
-        var nul = ClipboardPrivacy.BuildExcludedData(null!);
-        Assert.True(nul.GetDataPresent(Historique));
+        var nil = ClipboardPrivacy.BuildExcludedData(null!);
+        Assert.True(nil.GetDataPresent(History));
     }
 
     [Fact]
@@ -93,11 +93,11 @@ public class ClipboardPrivacyTests
         // Aucune heuristique sur le texte : court, long, multiligne ou vide, la garantie
         // du §1.1 est la même. Un jour où l'on voudrait « n'exclure que les textes
         // sensibles », c'est ce test qu'il faudra affronter — et c'est voulu.
-        foreach (string texte in new[] { "a", new string('x', 5000), "deux\nlignes", " " })
+        foreach (string text in new[] { "a", new string('x', 5000), "deux\nlignes", " " })
         {
-            var data = ClipboardPrivacy.BuildExcludedData(texte);
+            var data = ClipboardPrivacy.BuildExcludedData(text);
             foreach (string format in ClipboardPrivacy.ExclusionFormats)
-                Assert.True(data.GetDataPresent(format), $"{format} manquant pour un texte de {texte.Length} caractères");
+                Assert.True(data.GetDataPresent(format), $"{format} manquant pour un texte de {text.Length} caractères");
         }
     }
 }

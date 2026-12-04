@@ -101,7 +101,7 @@ public partial class NoteBubbleWindow : Window
         if (!_editing) return;
         _editing = false;
 
-        string retenu = commit ? NoteEditor.Text : _textBeforeEdit ?? _text;
+        string chosen = commit ? NoteEditor.Text : _textBeforeEdit ?? _text;
         _textBeforeEdit = null;
 
         NoteEditor.Visibility = Visibility.Collapsed;
@@ -110,11 +110,11 @@ public partial class NoteBubbleWindow : Window
 
         // Un texte vidé par mégarde laisserait une bulle muette, avec « Insérer » actif
         // sur du vide. On garde alors la version précédente.
-        int avant = _text.Length;
-        if (!string.IsNullOrWhiteSpace(retenu) && retenu != _text)
+        int before = _text.Length;
+        if (!string.IsNullOrWhiteSpace(chosen) && chosen != _text)
         {
-            SetText(retenu);
-            _log.Info($"§7.9.3 : édition validée — {avant} → {retenu.Length} caractères.");
+            SetText(chosen);
+            _log.Info($"§7.9.3 : édition validée — {before} → {chosen.Length} caractères.");
             ShowStatus(Loc.T("Note_Statut_ModificationEnregistree"));
         }
         else if (!commit)

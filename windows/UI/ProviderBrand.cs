@@ -26,7 +26,7 @@ public enum BrandKind
     OpenAi,
 
     /// <summary>Tout le reste : l'initiale du préréglage sur une pastille de verre.</summary>
-    Neutre,
+    Neutral,
 }
 
 /// <summary>
@@ -47,8 +47,8 @@ public sealed record ProviderBrand(BrandKind Kind, string Name, string Initial)
     /// qui n'ont aucune raison de bouger ensemble.</summary>
     private const string PresetOpenAi = "openai";
 
-    private static readonly ProviderBrand MarqueClaude = new(BrandKind.Claude, "Claude", "C");
-    private static readonly ProviderBrand MarqueOpenAi = new(BrandKind.OpenAi, "OpenAI", "O");
+    private static readonly ProviderBrand ClaudeBrand = new(BrandKind.Claude, "Claude", "C");
+    private static readonly ProviderBrand OpenAiBrand = new(BrandKind.OpenAi, "OpenAI", "O");
 
     /// <summary>
     /// §7.18.11 — la marque du COUPLE prestataire + préréglage. Le couple, et pas le seul
@@ -66,16 +66,16 @@ public sealed record ProviderBrand(BrandKind Kind, string Name, string Initial)
     public static ProviderBrand Of(string? provider, string? preset)
     {
         if (!string.Equals(provider, OpenAiCompatProvider.ProviderId, StringComparison.Ordinal))
-            return MarqueClaude;
+            return ClaudeBrand;
 
         if (string.Equals(preset, PresetOpenAi, StringComparison.Ordinal))
-            return MarqueOpenAi;
+            return OpenAiBrand;
 
         // Le libellé vient de la table des préréglages, jamais d'un littéral recopié :
         // la liste déroulante et la marque ne doivent pas diverger d'un nom (§2-O3).
-        var libelle = SettingsBounds.CompatPresetLabel(preset);
-        return new ProviderBrand(BrandKind.Neutre, libelle,
-            libelle.Length > 0 ? libelle[..1].ToUpperInvariant() : "?");
+        var label = SettingsBounds.CompatPresetLabel(preset);
+        return new ProviderBrand(BrandKind.Neutral, label,
+            label.Length > 0 ? label[..1].ToUpperInvariant() : "?");
     }
 
     /// <summary>La marque de l'installation courante. Le raccourci des trois appelants qui
@@ -159,20 +159,20 @@ internal static class BrandGeometry
         "4.6a1.294 1.294 0 0 0-.654 1.132l-.006 11.225zm1.829-3.943l4.33-2.501 4.332 2.5v5l-4.331 " +
         "2.5-4.331-2.5V18z";
 
-    internal static readonly Geometry Claude = Geler(Geometry.Parse(ClaudeData));
-    internal static readonly Geometry OpenAi = Geler(Geometry.Parse(OpenAiData));
+    internal static readonly Geometry Claude = Freeze(Geometry.Parse(ClaudeData));
+    internal static readonly Geometry OpenAi = Freeze(Geometry.Parse(OpenAiData));
 
     /// <summary>L'orange de la marque, relevé sur les pixels du logo fourni (§7.18.11).</summary>
-    internal static readonly Brush ClaudeBrush = GelerPinceau(
+    internal static readonly Brush ClaudeBrush = FreezeBrush(
         new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x57)));
 
-    private static Geometry Geler(Geometry g)
+    private static Geometry Freeze(Geometry g)
     {
         g.Freeze();
         return g;
     }
 
-    private static Brush GelerPinceau(Brush b)
+    private static Brush FreezeBrush(Brush b)
     {
         b.Freeze();
         return b;

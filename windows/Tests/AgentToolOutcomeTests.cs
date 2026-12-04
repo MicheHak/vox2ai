@@ -17,26 +17,26 @@ namespace VoxLocal.Tests;
 
 public class AgentToolOutcomeTests
 {
-    private const string Outil = "mcp__claude_ai_Linear__list_issues";
-    private const string Autre = "mcp__claude_ai_Linear__list_teams";
+    private const string Tool = "mcp__claude_ai_Linear__list_issues";
+    private const string Other = "mcp__claude_ai_Linear__list_teams";
 
-    private static string Flux(params string[] lignes) => string.Join("\n", lignes);
+    private static string Stream(params string[] rows) => string.Join("\n", rows);
 
     private const string Init = """{"type":"system","subtype":"init","tools":["ToolSearch"]}""";
 
     // Concaténation plutôt qu'un littéral brut interpolé : les accolades finales du JSON
     // collent au délimiteur et le compilateur ne sait plus les départager (CS9007).
-    private static string Usage(string id, string outil)
+    private static string Usage(string id, string tool)
         => "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\""
-           + id + "\",\"name\":\"" + outil + "\",\"input\":{}}]}}";
+           + id + "\",\"name\":\"" + tool + "\",\"input\":{}}]}}";
 
-    private static string Retour(string id, bool echec)
+    private static string ToolResult(string id, bool failure)
         => "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\""
-           + id + "\"" + (echec ? ",\"is_error\":true" : "") + ",\"content\":\"x\"}]}}";
+           + id + "\"" + (failure ? ",\"is_error\":true" : "") + ",\"content\":\"x\"}]}}";
 
-    private const string Fin = """{"type":"result","subtype":"success","num_turns":3,"result":"C'est fait."}""";
+    private const string Finish = """{"type":"result","subtype":"success","num_turns":3,"result":"C'est fait."}""";
 
-    private static HashSet<string> Attendus(params string[] n)
+    private static HashSet<string> Expected(params string[] n)
         => new(n.Append(ClaudeCodeAgent.SchemaLoader), StringComparer.Ordinal);
 
     // ─── Contrat 1 : pas de défaut optimiste ───
@@ -46,12 +46,12 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_tool_use_sans_tool_result_reste_indetermine()
     {
-        var lu = ClaudeCodeAgent.ReadStream(Flux(Init, Usage("t1", Outil), Fin), Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(Stream(Init, Usage("t1", Tool), Finish), Expected(Tool));
 
-        var appel = Assert.Single(lu.Calls);
-        Assert.Equal(ToolOutcome.Pending, appel.Outcome);
-        Assert.NotEqual(ToolOutcome.Succeeded, appel.Outcome);
-        Assert.Equal("C'est fait.", lu.Text);   // le CLI a bel et bien rendu du texte
+        var call = Assert.Single(read.Calls);
+        Assert.Equal(ToolOutcome.Pending, call.Outcome);
+        Assert.NotEqual(ToolOutcome.Succeeded, call.Outcome);
+        Assert.Equal("C'est fait.", read.Text);   // le CLI a bel et bien rendu du texte
     }
 
     /// <summary>Un `tool_use` sans identifiant lisible ne pourra jamais être rattaché :
@@ -59,16 +59,16 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_appel_sans_identifiant_ne_peut_jamais_etre_resolu()
     {
-        var sansId = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\","
-                     + "\"name\":\"" + Outil + "\",\"input\":{}}]}}";
+        var withoutId = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\","
+                     + "\"name\":\"" + Tool + "\",\"input\":{}}]}}";
 
-        var lu = ClaudeCodeAgent.ReadStream(Flux(Init, sansId, Retour("t1", echec: false), Fin),
-                                            Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(Stream(Init, withoutId, ToolResult("t1", failure: false), Finish),
+                                            Expected(Tool));
 
-        var appel = Assert.Single(lu.Calls);
-        Assert.Equal("", appel.Id);
-        Assert.Equal(ToolOutcome.Pending, appel.Outcome);
-        Assert.Equal(1, lu.IgnoredResults);
+        var call = Assert.Single(read.Calls);
+        Assert.Equal("", call.Id);
+        Assert.Equal(ToolOutcome.Pending, call.Outcome);
+        Assert.Equal(1, read.IgnoredResults);
     }
 
     // ─── Contrat 2 : rattachement à l'identifiant EXACT ───
@@ -76,15 +76,15 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_resultat_se_rattache_a_l_identifiant_exact()
     {
-        var flux = Flux(Init, Usage("t1", Outil), Usage("t2", Autre),
-                        Retour("t2", echec: true), Retour("t1", echec: false), Fin);
+        var feed = Stream(Init, Usage("t1", Tool), Usage("t2", Other),
+                        ToolResult("t2", failure: true), ToolResult("t1", failure: false), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil, Autre));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool, Other));
 
-        Assert.Equal(2, lu.Calls.Count);
-        Assert.Equal(ToolOutcome.Succeeded, lu.Calls[0].Outcome);   // t1, résolu EN DERNIER
-        Assert.Equal(ToolOutcome.Failed, lu.Calls[1].Outcome);      // t2, résolu en premier
-        Assert.Equal(0, lu.IgnoredResults);
+        Assert.Equal(2, read.Calls.Count);
+        Assert.Equal(ToolOutcome.Succeeded, read.Calls[0].Outcome);   // t1, résolu EN DERNIER
+        Assert.Equal(ToolOutcome.Failed, read.Calls[1].Outcome);      // t2, résolu en premier
+        Assert.Equal(0, read.IgnoredResults);
     }
 
     /// <summary>Un résultat d'un identifiant inconnu est ÉCARTÉ — jamais appliqué au
@@ -92,12 +92,12 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_resultat_d_identifiant_inconnu_est_ecarte()
     {
-        var flux = Flux(Init, Usage("t1", Outil), Retour("zz", echec: true), Fin);
+        var feed = Stream(Init, Usage("t1", Tool), ToolResult("zz", failure: true), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool));
 
-        Assert.Equal(ToolOutcome.Pending, Assert.Single(lu.Calls).Outcome);
-        Assert.Equal(1, lu.IgnoredResults);
+        Assert.Equal(ToolOutcome.Pending, Assert.Single(read.Calls).Outcome);
+        Assert.Equal(1, read.IgnoredResults);
     }
 
     // ─── Contrat 3 : hors ordre et identifiants dupliqués ───
@@ -108,14 +108,14 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_identifiant_duplique_ne_transmet_pas_son_verdict()
     {
-        var flux = Flux(Init, Usage("t1", Outil), Usage("t1", Outil),
-                        Retour("t1", echec: false), Fin);
+        var feed = Stream(Init, Usage("t1", Tool), Usage("t1", Tool),
+                        ToolResult("t1", failure: false), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool));
 
-        Assert.Equal(2, lu.Calls.Count);
-        Assert.Equal(ToolOutcome.Succeeded, lu.Calls[0].Outcome);
-        Assert.Equal(ToolOutcome.Pending, lu.Calls[1].Outcome);
+        Assert.Equal(2, read.Calls.Count);
+        Assert.Equal(ToolOutcome.Succeeded, read.Calls[0].Outcome);
+        Assert.Equal(ToolOutcome.Pending, read.Calls[1].Outcome);
     }
 
     /// <summary>Un second résultat pour un appel déjà résolu NE RÉTROGRADE PAS son issue :
@@ -123,13 +123,13 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_second_resultat_ne_retrograde_pas_une_issue_terminale()
     {
-        var flux = Flux(Init, Usage("t1", Outil),
-                        Retour("t1", echec: false), Retour("t1", echec: true), Fin);
+        var feed = Stream(Init, Usage("t1", Tool),
+                        ToolResult("t1", failure: false), ToolResult("t1", failure: true), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool));
 
-        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(lu.Calls).Outcome);
-        Assert.Equal(1, lu.IgnoredResults);
+        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(read.Calls).Outcome);
+        Assert.Equal(1, read.IgnoredResults);
     }
 
     // ─── Contrat 6 : valider la forme AVANT de lire, et borner les nombres ───
@@ -140,15 +140,15 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_message_qui_n_est_pas_un_objet_ne_fait_pas_tomber_la_lecture()
     {
-        var flux = Flux(Init,
+        var feed = Stream(Init,
                         """{"type":"assistant","message":"texte au lieu d'un objet"}""",
                         """{"type":"user","message":[1,2,3]}""",
-                        Usage("t1", Outil), Retour("t1", echec: false), Fin);
+                        Usage("t1", Tool), ToolResult("t1", failure: false), Finish);
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool));
 
-        Assert.Null(lu.Blocked);
-        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(lu.Calls).Outcome);
+        Assert.Null(read.Blocked);
+        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(read.Calls).Outcome);
     }
 
     /// <summary>`GetInt32` jette sur un nombre hors bornes, et `num_turns` vient d'un
@@ -158,15 +158,15 @@ public class AgentToolOutcomeTests
     [InlineData("999999999999999999999")]
     [InlineData("-4")]
     [InlineData("\"trois\"")]
-    public void Un_nombre_de_tours_hors_bornes_ne_fait_pas_tomber_la_lecture(string tours)
+    public void Un_nombre_de_tours_hors_bornes_ne_fait_pas_tomber_la_lecture(string turns)
     {
-        var fin = "{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":" + tours
+        var end = "{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":" + turns
                   + ",\"result\":\"ok\"}";
 
-        var lu = ClaudeCodeAgent.ReadStream(Flux(Init, fin), Attendus());
+        var read = ClaudeCodeAgent.ReadStream(Stream(Init, end), Expected());
 
-        Assert.Equal(0, lu.Turns);
-        Assert.Equal("ok", lu.Text);
+        Assert.Equal(0, read.Turns);
+        Assert.Equal("ok", read.Text);
     }
 
     // ─── Contrat 4 : le statut terminal du CLI ───
@@ -176,18 +176,18 @@ public class AgentToolOutcomeTests
     [InlineData("""{"type":"result","subtype":"error_during_execution","result":"ok"}""", CliTerminal.Failed)]
     [InlineData("""{"type":"result","subtype":"success","is_error":true,"result":"ok"}""", CliTerminal.Failed)]
     [InlineData("""{"type":"result","result":"ok"}""", CliTerminal.Unknown)]
-    public void Le_terminal_du_CLI_est_retenu(string fin, CliTerminal attendu)
-        => Assert.Equal(attendu, ClaudeCodeAgent.ReadStream(Flux(Init, fin), Attendus()).Terminal);
+    public void Le_terminal_du_CLI_est_retenu(string end, CliTerminal expected)
+        => Assert.Equal(expected, ClaudeCodeAgent.ReadStream(Stream(Init, end), Expected()).Terminal);
 
     /// <summary>Flux tronqué : aucun événement `result`. Le terminal est ABSENT — pas
     /// « réussi par défaut ».</summary>
     [Fact]
     public void Un_flux_tronque_laisse_le_terminal_absent()
     {
-        var lu = ClaudeCodeAgent.ReadStream(Flux(Init, Usage("t1", Outil)), Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(Stream(Init, Usage("t1", Tool)), Expected(Tool));
 
-        Assert.Equal(CliTerminal.Absent, lu.Terminal);
-        Assert.Equal(ToolOutcome.Pending, Assert.Single(lu.Calls).Outcome);
+        Assert.Equal(CliTerminal.Absent, read.Terminal);
+        Assert.Equal(ToolOutcome.Pending, Assert.Single(read.Calls).Outcome);
     }
 
     /// <summary>§7.14.9, contrat 4 — « du texte rendu » ne vaut plus `Ok` à lui seul : le
@@ -200,8 +200,8 @@ public class AgentToolOutcomeTests
     [InlineData(CliTerminal.Succeeded, 0, false, AgentStatus.Unreadable)]
     [InlineData(CliTerminal.Absent, 0, false, AgentStatus.Unreadable)]
     public void Le_statut_final_tient_compte_du_terminal_et_du_code_de_sortie(
-        CliTerminal terminal, int code, bool texte, AgentStatus attendu)
-        => Assert.Equal(attendu, ClaudeCodeAgent.TerminalStatus(terminal, code, texte));
+        CliTerminal terminal, int code, bool text, AgentStatus expected)
+        => Assert.Equal(expected, ClaudeCodeAgent.TerminalStatus(terminal, code, text));
 
     // ─── Contrat 5 : un effet acquis n'est pas « rien n'a eu lieu » ───
 
@@ -210,18 +210,18 @@ public class AgentToolOutcomeTests
     [Fact]
     public void Un_succes_d_outil_survit_a_une_erreur_du_CLI()
     {
-        var flux = Flux(Init, Usage("t1", Outil), Retour("t1", echec: false),
+        var feed = Stream(Init, Usage("t1", Tool), ToolResult("t1", failure: false),
                         """{"type":"result","subtype":"error_during_execution","result":"plantage"}""");
 
-        var lu = ClaudeCodeAgent.ReadStream(flux, Attendus(Outil));
+        var read = ClaudeCodeAgent.ReadStream(feed, Expected(Tool));
 
-        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(lu.Calls).Outcome);
-        Assert.Equal(CliTerminal.Failed, lu.Terminal);
-        Assert.Equal(AgentStatus.Failed, ClaudeCodeAgent.TerminalStatus(lu.Terminal, 1, true));
+        Assert.Equal(ToolOutcome.Succeeded, Assert.Single(read.Calls).Outcome);
+        Assert.Equal(CliTerminal.Failed, read.Terminal);
+        Assert.Equal(AgentStatus.Failed, ClaudeCodeAgent.TerminalStatus(read.Terminal, 1, true));
 
         // Et le résultat construit à partir de là n'ouvre AUCUN droit de rejeu.
-        var run = new AgentRunResult(AgentStatus.Failed, lu.Text, "erreur CLI", lu.Calls,
-                                     lu.Terminal, 1);
+        var run = new AgentRunResult(AgentStatus.Failed, read.Text, "erreur CLI", read.Calls,
+                                     read.Terminal, 1);
         Assert.True(run.HasEffectAtRisk);
         Assert.Equal(ExecutionEvidence.CompletedSucceeded, run.Evidence);
         Assert.False(ActionService.ShouldRetryStandalone(run));

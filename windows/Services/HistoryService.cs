@@ -77,11 +77,11 @@ public sealed class HistoryService
     {
         lock (_gate)
         {
-            var candidat = new List<HistoryEntry>();
-            var resultat = SaveLocked(candidat);
-            if (!resultat.Succeeded) return resultat;   // pas de faux accusé de suppression
-            _entries = candidat;
-            return resultat;
+            var candidate = new List<HistoryEntry>();
+            var result = SaveLocked(candidate);
+            if (!result.Succeeded) return result;   // pas de faux accusé de suppression
+            _entries = candidate;
+            return result;
         }
     }
 
@@ -94,9 +94,9 @@ public sealed class HistoryService
     {
         max = Math.Max(1, max);   // même garde qu'Add : un plafond nul viderait tout
         if (entries.Count <= max) return 0;
-        int ecartees = entries.Count - max;
-        entries.RemoveRange(max, ecartees);
-        return ecartees;
+        int discarded = entries.Count - max;
+        entries.RemoveRange(max, discarded);
+        return discarded;
     }
 
     private void Load()
@@ -110,9 +110,9 @@ public sealed class HistoryService
                 // Plan 25 §3.7 : le plafond vaut AUSSI au chargement. Un fichier écrit sous un
                 // réglage plus élevé — ou à la main — restait sinon intégralement en mémoire, et
                 // était réécrit tel quel : la borne ne mordait qu'au prochain Add.
-                int ecartees = CapLoaded(_entries, _settings.Current.History.MaxEntries);
-                if (ecartees > 0)
-                    _log.Info($"§10.2 : {ecartees} entrée(s) d'historique au-delà du plafond écartée(s) au chargement.");
+                int discarded = CapLoaded(_entries, _settings.Current.History.MaxEntries);
+                if (discarded > 0)
+                    _log.Info($"§10.2 : {discarded} entrée(s) d'historique au-delà du plafond écartée(s) au chargement.");
             }
             catch (Exception ex)
             {
@@ -134,7 +134,7 @@ public sealed class HistoryService
 
     /// <summary>Écrit la liste DONNÉE — pas forcément <c>_entries</c> : `Clear` persiste un
     /// candidat avant de le publier (§10.1 contrat 2).</summary>
-    private PersistResult SaveLocked(List<HistoryEntry> aEcrire) =>
-        AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(aEcrire, JsonOpts),
+    private PersistResult SaveLocked(List<HistoryEntry> toWrite) =>
+        AtomicWrite.Write(_store, _path, () => JsonSerializer.Serialize(toWrite, JsonOpts),
             _log, "history.json");
 }

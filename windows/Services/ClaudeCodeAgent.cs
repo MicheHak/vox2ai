@@ -564,7 +564,7 @@ public sealed class ClaudeCodeAgent
 
         try
         {
-            var (exit, stdout, stderr, deborde) = await RunProcessAsync(
+            var (exit, stdout, stderr, overflowed) = await RunProcessAsync(
                 plan.Args, call.Prompt, TimeSpan.FromSeconds(Math.Clamp(call.TimeoutSeconds, 20, 600)), ct)
                 .ConfigureAwait(false);
 
@@ -572,7 +572,7 @@ public sealed class ClaudeCodeAgent
             // par le chemin non nominal. Échec EXPLICITE, jamais une troncature silencieuse :
             // un flux amputé rendrait un compte rendu d'apparence complète, la faute même
             // que nomme le §7.14.9 (« du texte rendu n'est pas l'opération a eu lieu »).
-            if (deborde)
+            if (overflowed)
             {
                 _log.Warn("Actions : sortie de l'agent trop volumineuse (plafond " +
                           $"{MaxOutputChars / (1024 * 1024)} Mo cumulés) — arbre tué (§7.14.4).");
@@ -595,9 +595,9 @@ public sealed class ClaudeCodeAgent
                 _log.Warn($"Actions : {parsed.IgnoredResults} résultat(s) d'outil écarté(s) " +
                           "— identifiant inconnu ou appel déjà résolu (§7.14.9).");
 
-            var statut = TerminalStatus(parsed.Terminal, exit, parsed.Text.Length > 0);
+            var status = TerminalStatus(parsed.Terminal, exit, parsed.Text.Length > 0);
 
-            if (statut == AgentStatus.Ok)
+            if (status == AgentStatus.Ok)
             {
                 _log.Info($"Actions : appel terminé en {elapsed:F1} s " +
                           $"({parsed.Turns} tour(s), {parsed.Calls.Count} appel(s) d'outil, " +
@@ -614,8 +614,8 @@ public sealed class ClaudeCodeAgent
             _log.Warn($"Actions : terminaison anormale (terminal {parsed.Terminal}, code {exit}, " +
                       $"{elapsed:F1} s, {parsed.Calls.Count} appel(s) d'outil, " +
                       $"{stderr.Length} caractère(s) sur la sortie d'erreur).");
-            return new AgentRunResult(statut, parsed.Text,
-                                      statut == AgentStatus.Unreadable
+            return new AgentRunResult(status, parsed.Text,
+                                      status == AgentStatus.Unreadable
                                           ? "Réponse inattendue de l'agent."
                                           : "L'agent s'est terminé en erreur.",
                                       parsed.Calls, parsed.Terminal, exit, parsed.SawInit);
@@ -705,7 +705,7 @@ public sealed class ClaudeCodeAgent
         // par défaut contre 36 s en sonnet/low, à travail et résultat identiques. Les
         // valeurs sont bornées par Sanitize, donc rien d'arbitraire n'atteint la ligne
         // de commande.
-        if (call.Model is { Length: > 0 } modele) { args.Add("--model"); args.Add(modele); }
+        if (call.Model is { Length: > 0 } model) { args.Add("--model"); args.Add(model); }
         if (call.Effort is { Length: > 0 } effort) { args.Add("--effort"); args.Add(effort); }
 
         // §7.14.7, piège 8 (périmé en v1.7) : la sortie structurée EST garantie par le
@@ -827,7 +827,7 @@ public sealed class ClaudeCodeAgent
         // arrive après d'autres appels retrouve le sien. Un second résultat pour un appel
         // DÉJÀ résolu ne rétrograde rien : le premier fait foi, le suivant est compté
         // dans `ignores`.
-        var parId = new Dictionary<string, int>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, int>(StringComparer.Ordinal);
         int turns = 0;
         int ignores = 0;
         var terminal = CliTerminal.Absent;
@@ -870,7 +870,7 @@ public sealed class ClaudeCodeAgent
                         return new StreamResult("", 0,
                             $"l'agent a appelé « {call.Name} », hors de l'allowlist du tour",
                             Array.Empty<AgentToolCall>(), BlockOrigin.Invocation);
-                    if (call.Id.Length > 0) parId.TryAdd(call.Id, calls.Count);
+                    if (call.Id.Length > 0) byId.TryAdd(call.Id, calls.Count);
                     calls.Add(call);
                 }
             }
@@ -878,19 +878,19 @@ public sealed class ClaudeCodeAgent
             {
                 // §7.14.9 — le verdict de chaque appel. Sans lui, « le CLI a rendu du
                 // texte » se confondait avec « l'opération a eu lieu » (Annexe D 103).
-                foreach (var (id, echec) in ToolResults(root))
+                foreach (var (id, failure) in ToolResults(root))
                 {
                     // Identifiant inconnu : ÉCARTÉ. Jamais appliqué au dernier appel vu —
                     // c'est ce raccourci qui ferait passer l'échec d'un outil pour celui
                     // d'un autre (§7.14.9, contrat 2).
-                    if (!parId.TryGetValue(id, out int i) || calls[i].Outcome != ToolOutcome.Pending)
+                    if (!byId.TryGetValue(id, out int i) || calls[i].Outcome != ToolOutcome.Pending)
                     {
                         ignores++;
                         continue;
                     }
                     calls[i] = calls[i] with
                     {
-                        Outcome = echec ? ToolOutcome.Failed : ToolOutcome.Succeeded,
+                        Outcome = failure ? ToolOutcome.Failed : ToolOutcome.Succeeded,
                     };
                 }
             }
@@ -969,9 +969,9 @@ public sealed class ClaudeCodeAgent
             {
                 if (Str(block, "type") != "tool_result") continue;
                 if (Str(block, "tool_use_id") is not { } id) continue;
-                bool echec = block.TryGetProperty("is_error", out var e)
+                bool failure = block.TryGetProperty("is_error", out var e)
                              && e.ValueKind == JsonValueKind.True;
-                yield return (id, echec);
+                yield return (id, failure);
             }
         }
     }
@@ -1066,11 +1066,11 @@ public sealed class ClaudeCodeAgent
             // l'échec serait rendu 240 s trop tard. Les lectures, elles, ont déjà la main.
             await Task.WhenAll(outTask, errTask).WaitAsync(deadline.Token).ConfigureAwait(false);
 
-            var (stdout, debordeOut) = await outTask.ConfigureAwait(false);
-            var (stderr, debordeErr) = await errTask.ConfigureAwait(false);
+            var (stdout, overflowedOut) = await outTask.ConfigureAwait(false);
+            var (stderr, overflowedErr) = await errTask.ConfigureAwait(false);
             // Sortie sans toucher à `ExitCode` : le processus n'a PAS fini, le lire lèverait.
             // `nominal` reste faux, donc la finally tue l'arbre (comme sur l'échéance).
-            if (debordeOut || debordeErr) return (-1, string.Empty, string.Empty, true);
+            if (overflowedOut || overflowedErr) return (-1, string.Empty, string.Empty, true);
 
             await proc.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             nominal = true;   // stdout intégralement lu : le chemin nominal ne tue pas
@@ -1094,14 +1094,14 @@ public sealed class ClaudeCodeAgent
     /// les deux lectures avancent en parallèle.</summary>
     internal sealed class OutputBudget
     {
-        private int _restant;
+        private int _remaining;
 
-        public OutputBudget(int maxCaracteres) => _restant = maxCaracteres;
+        public OutputBudget(int maxChars) => _remaining = maxChars;
 
         /// <summary>Retire <paramref name="compte"/> caractères ; rend <c>false</c> dès que
         /// le plafond est franchi — et le reste pour les DEUX flux, le compteur ne remontant
         /// jamais.</summary>
-        public bool TryConsume(int compte) => Interlocked.Add(ref _restant, -compte) >= 0;
+        public bool TryConsume(int count) => Interlocked.Add(ref _remaining, -count) >= 0;
     }
 
     /// <summary>Lit un flux de sortie du CLI en le bornant au budget partagé (§7.14.4,
@@ -1111,17 +1111,17 @@ public sealed class ClaudeCodeAgent
     /// matérialisée, et une sortie tronquée ne doit jamais être analysée comme complète,
     /// §7.14.9) et le flux cesse d'être vidé : l'appelant tue l'arbre. Lecture PAR BLOCS,
     /// testable sur un <c>MemoryStream</c> sans lancer le moindre processus.</summary>
-    internal static async Task<(string Texte, bool Deborde)> ReadBoundedAsync(
-        TextReader lecteur, OutputBudget budget, CancellationToken ct)
+    internal static async Task<(string Text, bool Overflowed)> ReadBoundedAsync(
+        TextReader reader, OutputBudget budget, CancellationToken ct)
     {
-        var bloc = new char[8192];
-        var accumule = new StringBuilder();
+        var block = new char[8192];
+        var accumulated = new StringBuilder();
         while (true)
         {
-            int lus = await lecteur.ReadAsync(bloc.AsMemory(), ct).ConfigureAwait(false);
-            if (lus == 0) return (accumule.ToString(), false);
-            if (!budget.TryConsume(lus)) return (string.Empty, true);
-            accumule.Append(bloc, 0, lus);
+            int read = await reader.ReadAsync(block.AsMemory(), ct).ConfigureAwait(false);
+            if (read == 0) return (accumulated.ToString(), false);
+            if (!budget.TryConsume(read)) return (string.Empty, true);
+            accumulated.Append(block, 0, read);
         }
     }
 

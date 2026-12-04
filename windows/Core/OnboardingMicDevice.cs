@@ -1,4 +1,4 @@
-// Core/MicroDuParcours.cs — ce que l'écran ② demande au micro (§17.4 ②, §17.10 points
+// Core/OnboardingMicDevice.cs — ce que l'écran ② demande au micro (§17.4 ②, §17.10 points
 // 5 et 7), et l'adaptateur qui le sert avec les vraies briques audio.
 //
 // Pourquoi une interface, alors que le §17.4 ② exige justement de réutiliser
@@ -31,98 +31,98 @@ using VoxLocal.Services;
 namespace VoxLocal.Core;
 
 /// <summary>
-/// Ce dont l'écran ② a besoin du micro (§17.4, ②) — et rien de plus. `MicroDuParcours`
+/// Ce dont l'écran ② a besoin du micro (§17.4, ②) — et rien de plus. `OnboardingMicDevice`
 /// la remplit avec les vraies briques ; la suite de tests en passe un double, et
 /// n'ouvre jamais de micro.
 /// </summary>
-public interface IMicroDuParcours
+public interface IOnboardingMicDevice
 {
     /// <summary>Les périphériques de capture (§5.1.2). Réénumérés à chaque appel : c'est
     /// la liste qui bouge quand on branche un micro.</summary>
-    IReadOnlyList<AudioDeviceInfo> Lister();
+    IReadOnlyList<AudioDeviceInfo> ListDevices();
 
     /// <summary>Ouvre la capture sur un périphérique — <c>null</c> = le défaut de Windows,
     /// rôle <c>Console</c> (§5.1.4). Rend <c>false</c> si rien n'a pu s'ouvrir : c'est
     /// l'écran de panne du §17.5 point 1, pas une exception qui remonte.</summary>
-    bool Ouvrir(string? identifiant);
+    bool Open(string? id);
 
     /// <summary>Referme la capture — et SEULEMENT si c'est celle qu'on a ouverte
     /// (§17.10 point 7).</summary>
-    void Fermer();
+    void Close();
 
     /// <summary>La capture que l'écran ② a ouverte tourne-t-elle encore ? Faux dès qu'elle
     /// s'est arrêtée, volontairement ou non : c'est ce qui invalide les mesures.</summary>
-    bool EnCours { get; }
+    bool IsRunning { get; }
 
     /// <summary>Le RMS des 100 dernières ms, après AGC (§5.3) — un nombre, jamais un
     /// échantillon : il n'y a rien ici à écrire sur disque (§13).</summary>
-    float Niveau { get; }
+    float Level { get; }
 
     /// <summary>La liste des périphériques a changé (§5.1.2) — un micro branché ou
     /// débranché. Levé depuis un thread COM : un abonné d'interface marshale.</summary>
-    event EventHandler? ListeChangee;
+    event EventHandler? ListChanged;
 
     /// <summary>La capture s'est arrêtée SANS qu'on le demande (§17.10 point 5). Levé
     /// depuis un thread audio : un abonné d'interface marshale.</summary>
-    event EventHandler? Arretee;
+    event EventHandler? Stopped;
 }
 
 /// <summary>
 /// L'adaptateur de production (§17.4, ②) : `AudioDeviceManager` + `AudioCapture`, ceux du
 /// test du micro des paramètres (§5.1.7). De la transmission pure — ce qui DÉCIDE vit
-/// dans <see cref="MicCheck"/> et <see cref="OnboardingMicro"/>.
+/// dans <see cref="MicCheck"/> et <see cref="OnboardingMic"/>.
 /// </summary>
-public sealed class MicroDuParcours : IMicroDuParcours, IDisposable
+public sealed class OnboardingMicDevice : IOnboardingMicDevice, IDisposable
 {
-    private readonly AudioDeviceManager _appareils;
+    private readonly AudioDeviceManager _devices;
     private readonly AudioCapture _capture;
     private readonly Logger _log;
 
     /// <summary>§17.10 point 7 : la capture en cours est-elle la NÔTRE ? C'est la seule
     /// que l'on ait le droit d'arrêter.</summary>
-    private bool _notre;
+    private bool _ownsCapture;
 
-    private bool _jete;
+    private bool _disposed;
 
-    public MicroDuParcours(AudioDeviceManager appareils, AudioCapture capture, Logger log)
+    public OnboardingMicDevice(AudioDeviceManager devices, AudioCapture capture, Logger log)
     {
-        _appareils = appareils;
+        _devices = devices;
         _capture = capture;
         _log = log;
 
-        _appareils.DevicesChanged += OnListeChangee;
-        _capture.CaptureStopped += OnCaptureArretee;
+        _devices.DevicesChanged += OnListChanged;
+        _capture.CaptureStopped += OnCaptureStopped;
     }
 
     /// <inheritdoc/>
-    public event EventHandler? ListeChangee;
+    public event EventHandler? ListChanged;
 
     /// <inheritdoc/>
-    public event EventHandler? Arretee;
+    public event EventHandler? Stopped;
 
     /// <inheritdoc/>
-    public bool EnCours => _notre && _capture.IsCapturing;
+    public bool IsRunning => _ownsCapture && _capture.IsCapturing;
 
     /// <inheritdoc/>
-    public float Niveau => _capture.RmsLevel;
+    public float Level => _capture.RmsLevel;
 
     /// <inheritdoc/>
-    public IReadOnlyList<AudioDeviceInfo> Lister() => _appareils.EnumerateCaptureDevices();
+    public IReadOnlyList<AudioDeviceInfo> ListDevices() => _devices.EnumerateCaptureDevices();
 
     /// <inheritdoc/>
-    public bool Ouvrir(string? identifiant)
+    public bool Open(string? id)
     {
         try
         {
             // La capture PREND POSSESSION du wrapper COM (plan 25 §3.1) : ne plus le toucher.
-            var peripherique = identifiant is null
-                ? _appareils.GetDefaultCaptureDevice()
-                : _appareils.GetDeviceById(identifiant);
+            var device = id is null
+                ? _devices.GetDefaultCaptureDevice()
+                : _devices.GetDeviceById(id);
 
-            if (peripherique is null) return false;
+            if (device is null) return false;
 
-            _capture.Start(peripherique);
-            _notre = true;
+            _capture.Start(device);
+            _ownsCapture = true;
             return true;
         }
         catch (Exception ex)
@@ -133,35 +133,35 @@ public sealed class MicroDuParcours : IMicroDuParcours, IDisposable
     }
 
     /// <inheritdoc/>
-    public void Fermer()
+    public void Close()
     {
         // §17.10 point 7 : rien à fermer si l'on n'a rien ouvert. Une dictée en cours
         // garde son flux — la couper la laisserait vivante sans jamais rien recevoir.
-        if (!_notre) return;
+        if (!_ownsCapture) return;
 
-        _notre = false;
+        _ownsCapture = false;
         if (_capture.IsCapturing) _capture.Stop();
     }
 
     public void Dispose()
     {
-        if (_jete) return;
-        _jete = true;
-        _appareils.DevicesChanged -= OnListeChangee;
-        _capture.CaptureStopped -= OnCaptureArretee;
+        if (_disposed) return;
+        _disposed = true;
+        _devices.DevicesChanged -= OnListChanged;
+        _capture.CaptureStopped -= OnCaptureStopped;
         GC.SuppressFinalize(this);
     }
 
-    private void OnListeChangee(object? sender, EventArgs e) => ListeChangee?.Invoke(this, EventArgs.Empty);
+    private void OnListChanged(object? sender, EventArgs e) => ListChanged?.Invoke(this, EventArgs.Empty);
 
     /// <summary>§17.10 point 5 : un arrêt INATTENDU (le gestionnaire est détaché lors d'un
     /// arrêt volontaire, §5.2). La capture n'est plus la nôtre, et les mesures qu'elle a
     /// produites ne disent plus rien du présent.</summary>
-    private void OnCaptureArretee(Exception? cause)
+    private void OnCaptureStopped(Exception? cause)
     {
-        if (!_notre) return;
+        if (!_ownsCapture) return;
 
-        _notre = false;
-        Arretee?.Invoke(this, EventArgs.Empty);
+        _ownsCapture = false;
+        Stopped?.Invoke(this, EventArgs.Empty);
     }
 }

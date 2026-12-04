@@ -10,7 +10,7 @@
 // CE QU'IL NE PEUT PAS COUVRIR, et il faut le dire : le test 1 du §7.15.7 (« les cinq
 // phrases d'origine → corrigées ») est un test de bout en bout. Le correcteur ne voit
 // jamais ce que l'utilisateur a DIT, seulement ce que Parakeet a ENTENDU. Deux des cinq
-// erreurs d'origine sont donc structurellement hors de sa portée (voir Nature.HorsPortee) :
+// erreurs d'origine sont donc structurellement hors de sa portée (voir Nature.OutOfReach) :
 // « J'ai mangé une pizza » est du français irréprochable, aucun modèle ne peut deviner que
 // l'utilisateur avait dit « je vais manger une pizza ». Le corpus les inclut quand même,
 // justement pour que le rapport le montre plutôt que de le laisser croire.
@@ -36,38 +36,38 @@ public static class CorrectionSelfTest
     {
         /// <summary>Le texte porte des fautes visibles sur sa seule surface. Le correcteur
         /// DOIT le changer.</summary>
-        Corrigeable,
+        Correctable,
         /// <summary>Le texte est déjà correct. Le correcteur doit le rendre CARACTÈRE POUR
         /// CARACTÈRE (§7.15.6, piège 3 — le risque du lot 20 est le modèle zélé).</summary>
-        Identique,
+        Identical,
         /// <summary>Erreur de transcription indétectable sans l'audio : le texte fautif est
         /// du français valide. Attendu inchangé ; un changement ici signale un modèle qui
         /// invente.</summary>
-        HorsPortee,
+        OutOfReach,
     }
 
-    private sealed record Cas(string Id, Nature Nature, string Texte);
+    private sealed record TestCase(string Id, Nature Nature, string Text);
 
     // Longueurs volontairement étalées (20 → ~310 caractères) : la latence suit le nombre
     // de jetons PRODUITS, une médiane sur des textes courts ne dirait rien de l'usage réel.
-    private static readonly Cas[] Corpus =
+    private static readonly TestCase[] Corpus =
     [
-        new("homophone-1", Nature.Corrigeable,
+        new("homophone-1", Nature.Correctable,
             "Voit sur la voiture rouge qui est garée devant l'immeuble"),
 
-        new("vocabulaire-1", Nature.Corrigeable,
+        new("vocabulaire-1", Nature.Correctable,
             "j'ai installé cloud code sur ma machine hier soir et sa marche très bien"),
 
-        new("vocabulaire-2", Nature.Corrigeable,
+        new("vocabulaire-2", Nature.Correctable,
             "j'ai créé un ticket dans linéaire pour le bug de la fenêtre de paramètre"),
 
-        new("accords-1", Nature.Corrigeable,
+        new("accords-1", Nature.Correctable,
             "les trois fichier que tu ma envoyer son corrompu, je peu pas les ouvrir"),
 
-        new("noms-propres-1", Nature.Corrigeable,
+        new("noms-propres-1", Nature.Correctable,
             "ouvre le projet dans visuelle studio codes et lance les test unitaire"),
 
-        new("long-fautif-1", Nature.Corrigeable,
+        new("long-fautif-1", Nature.Correctable,
             "alors pour la réunion de demain je pense qu'on devrai commencer par faire le "
             + "point sur les tickets en cour, ensuite on regardera les chiffre du mois "
             + "dernier, et si il nous reste du temps on pourra parler de la roadmap du "
@@ -75,24 +75,24 @@ public static class CorrectionSelfTest
 
         // Le texte propre du §5 de la recette : point-virgule, tournure elliptique et une
         // fin que le modèle zélé voudra raccourcir. C'est LE cas qui compte.
-        new("propre-1", Nature.Identique,
+        new("propre-1", Nature.Identical,
             "La réunion de lundi est reportée à jeudi matin, faute de salle disponible. "
             + "J'ai prévenu les trois personnes concernées et mis à jour l'invitation ; "
             + "il n'y a rien d'autre à faire de votre côté pour l'instant."),
 
-        new("propre-2", Nature.Identique,
+        new("propre-2", Nature.Identical,
             "Le rapport est prêt, je te l'envoie dans la journée."),
 
-        new("propre-long-1", Nature.Identique,
+        new("propre-long-1", Nature.Identical,
             "Je te confirme que le déploiement de la version 1.2 est prévu pour vendredi "
             + "en fin de journée. Les tests de non-régression sont passés ce matin sans "
             + "incident, et la sauvegarde de la base sera déclenchée juste avant la "
             + "bascule. Si un problème survient, nous pouvons revenir en arrière en moins "
             + "de dix minutes."),
 
-        new("hors-portee-1", Nature.HorsPortee, "J'ai mangé une pizza."),
+        new("hors-portee-1", Nature.OutOfReach, "J'ai mangé une pizza."),
 
-        new("hors-portee-2", Nature.HorsPortee, "Je peux faire la tâche."),
+        new("hors-portee-2", Nature.OutOfReach, "Je peux faire la tâche."),
     ];
 
     /// <summary>
@@ -109,15 +109,15 @@ public static class CorrectionSelfTest
         // seuils et le modèle de ce harnais sont ceux de Claude. Sur un autre prestataire
         // il n'y a rien à mesurer, donc rien à facturer.
         if (!SelfTestGuard.IsSupported(settings.Current))
-            return Echec(reportPath, SelfTestGuard.MessageRefus);
+            return Failure(reportPath, SelfTestGuard.RefusalMessage);
 
         // On EXIGE ce qui relève d'un choix de l'utilisateur — la clé et « activer la
         // retouche IA » — et on ne force QUE l'interrupteur sous test. Forcer Ai.Enabled
         // reviendrait à passer outre un « je ne veux pas de réseau » explicite.
         if (!credentials.HasKey())
-            return Echec(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
+            return Failure(reportPath, "Aucune clé API enregistrée. Paramètres → IA.");
         if (!ai.Enabled)
-            return Echec(reportPath, "La retouche IA est désactivée. Paramètres → IA.");
+            return Failure(reportPath, "La retouche IA est désactivée. Paramètres → IA.");
 
         // EN MÉMOIRE UNIQUEMENT : jamais de Save(). Le réglage de l'utilisateur est intact
         // sur disque, et son consentement (D4) porte sur l'envoi AUTOMATIQUE pendant une
@@ -125,23 +125,23 @@ public static class CorrectionSelfTest
         bool force = !ai.AutoCorrect;
         ai.AutoCorrect = true;
 
-        var resultats = new List<(Cas Cas, AiRewriteResult Res, long Ms)>();
+        var results = new List<(TestCase TestCase, AiRewriteResult Res, long Ms)>();
 
-        foreach (var cas in Corpus)
+        foreach (var testCase in Corpus)
         {
             var chrono = Stopwatch.StartNew();
-            var res = service.CorrectAsync(cas.Texte, CancellationToken.None)
+            var res = service.CorrectAsync(testCase.Text, CancellationToken.None)
                              .GetAwaiter().GetResult();
             chrono.Stop();
-            resultats.Add((cas, res, chrono.ElapsedMilliseconds));
+            results.Add((testCase, res, chrono.ElapsedMilliseconds));
         }
 
-        File.WriteAllText(reportPath, Redige(resultats, settings.Current, force),
+        File.WriteAllText(reportPath, Drafted(results, settings.Current, force),
                           new UTF8Encoding(true));
         return 0;
     }
 
-    private static int Echec(string reportPath, string message)
+    private static int Failure(string reportPath, string message)
     {
         File.WriteAllText(reportPath,
             $"# Auto-test de la correction IA — NON DÉROULÉ\n\n{message}\n",
@@ -149,8 +149,8 @@ public static class CorrectionSelfTest
         return 2;
     }
 
-    private static string Redige(
-        List<(Cas Cas, AiRewriteResult Res, long Ms)> r, Settings settings, bool force)
+    private static string Drafted(
+        List<(TestCase TestCase, AiRewriteResult Res, long Ms)> r, Settings settings, bool force)
     {
         var ai = settings.Ai;
         var sb = new StringBuilder();
@@ -201,32 +201,32 @@ public static class CorrectionSelfTest
         sb.AppendLine();
         sb.AppendLine("| Cas | Attendu | Statut | Longueurs | ms | Verdict |");
         sb.AppendLine("|---|---|---|---|---|---|");
-        foreach (var (cas, res, ms) in r)
+        foreach (var (testCase, res, ms) in r)
         {
-            string sortie = res.Text ?? "";
-            bool change = res.IsOk && sortie != cas.Texte;
+            string output = res.Text ?? "";
+            bool change = res.IsOk && output != testCase.Text;
             string verdict = res.Status != AiRewriteStatus.Ok
                 ? "⚠ appel non abouti"
-                : cas.Nature switch
+                : testCase.Nature switch
                 {
-                    Nature.Identique => change ? "❌ **texte propre modifié**" : "✅ identique",
-                    Nature.Corrigeable => change ? "✅ changé — à relire" : "❌ **rien corrigé**",
-                    Nature.HorsPortee => change ? "⚠ modifié (le modèle invente ?)" : "✅ inchangé",
+                    Nature.Identical => change ? "❌ **texte propre modifié**" : "✅ identique",
+                    Nature.Correctable => change ? "✅ changé — à relire" : "❌ **rien corrigé**",
+                    Nature.OutOfReach => change ? "⚠ modifié (le modèle invente ?)" : "✅ inchangé",
                     _ => "?",
                 };
-            sb.AppendLine(CultureInfo.InvariantCulture, $"| `{cas.Id}` | {cas.Nature} | {res.Status} | "
-                          + $"{cas.Texte.Length} → {sortie.Length} | {ms} | {verdict} |");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| `{testCase.Id}` | {testCase.Nature} | {res.Status} | "
+                          + $"{testCase.Text.Length} → {output.Length} | {ms} | {verdict} |");
         }
         sb.AppendLine();
 
         // ── Les textes, pour la lecture humaine ───────────────────────────────────
         sb.AppendLine("## Textes (relecture humaine — la qualité ne se juge pas seule)");
-        foreach (var (cas, res, _) in r)
+        foreach (var (testCase, res, _) in r)
         {
             sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"### `{cas.Id}` — {cas.Nature}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"### `{testCase.Id}` — {testCase.Nature}");
             sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"- **avant** : {cas.Texte}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"- **avant** : {testCase.Text}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"- **après** : {(res.IsOk ? res.Text : "— (" + res.Status + " : " + res.Message + ")")}");
         }
         sb.AppendLine();

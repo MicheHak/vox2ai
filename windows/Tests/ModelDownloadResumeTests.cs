@@ -30,10 +30,10 @@ namespace VoxLocal.Tests;
 public sealed class ModelDownloadResumeTests : IDisposable
 {
     private const string Archive = ModelDownloader.ParakeetArchive;
-    private const int Coupure = 2000;
+    private const int CutOff = 2000;
 
-    private static readonly string[] Manquants = ["encoder"];
-    private static readonly string[] Aucun = [];
+    private static readonly string[] Missing = ["encoder"];
+    private static readonly string[] None = [];
 
     private readonly string _dir;
     private readonly Logger _log;
@@ -60,15 +60,15 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Une_reprise_acceptee_206_ajoute_a_la_suite_du_partiel()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(archive[..Coupure]);
-        var serveur = new ServeurArchive(archive);
+        var archive = SyntheticArchive();
+        PlacePartial(archive[..CutOff]);
+        var server = new ArchiveServer(archive);
 
-        var resultat = await Installer(Telechargeur(serveur));
+        var result = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.None, resultat.Issue);
-        Assert.Equal(new long?[] { Coupure }, serveur.Plages);
-        AssertModeleInstalle();
+        Assert.Equal(ModelInstallIssue.None, result.Issue);
+        Assert.Equal(new long?[] { CutOff }, server.Ranges);
+        AssertModelInstalled();
         Assert.False(File.Exists(ModelPartialCache.FilePath(_dir, Archive)));
     }
 
@@ -77,15 +77,15 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Un_serveur_qui_ignore_la_reprise_200_ecrase_le_partiel()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(archive[..Coupure]);
-        var serveur = new ServeurArchive(archive) { IgnoreRange = true };
+        var archive = SyntheticArchive();
+        PlacePartial(archive[..CutOff]);
+        var server = new ArchiveServer(archive) { IgnoreRange = true };
 
-        var resultat = await Installer(Telechargeur(serveur));
+        var result = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.None, resultat.Issue);
-        Assert.Equal(new long?[] { Coupure }, serveur.Plages); // la reprise a bien été TENTÉE
-        AssertModeleInstalle();
+        Assert.Equal(ModelInstallIssue.None, result.Issue);
+        Assert.Equal(new long?[] { CutOff }, server.Ranges); // la reprise a bien été TENTÉE
+        AssertModelInstalled();
     }
 
     // ─── 2. « Un partiel n'est pas un actif : dans le doute, on le jette » ───
@@ -95,16 +95,16 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Un_partiel_de_plus_de_sept_jours_est_jete_avant_toute_requete()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(archive[..Coupure], ecritLe: DateTime.UtcNow - TimeSpan.FromDays(8));
-        var serveur = new ServeurArchive(archive);
+        var archive = SyntheticArchive();
+        PlacePartial(archive[..CutOff], writtenAt: DateTime.UtcNow - TimeSpan.FromDays(8));
+        var server = new ArchiveServer(archive);
 
-        var resultat = await Installer(Telechargeur(serveur));
+        var result = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.None, resultat.Issue);
-        Assert.Equal(new long?[] { null }, serveur.Plages);
+        Assert.Equal(ModelInstallIssue.None, result.Issue);
+        Assert.Equal(new long?[] { null }, server.Ranges);
         Assert.False(File.Exists(ModelPartialCache.FilePath(_dir, Archive))); // jeté, pas gardé
-        AssertModeleInstalle();
+        AssertModelInstalled();
     }
 
     /// <summary>Valideur différent de celui mémorisé : l'archive a changé sous nos pieds.
@@ -113,15 +113,15 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Un_ETag_different_de_celui_memorise_fait_repartir_de_zero()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(archive[..Coupure], valideur: "\"v1\"");
-        var serveur = new ServeurArchive(archive) { Etag = "\"v2\"" };
+        var archive = SyntheticArchive();
+        PlacePartial(archive[..CutOff], validator: "\"v1\"");
+        var server = new ArchiveServer(archive) { Etag = "\"v2\"" };
 
-        var resultat = await Installer(Telechargeur(serveur));
+        var result = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.None, resultat.Issue);
-        Assert.Equal(new long?[] { Coupure, null }, serveur.Plages);
-        AssertModeleInstalle();
+        Assert.Equal(ModelInstallIssue.None, result.Issue);
+        Assert.Equal(new long?[] { CutOff, null }, server.Ranges);
+        AssertModelInstalled();
     }
 
     /// <summary>Partiel plus gros que l'archive distante : la plage demandée n'existe
@@ -132,15 +132,15 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Un_partiel_plus_gros_que_l_archive_distante_est_jete()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(new byte[archive.Length + 500]);
-        var serveur = new ServeurArchive(archive);
+        var archive = SyntheticArchive();
+        PlacePartial(new byte[archive.Length + 500]);
+        var server = new ArchiveServer(archive);
 
-        var resultat = await Installer(Telechargeur(serveur));
+        var result = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.None, resultat.Issue);
-        Assert.Equal(new long?[] { archive.Length + 500, null }, serveur.Plages);
-        AssertModeleInstalle();
+        Assert.Equal(ModelInstallIssue.None, result.Issue);
+        Assert.Equal(new long?[] { archive.Length + 500, null }, server.Ranges);
+        AssertModelInstalled();
     }
 
     /// <summary>Un partiel corrompu (des octets qui ne sont pas ceux de l'archive) se
@@ -149,21 +149,21 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Un_partiel_corrompu_se_solde_en_archive_invalide_puis_repart_entier()
     {
-        var archive = ArchiveSynthetique();
-        PoserPartiel(new byte[Coupure]); // que des zéros : bz2 n'y verra pas son entête
-        var serveur = new ServeurArchive(archive);
+        var archive = SyntheticArchive();
+        PlacePartial(new byte[CutOff]); // que des zéros : bz2 n'y verra pas son entête
+        var server = new ArchiveServer(archive);
 
-        var premier = await Installer(Telechargeur(serveur));
+        var first = await Installer(Downloader(server));
 
-        Assert.Equal(ModelInstallIssue.InvalidArchive, premier.Issue);
+        Assert.Equal(ModelInstallIssue.InvalidArchive, first.Issue);
         Assert.False(File.Exists(ModelPartialCache.FilePath(_dir, Archive)));
 
-        var second = new ServeurArchive(archive);
-        var suivant = await Installer(Telechargeur(second));
+        var second = new ArchiveServer(archive);
+        var next = await Installer(Downloader(second));
 
-        Assert.Equal(ModelInstallIssue.None, suivant.Issue);
-        Assert.Equal(new long?[] { null }, second.Plages);
-        AssertModeleInstalle();
+        Assert.Equal(ModelInstallIssue.None, next.Issue);
+        Assert.Equal(new long?[] { null }, second.Ranges);
+        AssertModelInstalled();
     }
 
     // ─── 3. Hors des stagings : le contrat transactionnel d'AST-09b ne bouge pas ───
@@ -175,26 +175,26 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public async Task Le_partiel_survit_au_balayage_des_stagings_et_aucun_staging_ne_reste()
     {
-        var archive = ArchiveSynthetique();
-        var coupe = new ServeurCoupe(archive, Coupure);
+        var archive = SyntheticArchive();
+        var cut = new CuttingServer(archive, CutOff);
 
-        var premier = await Installer(Telechargeur(coupe));
+        var first = await Installer(Downloader(cut));
 
-        Assert.Equal(ModelInstallIssue.Network, premier.Issue);
-        var partiel = ModelPartialCache.FilePath(_dir, Archive);
-        Assert.True(File.Exists(partiel));
-        Assert.Equal(Coupure, new FileInfo(partiel).Length);
+        Assert.Equal(ModelInstallIssue.Network, first.Issue);
+        var partial = ModelPartialCache.FilePath(_dir, Archive);
+        Assert.True(File.Exists(partial));
+        Assert.Equal(CutOff, new FileInfo(partial).Length);
         // Le partiel n'est nulle part dans un staging : c'est ce qui le sauve du balayage.
         Assert.DoesNotContain(ModelSetLayout.StagingPrefix,
-            Path.GetRelativePath(_dir, partiel), StringComparison.OrdinalIgnoreCase);
+            Path.GetRelativePath(_dir, partial), StringComparison.OrdinalIgnoreCase);
 
-        var serveur = new ServeurArchive(archive);
-        var second = await Installer(Telechargeur(serveur));
+        var server = new ArchiveServer(archive);
+        var second = await Installer(Downloader(server));
 
         Assert.Equal(ModelInstallIssue.None, second.Issue);
-        Assert.Equal(new long?[] { Coupure }, serveur.Plages); // le partiel a servi
+        Assert.Equal(new long?[] { CutOff }, server.Ranges); // le partiel a servi
         Assert.Empty(Directory.GetDirectories(_dir, ModelSetLayout.StagingPrefix + "*"));
-        AssertModeleInstalle();
+        AssertModelInstalled();
     }
 
     // ─── 4. La décision elle-même, en fonctions PURES ───
@@ -202,14 +202,14 @@ public sealed class ModelDownloadResumeTests : IDisposable
     [Fact]
     public void La_decision_de_reprise_est_une_fonction_pure()
     {
-        var maintenant = new DateTimeOffset(2026, 9, 14, 12, 0, 0, TimeSpan.Zero);
-        PartialDownload Partiel(long octets, int jours)
-            => new(octets, maintenant - TimeSpan.FromDays(jours), null);
+        var now = new DateTimeOffset(2026, 9, 14, 12, 0, 0, TimeSpan.Zero);
+        PartialDownload Partial(long bytes, int days)
+            => new(bytes, now - TimeSpan.FromDays(days), null);
 
-        Assert.False(ModelPartialCache.ShouldResume(null, maintenant));
-        Assert.False(ModelPartialCache.ShouldResume(Partiel(0, 0), maintenant));
-        Assert.False(ModelPartialCache.ShouldResume(Partiel(4096, 8), maintenant));
-        Assert.True(ModelPartialCache.ShouldResume(Partiel(4096, 6), maintenant));
+        Assert.False(ModelPartialCache.ShouldResume(null, now));
+        Assert.False(ModelPartialCache.ShouldResume(Partial(0, 0), now));
+        Assert.False(ModelPartialCache.ShouldResume(Partial(4096, 8), now));
+        Assert.True(ModelPartialCache.ShouldResume(Partial(4096, 6), now));
 
         // Valideur : rien de mémorisé ⇒ rien à contredire ; mémorisé et changé ⇒ jeté.
         Assert.True(ModelPartialCache.KeepPartial(100, null, "\"v2\"", 500));
@@ -228,67 +228,67 @@ public sealed class ModelDownloadResumeTests : IDisposable
 
     /// <summary>Un dossier vaut un ensemble s'il porte le VAD et un encodeur : la
     /// validation regarde le dossier QU'ON LUI DONNE, jamais un autre (AST-09b).</summary>
-    private static ModelValidation Valide(string dir)
+    private static ModelValidation Valid(string dir)
     {
         bool ok = Directory.Exists(dir)
             && File.Exists(Path.Combine(dir, "silero_vad.onnx"))
             && Directory.GetFiles(dir, "*encoder*.onnx", SearchOption.AllDirectories).Length > 0;
-        return new ModelValidation(ok, ok ? dir : null, null, null, ok ? Aucun : Manquants);
+        return new ModelValidation(ok, ok ? dir : null, null, null, ok ? None : Missing);
     }
 
-    private void AssertModeleInstalle()
+    private void AssertModelInstalled()
     {
-        var actif = ModelSetLayout.ResolveActive(_dir, Valide);
-        Assert.NotEqual(_dir, actif);
-        Assert.True(Valide(actif).IsValid);
+        var active = ModelSetLayout.ResolveActive(_dir, Valid);
+        Assert.NotEqual(_dir, active);
+        Assert.True(Valid(active).IsValid);
     }
 
-    private void PoserPartiel(byte[] octets, string? valideur = null, DateTime? ecritLe = null)
+    private void PlacePartial(byte[] bytes, string? validator = null, DateTime? writtenAt = null)
     {
         Directory.CreateDirectory(ModelPartialCache.Dir(_dir));
-        var chemin = ModelPartialCache.FilePath(_dir, Archive);
-        File.WriteAllBytes(chemin, octets);
-        if (ecritLe is not null) File.SetLastWriteTimeUtc(chemin, ecritLe.Value);
-        if (valideur is not null)
-            File.WriteAllText(ModelPartialCache.ValidatorPath(_dir, Archive), valideur);
+        var path = ModelPartialCache.FilePath(_dir, Archive);
+        File.WriteAllBytes(path, bytes);
+        if (writtenAt is not null) File.SetLastWriteTimeUtc(path, writtenAt.Value);
+        if (validator is not null)
+            File.WriteAllText(ModelPartialCache.ValidatorPath(_dir, Archive), validator);
     }
 
-    private ModelDownloader Telechargeur(HttpMessageHandler transport)
-        => new(_log, transport, _dir, Valide, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+    private ModelDownloader Downloader(HttpMessageHandler transport)
+        => new(_log, transport, _dir, Valid, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
 
-    private static Task<ModelInstallResult> Installer(ModelDownloader telechargeur)
-        => telechargeur.DownloadAndInstallAsync(
+    private static Task<ModelInstallResult> Installer(ModelDownloader downloader)
+        => downloader.DownloadAndInstallAsync(
             new Progress<string>(_ => { }), new Progress<double>(_ => { }), CancellationToken.None);
 
     /// <summary>Archive tar.bz2 synthétique d'environ 8 Ko : un contenu pseudo-aléatoire,
     /// pour que la coupure à 2000 octets tombe bien au milieu d'un flux compressé.</summary>
-    private static byte[] ArchiveSynthetique()
+    private static byte[] SyntheticArchive()
     {
-        var contenu = new byte[16384];
-        var alea = new Random(31415);
-        alea.NextBytes(contenu);
+        var content = new byte[16384];
+        var random = new Random(31415);
+        random.NextBytes(content);
 
-        using var memoire = new MemoryStream();
-        using (var bz = new BZip2OutputStream(memoire) { IsStreamOwner = false })
+        using var memory = new MemoryStream();
+        using (var bz = new BZip2OutputStream(memory) { IsStreamOwner = false })
         using (var tar = new TarWriter(bz, TarEntryFormat.Pax, leaveOpen: true))
         {
-            using var donnees = new MemoryStream(contenu);
-            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "modele/encoder.onnx") { DataStream = donnees });
+            using var data = new MemoryStream(content);
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "modele/encoder.onnx") { DataStream = data });
         }
 
-        return memoire.ToArray();
+        return memory.ToArray();
     }
 
     /// <summary>Serveur double qui sait répondre à un `Range` : 206 avec la fin de
     /// l'archive et son `Content-Range`, ou 200 avec l'archive entière. Il consigne la
     /// plage demandée à chaque requête d'archive — nul besoin de fouiller un journal.</summary>
-    private class ServeurArchive : HttpMessageHandler
+    private class ArchiveServer : HttpMessageHandler
     {
         private readonly byte[] _archive;
 
-        public ServeurArchive(byte[] archive) => _archive = archive;
+        public ArchiveServer(byte[] archive) => _archive = archive;
 
-        public List<long?> Plages { get; } = [];
+        public List<long?> Ranges { get; } = [];
 
         /// <summary>Valideur rendu par le serveur (`null` = aucun en-tête).</summary>
         public string? Etag { get; init; }
@@ -303,69 +303,69 @@ public sealed class ModelDownloadResumeTests : IDisposable
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new ByteArrayContent(new byte[2048]) });
 
-            long? debut = request.Headers.Range?.Ranges.FirstOrDefault()?.From;
-            Plages.Add(debut);
+            long? start = request.Headers.Range?.Ranges.FirstOrDefault()?.From;
+            Ranges.Add(start);
 
-            HttpResponseMessage reponse;
-            if (debut is > 0 && !IgnoreRange)
+            HttpResponseMessage response;
+            if (start is > 0 && !IgnoreRange)
             {
-                long from = debut.Value;
+                long from = start.Value;
                 if (from >= _archive.LongLength)
                 {
                     // La plage demandée n'existe pas : le partiel dépasse l'archive.
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
                 }
 
-                reponse = new HttpResponseMessage(HttpStatusCode.PartialContent)
-                { Content = Corps(_archive[(int)from..]) };
-                reponse.Content.Headers.ContentRange =
+                response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                { Content = Body(_archive[(int)from..]) };
+                response.Content.Headers.ContentRange =
                     new ContentRangeHeaderValue(from, _archive.LongLength - 1, _archive.LongLength);
             }
             else
             {
-                reponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = Corps(_archive) };
+                response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(_archive) };
             }
 
-            if (Etag is not null) reponse.Headers.ETag = new EntityTagHeaderValue(Etag);
-            return Task.FromResult(reponse);
+            if (Etag is not null) response.Headers.ETag = new EntityTagHeaderValue(Etag);
+            return Task.FromResult(response);
         }
 
         /// <summary>Le corps servi : un point d'entrée pour les scénarios qui coupent.</summary>
-        protected virtual HttpContent Corps(byte[] octets) => new ByteArrayContent(octets);
+        protected virtual HttpContent Body(byte[] bytes) => new ByteArrayContent(bytes);
     }
 
     /// <summary>Le même serveur, mais la connexion meurt après quelques milliers
     /// d'octets — la coupure ordinaire d'un premier lancement.</summary>
-    private sealed class ServeurCoupe : ServeurArchive
+    private sealed class CuttingServer : ArchiveServer
     {
-        private readonly int _apres;
+        private readonly int _after;
 
-        public ServeurCoupe(byte[] archive, int apres) : base(archive) => _apres = apres;
+        public CuttingServer(byte[] archive, int after) : base(archive) => _after = after;
 
-        protected override HttpContent Corps(byte[] octets)
-            => new StreamContent(new FluxCoupe(octets, _apres));
+        protected override HttpContent Body(byte[] bytes)
+            => new StreamContent(new CutStream(bytes, _after));
     }
 
-    /// <summary>Flux qui rend <c>_apres</c> octets puis meurt en <see cref="IOException"/>
+    /// <summary>Flux qui rend <c>_after</c> octets puis meurt en <see cref="IOException"/>
     /// — cause `Network` existante, inchangée.</summary>
-    private sealed class FluxCoupe : Stream
+    private sealed class CutStream : Stream
     {
-        private readonly byte[] _octets;
-        private readonly int _apres;
-        private int _rendus;
+        private readonly byte[] _bytes;
+        private readonly int _after;
+        private int _served;
 
-        public FluxCoupe(byte[] octets, int apres)
+        public CutStream(byte[] bytes, int after)
         {
-            _octets = octets;
-            _apres = apres;
+            _bytes = bytes;
+            _after = after;
         }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (_rendus >= _apres) throw new IOException("Connexion interrompue (test).");
-            int n = Math.Min(Math.Min(buffer.Length, _apres - _rendus), _octets.Length - _rendus);
-            _octets.AsMemory(_rendus, n).CopyTo(buffer);
-            _rendus += n;
+            if (_served >= _after) throw new IOException("Connexion interrompue (test).");
+            int n = Math.Min(Math.Min(buffer.Length, _after - _served), _bytes.Length - _served);
+            _bytes.AsMemory(_served, n).CopyTo(buffer);
+            _served += n;
             return ValueTask.FromResult(n);
         }
 
