@@ -6,7 +6,12 @@ Speech recognition runs entirely on your PC; AI rewriting is an opt-in extra.
 [![CI](https://github.com/MicheHak/vox2ai/actions/workflows/ci.yml/badge.svg)](https://github.com/MicheHak/vox2ai/actions/workflows/ci.yml)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-blue)](LICENSE)
 
-<!-- TODO: add demo GIF at docs/media/demo.gif -->
+<p align="center">
+  <img src="docs/media/demo.gif" width="640" alt="The Vox2AI dictation badge going through its states: listening, speaking with a live text preview, decoding, then text delivered">
+</p>
+<p align="center"><sub>The real dictation badge (French labels) driven through its actual states: listening, speaking
+with live preview, decoding, text delivered. Rendered offscreen from the app's own WPF code with scripted
+text and a synthetic microphone level, not a screen recording of a dictation.</sub></p>
 
 Solo project: product, specification, architecture and code, built with AI coding agents
 working from a written spec ([how](#how-this-project-is-built--spec-driven-agent-assisted)).
@@ -32,6 +37,11 @@ and the C# namespaces still use the old name.
   French and English UI, a light installer (the ~650 MB model downloads on first launch) and
   in-app delta updates.
 
+<p align="center">
+  <img src="docs/media/screenshot.png" width="480" alt="Vox2AI first-run onboarding, dictation trial screen in English with a sample transcription">
+</p>
+<p align="center"><sub>First-run onboarding, dictation trial screen (English UI, rendered offscreen from the app;
+sample text).</sub></p>
 ## Engineering highlights
 
 - **Audio pipeline tuned on a real microphone.** WASAPI capture → mono 16 kHz → automatic gain
