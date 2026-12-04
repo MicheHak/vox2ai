@@ -28,7 +28,7 @@
     .hero-motion-toggle[data-paused="true"] .pause-icon { display: none; }
     .hero-motion-toggle[data-paused="true"] .play-icon { display: block; }
     .hero-shade { position: absolute; inset: 0; z-index: -2; background: radial-gradient(ellipse 36% 24% at 50% 34%, rgb(2 7 12 / 35%), transparent 100%), linear-gradient(180deg, rgb(2 7 12 / 10%), transparent 55%, rgb(2 7 12 / 36%)); }
-    .site-header { position: relative; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 24px 4.15%; }
+    .site-header { position: absolute; inset: 0 0 auto; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 24px 4.15%; }
     .brand { display: inline-flex; flex-shrink: 0; color: #fafafa; font-size: clamp(30px, 2.45vw, 42px); font-weight: 500; line-height: 1.1; letter-spacing: -1.5px; }
     .brand span { color: transparent; background: linear-gradient(150deg, #ecaa8d 5%, #c090c4 48%, #438ed6 90%); background-clip: text; }
     .desktop-nav { display: flex; gap: clamp(20px, 2.8vw, 48px); margin-left: auto; margin-right: auto; padding-left: 6%; font-size: 14px; color: #bec1cb; white-space: nowrap; }

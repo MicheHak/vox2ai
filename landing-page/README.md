@@ -1,13 +1,14 @@
-# Landing page VoxLocal
+# Landing page Vox2AI
 
-Site public réalisé avec **Laravel 13 / Blade, Tailwind CSS 4, Alpine.js,
-Motion et Vite**. Le nom affiché « Vox2AI » reprend la maquette fournie ;
-le nom du monorepo reste VoxLocal.
+Site public de **Vox2AI** réalisé avec **Laravel 13 / Blade, Tailwind CSS 4,
+Alpine.js, Motion et Vite**. L'application s'appelait auparavant VoxLocal :
+ce nom subsiste dans le projet .NET (`VoxLocal.csproj`, `VoxLocal.exe`) et
+dans les noms des installateurs publiés.
 
 ## Démarrage local
 
 Environnement vérifié : PHP 8.5, Composer 2 et Node.js 24. Les dépendances
-verrouillées nécessitent PHP 8.4 minimum et Node.js 22.12+ ou 24.
+verrouillées nécessitent PHP 8.4.1 minimum et Node.js 22.12+ ou 24.
 
 Depuis `landing-page/`, pour une première installation :
 
@@ -39,8 +40,8 @@ données, aucun worker ni service externe n'est requis à ce stade.
 - `resources/js/app.js` : menu Alpine et apparitions Motion, désactivées si
   l'utilisateur préfère réduire les animations.
 - `resources/js/hero-video.js` : lecture du fond animé et bouton pause / lecture.
-- `public/images/voice-wave.webp` : conversion optimisée du PNG sans texte fourni
-  à la racine de ce dossier. Les PNG originaux restent les références.
+- `public/images/voice-wave.webp` : conversion optimisée du visuel sans texte
+  de la maquette.
 - `public/videos/voice-wave-1080p.mp4` : boucle fournie de 7,04 s, H.264,
   1920 × 1080, 24 images/s, sans audio, environ 3,1 Mo. Version 1080p retenue
   pour sa netteté et son poids (la source 4K pèse environ 16,9 Mo). Remuxage
@@ -101,7 +102,8 @@ php artisan view:cache
 ```
 
 Les tests HTTP vérifient les deux langues, la préférence mémorisée, les URLs
-non prises en charge et les deux états du téléchargement, sans dépendre du build Vite.
+non prises en charge, les deux états du téléchargement, les en-têtes de sécurité
+et la limitation du mot de passe de prépublication, sans dépendre du build Vite.
 Contrôle navigateur initial effectué sous Edge : largeurs 320, 390, 768, 1024,
 1440 et 1672 pixels, menu mobile / Échap, ancres, FAQ, contenu sans JavaScript
 et préférence de mouvement réduit.
@@ -124,8 +126,8 @@ Hébergement retenu : Laravel Cloud. Domaine prévu : `vox2ai.com`.
 Ces réglages préparent la mise en ligne ; ils ne signifient pas que le site
 ou le téléchargement sont déjà publiés.
 
-Importer le dépôt privé `MicheHak/SpeachToText`, branche `main`, et sélectionner
-`landing-page` comme racine de l'application (support monorepo de Cloud).
+Importer ce dépôt, branche `main`, et sélectionner `landing-page` comme racine
+de l'application (support monorepo de Cloud).
 Utiliser PHP 8.5 et Node.js 24 ; la racine web est `public/`.
 La landing actuelle ne nécessite ni base de données ni worker.
 
@@ -155,7 +157,7 @@ LOG_CHANNEL=stderr
 LOG_LEVEL=warning
 SESSION_DRIVER=cookie
 SESSION_SECURE_COOKIE=true
-CACHE_STORE=array
+CACHE_STORE=file
 QUEUE_CONNECTION=sync
 WINDOWS_DOWNLOAD_URL=https://fls-a2d13828-6ca1-4a27-88cb-52fcc1d9ad8b.laravel.cloud/1.2.0/VoxLocal-win-Setup.exe
 SITE_ACCESS_USERNAME=vox2ai
@@ -164,14 +166,18 @@ SITE_ACCESS_PASSWORD=
 
 Conserver une `APP_KEY` de production dédiée dans les secrets de Cloud, stable
 entre les déploiements ; ne pas réutiliser ni committer la clé locale.
-Les sessions cookie et le cache non persistant suffisent à la landing actuelle
-et évitent de dépendre du disque d'une instance. Revoir ces choix lors de
-l'ajout des comptes et de la facturation.
+Les sessions cookie évitent de dépendre du disque d'une instance. Le cache
+fichier, local à chaque instance et sans conséquence s'il est perdu, garde une
+minute la vérification du pointeur `latest` et compte les échecs du mot de passe
+de prépublication ; avec `array`, ces deux mécanismes repartiraient de zéro à
+chaque requête. Revoir ces choix lors de l'ajout des comptes et de la facturation.
 
 Pendant la prépublication, renseigner `SITE_ACCESS_PASSWORD` avec une valeur
 secrète dans les variables de l'environnement Cloud. Le navigateur demandera
 alors l'identifiant `SITE_ACCESS_USERNAME` (par défaut `vox2ai`) et ce mot de
-passe avant d'afficher les pages. Ne jamais committer le mot de passe. La route
+passe avant d'afficher les pages. Après 30 échecs en une minute depuis la même
+adresse IP, le site répond 429 jusqu'à la fin de la minute, même avec le bon mot
+de passe. Ne jamais committer le mot de passe. La route
 de santé `/up` reste publique pour Laravel Cloud. Pour ouvrir le site au public,
 vider `SITE_ACCESS_PASSWORD` puis redéployer.
 
@@ -209,8 +215,8 @@ pas le nom visible `vox2ai_downloads`.
 
 Le visiteur vient sur `vox2ai.com`, clique sur « Télécharger pour Windows »,
 puis la route du site le redirige vers le fichier public courant. Aucun compte
-GitHub n'est nécessaire. Le dépôt source reste privé. Une URL de release du
-dépôt privé ne convient pas aux visiteurs.
+GitHub n'est nécessaire : les binaires sont servis par le bucket, pas par les
+releases du dépôt source.
 
 Ne pas stocker l'installateur manuellement sur le disque d'une instance Cloud.
 Un lien direct vers le bucket ne nécessite pas d'ajouter le SDK S3 au site.

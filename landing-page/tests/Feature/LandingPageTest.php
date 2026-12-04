@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\RequireSitePassword;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -90,9 +91,11 @@ class LandingPageTest extends TestCase
 
         $response = $this->get('/download/windows')->assertRedirect($latestUrl);
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->get('/download/windows')->assertRedirect($latestUrl);
 
         Http::assertSent(fn (Request $request): bool => $request->method() === 'HEAD'
             && $request->url() === $latestUrl);
+        Http::assertSentCount(1);
     }
 
     public function test_download_route_uses_the_known_good_version_until_latest_exists(): void
@@ -137,5 +140,50 @@ class LandingPageTest extends TestCase
         config(['landing.site_access_password' => 'temporary-secret']);
 
         $this->get('/up')->assertOk();
+    }
+
+    public function test_site_password_is_throttled_after_repeated_failures(): void
+    {
+        $this->withoutVite();
+        config([
+            'landing.site_access_username' => 'vox2ai',
+            'landing.site_access_password' => 'temporary-secret',
+        ]);
+
+        // A browser's first request carries no credentials: it must not use up the quota.
+        for ($visit = 0; $visit < 5; $visit++) {
+            $this->get('/fr')->assertUnauthorized();
+        }
+
+        for ($attempt = 0; $attempt < RequireSitePassword::MAX_FAILED_ATTEMPTS_PER_MINUTE; $attempt++) {
+            $this->withBasicAuth('vox2ai', 'wrong-password')->get('/fr')->assertUnauthorized();
+        }
+
+        $this->withBasicAuth('vox2ai', 'wrong-password')->get('/fr')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After');
+        $this->withBasicAuth('vox2ai', 'temporary-secret')->get('/fr')->assertTooManyRequests();
+        $this->get('/up')->assertOk();
+    }
+
+    public function test_web_responses_carry_security_headers(): void
+    {
+        $this->withoutVite();
+
+        $this->get('/fr')->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeaderMissing('Strict-Transport-Security');
+
+        $this->get('https://localhost/fr')->assertOk()
+            ->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+
+        $this->get('/no-such-page')->assertNotFound()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        config(['landing.site_access_password' => 'temporary-secret']);
+        $this->get('/fr')->assertUnauthorized()
+            ->assertHeader('X-Frame-Options', 'DENY');
     }
 }

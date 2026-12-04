@@ -3,10 +3,9 @@
     "name": "voxlocal/landing-page",
     "type": "project",
     "description": "Site public Vox2AI — Laravel, Blade, Tailwind, Alpine et Motion.",
-    "keywords": ["laravel", "framework"],
-    "license": "MIT",
+    "license": "LicenseRef-PolyForm-Strict-1.0.0",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4.1",
         "laravel/framework": "^13.0",
         "laravel/tinker": "^3.0",
         "league/flysystem-aws-s3-v3": "^3.0"
@@ -53,14 +52,6 @@
         ],
         "post-update-cmd": [
             "@php artisan vendor:publish --tag=laravel-assets --ansi --force"
-        ],
-        "post-root-package-install": [
-            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
-        ],
-        "post-create-project-cmd": [
-            "@php artisan key:generate --ansi",
-            "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
-            "@php artisan migrate --graceful --ansi"
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
