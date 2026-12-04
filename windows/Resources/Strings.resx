@@ -830,6 +830,9 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Param_Actions_Bouton_Redecouvrir" xml:space="preserve">
     <value>Redécouvrir les outils</value>
   </data>
+  <data name="Param_Actions_ClaudeChemin" xml:space="preserve">
+    <value>Chemin résolu : {0}</value>
+  </data>
   <data name="Param_Actions_ClaudeCode_Actualiser" xml:space="preserve">
     <value>Actualiser</value>
   </data>
@@ -943,6 +946,9 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   </data>
   <data name="Param_Actions_Statut_DroitsRetires" xml:space="preserve">
     <value>Outils et droits retirés pour « {0} ».</value>
+  </data>
+  <data name="Param_Actions_Statut_InterrogationImpossible" xml:space="preserve">
+    <value>Impossible d'interroger Claude Code — voir le journal.</value>
   </data>
   <data name="Param_Actions_Statut_OutilsTrouves" xml:space="preserve">
     <value>{0} outil(s) trouvé(s). Choisissez ceux que vous autorisez.</value>

@@ -64,6 +64,9 @@ public class SettingsWindowCodeLocalisationTests
             "Découvrir les outils"),
         ("Param_Actions_Bouton_Redecouvrir",
             "Redécouvrir les outils"),
+        // Ajouté après la migration (audit des Paramètres, constat C-4) : le texte d'origine.
+        ("Param_Actions_ClaudeChemin",
+            "Chemin résolu : {0}"),
         ("Param_Actions_ClaudeDetecte",
             "Claude Code est détecté sur ce poste. Vox2AI l'utilise avec les connecteurs que vous y avez déjà autorisés — il ne stocke aucun jeton et n'utilise pas la clé API de l'onglet IA."),
         ("Param_Actions_ClaudeIntrouvable",
@@ -120,6 +123,9 @@ public class SettingsWindowCodeLocalisationTests
             "Découverte impossible — voir le journal."),
         ("Param_Actions_Statut_DroitsRetires",
             "Outils et droits retirés pour « {0} »."),
+        // Ajouté après la migration (audit des Paramètres, constat C-7b) : le texte d'origine.
+        ("Param_Actions_Statut_InterrogationImpossible",
+            "Impossible d'interroger Claude Code — voir le journal."),
         ("Param_Actions_Statut_OutilsTrouves",
             "{0} outil(s) trouvé(s). Choisissez ceux que vous autorisez."),
         ("Param_Apparence_Verre_Actif",

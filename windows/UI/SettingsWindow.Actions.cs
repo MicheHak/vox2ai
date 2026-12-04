@@ -61,9 +61,9 @@ public partial class SettingsWindow
         // d'écriture n'ouvre plus aucun parcours (§7.14.5).
         bool anyTool = ActionService.HasUsableTools(actions.Servers);
 
-        AgentStatusText.Text = installed
-            ? Loc.T("Param_Actions_ClaudeDetecte")
-            : Loc.T("Param_Actions_ClaudeIntrouvable");
+        var (agentText, agentTip) = AgentStatusLabel(_actions.Agent.Executable);
+        AgentStatusText.Text = agentText;
+        AgentStatusText.ToolTip = agentTip;
 
         // §0 du plan, défaut appliqué : la confirmation d'une action n'a AUCUNE autre
         // surface possible qu'une bulle — une fenêtre WS_EX_NOACTIVATE ne prend jamais
@@ -315,6 +315,7 @@ public partial class SettingsWindow
         _busyWithAgent = true;
         RefreshServerEditor();
         RefreshServersButton.IsEnabled = false;
+        bool failed = false;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -330,6 +331,7 @@ public partial class SettingsWindow
         {
             _log.Error("Actions : échec de la liste des connecteurs", ex);
             _agentServers = Array.Empty<McpServerStatus>();
+            failed = true;
         }
         finally
         {
@@ -344,14 +346,24 @@ public partial class SettingsWindow
                             ?? (_agentServers.Count > 0 ? _agentServers[0] : null)?.Name;   // CA1826 : indexeur, pas FirstOrDefault()
 
         if (announce)
-        {
-            int usable = _agentServers.Count(s => s.IsUsable);
-            ActionsStatus.Text = _agentServers.Count == 0
-                ? Loc.T("Param_Actions_Statut_AucunConnecteurConfigure")
-                : Loc.F("Param_Actions_Statut_Connecteurs", _agentServers.Count, usable);
-        }
+            ActionsStatus.Text = ServersStatusMessage(
+                failed, _agentServers.Count, _agentServers.Count(s => s.IsUsable));
         RefreshActionsUi();
     }
+
+    /// <summary>§9.9 (constat C-4) — le chemin résolu vit dans l'info-bulle ; la version
+    /// n'est pas collectée (elle coûterait un processus à chaque ouverture).</summary>
+    internal static (string Text, string? ToolTip) AgentStatusLabel(string? executable)
+        => executable is null
+            ? (Loc.T("Param_Actions_ClaudeIntrouvable"), null)
+            : (Loc.T("Param_Actions_ClaudeDetecte"), Loc.F("Param_Actions_ClaudeChemin", executable));
+
+    /// <summary>§9.9 (constat C-7b) — une panne de `claude mcp list` ne se lit pas comme
+    /// une liste vide.</summary>
+    internal static string ServersStatusMessage(bool failed, int count, int usable)
+        => failed ? Loc.T("Param_Actions_Statut_InterrogationImpossible")
+            : count == 0 ? Loc.T("Param_Actions_Statut_AucunConnecteurConfigure")
+            : Loc.F("Param_Actions_Statut_Connecteurs", count, usable);
 
     /// <summary>
     /// §7.14.3 — les outils d'un connecteur ne sont énumérables ni par `claude mcp list`

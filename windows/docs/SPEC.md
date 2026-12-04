@@ -6370,7 +6370,7 @@ irréversibles.
 | Contrôle | Comportement |
 |---|---|
 | **Activer les actions** | `actions.enabled`, défaut **décoché**. Grisé — avec la raison dans sa propre légende, jamais dans un panneau replié (Annexe D 81) — tant que Claude Code est introuvable, qu'aucun serveur n'est connecté, ou que les bulles sont désactivées (§7.9 : la confirmation n'a aucune autre surface possible, une fenêtre `WS_EX_NOACTIVATE` ne prend jamais le focus clavier). |
-| **Claude Code** | État de la détection : chemin résolu et version, ou l'invitation à l'installer. Aucun réglage — c'est un constat. |
+| **Claude Code** | État de la détection : le **chemin résolu** (`ClaudeCodeAgent.Executable`), dans l'info-bulle du libellé, ou l'invitation à l'installer. Aucun réglage — c'est un constat. La **version** n'y figure pas (correction ci-dessous). |
 | **Connecteurs** | Le rendu **fidèle** de `claude mcp list` (§7.14.3) : nom, état, et pour un serveur inutilisable la manœuvre exacte à faire **dans Claude Code**. Bouton « Actualiser ». Aucun ajout, aucune suppression : ce registre n'est pas le nôtre. |
 | **Outils** | Par serveur connecté, un sélecteur segmenté par outil : **Aucun** (défaut) / **Lecture** / **Écriture**. « Aucun » n'entre dans aucune allowlist ; « Lecture » entre dans l'appel 1 ; « Écriture » rend l'outil *proposable*, et il n'est réellement passé qu'à l'appel 2, seul, après le clic (§7.14.5). |
 
@@ -6387,6 +6387,26 @@ La barre d'état de la fenêtre (§9.7) reste vraie : « tout est traité locale
 concerne la **transcription**. L'onglet, lui, s'ouvre sur les quatre points du §7.14.2 —
 ce qui sort, ce qui est exécuté au nom de l'utilisateur, la rétention, et le fait qu'un
 processus tiers est lancé sur la machine.
+
+> **Correction (audit des Paramètres du 31/07/2026, constats C-4 et C-7b).** La ligne
+> « Claude Code » promettait « chemin résolu **et version** ». Le chemin existait
+> (`ClaudeCodeAgent.Executable`) sans être montré ; la version n'était collectée nulle part,
+> et l'obtenir coûterait un processus `claude --version` **à chaque ouverture** pour une
+> information décorative. La version est **retirée de l'exigence** ; le chemin résolu est
+> porté par l'info-bulle du libellé. Au passage, une **panne** de `claude mcp list` (délai,
+> plantage du CLI) ne se lit plus comme une absence : « Actualiser » dit alors qu'il est
+> impossible d'interroger Claude Code et renvoie au journal, distinctement de « aucun
+> connecteur n'est configuré ». Annexe D 199.
+
+> **Réglages « fichier seulement » (décision D4 du même audit).** Trois réglages des actions
+> n'ont **aucun** contrôle, et c'est délibéré : `actions.timeoutSeconds` (défaut **240 s**,
+> borné 20..600, Annexe D 99), `actions.model` (défaut **`sonnet`**) et `actions.effort`
+> (défaut **`low`**, Annexe D 102) sont des réglages d'expert mesurés, que les exposer
+> inviterait à défaire. `Sanitize` les borne à une liste close (`settings.json` est éditable,
+> §7.14.8) : `model` admet `sonnet | opus | fable | haiku`, `effort` admet
+> `low | medium | high | xhigh | max`. **`fable`** y est donc accepté sans qu'aucune UI ne
+> le propose — l'assainissement protège la ligne de commande, il ne calque pas le catalogue
+> de l'interface.
 
 ---
 
@@ -8033,6 +8053,7 @@ connector, abandonnée en 83 ; elles restent journalisées, elles ne sont plus a
 | 196 | **« Opacité du matériau » ne touchait que le badge (audit des Paramètres du 31/07/2026, constat C-1, porté sur `main` le 04/12/2026).** Depuis le renommage de l'onglet en « Apparence » (v1.4, §9.4), le réglage est censé régir le matériau de **toute** l'interface ; or seul `BadgeWindow` poussait sa valeur vers son `GlassSurface` (plus l'aperçu vivant). Les bulles de notes et le HUD de puissance ne liaient jamais `GlassSurface.MaterialOpacity` et restaient au défaut 0,72. Trois sources concordantes annonçaient l'inverse — la légende du §9.4, le doc-comment de `BadgeSettings.Opacity` et la SPEC — sans qu'aucun test ni analyseur ne voie le manque : un réglage silencieusement partiel ne produit ni exception ni avertissement. La spec a raison, le code se corrige : la même valeur, au même clamp bas 0,60 que le badge, est posée à la création de chaque bulle et du HUD, puis repoussée à chaud par la racine de composition (`NoteBubbleManager.RefreshAppearance`, `PowerHudWindow.RefreshAppearance`). Enseignement : une valeur affichée qui ne change rien à l'écran est le défaut le plus discret d'un panneau de réglages — pour le voir, il faut croiser chaque consommateur runtime avec ce que promet la légende | §9.4, §7.10.4 |
 | 197 | **La règle « point de passage unique » avait des exceptions tues (audit des Paramètres du 31/07/2026, constat C-3, porté sur `main` le 04/12/2026).** Le §9.7 affirmait « tous les chemins de sauvegarde passent par `SettingsWindow.Save()` » ; d'autres sites écrivaient pourtant `settings.json`. Un était un **bug** : la remise à zéro de la position du badge, déclenchée DEPUIS la fenêtre mais muette — elle s'annonce désormais selon le résultat réel de l'écriture (§10.1 contrat 4). Les autres sont des **écrivains légitimes hors fenêtre**, que la spec nomme maintenant : le cran de puissance réglé à la molette (§7.16.7), la position du badge au glisser (§7.4), la persistance résiliente du périphérique (§5.1.3) et, depuis le plan 31, les écrans du parcours de premier lancement (§17.7), qui lisent eux-mêmes leur résultat. La règle amendée ne porte que sur les écritures **déclenchées depuis la fenêtre** ; le `CLAUDE.md` de l'application est corrigé du même coup. Enseignement : une invariante énoncée en absolu (« tout passe par X ») vieillit mal — chaque écrivain légitime hors du point de passage doit être nommé, sans quoi le prochain audit le relève comme un écart et le prochain contributeur le supprime comme une faute | §9.7, §7.16.7, §7.4, §5.1.3, §17.7 |
 | 198 | **Le délai de la retouche IA : réglé, borné, consommé — et sans le moindre contrôle (audit des Paramètres du 31/07/2026, constat C-2, porté sur `main` le 04/12/2026).** `ai.timeoutSeconds` (défaut 30 s, borné 5..120) borne chaque demande adressée à l'IA, mais n'apparaissait nulle part dans l'onglet « IA » (§9.8), alors que son jumeau exact `ai.autoCorrectTimeoutSeconds` (§7.15.5) porte un pas-à-pas et l'`InvalidateClient()` qu'exige le client partagé. Modifiable seulement à la main dans `settings.json`, il n'était même alors pris en compte qu'au redémarrage, le client Anthropic figeant son `Timeout` à la construction. Le délai devient réglable par un pas-à-pas « Abandonner la retouche au bout de » (pas de 5 s, 5..120) sous la puissance de l'IA, visible pour tout prestataire, avec l'invalidation du client au changement et le no-op en butée (Annexe D 82). Le plan 33 refondra cet onglet (§9.8, révision du 24/09/2026) ; le délai, lui, borne toujours un appel réseau et reste un réglage de l'utilisateur. Enseignement : un réglage qui se consomme sans s'exposer est le pendant du réglage qui s'expose sans se consommer (entrée 196) — dans les deux cas le fichier et l'interface se contredisent en silence | §9.8, §7.15.5, §7.16 |
+| 199 | **L'onglet « Actions » promettait « chemin résolu et version », lisait une panne comme une absence, et taisait trois réglages « fichier seulement » (audit des Paramètres du 31/07/2026, constats C-4 et C-7b, décisions D3 et D4, porté sur `main` le 04/12/2026).** (a) Le chemin résolu (`ClaudeCodeAgent.Executable`) existait sans être montré ; la version n'était collectée nulle part, et l'obtenir coûterait un processus `claude --version` à chaque ouverture pour une donnée décorative : la spec la retire, et l'info-bulle de l'état porte désormais le chemin. (b) Une exception de `claude mcp list` (délai, plantage) vidait la liste et affichait « Aucun connecteur n'est configuré » — une panne se lisait comme une absence ; elle a maintenant son propre message, qui renvoie au journal. (c) `actions.timeoutSeconds`, `actions.model` et `actions.effort` n'ont aucun contrôle, et c'est **voulu** (réglages mesurés, Annexe D 99 et 102) ; la spec le nomme, ainsi que la valeur `fable` admise par `Sanitize` sans UI. Les deux libellés passent par des fonctions pures, testées hors fenêtre. Enseignement : « ni exposé ni destiné à l'être » est une **décision**, et une décision tue se lit comme un oubli au prochain audit | §9.9, §7.14.3, §7.14.8 |
 
 ## Annexe E — Positionnement face à Superwhisper
 

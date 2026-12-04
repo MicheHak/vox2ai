@@ -824,6 +824,9 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
   <data name="Param_Actions_Bouton_Redecouvrir" xml:space="preserve">
     <value>Discover the tools again</value>
   </data>
+  <data name="Param_Actions_ClaudeChemin" xml:space="preserve">
+    <value>Resolved path: {0}</value>
+  </data>
   <data name="Param_Actions_ClaudeCode_Actualiser" xml:space="preserve">
     <value>Refresh</value>
   </data>
@@ -938,6 +941,9 @@ Copy some text then click “★ Pin the clipboard” at the bottom right — or
   </data>
   <data name="Param_Actions_Statut_DroitsRetires" xml:space="preserve">
     <value>Tools and rights removed for “{0}”.</value>
+  </data>
+  <data name="Param_Actions_Statut_InterrogationImpossible" xml:space="preserve">
+    <value>Could not query Claude Code — see the log.</value>
   </data>
   <data name="Param_Actions_Statut_OutilsTrouves" xml:space="preserve">
     <value>{0} tool(s) found. Choose the ones you authorize.</value>
