@@ -99,6 +99,10 @@ public partial class SettingsWindow : Window
         Action? appearanceChanged = null)
     {
         InitializeComponent();
+        // §9.1 (audit des Paramètres, constat C-8) : 756 de haut, non redimensionnable — sur
+        // une zone de travail plus basse, la barre d'état sortirait de l'écran. Les onglets
+        // défilent déjà ; posé une fois, la fenêtre est à vie courte.
+        MaxHeight = SystemParameters.WorkArea.Height;
         _log = log;
         _settings = settings;
         _devices = devices;

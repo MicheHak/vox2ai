@@ -870,4 +870,26 @@ public class SettingsWindowSmokeTests
             try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
+
+    /// <summary>§9.1 (audit des Paramètres du 31/07/2026, constat C-8, Annexe D 200) : la
+    /// fenêtre borne sa hauteur à la zone de travail. Sans la borne, MaxHeight vaut
+    /// PositiveInfinity et le test échoue, quel que soit l'écran.</summary>
+    [Fact]
+    public void LaHauteurEstBorneeALaZoneDeTravail()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out _, dir);
+                Assert.Equal(SystemParameters.WorkArea.Height, window.MaxHeight);
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
 }
