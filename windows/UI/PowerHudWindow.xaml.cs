@@ -75,7 +75,20 @@ public partial class PowerHudWindow : Window
         InitializeComponent();
         _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(HoldMs) };
         _hideTimer.Tick += (_, _) => Dismiss();
+        ApplyMaterialOpacity();
     }
+
+    /// <summary>§9.4 / §7.10.4 (correction C-1) — même opacité de matériau que le badge et
+    /// les bulles, même clamp bas à 0,60. Sans réglages (affichage hors racine de
+    /// composition, test de fumée), le défaut de la propriété reste.</summary>
+    private void ApplyMaterialOpacity()
+    {
+        if (_settings is not null)
+            Root.MaterialOpacity = Math.Clamp(_settings.Current.Badge.Opacity, 0.60, 1.00);
+    }
+
+    /// <summary>Repousse l'opacité à chaud sur l'instance partagée, si elle existe (§9.4).</summary>
+    public static void RefreshAppearance() => _instance?.ApplyMaterialOpacity();
 
     /// <summary>
     /// Affiche (ou rafraîchit) l'incrustation pour <paramref name="rung"/>, près du

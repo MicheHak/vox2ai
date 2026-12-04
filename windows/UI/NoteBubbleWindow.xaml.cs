@@ -201,6 +201,11 @@ public partial class NoteBubbleWindow : Window
         SetText(text);
         RefreshAiButton();
 
+        // §9.4 / §7.10.4 (correction C-1) : l'opacité du matériau est UNE seule valeur pour
+        // toute l'interface — la bulle la reçoit comme le badge, au lieu de rester au 0,72
+        // par défaut de la propriété.
+        ApplyMaterialOpacity();
+
         // §7.9.7 (v1.8) : au repos, la carte ne montre que ce qu'elle porte — texte et
         // provenance. Posé directement, sans passer par `ApplyActionsRevealed` : la
         // fenêtre n'est pas encore affichée, il n'y a ni pile à faire refluer ni fond à
@@ -251,6 +256,15 @@ public partial class NoteBubbleWindow : Window
         base.OnSourceInitialized(e);
         Win32.MakeNoActivateToolWindow(new WindowInteropHelper(this).Handle);
     }
+
+    /// <summary>§9.4 / §7.10.4 (correction C-1) — même réglage et même clamp bas que
+    /// <c>BadgeWindow.ApplyAppearanceSettings</c>.</summary>
+    private void ApplyMaterialOpacity()
+        => Root.MaterialOpacity = Math.Clamp(_settings.Current.Badge.Opacity, 0.60, 1.00);
+
+    /// <summary>Repousse l'opacité quand le réglage change pendant que la bulle est à
+    /// l'écran (§9.4), relayé par <see cref="NoteBubbleManager.RefreshAppearance"/>.</summary>
+    public void RefreshAppearance() => ApplyMaterialOpacity();
 
     /// <summary>Matérialisation, une fois la position calculée par le gestionnaire.
     /// Règle 2.7 : c'est l'amplitude de réfraction et l'échelle qui portent

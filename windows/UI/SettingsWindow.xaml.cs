@@ -62,6 +62,10 @@ public partial class SettingsWindow : Window
     private int _powerWheelTimestamp;
     private readonly Action _hotkeyChanged;
 
+    /// <summary>§9.4 (correction C-1) — relais de l'opacité vers les bulles et le HUD, câblé
+    /// par la racine de composition : la fenêtre ne connaît ni l'un ni l'autre.</summary>
+    private readonly Action? _appearanceChanged;
+
     private readonly DispatcherTimer _micMeterTimer;
     private readonly DispatcherTimer _micStopTimer;
     private readonly DispatcherTimer _savedTimer;
@@ -91,7 +95,8 @@ public partial class SettingsWindow : Window
         AiPowerController power,
         Action hotkeyChanged,
         FavoritesService? favorites = null,
-        UpdateService? updates = null)
+        UpdateService? updates = null,
+        Action? appearanceChanged = null)
     {
         InitializeComponent();
         _log = log;
@@ -112,6 +117,7 @@ public partial class SettingsWindow : Window
         _favorites = favorites;
         _updates = updates;
         _hotkeyChanged = hotkeyChanged;
+        _appearanceChanged = appearanceChanged;
 
         // §12.5 point 3 : la vérification tourne en fond ; son issue arrive donc sur un
         // thread de travail. Comme partout ailleurs, l'UI est rejointe par le dispatcher.
@@ -663,6 +669,7 @@ public partial class SettingsWindow : Window
             : "Normal";
         Save();
         _badge.RefreshAppearance();
+        _appearanceChanged?.Invoke();   // §9.4 (correction C-1) : bulles et HUD, à chaud
         RefreshPreview();
     }
 

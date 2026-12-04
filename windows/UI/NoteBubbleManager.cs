@@ -128,6 +128,13 @@ public sealed class NoteBubbleManager
         bubble.SetLiving(true);
     }
 
+    /// <summary>§9.4 (correction C-1) — repousse l'opacité du matériau sur toutes les bulles
+    /// à l'écran quand le réglage change, au même moment que le badge.</summary>
+    public void RefreshAppearance()
+    {
+        foreach (var bubble in _bubbles) bubble.RefreshAppearance();
+    }
+
     public void CloseAll()
     {
         foreach (var bubble in _bubbles.ToArray())

@@ -1944,7 +1944,14 @@ public partial class App : Application
             // §12.5 point 3 (AST-13) : l'état de vérification des mises à jour se consulte
             // dans les Paramètres — c'est le seul endroit où l'utilisateur peut apprendre
             // que son application ne se met plus à jour (panne muette, Annexe D 141).
-            updates: _updateService);
+            updates: _updateService,
+            // §9.4 (correction C-1) : l'opacité du matériau atteint les bulles et le HUD à
+            // chaud, comme le badge — la fenêtre de paramètres ne connaît ni l'un ni l'autre.
+            appearanceChanged: () =>
+            {
+                _bubbles?.RefreshAppearance();
+                PowerHudWindow.RefreshAppearance();
+            });
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;

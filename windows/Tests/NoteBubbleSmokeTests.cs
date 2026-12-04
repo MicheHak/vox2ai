@@ -14,6 +14,7 @@ using VoxLocal.Core;
 using VoxLocal.Services;
 using VoxLocal.UI;
 using VoxLocal.UI.Controls;
+using VoxLocal.UI.Glass;
 using Xunit;
 
 namespace VoxLocal.Tests;
@@ -657,6 +658,39 @@ public class NoteBubbleSmokeTests
 
             var status = (System.Windows.Controls.TextBlock)bubble.FindName("StatusText");
             Assert.Equal("TRANSCRIPTION PRÊTE", status.Text);
+            bubble.Close();
+        });
+    }
+
+    /// <summary>
+    /// §9.4 / §7.10.4 (audit des Paramètres, constat C-1) — l'« Opacité du matériau »
+    /// promettait le badge ET les bulles, mais seul le badge la poussait : une bulle restait
+    /// au défaut 0,72 de la propriété. Elle suit désormais le même réglage, au même clamp bas
+    /// à 0,60 que le badge, à la création puis à chaud.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, 1.0)]
+    [InlineData(0.45, 0.60)]   // sous la borne basse de l'UI → ramené à 0,60 comme le badge
+    public void LOpaciteDuMateriauAtteintLaBulle(double setting, double expected)
+    {
+        RunOnStaThread(() =>
+        {
+            var log = TestLog.Create();
+            var settings = new SettingsService(log);
+            settings.Load();
+            settings.Current.Badge.Opacity = setting;   // en mémoire seulement : rien n'est écrit
+
+            var bubble = new NoteBubbleWindow(log, settings, new TextInjector(log), null, null, null, "Texte.");
+            bubble.Show();
+            bubble.UpdateLayout();
+
+            var root = (GlassSurface)bubble.FindName("Root");
+            Assert.Equal(expected, root.MaterialOpacity, 3);
+
+            settings.Current.Badge.Opacity = 0.80;
+            bubble.RefreshAppearance();
+            Assert.Equal(0.80, root.MaterialOpacity, 3);
+
             bubble.Close();
         });
     }
