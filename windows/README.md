@@ -1,51 +1,79 @@
-# VoxLocal
+# Vox2AI pour Windows
 
-Dictée vocale locale pour Windows. Raccourci clavier, on parle, le texte s'écrit dans l'application active. Rien ne sort de la machine.
+Dictée vocale pour Windows. Raccourci clavier, on parle, le texte s'écrit dans l'application
+active. **La transcription est 100 % locale** : la voix ne quitte jamais la machine.
 
-Ce projet constitue la version Windows du monorepo. Les commandes ci-dessous
+Anciennement **VoxLocal** : le projet (`VoxLocal.csproj`), l'exécutable (`VoxLocal.exe`), les
+espaces de noms et les dossiers de données gardent ce nom. Les commandes ci-dessous
 s'exécutent depuis le dossier `windows/`.
 
 ---
 
 ## Ce que c'est
 
-Un équivalent libre de Superwhisper, construit sur **Parakeet TDT v3** de NVIDIA via sherpa-onnx.
+Une application de zone de notification construite sur **Parakeet TDT 0.6B v3** de NVIDIA via
+sherpa-onnx.
 
-- **Hors ligne intégral** — aucune requête réseau en fonctionnement
+- **Transcription hors ligne** — aucun audio, aucun texte n'est envoyé pour être transcrit ;
+  aucune télémétrie
 - **Rapide** — le texte apparaît pendant qu'on parle et se corrige en direct
-- **Français natif** — ponctuation et majuscules produites par le modèle, détection automatique parmi 25 langues
+- **Français natif** — ponctuation et majuscules produites par le modèle, détection
+  automatique parmi 25 langues européennes
 - **Discret** — icône de zone de notification et badge flottant déplaçable
-- **Gratuit** — toutes les dépendances sous licence permissive
+- **IA optionnelle, désactivée par défaut** — retouche de la sélection ou d'une note à la voix,
+  question dictée, correction automatique des dictées, réponse lue à voix haute ; chez le
+  prestataire choisi (Anthropic ou service compatible OpenAI), avec la clé API de
+  l'utilisateur (§7.12 à §7.20)
+
+## Confidentialité
+
+Seule la **transcription** est garantie locale. Les requêtes réseau se limitent au
+téléchargement du modèle (premier lancement), à la vérification des mises à jour
+(désactivable dans les Paramètres) et aux options d'IA, désactivées par défaut. Ces options
+envoient du **texte**, jamais l'audio du micro ; seule exception : une question dictée peut
+joindre une image du presse-papiers si ce réglage est activé (§7.13.9). Le détail fait foi au
+§1.1 de [`docs/SPEC.md`](docs/SPEC.md).
 
 ## État
 
-✅ **v1.0** — les 13 étapes de la spécification sont implémentées et testées : dictée par `Ctrl + ²`, badge flottant avec texte en direct, arrêt automatique mains libres, sons de début/fin, **vocabulaire personnel** (corrections « marge » → « merge » pour le franglais), fenêtre de paramètres, annulation par `Échap`, reprise après veille. Distribution : **installeur léger** (le modèle vocal se télécharge au premier lancement) et **mises à jour automatiques et silencieuses** via Velopack (flux publié sur GitHub Releases — voir [`docs/PLAN-AUTOUPDATE.md`](docs/PLAN-AUTOUPDATE.md)).
+Version publiée : celle de `<Version>` dans [`VoxLocal.csproj`](VoxLocal.csproj) (1.4.2 à ce
+jour). Fonctions : dictée par `Ctrl + ²`, badge avec texte en direct, arrêt automatique sur
+silence, annulation par `Échap`, sons de début/fin, **vocabulaire personnel**
+(« marge » → « merge » pour le franglais), dictée continue, palette de favoris, reprise après
+veille, parcours de premier lancement en sept écrans, interface en français et en anglais.
 
-Limite connue : le mélange français/anglais dans une même phrase (code-switching) reste fragile — c'est une limite du modèle Parakeet v3, atténuée par le vocabulaire personnel (spec §9.6).
+Distribution : **installeur léger Velopack** (le modèle vocal se télécharge au premier
+lancement) et **mises à jour en delta proposées dans l'application**, publiées sur Laravel
+Object Storage par
+[`../.github/workflows/windows-release.yml`](../.github/workflows/windows-release.yml) à chaque
+tag `vX.Y.Z`. Restent avant l'ouverture publique : la signature Authenticode et la recette du
+rollback de mise à jour ([`docs/TODO.md`](docs/TODO.md)).
 
-Pistes suivantes : serveur MCP `ask_user` pour répondre à l'oral aux agents Claude Code ([plan détaillé](docs/PLAN-LOT14-MCP.md)), hotwords sherpa-onnx (bloqués par un bug amont de `modified_beam_search`), push-to-talk maintenu, icône dédiée.
+Limite connue : le mélange français/anglais dans une même phrase (code-switching) reste
+fragile — c'est une limite du modèle Parakeet v3, atténuée par le vocabulaire personnel
+(§9.6).
 
 ## Documents
 
 | Fichier | Rôle |
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | Spécification technique complète et normative |
-| [`docs/PROMPT.md`](docs/PROMPT.md) | Prompt de démarrage pour la génération de code |
+| [`docs/README.md`](docs/README.md) | Index de la documentation : spec, plans, audits, journaux |
+| [`docs/TODO.md`](docs/TODO.md) | Reste à faire, par ordre de priorité |
+| [`CLAUDE.md`](CLAUDE.md) | Architecture, commandes et pièges vérifiés |
 | [`BUILD.md`](BUILD.md) | Compilation, du source à l'installeur |
-| [`docs/PLAN-AUTOUPDATE.md`](docs/PLAN-AUTOUPDATE.md) | Auto-update Velopack : état, point de reprise, pièges (installeur léger + MAJ automatiques) |
 
 ## Démarrage rapide
 
 ```powershell
-# 1. Récupérer le modèle (voir BUILD.md section 2)
-# 2. Compiler et déployer pour test
-.\scripts\build.ps1 -SkipInstaller -DeployModel
-
-# 3. Lancer
-.\bin\Release\net8.0-windows\win-x64\publish\VoxLocal.exe
+dotnet build VoxLocal.csproj -c Release
+dotnet test Tests\VoxLocal.Tests.csproj
+.\bin\Release\net8.0-windows\win-x64\VoxLocal.exe
 ```
 
-Puis `Ctrl + ²` pour dicter.
+Au premier lancement, le parcours d'accueil télécharge le modèle. Puis `Ctrl + ²` pour
+dicter. Pour un modèle installé sans téléchargement ou pour produire l'installeur, voir
+[`BUILD.md`](BUILD.md).
 
 ## Stack
 
@@ -56,19 +84,24 @@ Puis `Ctrl + ²` pour dicter.
 | Moteur ASR | Parakeet TDT 0.6B v3 (int8) via sherpa-onnx |
 | Détection de parole | Silero VAD |
 | Audio | NAudio / WASAPI |
-| Installeur / MAJ | Velopack (installeur léger + auto-update) — l'ancien Inno Setup 6 reste dans le dépôt mais est **déprécié** |
+| IA (optionnelle) | Anthropic ou service compatible OpenAI (§7.18) |
+| Installeur / MAJ | Velopack (installeur léger + mises à jour delta) — le script Inno Setup 6 reste dans le dépôt, **hérité** |
 
 Exécution **CPU uniquement**. Aucun GPU requis.
 
 ## Configuration requise
 
-- Windows 10 build 17763 ou supérieur, x64
-- Processeur Intel 6ᵉ génération (Skylake) ou équivalent AMD
+- Windows 10 version 1809 (build 17763) ou supérieur, x64
 - 8 Go de RAM minimum, 16 Go confortable
-- 1,5 Go d'espace disque
 - Visual C++ Redistributable 2015-2022 (x64)
 
 ## Licences
+
+Le code est publié sous [PolyForm Strict 1.0.0](../LICENSE) : source consultable, pas open
+source. Vox2AI est un produit commercial.
+
+Principaux composants tiers (liste complète dans
+[`../THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md)) :
 
 | Élément | Licence |
 |---|---|
@@ -78,7 +111,3 @@ Exécution **CPU uniquement**. Aucun GPU requis.
 | NAudio | MIT |
 | H.NotifyIcon.Wpf | MIT |
 | SharpZipLib | MIT |
-
-## Voir aussi
-
-[Handy](https://github.com/cjpais/Handy) — projet équivalent en Rust/Tauri, MIT, multiplateforme. Couvre environ 70 % du même périmètre. À considérer avant de repartir de zéro.

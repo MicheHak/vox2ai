@@ -20,7 +20,7 @@ Où chercher le reste :
   spec (§2.5, §3.4, §5.6.1, §7.14.5, §7.14.9, §7.18.4.1/.2, §8.7, §9.7, §10.1, §12.5) et
   **Annexe D 180 à 184**, journal de bord dans `harness/PROGRESS.md`. Rien n'a été vérifié
   au micro réel par la boucle : la recette Windows du §6.2 du plan reste à dérouler.
-- **Confidentialité** : seule la **transcription** est 100 % locale ; cinq options réseau, désactivées par défaut (MAJ §12.5, retouche IA §7.12/§7.13, correction auto §7.15, pièce jointe image §7.13.9, **réponse lue à voix haute** §7.20) — **jamais l'audio du micro**. Du texte déjà transcrit partout, à une exception près : la **question dictée** peut porter une **image du presse-papiers** (§7.13.9) si le réglage, le consentement image et la capacité `SupportsImages` sont réunis ; l'image ne touche ni le disque, ni l'historique, ni le journal (§13). La **voix** (§7.20) est la seule qui fasse REVENIR de l'audio : elle renvoie le texte de la réponse au prestataire qui vient de l'écrire — même clé, même compte, aucun nouveau destinataire —, et le WAV reçu vit en mémoire le temps de la lecture, jamais sur disque. Réservée au préréglage **OpenAI** (`SupportsSpeech`) : sur `anthropic`, le défaut du parc, elle n'existe pas.
+- **Confidentialité** : seule la **transcription** est 100 % locale ; cinq options réseau : la vérification des MAJ (§12.5), active par défaut et désactivable, et quatre options IA désactivées par défaut (retouche IA §7.12/§7.13, correction auto §7.15, pièce jointe image §7.13.9, **réponse lue à voix haute** §7.20) — **jamais l'audio du micro**. Du texte déjà transcrit partout, à une exception près : la **question dictée** peut porter une **image du presse-papiers** (§7.13.9) si le réglage, le consentement image et la capacité `SupportsImages` sont réunis ; l'image ne touche ni le disque, ni l'historique, ni le journal (§13). La **voix** (§7.20) est la seule qui fasse REVENIR de l'audio : elle renvoie le texte de la réponse au prestataire qui vient de l'écrire — même clé, même compte, aucun nouveau destinataire —, et le WAV reçu vit en mémoire le temps de la lecture, jamais sur disque. Réservée au préréglage **OpenAI** (`SupportsSpeech`) : sur `anthropic`, le défaut du parc, elle n'existe pas.
 - **Version** : `<Version>` du csproj fait foi ; bumper de pair avec `installer/VoxLocal.iss` et `scripts/build-velopack.ps1` (BOM UTF-8 !).
 
 ## Commandes
@@ -34,7 +34,7 @@ $dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
 Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
 & $dotnet build VoxLocal.csproj -c Release --no-restore
 
-& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit, 1526 tests (le compte bouge : cette commande fait foi)
+& $dotnet test Tests\VoxLocal.Tests.csproj        # xUnit ; le compte de tests bouge, cette commande fait foi
 
 .\scripts\build.ps1                               # exe single-file + installeur Inno léger (§3.2)
 .\scripts\build-velopack.ps1 -Version X.Y.Z       # packaging auto-update (§12.5), publie EN DOSSIER
@@ -80,7 +80,7 @@ obligatoire avant d'annoncer le flux comme rétabli.
 
 Données : modèle `%LOCALAPPDATA%\VoxLocalData\models\` (hors git, **hors racine Velopack** — §3.2) ; réglages/historique/clé API chiffrée dans `%APPDATA%\VoxLocal\`.
 
-Cette machine : `curl.exe` exige `--ssl-no-revoke` ; git en backend **schannel** (à réappliquer sur un nouveau clone) ; `vpk` exige `DOTNET_ROOT` (fait par `build-velopack.ps1`) ; `gh` authentifié `MicheHak`.
+Outillage : derrière un proxy ou un antivirus qui intercepte TLS, `curl.exe` peut exiger `--ssl-no-revoke` et git le backend **schannel** (à réappliquer sur un nouveau clone) ; `vpk` exige `DOTNET_ROOT` (fait par `build-velopack.ps1`) ; les opérations GitHub passent par un `gh` authentifié.
 
 ## Architecture
 

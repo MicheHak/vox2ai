@@ -1,78 +1,66 @@
-# Compilation de VoxLocal
+# Compilation de Vox2AI (projet VoxLocal)
 
-Guide pas à pas, du code source à l'installeur. Compter 20 à 30 minutes la première fois, dont l'essentiel en téléchargements.
+Guide pas à pas, du code source à l'installeur. **Toutes les commandes s'exécutent depuis le
+dossier `windows/`** ; depuis la racine du monorepo, commencer par `cd windows`.
+
+Deux chaînes de distribution coexistent, à ne pas mélanger :
+
+- **Velopack** (actuelle) : installeur léger + mises à jour automatiques en delta. L'application
+  est publiée **en dossier**. C'est ce que produit la release automatisée (section 6).
+- **Inno Setup** (héritée) : exécutable single-file + installeur Inno. Conservée pour les
+  installations anciennes et le test local (section 5).
 
 ---
 
-## 1. Prérequis (une seule fois)
+## 1. Prérequis
 
 ### SDK .NET 8
 
 Télécharger le **SDK** (pas seulement le Runtime) :
 https://dotnet.microsoft.com/download/dotnet/8.0
 
-Installeur classique, Suivant jusqu'au bout. Vérifier ensuite dans un terminal :
+La version est épinglée dans [`global.json`](global.json) (mises à jour de la ligne .NET 8
+acceptées, pas de saut de version majeure). Vérifier :
 
 ```powershell
 dotnet --version
 ```
 
-Doit afficher `8.0.x` ou supérieur.
-
-### Inno Setup 6
-
-https://jrsoftware.org/isdl.php
-
-Installeur classique. Nécessaire uniquement pour produire le setup ; si tu veux juste tester l'application, tu peux sauter cette étape et t'arrêter à la section 4.
-
 ### Visual C++ Redistributable 2015-2022 (x64)
 
 https://aka.ms/vs/17/release/vc_redist.x64.exe
 
-Requis par ONNX Runtime. Souvent déjà présent sur une machine Windows à jour — l'installer par-dessus ne pose aucun problème.
+Requis par ONNX Runtime pour **exécuter** l'application. Souvent déjà présent sur une machine
+Windows à jour ; l'installer par-dessus ne pose aucun problème.
 
-### 7-Zip
+### Selon l'usage
 
-https://www.7-zip.org/
-
-Nécessaire pour décompresser l'archive `.tar.bz2` du modèle, que l'explorateur Windows ne sait pas ouvrir.
+- **Velopack CLI** (`vpk`), pour la chaîne actuelle :
+  `dotnet tool install --global vpk --version 1.2.0`
+- **Inno Setup 6** (https://jrsoftware.org/isdl.php), uniquement pour l'installeur hérité.
+- **7-Zip** (https://www.7-zip.org/), uniquement pour installer le modèle à la main
+  (section 2) : l'explorateur Windows n'ouvre pas les `.tar.bz2`.
 
 ---
 
-## 2. Récupérer le modèle IA
+## 2. Le modèle vocal (optionnel)
 
-> **Changement (23/07/2026) — désormais optionnel.** Depuis le passage à l'installeur léger (§3.2 de la spec, `docs/PLAN-AUTOUPDATE.md`), le modèle **n'est plus embarqué dans l'installeur** : l'application le télécharge **au premier lancement**. Cette section n'est donc plus nécessaire pour produire l'installeur. Elle ne sert que si tu veux **tester localement sans passer par le téléchargement** (via `build.ps1 -DeployModel`) ou disposer du modèle hors ligne.
-
-Le modèle n'est pas dans le dépôt : 650 Mo, c'est trop lourd pour Git.
+Le modèle (environ 650 Mo) n'est ni dans le dépôt ni dans l'installeur : **l'application le
+télécharge au premier lancement** (§3.2 à §3.4 de la spec). Cette section ne sert que pour
+tester localement sans passer par ce téléchargement (`build.ps1 -DeployModel`) ou pour
+disposer du modèle hors ligne.
 
 ### Téléchargement
 
-Deux fichiers à récupérer :
-
-```
-https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
-```
-
-Ou en PowerShell :
-
 ```powershell
-cd $env:USERPROFILE\Downloads
-
 $base = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
-Invoke-WebRequest "$base/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2" `
-    -OutFile "parakeet.tar.bz2"
+Invoke-WebRequest "$base/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2" -OutFile "parakeet.tar.bz2"
 Invoke-WebRequest "$base/silero_vad.onnx" -OutFile "silero_vad.onnx"
 ```
 
 ### Décompression
 
-Le `.tar.bz2` est une double archive : bz2 contenant un tar. Avec 7-Zip il faut donc **deux passes**.
-
-Clic droit sur `parakeet.tar.bz2` → 7-Zip → Extraire ici. On obtient `parakeet.tar`.
-Clic droit sur `parakeet.tar` → 7-Zip → Extraire ici. On obtient un dossier.
-
-En ligne de commande :
+Le `.tar.bz2` est une double archive (bz2 contenant un tar) : deux passes avec 7-Zip.
 
 ```powershell
 & "C:\Program Files\7-Zip\7z.exe" x parakeet.tar.bz2
@@ -81,7 +69,7 @@ En ligne de commande :
 
 ### Mise en place
 
-Copier le contenu vers le dossier de payload du dépôt :
+Placer le résultat dans le dossier de payload (ignoré par git) :
 
 ```
 installer/payload/models/
@@ -93,19 +81,14 @@ installer/payload/models/
 └── silero_vad.onnx
 ```
 
-> **Les noms exacts des `.onnx` — et le nom du dossier — peuvent varier.** L'application les résout par motif (§3.5 de la spec), donc ce n'est pas bloquant : garder le nom d'origine `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` fonctionne aussi, sans renommage. Vérifie simplement que tu as bien un fichier contenant `encoder`, un `decoder`, un `joiner`, et `tokens.txt`.
->
-> L'archive contient aussi un dossier `test_wavs` (fichiers audio d'exemple) : inutile en production, tu peux le supprimer pour alléger le payload et l'installeur.
+> Les noms exacts des `.onnx` et du dossier peuvent varier : l'application les résout par
+> motif (§3.5), garder le nom d'origine `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` fonctionne
+> aussi. Il faut un fichier contenant `encoder`, un `decoder`, un `joiner`, et `tokens.txt`.
+> Le dossier `test_wavs` de l'archive est inutile à l'application.
 
-Pour tester l'application sans passer par l'installeur, copie aussi ce dossier `models` vers :
-
-```
-%LOCALAPPDATA%\VoxLocalData\models\
-```
-
-> **Changement 23/07/2026 (auto-update).** Le modèle vit désormais dans `VoxLocalData`, **hors** de la racine `%LOCALAPPDATA%\VoxLocal` que gère Velopack (sinon la désinstallation l'effacerait — voir SPEC §3.2). Un modèle laissé à l'ancien emplacement `%LOCALAPPDATA%\VoxLocal\models` est déplacé automatiquement au démarrage (`SpeechEngine.MigrateLegacyModelIfNeeded`), mais autant le mettre directement au bon endroit.
-
-En une commande :
+L'application lit le modèle dans `%LOCALAPPDATA%\VoxLocalData\models\`, **hors** de la racine
+`%LOCALAPPDATA%\VoxLocal` gérée par Velopack (sinon la désinstallation l'effacerait, §3.2).
+Pour l'y copier à la main :
 
 ```powershell
 $dest = "$env:LOCALAPPDATA\VoxLocalData\models"
@@ -115,91 +98,103 @@ Copy-Item -Recurse -Force "installer\payload\models\*" $dest
 
 ---
 
-## 3. Compiler l'application
+## 3. Compiler et tester
 
-Depuis la racine du dépôt :
+Arrêter d'abord une instance en cours (instance unique et fichiers verrouillés) :
 
 ```powershell
-dotnet restore
-dotnet publish -c Release -r win-x64 --self-contained true
+Stop-Process -Name VoxLocal -Force -ErrorAction SilentlyContinue
+dotnet build VoxLocal.csproj -c Release
+dotnet test Tests\VoxLocal.Tests.csproj
 ```
 
-L'exécutable se trouve dans :
-
-```
-bin\Release\net8.0-windows\win-x64\publish\VoxLocal.exe
-```
-
-Taille attendue : 60 à 80 Mo (le runtime .NET est embarqué).
+Le build est strict (`TreatWarningsAsErrors`, analyseurs `latest-recommended`, voir
+[`Directory.Build.props`](Directory.Build.props)) : un avertissement casse la compilation.
+La suite de tests n'utilise ni le réseau, ni le micro, ni de processus externe.
 
 ---
 
-## 4. Tester sans installeur
+## 4. Lancer sans installeur
 
-Double-clic sur `VoxLocal.exe`. Si le modèle est bien en place (fin de la section 2), l'application démarre, charge le modèle en quelques secondes, et son icône apparaît dans la zone de notification.
+```powershell
+.\bin\Release\net8.0-windows\win-x64\VoxLocal.exe
+```
 
-Appuie sur `Ctrl + ²`, parle, réappuie. C'est déjà pleinement fonctionnel.
+Sans modèle, le parcours de premier lancement le télécharge. Ensuite `Ctrl + ²`, parler,
+réappuyer. C'est le moyen le plus rapide d'itérer pendant le développement.
 
-**C'est le moyen le plus rapide d'itérer** pendant le développement. L'installeur ne sert qu'une fois l'application stabilisée.
+Mode utilitaire sans interface, une fois le modèle en place :
+
+```powershell
+.\bin\Release\net8.0-windows\win-x64\VoxLocal.exe --transcribe entree.wav sortie.txt
+```
 
 ---
 
-## 5. Produire l'installeur
+## 5. Chaîne héritée : exécutable single-file et installeur Inno
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\VoxLocal.iss
+.\scripts\build.ps1                  # publish single-file + installeur Inno
+.\scripts\build.ps1 -SkipInstaller   # exécutable seul
+.\scripts\build.ps1 -DeployModel     # copie aussi le modèle de la section 2 vers %LOCALAPPDATA%
 ```
 
-Le setup apparaît dans `installer\Output\VoxLocal-Setup-1.0.0.exe`.
-
-La compression est désormais rapide : l'installeur ne contient plus le modèle de 650 Mo, seulement l'exécutable (~77 Mo).
-
-Taille attendue du setup : environ 77 Mo (le modèle est téléchargé au premier lancement, §3.2).
+L'exécutable est publié dans `bin\Release\net8.0-windows\win-x64\publish\VoxLocal.exe`
+(runtime .NET embarqué, moins de 80 Mo). L'installeur sort dans
+`installer\Output\Vox2AI-Setup-<version>.exe`. Les scripts `.ps1` et `installer\VoxLocal.iss`
+doivent garder leur **BOM UTF-8** : certains éditeurs le retirent et le build casse.
 
 ---
 
-## 6. Tout enchaîner d'un coup
-
-Le script `scripts\build.ps1` fait les sections 3 et 5 en une fois :
+## 6. Chaîne actuelle : release Velopack
 
 ```powershell
-.\scripts\build.ps1
+.\scripts\build-velopack.ps1 -Version X.Y.Z
 ```
 
-Options :
+Le script publie l'application en dossier, puis `vpk pack` produit dans
+`installer\velopack-releases\` le Setup, les paquets complets et delta et l'index des
+versions. Il n'installe rien. Ce dossier porte l'historique des deltas : ne pas le vider.
 
-```powershell
-.\scripts\build.ps1 -SkipInstaller   # compile seulement l'exe
-.\scripts\build.ps1 -DeployModel     # copie aussi le modèle vers %LOCALAPPDATA%
-```
+La publication réelle ne se fait pas à la main : pousser un tag `vX.Y.Z` déclenche
+[`../.github/workflows/windows-release.yml`](../.github/workflows/windows-release.yml), qui
+vérifie la concordance avec `<Version>` du csproj, rejoue les tests, signe si un certificat
+est configuré et publie sur le stockage objet. Avant de tagger, la version se monte **de
+pair** dans `VoxLocal.csproj`, `installer/VoxLocal.iss` et le défaut de
+`scripts/build-velopack.ps1`.
 
 ---
 
 ## Problèmes courants
 
-**`dotnet: command not found`**
-Le SDK n'est pas installé, ou le terminal a été ouvert avant l'installation. Ferme et rouvre PowerShell.
+**`dotnet` introuvable ou mauvaise version**
+Le SDK n'est pas installé, ou le terminal a été ouvert avant l'installation : rouvrir
+PowerShell. `global.json` refuse un SDK d'une autre version majeure.
 
-**`ISCC.exe` introuvable**
-Chemin d'Inno Setup différent. Cherche-le avec :
+**`ISCC.exe` introuvable** (chaîne héritée)
+Chemin d'Inno Setup différent. Le chercher avec :
 ```powershell
 Get-ChildItem "C:\Program Files*" -Recurse -Filter ISCC.exe -ErrorAction SilentlyContinue
 ```
 
+**`Outil 'vpk' introuvable`**
+Installer le CLI Velopack (section 1).
+
 **L'application démarre puis se ferme immédiatement**
-Presque toujours le Visual C++ Redistributable manquant. Consulte le journal :
-```
-%LOCALAPPDATA%\VoxLocal\logs\
-```
+Presque toujours le Visual C++ Redistributable manquant. Consulter le journal :
+`%LOCALAPPDATA%\VoxLocal\logs\`.
 
 **« Fichier de modèle manquant » au démarrage**
-Le dossier `%LOCALAPPDATA%\VoxLocalData\models\` est vide ou incomplet. Reprends la fin de la section 2.
+Le dossier `%LOCALAPPDATA%\VoxLocalData\models\` est vide ou incomplet : laisser
+l'application le retélécharger, ou reprendre la fin de la section 2.
 
 **`DllNotFoundException` sur `sherpa-onnx-c-api.dll`**
-`IncludeNativeLibrariesForSelfExtract` est absent du csproj. Vérifie la section §2.3 de la spec.
+`IncludeNativeLibrariesForSelfExtract` est absent du csproj (§2.3 de la spec).
 
 **Le raccourci `Ctrl + ²` ne fait rien**
-Une autre application l'a pris. L'app devrait ouvrir ses paramètres au démarrage dans ce cas ; sinon change le raccourci manuellement dans l'onglet Général.
+Une autre application l'a pris : changer le raccourci dans l'onglet Général des Paramètres
+(§6.4).
 
-**Le texte s'écrit dans le badge au lieu de mon éditeur**
-`WS_EX_NOACTIVATE` n'a pas été appliqué. C'est le piège n°4 du prompt de démarrage — signale-le à Claude.
+**Le texte s'écrit dans le badge au lieu de l'éditeur**
+Le badge a pris le focus : `WS_EX_NOACTIVATE` n'est plus appliqué. Voir §7.2 de la spec
+(« Ne jamais voler le focus »).
