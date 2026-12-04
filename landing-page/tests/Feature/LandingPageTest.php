@@ -98,6 +98,25 @@ class LandingPageTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_a_broken_cache_store_never_takes_the_site_down(): void
+    {
+        $this->withoutVite();
+        $latestUrl = 'https://downloads.example.com/latest/VoxLocal-win-Setup.exe';
+        config([
+            // No cache table in the in-memory test database: every cache call throws.
+            'cache.default' => 'database',
+            'landing.site_access_username' => 'vox2ai',
+            'landing.site_access_password' => 'temporary-secret',
+            'landing.windows_latest_url' => $latestUrl,
+        ]);
+        Http::fake([$latestUrl => Http::response('', 200)]);
+
+        $this->get('/fr')->assertUnauthorized();
+        $this->withBasicAuth('vox2ai', 'wrong-password')->get('/fr')->assertUnauthorized();
+        $this->withBasicAuth('vox2ai', 'temporary-secret')->get('/fr')->assertOk();
+        $this->get('/download/windows')->assertRedirect($latestUrl);
+    }
+
     public function test_download_route_uses_the_known_good_version_until_latest_exists(): void
     {
         $latestUrl = 'https://downloads.example.com/latest/VoxLocal-win-Setup.exe';

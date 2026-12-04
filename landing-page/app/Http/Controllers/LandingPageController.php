@@ -33,16 +33,19 @@ class LandingPageController extends Controller
     {
         $latestUrl = config('landing.windows_latest_url');
 
-        // One HEAD request per minute at most, instead of one per click.
+        $probe = function () use ($latestUrl): bool {
+            try {
+                return Http::connectTimeout(2)->timeout(3)->head($latestUrl)->successful();
+            } catch (Throwable) {
+                // The known-good version below keeps the button usable during an outage.
+                return false;
+            }
+        };
+
+        // One HEAD request per minute at most, instead of one per click; a broken cache store
+        // falls back to an uncached probe (and is reported) instead of breaking the button.
         $latestExists = is_string($latestUrl) && $latestUrl !== ''
-            && Cache::remember('download.windows.latest_exists:'.$latestUrl, 60, function () use ($latestUrl): bool {
-                try {
-                    return Http::connectTimeout(2)->timeout(3)->head($latestUrl)->successful();
-                } catch (Throwable) {
-                    // The known-good version below keeps the button usable during an outage.
-                    return false;
-                }
-            });
+            && rescue(fn () => Cache::remember('download.windows.latest_exists:'.$latestUrl, 60, $probe), $probe);
 
         if ($latestExists) {
             return redirect()->away($latestUrl)
