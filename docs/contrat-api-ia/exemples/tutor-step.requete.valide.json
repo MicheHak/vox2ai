@@ -1,0 +1,18 @@
+{
+  "request_id": "9c8b7a6f-5e4d-4c3b-8a29-18f7e6d5c4b3",
+  "level": 3,
+  "input": {
+    "goal": "Comment je partage mon écran sur Teams ?",
+    "history": [
+      { "proposed": "Clique sur Partager, en haut à droite.", "signal": "click", "observed": "Un panneau de partage s'est ouvert." }
+    ],
+    "observation_id": "sess-42/obs-2/rev-7",
+    "window": { "app": "Microsoft Teams", "width": 1568, "height": 980 },
+    "elements": [
+      { "id": "e1", "type": "button", "name": "Écran 1", "x": 420, "y": 310, "w": 220, "h": 140 },
+      { "id": "e2", "type": "button", "name": "Fenêtre", "x": 680, "y": 310, "w": 220, "h": 140 },
+      { "id": "e3", "type": "button", "name": "Annuler", "x": 1380, "y": 900, "w": 120, "h": 40 }
+    ],
+    "image": null
+  }
+}

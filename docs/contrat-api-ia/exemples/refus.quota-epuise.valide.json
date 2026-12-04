@@ -1,0 +1,11 @@
+{
+  "request_id": "3f1c2a9e-6b1d-4c1e-9a55-2f0d8c7b1a42",
+  "error": { "status": "quota_exhausted", "retry_at": "2026-10-24T00:00:00+02:00" },
+  "quota": {
+    "used_micro_eur": 20012000,
+    "limit_micro_eur": 20000000,
+    "period_end": "2026-10-24T00:00:00+02:00",
+    "daily_remaining_micro_eur": 0,
+    "revision": 512
+  }
+}

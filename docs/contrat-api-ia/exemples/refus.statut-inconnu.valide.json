@@ -1,0 +1,11 @@
+{
+  "request_id": null,
+  "error": { "status": "maintenance_planifiee", "retry_at": null },
+  "quota": {
+    "used_micro_eur": 1000000,
+    "limit_micro_eur": 20000000,
+    "period_end": null,
+    "daily_remaining_micro_eur": 4000000,
+    "revision": 3
+  }
+}

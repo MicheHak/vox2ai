@@ -1,0 +1,16 @@
+{
+  "request_id": "9c8b7a6f-5e4d-4c3b-8a29-18f7e6d5c4b3",
+  "result": {
+    "status": "step",
+    "caption": "Choisis l'écran à montrer.",
+    "target": { "element": "e1", "x": 420, "y": 310, "w": 220, "h": 140 },
+    "expect": null
+  },
+  "quota": {
+    "used_micro_eur": 12910000,
+    "limit_micro_eur": 20000000,
+    "period_end": "2026-10-24T00:00:00+02:00",
+    "daily_remaining_micro_eur": 3030000,
+    "revision": 419
+  }
+}

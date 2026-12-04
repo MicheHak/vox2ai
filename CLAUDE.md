@@ -11,6 +11,11 @@ documentation.
 - `landing-page/` : site public Laravel / Blade, Tailwind CSS, Alpine.js et
   Motion, compilé avec Vite. Lire `landing-page/README.md` pour le lancement
   local et les choix d'intégration.
+  Ce projet hébergera aussi l'API IA du plan 33 (routes `/api/v1`, code sous
+  `app/Ai/`), dont l'application Windows est cliente.
+- `docs/CONTRAT-API-IA.md` : contrat partagé entre `windows/` et `landing-page/`
+  (propriétaire : le serveur), avec ses exemples dans `docs/contrat-api-ia/exemples/`.
+  Il fait foi pour tout ce qui traverse le réseau entre les deux produits.
 - `harness/` et `.claude/commands/` : outillage transversal du dépôt,
   actuellement configuré pour la campagne de l'application Windows.
 
