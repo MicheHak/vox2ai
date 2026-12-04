@@ -98,7 +98,7 @@
                             <StackPanel>
                                 <TextBlock Text="{loc:T Param_General_Peripherique_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                                 <DockPanel>
-                                    <Button x:Name="RefreshDevicesButton" DockPanel.Dock="Right" Content="{loc:T Param_General_Peripherique_Actualiser}"
+                                    <Button DockPanel.Dock="Right" Content="{loc:T Param_General_Peripherique_Actualiser}"
                                             Margin="10,0,0,0" Click="OnRefreshDevicesClick" />
                                     <ComboBox x:Name="DeviceCombo" AutomationProperties.Name="Périphérique d'entrée" SelectionChanged="OnDeviceSelectionChanged" />
                                 </DockPanel>
@@ -404,7 +404,7 @@
             </TabItem>
 
             <!-- ═══════════════════════════════════════════════════ APPARENCE ══ -->
-            <TabItem Header="{loc:T Param_Onglet_Apparence}">
+            <TabItem x:Name="AppearanceTab" Header="{loc:T Param_Onglet_Apparence}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               OpacityMask="{StaticResource Glass.ScrollEdge.Mask}">
                     <StackPanel Margin="30,84,30,28">
@@ -499,7 +499,7 @@
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button x:Name="ResetPositionButton" Content="{loc:T Param_Apparence_Badge_Reinitialiser}"
+                            <Button Content="{loc:T Param_Apparence_Badge_Reinitialiser}"
                                     Click="OnResetPositionClick" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="14,0,0,0"
                                        VerticalAlignment="Center" Text="{loc:T Param_Apparence_Badge_Aide}" />

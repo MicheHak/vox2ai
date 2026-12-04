@@ -839,4 +839,35 @@ public class SettingsWindowSmokeTests
             try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
+
+    /// <summary>§9.7 (audit des Paramètres du 31/07/2026, constat C-7f) : l'aperçu vivant
+    /// suit l'onglet « Apparence » par son NOM, pas par sa position.</summary>
+    [Fact]
+    public void LApercuSuitLOngletApparenceNomme()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out _, dir);
+                window.Show();
+                window.UpdateLayout();
+                ((CheckBox)window.FindName("AuraBox")).IsChecked = true;
+                var tabs = (TabControl)window.FindName("Tabs");
+
+                tabs.SelectedItem = window.FindName("AppearanceTab");
+                Assert.True(window.IsPreviewVisible);
+
+                tabs.SelectedIndex = 0;
+                Assert.False(window.IsPreviewVisible);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
 }

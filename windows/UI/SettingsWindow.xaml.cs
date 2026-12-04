@@ -701,9 +701,10 @@ public partial class SettingsWindow : Window
         PreviewAura.Glow(IsPreviewVisible ? palette.Energy : 0);
     }
 
-    /// <summary>L'aperçu ne vit que pendant que l'onglet Apparence est affiché.</summary>
-    private bool IsPreviewVisible =>
-        AuraBox.IsChecked == true && Tabs.SelectedIndex == 3 && IsVisible;
+    /// <summary>L'aperçu ne vit que pendant que l'onglet Apparence est affiché. Référence
+    /// nommée, pas un index en dur : insérer un onglet avant Apparence ne le casse plus.</summary>
+    internal bool IsPreviewVisible =>
+        AuraBox.IsChecked == true && AppearanceTab.IsSelected && IsVisible;
 
     private void OnTabChanged(object sender, SelectionChangedEventArgs e)
     {
