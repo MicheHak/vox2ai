@@ -644,4 +644,46 @@ public class SettingsWindowSmokeTests
             try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
+
+    /// <summary>
+    /// §9.7 (audit des Paramètres, constat C-3) — « Réinitialiser la position du badge »
+    /// s'écrit depuis le badge, mais le clic part de la fenêtre : il doit s'y annoncer, et
+    /// selon le résultat RÉEL de l'écriture (§10.1 contrat 4). Avant la correction, le clic
+    /// était muet, échec compris.
+    /// </summary>
+    [Fact]
+    public void LaRazDePositionSAnnonceSelonLeResultatDeLEcriture()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var storage = new FlakyStorage();
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out _, dir, store: storage);
+                window.Show();
+                window.UpdateLayout();
+                var acknowledged = (TextBlock)window.FindName("SavedText");
+
+                storage.WriteFailure = new IOException("plein")
+                {
+                    HResult = unchecked((int)0x80070070),
+                };
+                window.OnResetPositionClick(window, new RoutedEventArgs());
+                Assert.Contains(PersistResult.Describe(PersistIssue.DiskFull), acknowledged.Text,
+                    StringComparison.Ordinal);
+
+                storage.WriteFailure = null;
+                window.OnResetPositionClick(window, new RoutedEventArgs());
+                Assert.Equal(PersistAnnouncement.Saved, acknowledged.Text);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
 }

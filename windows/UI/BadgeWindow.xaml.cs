@@ -149,15 +149,18 @@ public partial class BadgeWindow : Window
             HideBadge();
     }
 
-    /// <summary>§9.4 : « Réinitialiser la position » — retour au défaut (§7.4).</summary>
-    public void ResetPosition()
+    /// <summary>§9.4 : « Réinitialiser la position » — retour au défaut (§7.4). Rend le
+    /// résultat de l'écriture : le geste part de la fenêtre de paramètres, qui l'annonce
+    /// (§9.7, constat C-3).</summary>
+    public PersistResult ResetPosition()
     {
         _settings.Current.Badge.Left = null;
         _settings.Current.Badge.Top = null;
-        _settings.Save();
+        var write = _settings.Save();
         _positionApplied = false;
         if (IsLoaded)
             ApplyPositionOnce();
+        return write;
     }
 
     private void ApplyAppearanceSettings()

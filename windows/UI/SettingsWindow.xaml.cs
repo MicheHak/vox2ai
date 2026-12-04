@@ -673,7 +673,10 @@ public partial class SettingsWindow : Window
         RefreshPreview();
     }
 
-    private void OnResetPositionClick(object sender, RoutedEventArgs e) => _badge.ResetPosition();
+    /// <summary>§9.7 (constat C-3) : la remise à zéro s'écrit depuis le badge, mais elle est
+    /// déclenchée ICI — son résultat s'annonce donc comme toute écriture de la fenêtre, au
+    /// lieu d'un clic muet.</summary>
+    internal void OnResetPositionClick(object sender, RoutedEventArgs e) => Announce(_badge.ResetPosition());
 
     // ─── Aperçu du badge (§9.7) ──────────────────────────────────────────────
     // Le seul matériau de la fenêtre, et il ne coûte rien au repos : l'horloge de
