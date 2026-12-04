@@ -784,4 +784,59 @@ public class SettingsWindowSmokeTests
             try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
+
+    /// <summary>§9.7 (audit des Paramètres du 31/07/2026, constat C-7c, Annexe D 82) : les
+    /// quatre pas-à-pas « nus » — bulles, historique, délai de correction automatique,
+    /// longueur de sélection — ne font RIEN en butée : ni écriture (donc ni accusé), ni,
+    /// pour la correction automatique, invalidation du client. Un pas hors butée écrit,
+    /// lui, une fois : le témoin de non-écriture n'est pas aveugle.</summary>
+    [Fact]
+    public void LesPasAPasNusNEcriventRienEnButee()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        var storage = new FlakyStorage();
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out var settings, out var ai, dir, store: storage);
+                window.Show();
+                window.UpdateLayout();
+                var s = settings.Current;
+                int Writes() => storage.Replacements + storage.Moves;
+                int writes = Writes();
+                int invalidations = ai.ClientInvalidations;
+
+                s.Bubble.MaxVisible = SettingsBounds.BubbleMaxVisibleMax;
+                window.OnBubbleMaxStep(new Button { Tag = "1" }, new RoutedEventArgs());
+                Assert.Equal(SettingsBounds.BubbleMaxVisibleMax, s.Bubble.MaxVisible);
+
+                s.History.MaxEntries = 1000;
+                window.OnHistoryMaxStep(new Button { Tag = "25" }, new RoutedEventArgs());
+                Assert.Equal(1000, s.History.MaxEntries);
+
+                s.Ai.AutoCorrectTimeoutSeconds = 5;
+                window.OnAutoCorrectTimeoutStep(new Button { Tag = "-5" }, new RoutedEventArgs());
+                Assert.Equal(5, s.Ai.AutoCorrectTimeoutSeconds);
+
+                s.SelectionRewrite.MaxCharacters = 100_000;
+                window.OnSelectionMaxStep(new Button { Tag = "5000" }, new RoutedEventArgs());
+                Assert.Equal(100_000, s.SelectionRewrite.MaxCharacters);
+
+                Assert.Equal(writes, Writes());
+                Assert.Equal(invalidations, ai.ClientInvalidations);
+
+                window.OnAutoCorrectTimeoutStep(new Button { Tag = "5" }, new RoutedEventArgs());
+                Assert.Equal(10, s.Ai.AutoCorrectTimeoutSeconds);
+                Assert.Equal(writes + 1, Writes());
+                Assert.Equal(invalidations + 1, ai.ClientInvalidations);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
 }

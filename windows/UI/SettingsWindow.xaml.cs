@@ -727,12 +727,16 @@ public partial class SettingsWindow : Window
 
     /// <summary>Pas-à-pas (§9.7) : borné à la source, donc plus rien à valider ni à
     /// corriger après coup — l'ancien champ de saisie acceptait « 0 » puis le
-    /// remplaçait sous les doigts de l'utilisateur.</summary>
-    private void OnBubbleMaxStep(object sender, RoutedEventArgs e)
+    /// remplaçait sous les doigts de l'utilisateur. No-op en butée (constat C-7c,
+    /// Annexe D 82) : une valeur inchangée n'écrit rien et n'affiche aucun accusé.</summary>
+    internal void OnBubbleMaxStep(object sender, RoutedEventArgs e)
     {
+        if (_initializing) return;
         var bubble = _settings.Current.Bubble;
-        bubble.MaxVisible = SettingsBounds.ClampMaxVisible(bubble.MaxVisible + StepOf(sender));   // §7.9.6
-        BubbleMaxText.Text = bubble.MaxVisible.ToString(CultureInfo.CurrentCulture);
+        var next = SettingsBounds.ClampMaxVisible(bubble.MaxVisible + StepOf(sender));   // §7.9.6
+        if (next == bubble.MaxVisible) return;   // butée : rien à dire
+        bubble.MaxVisible = next;
+        BubbleMaxText.Text = next.ToString(CultureInfo.CurrentCulture);
         Save();
     }
 
@@ -896,11 +900,15 @@ public partial class SettingsWindow : Window
         };
     }
 
-    private void OnHistoryMaxStep(object sender, RoutedEventArgs e)
+    /// <summary>Pas-à-pas (§9.7), no-op en butée (constat C-7c, Annexe D 82).</summary>
+    internal void OnHistoryMaxStep(object sender, RoutedEventArgs e)
     {
+        if (_initializing) return;
         var history = _settings.Current.History;
-        history.MaxEntries = Math.Clamp(history.MaxEntries + StepOf(sender), 25, 1000);
-        HistoryMaxText.Text = history.MaxEntries.ToString(CultureInfo.CurrentCulture);
+        var next = Math.Clamp(history.MaxEntries + StepOf(sender), 25, 1000);
+        if (next == history.MaxEntries) return;   // butée : rien à dire
+        history.MaxEntries = next;
+        HistoryMaxText.Text = next.ToString(CultureInfo.CurrentCulture);
         Save();
     }
 

@@ -660,11 +660,16 @@ public partial class SettingsWindow
         _log.Info($"Modèle de correction automatique : {id}.");
     }
 
-    private void OnAutoCorrectTimeoutStep(object sender, RoutedEventArgs e)
+    /// <summary>Pas-à-pas (§9.7), no-op en butée (constat C-7c, Annexe D 82) : à valeur
+    /// inchangée, ni écriture, ni accusé, ni invalidation du client.</summary>
+    internal void OnAutoCorrectTimeoutStep(object sender, RoutedEventArgs e)
     {
+        if (_initializing) return;
         var ai = _settings.Current.Ai;
-        ai.AutoCorrectTimeoutSeconds = Math.Clamp(ai.AutoCorrectTimeoutSeconds + StepOf(sender), 5, 30);
-        AutoCorrectTimeoutText.Text = $"{ai.AutoCorrectTimeoutSeconds} s";
+        var next = Math.Clamp(ai.AutoCorrectTimeoutSeconds + StepOf(sender), 5, 30);
+        if (next == ai.AutoCorrectTimeoutSeconds) return;   // butée : rien à dire
+        ai.AutoCorrectTimeoutSeconds = next;
+        AutoCorrectTimeoutText.Text = $"{next} s";
         Save();
         // Le délai du client SDK est le MAX des deux réglages (§7.15.5) : sans
         // invalidation, un client déjà construit garderait l'ancienne borne.
@@ -816,14 +821,18 @@ public partial class SettingsWindow
         RefreshSelectionRewriteUi();
     }
 
-    private void OnSelectionMaxStep(object sender, RoutedEventArgs e)
+    /// <summary>Pas-à-pas (§9.7), no-op en butée (constat C-7c, Annexe D 82).</summary>
+    internal void OnSelectionMaxStep(object sender, RoutedEventArgs e)
     {
+        if (_initializing) return;
         if (sender is not Button { Tag: string tag } || !int.TryParse(tag, out int step)) return;
 
         var s = _settings.Current.SelectionRewrite;
         // Pas de 5 000 dans l'interface ; le fichier accepte 200..100 000 (§9.8).
-        s.MaxCharacters = Math.Clamp(s.MaxCharacters + step, 5_000, 100_000);
-        SelectionMaxText.Text = s.MaxCharacters.ToString("N0", CultureInfo.CurrentCulture);   // affichage : locale (§ CA1305)
+        var next = Math.Clamp(s.MaxCharacters + step, 5_000, 100_000);
+        if (next == s.MaxCharacters) return;   // butée : rien à dire
+        s.MaxCharacters = next;
+        SelectionMaxText.Text = next.ToString("N0", CultureInfo.CurrentCulture);   // affichage : locale (§ CA1305)
         Save();
     }
 
