@@ -319,4 +319,51 @@ public class SettingsBoundsTests
         Assert.Equal("", s.Ai.Compat.Model);
         Assert.Equal("", s.Ai.Compat.FastModel);
     }
+
+    // ─── Audit des Paramètres (constat C-5) : trois chaînes libres ramenées à leur ───
+    // vocabulaire, sinon une valeur aberrante persiste dans settings.json et l'UI affiche
+    // le repli du lecteur — une divergence durable fichier ↔ interface.
+
+    [Theory]
+    [InlineData("Petite", "Petite")]
+    [InlineData("Normal", "Normal")]
+    [InlineData("Grande", "Grande")]
+    [InlineData("Enorme", "Normal")]    // hors vocabulaire → défaut
+    [InlineData("normal", "Normal")]    // casse : le lecteur est sensible à la casse
+    [InlineData("", "Normal")]
+    public void Sanitize_normalise_la_taille_du_texte_du_badge(string input, string expected)
+    {
+        var s = Settings.CreateDefault();
+        s.Badge.TextSize = input;
+        SettingsService.Sanitize(s);
+        Assert.Equal(expected, s.Badge.TextSize);
+    }
+
+    [Theory]
+    [InlineData("Auto", "Auto")]
+    [InlineData("Clair", "Clair")]
+    [InlineData("Sombre", "Sombre")]
+    [InlineData("Dark", "Auto")]        // hors vocabulaire → défaut
+    [InlineData("", "Auto")]
+    public void Sanitize_normalise_le_theme(string input, string expected)
+    {
+        var s = Settings.CreateDefault();
+        s.Appearance.Theme = input;
+        SettingsService.Sanitize(s);
+        Assert.Equal(expected, s.Appearance.Theme);
+    }
+
+    [Theory]
+    [InlineData("Auto", "Auto")]
+    [InlineData("Toujours", "Toujours")]
+    [InlineData("Jamais", "Jamais")]
+    [InlineData("Parfois", "Auto")]     // hors vocabulaire → défaut
+    [InlineData("", "Auto")]
+    public void Sanitize_normalise_les_effets_de_verre(string input, string expected)
+    {
+        var s = Settings.CreateDefault();
+        s.Appearance.GlassEffects = input;
+        SettingsService.Sanitize(s);
+        Assert.Equal(expected, s.Appearance.GlassEffects);
+    }
 }

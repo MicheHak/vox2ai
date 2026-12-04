@@ -159,6 +159,18 @@ public sealed class SettingsService
             s.Version = 2;
         }
         s.Badge.Opacity = Math.Clamp(s.Badge.Opacity, 0.40, 1.00);
+
+        // Audit des Paramètres (constat C-5) : chaque LECTEUR de ces trois chaînes a un repli
+        // sûr, mais une valeur hors vocabulaire survivait dans settings.json et l'UI affichait
+        // le repli — autre chose que le fichier. On ramène la valeur PERSISTÉE à son
+        // vocabulaire (repli : le défaut), sensible à la casse comme les lecteurs.
+        if (s.Badge.TextSize is not ("Petite" or "Normal" or "Grande"))          // §9.4
+            s.Badge.TextSize = "Normal";
+        if (s.Appearance.Theme is not ("Auto" or "Clair" or "Sombre"))           // §9.7
+            s.Appearance.Theme = "Auto";
+        if (s.Appearance.GlassEffects is not ("Auto" or "Toujours" or "Jamais")) // §7.10.6
+            s.Appearance.GlassEffects = "Auto";
+
         s.Bubble.MaxVisible = SettingsBounds.ClampMaxVisible(s.Bubble.MaxVisible);   // §7.9.6
         s.History.MaxEntries = Math.Clamp(s.History.MaxEntries, 1, 10_000);
 
