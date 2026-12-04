@@ -272,6 +272,7 @@ public partial class SettingsWindow : Window
             // Lot 17 (§9.8) : retouche IA
             AiEnabledBox.IsChecked = s.Ai.Enabled;
             RefreshAiPowerUi();   // §7.16 : le cran remplace l'ancienne liste de modèles
+            RewriteTimeoutText.Text = $"{s.Ai.TimeoutSeconds} s";   // §9.8 (constat C-2)
             RefreshAiKeyUi();
 
             // Lot 20 (§7.15) : correction automatique de chaque dictée

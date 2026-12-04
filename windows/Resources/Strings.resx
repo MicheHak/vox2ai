@@ -1418,6 +1418,12 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Param_Ia_Retouche_Aide" xml:space="preserve">
     <value>La transcription reste 100 % hors ligne, comme toujours. Cette fonctionnalité est la seule exception : quand vous demandez une retouche depuis une bulle de note, le texte de la bulle et l'instruction que vous dictez sont envoyés à Anthropic pour être traités. Rien d'autre ne sort jamais, et rien ne part tant que vous ne cliquez pas sur le bouton IA d'une bulle.</value>
   </data>
+  <data name="Param_Ia_Retouche_Delai_Aide" xml:space="preserve">
+    <value>Passé ce délai — ou sans connexion, ou en cas d'erreur — la demande est abandonnée et rien n'est remplacé ni inséré, sans perte. Vaut pour toutes les demandes que vous adressez à l'IA, jamais pour la correction automatique, qui a son propre délai plus bas. Les crans de puissance élevés pensent plus longtemps : montez-le si vos retouches sont coupées.</value>
+  </data>
+  <data name="Param_Ia_Retouche_Delai_Titre" xml:space="preserve">
+    <value>Abandonner la retouche au bout de</value>
+  </data>
   <data name="Param_Ia_Retouche_ModeEmploi" xml:space="preserve">
     <value>Comment s'en servir : dictez sans champ de saisie actif pour obtenir une bulle de note, puis cliquez son bouton IA et dites ce qu'il faut changer (« corrige les fautes », « mets ça au passé », « traduis en anglais »). Le texte de la bulle est remplacé, et un bouton permet d'annuler la retouche.</value>
   </data>

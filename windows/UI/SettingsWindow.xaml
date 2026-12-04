@@ -808,6 +808,31 @@
                         </StackPanel>
                         </StackPanel>
 
+                        <!-- §9.8, §7.15.5 (audit des Paramètres, constat C-2) : le délai de la
+                             retouche était réglé, borné et consommé, mais invisible — contrairement
+                             à son jumeau plus bas. HORS de la section de puissance : celle-ci est
+                             masquée sur certains prestataires, le délai vaut pour tous. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                            <TextBlock Text="{loc:T Param_Ia_Retouche_Delai_Titre}" VerticalAlignment="Center"
+                                       Margin="0,0,16,0" />
+                            <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-5"
+                                            AutomationProperties.Name="Diminuer le délai de la retouche"
+                                            Click="OnRewriteTimeoutStep" />
+                                    <TextBlock x:Name="RewriteTimeoutText" Style="{StaticResource Glass.Value}"
+                                               MinWidth="60" TextAlignment="Center"
+                                               Foreground="{DynamicResource Glass.Text.Primary}" />
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="5"
+                                            AutomationProperties.Name="Augmenter le délai de la retouche"
+                                            Click="OnRewriteTimeoutStep" />
+                                </StackPanel>
+                            </glass:SquircleBorder>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" MaxWidth="620"
+                                   HorizontalAlignment="Left"
+                                   Text="{loc:T Param_Ia_Retouche_Delai_Aide}" />
+
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,22,0,0" MaxWidth="620"
                                    HorizontalAlignment="Left"
                                    Text="{loc:T Param_Ia_Retouche_ModeEmploi}" />

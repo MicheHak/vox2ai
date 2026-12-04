@@ -1425,6 +1425,12 @@ The transcription itself stays entirely on this machine: it is the already trans
   <data name="Param_Ia_Retouche_Aide" xml:space="preserve">
     <value>Transcription stays 100 % offline, as always. This feature is the only exception: when you ask for a rewrite from a note bubble, the text of the bubble and the instruction you dictate are sent to Anthropic to be processed. Nothing else ever leaves, and nothing goes until you click the AI button of a bubble.</value>
   </data>
+  <data name="Param_Ia_Retouche_Delai_Aide" xml:space="preserve">
+    <value>Past that delay — or with no connection, or in case of an error — the request is abandoned and nothing is replaced or inserted, with no loss. Applies to every request you make to the AI, never to the automatic correction, which has its own delay below. The higher power levels think longer: raise it if your rewrites get cut off.</value>
+  </data>
+  <data name="Param_Ia_Retouche_Delai_Titre" xml:space="preserve">
+    <value>Give up on the rewrite after</value>
+  </data>
   <data name="Param_Ia_Retouche_ModeEmploi" xml:space="preserve">
     <value>How to use it: dictate with no input field active to get a note bubble, then click its AI button and say what needs changing (“fix the mistakes”, “put that in the past tense”, “translate into English”). The text of the bubble is replaced, and a button lets you undo the rewrite.</value>
   </data>

@@ -509,6 +509,22 @@ public partial class SettingsWindow
         RefreshAiPowerUi();
     }
 
+    /// <summary>§9.8, §7.15.5 (audit des Paramètres, constat C-2) : « Abandonner la retouche
+    /// au bout de », jumeau du délai de correction. Pas de 5 s, bornes 5..120 — celles de
+    /// <c>Sanitize</c>. En butée, rien n'est écrit ni annoncé (Annexe D 82) ; au changement,
+    /// le client est invalidé, sans quoi il garderait l'ancienne borne (§7.15.5).</summary>
+    internal void OnRewriteTimeoutStep(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        var ai = _settings.Current.Ai;
+        var next = Math.Clamp(ai.TimeoutSeconds + StepOf(sender), 5, 120);
+        if (next == ai.TimeoutSeconds) return;   // butée : rien à dire
+        ai.TimeoutSeconds = next;
+        RewriteTimeoutText.Text = $"{next} s";
+        Save();
+        _ai.InvalidateClient();
+    }
+
     private void OnAiKeyKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || AiKeyBox.IsReadOnly) return;

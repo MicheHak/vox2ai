@@ -439,7 +439,15 @@ public sealed class AiRewriteService
     /// <summary>Le prestataire cache sa clé et son client HTTP : les reconstruire à chaque
     /// appel jetterait le pool de connexions. §7.18.2 — la façade délègue au prestataire
     /// COURANT, seul à savoir ce qu'il tient.</summary>
-    public void InvalidateClient() => Provider.InvalidateClient();
+    public void InvalidateClient()
+    {
+        ClientInvalidations++;
+        Provider.InvalidateClient();
+    }
+
+    /// <summary>Témoin de test (§9.8, constat C-2) : le service n'a aucun effet observable
+    /// avant le premier appel réseau ; ce compte prouve qu'un réglage invalide bien le client.</summary>
+    internal int ClientInvalidations { get; private set; }
 
     /// <summary>
     /// §7.15.6, piège 9 — TOUS les modèles de <see cref="AiSettings.AvailableModels"/>

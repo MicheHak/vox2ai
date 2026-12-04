@@ -228,6 +228,13 @@ public class SettingsWindowSmokeTests
     private static SettingsWindow NewWindow(
         out SettingsService settings, string? dataDir = null, UpdateService? updates = null,
         IPersistentStore? store = null)
+        => NewWindow(out settings, out _, dataDir, updates, store);
+
+    /// <summary>Même fenêtre, avec la façade IA exposée : un réglage qui doit invalider le
+    /// client se prouve par <see cref="AiRewriteService.ClientInvalidations"/>.</summary>
+    private static SettingsWindow NewWindow(
+        out SettingsService settings, out AiRewriteService ai, string? dataDir = null,
+        UpdateService? updates = null, IPersistentStore? store = null)
     {
         var log = TestLog.Create();
         // §10.1 contrat 6 (AST-10) : stockage injectable — le seul moyen d'éprouver une
@@ -247,7 +254,7 @@ public class SettingsWindowSmokeTests
         var credentials = new CredentialStore(log, dataDir);
         // Plan 27 (§7.18.2) : le MÊME registre qu'App.xaml.cs. Le prestataire compatible
         // ne touche à rien tant qu'on ne l'appelle pas — aucun réseau ici.
-        var ai = new AiRewriteService(log, settings, credentials,
+        ai = new AiRewriteService(log, settings, credentials,
             new IAiProvider[] { new OpenAiCompatProvider(log, settings, credentials) });
 
         // Lot 19 (décision D1′) : plus aucun secret à isoler — VoxLocal ne détient ni
@@ -677,6 +684,58 @@ public class SettingsWindowSmokeTests
                 storage.WriteFailure = null;
                 window.OnResetPositionClick(window, new RoutedEventArgs());
                 Assert.Equal(PersistAnnouncement.Saved, acknowledged.Text);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
+
+    /// <summary>
+    /// §9.8, §7.15.5 (audit des Paramètres, constat C-2) — le pas-à-pas « Abandonner la
+    /// retouche au bout de » reflète `ai.timeoutSeconds` ; un changement réel écrit et
+    /// invalide le client (sinon l'ancienne borne survivrait) ; un clic EN BUTÉE ne change,
+    /// n'écrit et n'invalide rien (Annexe D 82). Le stockage compte les écritures.
+    /// </summary>
+    [Fact]
+    public void LePasAPasDuDelaiDeRetoucheEcritInvalideEtRespecteSesButees()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var storage = new FlakyStorage();
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var window = NewWindow(out var settings, out var ai, dir, store: storage);
+                window.Show();
+                window.UpdateLayout();
+                var aiSettings = settings.Current.Ai;
+                var text = (TextBlock)window.FindName("RewriteTimeoutText");
+                Assert.Equal($"{aiSettings.TimeoutSeconds} s", text.Text);
+
+                aiSettings.TimeoutSeconds = 30;
+                int writes = storage.Replacements + storage.Moves;
+                int invalidations = ai.ClientInvalidations;
+                window.OnRewriteTimeoutStep(new Button { Tag = "5" }, new RoutedEventArgs());
+                Assert.Equal(35, aiSettings.TimeoutSeconds);
+                Assert.Equal("35 s", text.Text);
+                Assert.Equal(writes + 1, storage.Replacements + storage.Moves);
+                Assert.Equal(invalidations + 1, ai.ClientInvalidations);
+
+                writes = storage.Replacements + storage.Moves;
+                invalidations = ai.ClientInvalidations;
+                aiSettings.TimeoutSeconds = 5;
+                window.OnRewriteTimeoutStep(new Button { Tag = "-5" }, new RoutedEventArgs());
+                Assert.Equal(5, aiSettings.TimeoutSeconds);
+                aiSettings.TimeoutSeconds = 120;
+                window.OnRewriteTimeoutStep(new Button { Tag = "5" }, new RoutedEventArgs());
+                Assert.Equal(120, aiSettings.TimeoutSeconds);
+                Assert.Equal(writes, storage.Replacements + storage.Moves);
+                Assert.Equal(invalidations, ai.ClientInvalidations);
 
                 window.Close();
             });
