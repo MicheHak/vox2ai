@@ -103,7 +103,7 @@ php artisan view:cache
 
 Les tests HTTP vérifient les deux langues, la préférence mémorisée, les URLs
 non prises en charge, les deux états du téléchargement, les en-têtes de sécurité
-et la limitation du mot de passe de prépublication, sans dépendre du build Vite.
+et le mot de passe de prépublication, sans dépendre du build Vite.
 Contrôle navigateur initial effectué sous Edge : largeurs 320, 390, 768, 1024,
 1440 et 1672 pixels, menu mobile / Échap, ancres, FAQ, contenu sans JavaScript
 et préférence de mouvement réduit.
@@ -168,16 +168,16 @@ Conserver une `APP_KEY` de production dédiée dans les secrets de Cloud, stable
 entre les déploiements ; ne pas réutiliser ni committer la clé locale.
 Les sessions cookie évitent de dépendre du disque d'une instance. Le cache
 fichier, local à chaque instance et sans conséquence s'il est perdu, garde une
-minute la vérification du pointeur `latest` et compte les échecs du mot de passe
-de prépublication ; avec `array`, ces deux mécanismes repartiraient de zéro à
-chaque requête. Revoir ces choix lors de l'ajout des comptes et de la facturation.
+minute la vérification du pointeur `latest` ; avec `array`, elle repartirait de
+zéro à chaque requête. Une panne du cache n'interrompt jamais le site : le lien
+de téléchargement sonde alors sans cache. Revoir ces choix lors de l'ajout des comptes et de la facturation.
 
 Pendant la prépublication, renseigner `SITE_ACCESS_PASSWORD` avec une valeur
 secrète dans les variables de l'environnement Cloud. Le navigateur demandera
 alors l'identifiant `SITE_ACCESS_USERNAME` (par défaut `vox2ai`) et ce mot de
-passe avant d'afficher les pages. Après 30 échecs en une minute depuis la même
-adresse IP, le site répond 429 jusqu'à la fin de la minute, même avec le bon mot
-de passe. Ne jamais committer le mot de passe. La route
+passe avant d'afficher les pages. Le nombre d'essais n'est pas limité : choisir
+un mot de passe long (16 caractères aléatoires ou plus). Ne jamais committer le
+mot de passe. La route
 de santé `/up` reste publique pour Laravel Cloud. Pour ouvrir le site au public,
 vider `SITE_ACCESS_PASSWORD` puis redéployer.
 
