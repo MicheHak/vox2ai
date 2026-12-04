@@ -285,9 +285,10 @@ public sealed class SettingsService
         // Contrat 2 — les raccourcis : une fabrique PAR usage. Un `new()` indistinct
         // donnerait Ctrl + ² à la retouche ET à la dictée continue, trois enregistrements
         // en conflit (§6.7) invisibles jusqu'au premier appui. Le nombre de fils, lui,
-        // dépend du nombre de cœurs : `new()` figerait 4 sur une machine à 16 cœurs.
+        // dépend du nombre de cœurs : l'initialiseur de `FinalThreads` le calcule (§9.3,
+        // constat C-6), donc `new()` retrouve la valeur d'une installation neuve.
         s.Hotkey ??= HotkeySettings.CreateDefault();
-        s.Transcription ??= TranscriptionSettings.CreateDefault();
+        s.Transcription ??= new TranscriptionSettings();
         s.Transcription.ContinuousHotkey ??= HotkeySettings.CreateContinuousDefault();
         s.SelectionRewrite ??= new SelectionRewriteSettings();
         s.SelectionRewrite.Hotkey ??= HotkeySettings.CreateSelectionDefault();

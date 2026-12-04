@@ -5,9 +5,14 @@ namespace VoxLocal.Models;
 
 public sealed class Settings
 {
-    // Version 2 (§7.10) : nouveau matériau — migration de l'opacité du badge.
-    public int Version { get; set; } = 2;
-    public HotkeySettings Hotkey { get; set; } = new();
+    // Version 2 (§7.10) : nouveau matériau — migration de l'opacité du badge. L'initialiseur
+    // vaut 1 pour qu'un settings.json SANS champ « version » (d'avant le schéma v2) passe
+    // par la migration de Sanitize ; CreateDefault() pose 2 — une installation neuve n'a
+    // rien à migrer (audit des Paramètres, constat C-6).
+    public int Version { get; set; } = 1;
+    // C-6 : défaut UNIQUE — un settings.json sans « hotkey » reçoit le raccourci de la
+    // disposition clavier (§6.1), pas le Ctrl + ² AZERTY des initialiseurs de champs.
+    public HotkeySettings Hotkey { get; set; } = HotkeySettings.CreateDefault();
     public AudioSettings Audio { get; set; } = new();
     public TranscriptionSettings Transcription { get; set; } = new();
     public BadgeSettings Badge { get; set; } = new();
@@ -38,10 +43,10 @@ public sealed class Settings
     {
         var s = new Settings
         {
-            Hotkey = HotkeySettings.CreateDefault(),
-            // §9.3 : défaut = ProcessorCount / 2, borné 1..8 — une fabrique, pas un `new()`,
-            // pour que la réparation d'un nœud nul retrouve la MÊME valeur (§10.1 contrat 2).
-            Transcription = TranscriptionSettings.CreateDefault(),
+            // C-6 : raccourci et nombre de fils viennent des initialiseurs de leurs propriétés,
+            // seule source de défaut ; une installation neuve n'a de plus que la version
+            // courante du schéma, sans quoi la migration §7.10 se rejouerait.
+            Version = 2,
             // §10.1 point 4, §17.7 : l'installation NEUVE est la seule à ARMER le parcours
             // de premier lancement. Partout ailleurs — nœud absent ou nul — le défaut de la
             // propriété dit « terminé », et c'est délibéré.
@@ -155,7 +160,10 @@ public enum TranscriptionMode
 public sealed class TranscriptionSettings
 {
     public int PartialIntervalMs { get; set; } = 400;
-    public int FinalThreads { get; set; } = 4;
+    // §9.3 : ProcessorCount / 2, borné 1..8. Source UNIQUE du défaut (audit des Paramètres,
+    // constat C-6) : un champ ou un nœud absent, ou un nœud nul réparé, retombe sur la même
+    // valeur qu'une installation neuve — plus sur un « 4 » divergent.
+    public int FinalThreads { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
     public bool ShowPartialText { get; set; } = true;
     public bool LowMemoryMode { get; set; }
     public bool AutoStopEnabled { get; set; } = true;      // arrêt automatique mains libres (§4.4)
@@ -176,12 +184,6 @@ public sealed class TranscriptionSettings
     // Défaut FALSE : aujourd'hui les « euh » ne sont PAS retirés → défaut = comportement
     // actuel préservé (garde-fou de non-régression, décision n° 2 réservée à l'utilisateur).
     public bool RemoveHesitations { get; set; }
-
-    /// <summary>§9.3, §10.1 contrat 2 : le nombre de fils de décodage dépend de la MACHINE.
-    /// Un nœud <c>transcription</c> nul réparé par un <c>new()</c> indistinct hériterait du 4
-    /// de l'initialiseur — un défaut plus discret que l'exception qu'il remplace.</summary>
-    public static TranscriptionSettings CreateDefault()
-        => new() { FinalThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) };
 }
 
 public sealed class BadgeSettings

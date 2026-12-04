@@ -366,4 +366,43 @@ public class SettingsBoundsTests
         SettingsService.Sanitize(s);
         Assert.Equal(expected, s.Appearance.GlassEffects);
     }
+
+    // ─── Audit des Paramètres (constat C-6) : défauts UNIQUES ───
+    // Un settings.json amputé d'un champ retombe sur le MÊME défaut qu'une installation
+    // neuve, et la migration `if (Version < 2)` est atteignable sur un fichier sans version.
+
+    [Fact]
+    public void Un_json_ampute_de_finalThreads_retombe_sur_le_defaut_d_une_installation_neuve()
+    {
+        var s = JsonSerializer.Deserialize<Settings>("""{ "transcription": {} }""", JsonCamel)!;
+        SettingsService.Sanitize(s);
+        Assert.Equal(Settings.CreateDefault().Transcription.FinalThreads, s.Transcription.FinalThreads);
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount / 2, 1, 8), s.Transcription.FinalThreads);
+    }
+
+    [Fact]
+    public void Un_json_ampute_du_raccourci_retombe_sur_le_defaut_de_la_disposition()
+    {
+        var s = JsonSerializer.Deserialize<Settings>("{}", JsonCamel)!;
+        SettingsService.Sanitize(s);
+        var expected = HotkeySettings.CreateDefault();
+        Assert.Equal(expected.Modifiers, s.Hotkey.Modifiers);
+        Assert.Equal(expected.VirtualKey, s.Hotkey.VirtualKey);
+        Assert.Equal(expected.Display, s.Hotkey.Display);
+    }
+
+    [Fact]
+    public void Un_json_sans_version_repasse_par_la_migration_de_l_opacite()
+    {
+        // Fichier d'avant le schéma v2 : badge à l'ancien défaut 0,92, aucun champ « version ».
+        var s = JsonSerializer.Deserialize<Settings>("""{ "badge": { "opacity": 0.92 } }""", JsonCamel)!;
+        Assert.Equal(1, s.Version);
+        SettingsService.Sanitize(s);
+        Assert.Equal(0.72, s.Badge.Opacity, 3);
+        Assert.Equal(2, s.Version);
+    }
+
+    [Fact]
+    public void Une_installation_neuve_pose_la_version_2_et_ne_rejoue_pas_la_migration()
+        => Assert.Equal(2, Settings.CreateDefault().Version);
 }
