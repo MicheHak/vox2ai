@@ -20,18 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     environment: windows-release
     timeout-minutes: 5
+    # Non-secret settings only; each secret is passed to the steps that read it.
     env:
-      DOWNLOADS_AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
-      DOWNLOADS_AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
-      DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
-      DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       AWS_EC2_METADATA_DISABLED: 'true'
     steps:
       - name: Check required secrets
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          DOWNLOADS_AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
         run: |
           $required = @{
             DOWNLOADS_AWS_ACCESS_KEY_ID = $env:DOWNLOADS_AWS_ACCESS_KEY_ID
@@ -46,6 +46,11 @@ jobs:
 
       - name: Check read access to the bucket
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
         run: |
           $result = aws s3api list-objects-v2 --bucket $env:DOWNLOADS_AWS_BUCKET `
             --endpoint-url $env:DOWNLOADS_AWS_ENDPOINT --max-items 1 2>&1
@@ -60,16 +65,10 @@ jobs:
     runs-on: windows-latest
     environment: windows-release
     timeout-minutes: 45
+    # Non-secret settings only: the restore and test steps run third-party code
+    # and must not see any secret, so each secret is passed to the steps that read it.
     env:
-      DOWNLOADS_AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
-      DOWNLOADS_AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
-      DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
-      DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
-      WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
-      WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
       WINDOWS_ALLOW_UNSIGNED_RELEASES: ${{ vars.WINDOWS_ALLOW_UNSIGNED_RELEASES }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       AWS_EC2_METADATA_DISABLED: 'true'
 
@@ -77,6 +76,13 @@ jobs:
       - name: Vérifier le mode de publication
         id: publication
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          DOWNLOADS_AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         run: |
           $required = @{
             DOWNLOADS_AWS_ACCESS_KEY_ID = $env:DOWNLOADS_AWS_ACCESS_KEY_ID
@@ -123,10 +129,12 @@ jobs:
           '⚠️ Prépublication non signée autorisée uniquement parce que vox2ai.com est protégé.' >> $env:GITHUB_STEP_SUMMARY
 
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Installer .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: windows/global.json
 
@@ -161,6 +169,12 @@ jobs:
       - name: Préparer l'historique Velopack et le certificat éventuel
         id: paths
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
         run: |
           $releaseDir = Join-Path $env:RUNNER_TEMP 'velopack-release'
           $pfxPath = Join-Path $env:RUNNER_TEMP 'voxlocal-signing.pfx'
@@ -181,6 +195,8 @@ jobs:
 
       - name: Construire la release
         shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         run: |
           $buildParams = @{
             Version = '${{ steps.release.outputs.version }}'
@@ -207,6 +223,11 @@ jobs:
 
       - name: Protéger l'immuabilité de la version
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
         run: |
           $key = '${{ steps.release.outputs.version }}/VoxLocal-win-Setup.exe'
           $existing = Join-Path $env:RUNNER_TEMP 'existing-versioned-setup.exe'
@@ -243,6 +264,11 @@ jobs:
 
       - name: Publier la version, le flux et latest
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
         run: |
           $releaseDir = '${{ steps.paths.outputs.release_dir }}'
           $version = '${{ steps.release.outputs.version }}'
@@ -272,6 +298,11 @@ jobs:
 
       - name: Vérifier le binaire republié
         shell: pwsh
+        env:
+          DOWNLOADS_AWS_ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          DOWNLOADS_AWS_BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
         run: |
           $downloaded = Join-Path $env:RUNNER_TEMP 'published-setup.exe'
           aws s3 cp "s3://$env:DOWNLOADS_AWS_BUCKET/latest/VoxLocal-win-Setup.exe" $downloaded `
