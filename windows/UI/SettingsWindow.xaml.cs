@@ -156,6 +156,9 @@ public partial class SettingsWindow : Window
         SelectionRecorder.HotkeyCaptured += OnSelectionHotkeyCaptured;   // §7.13
         _devices.DevicesChanged += OnDevicesChanged;
         _state.StateChanged += OnStateChanged;
+        // §7.17 (audit des Paramètres, constat C-7a) : épingler ou retirer depuis une bulle
+        // pendant que la fenêtre est ouverte rafraîchit le compte. Désabonné dans OnClosed.
+        if (_favorites is not null) _favorites.Changed += OnFavoritesChanged;
 
         LoadValues();
     }
@@ -880,6 +883,8 @@ public partial class SettingsWindow : Window
         Save();
     }
 
+    private void OnFavoritesChanged() => Dispatcher.BeginInvoke(new Action(RefreshFavoritesCount));
+
     private void RefreshFavoritesCount()
     {
         int count = _favorites?.Count ?? 0;
@@ -1104,6 +1109,7 @@ public partial class SettingsWindow : Window
         SelectionRecorder.HotkeyCaptured -= OnSelectionHotkeyCaptured;
         _devices.DevicesChanged -= OnDevicesChanged;
         _state.StateChanged -= OnStateChanged;
+        if (_favorites is not null) _favorites.Changed -= OnFavoritesChanged;   // §7.17 : le service survit à la fenêtre
         _power.LevelChanged -= OnPowerLevelChanged;   // §7.16 : le contrôleur survit à la fenêtre
         _power.Saved -= OnPowerSaved;
         _power.SaveFailed -= OnPowerSaveFailed;

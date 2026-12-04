@@ -234,7 +234,8 @@ public class SettingsWindowSmokeTests
     /// client se prouve par <see cref="AiRewriteService.ClientInvalidations"/>.</summary>
     private static SettingsWindow NewWindow(
         out SettingsService settings, out AiRewriteService ai, string? dataDir = null,
-        UpdateService? updates = null, IPersistentStore? store = null)
+        UpdateService? updates = null, IPersistentStore? store = null,
+        FavoritesService? favorites = null)
     {
         var log = TestLog.Create();
         // §10.1 contrat 6 (AST-10) : stockage injectable — le seul moyen d'éprouver une
@@ -271,7 +272,7 @@ public class SettingsWindowSmokeTests
             hotkeys, history, badge, new ModelDownloader(log), credentials, ai,
             actions, power,
             hotkeyChanged: () => { },
-            favorites: null,
+            favorites: favorites,
             updates: updates);   // §12.5 (AST-13) : null = la ligne d'état reste masquée
     }
 
@@ -736,6 +737,44 @@ public class SettingsWindowSmokeTests
                 Assert.Equal(120, aiSettings.TimeoutSeconds);
                 Assert.Equal(writes, storage.Replacements + storage.Moves);
                 Assert.Equal(invalidations, ai.ClientInvalidations);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+        }
+    }
+
+    /// <summary>§7.17 (audit des Paramètres du 31/07/2026, constat C-7a) : le compte de
+    /// favoris suit <see cref="FavoritesService.Changed"/> tant que la fenêtre est ouverte,
+    /// au lieu de rester figé à sa valeur d'ouverture. Le rafraîchissement est marshalé par
+    /// BeginInvoke : un Invoke de priorité Background vide la file avant la lecture.
+    /// Dossier temporaire : les favoris réels de la machine ne sont jamais touchés.</summary>
+    [Fact]
+    public void LeCompteDeFavorisSuitLeService()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "VoxLocalTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            RunOnStaThread(() =>
+            {
+                var favorites = new FavoritesService(TestLog.Create(), dir);
+                var window = NewWindow(out _, out _, dir, favorites: favorites);
+                window.Show();
+                window.UpdateLayout();
+                var text = (TextBlock)window.FindName("FavoritesCountText");
+                Assert.Equal(VoxLocal.Resources.Loc.T("Param_Epingles_Aucun"), text.Text);
+
+                favorites.Pin("Bonjour, merci pour votre message.");
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                Assert.Equal(VoxLocal.Resources.Loc.T("Param_Epingles_Un"), text.Text);
+
+                favorites.Remove(favorites.All[0].Id);
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                Assert.Equal(VoxLocal.Resources.Loc.T("Param_Epingles_Aucun"), text.Text);
 
                 window.Close();
             });
