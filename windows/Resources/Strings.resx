@@ -216,6 +216,78 @@
   <data name="A11y_Settings_History_Increase" xml:space="preserve">
     <value>Augmenter le nombre d'entrées d'historique</value>
   </data>
+  <data name="A11y_Settings_ModelDownloadProgress" xml:space="preserve">
+    <value>Progression du téléchargement du modèle</value>
+  </data>
+  <data name="A11y_Settings_ToolMode_Format" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="Settings_TechTerm_RemoveTooltip" xml:space="preserve">
+    <value>Cliquer pour retirer ce terme</value>
+  </data>
+  <data name="Settings_Model_Sonnet5" xml:space="preserve">
+    <value>Claude Sonnet 5 — équilibré (recommandé)</value>
+  </data>
+  <data name="Settings_Model_Opus5" xml:space="preserve">
+    <value>Claude Opus 5 — le plus capable</value>
+  </data>
+  <data name="Settings_Model_Haiku45" xml:space="preserve">
+    <value>Claude Haiku 4.5 — le plus rapide et le moins cher</value>
+  </data>
+  <data name="Settings_CompatPreset_Custom" xml:space="preserve">
+    <value>Personnalisé</value>
+  </data>
+  <data name="Settings_Power_MaskedModel" xml:space="preserve">
+    <value>(modèle masqué)</value>
+  </data>
+  <data name="Agent_NotInstalled" xml:space="preserve">
+    <value>Claude Code n'est pas installé sur cette machine.</value>
+  </data>
+  <data name="Agent_ServerListUnavailable" xml:space="preserve">
+    <value>Impossible de lire la liste des connecteurs de Claude Code. Réessayez, ou cliquez sur « Actualiser » dans les paramètres.</value>
+  </data>
+  <data name="Agent_OutputTooLarge" xml:space="preserve">
+    <value>Sortie de l'agent trop volumineuse.</value>
+  </data>
+  <data name="Agent_EndedWithError" xml:space="preserve">
+    <value>L'agent s'est terminé en erreur.</value>
+  </data>
+  <data name="Agent_TimedOut" xml:space="preserve">
+    <value>L'agent n'a pas répondu dans le délai imparti.</value>
+  </data>
+  <data name="Agent_Cancelled" xml:space="preserve">
+    <value>Action annulée.</value>
+  </data>
+  <data name="Agent_Failed" xml:space="preserve">
+    <value>Action impossible — voir le journal.</value>
+  </data>
+  <data name="Agent_Blocked_Invocation" xml:space="preserve">
+    <value>Un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu.</value>
+  </data>
+  <data name="Agent_Blocked_Receipt" xml:space="preserve">
+    <value>Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.</value>
+  </data>
+  <data name="Agent_ServerState_Connected" xml:space="preserve">
+    <value>Connecté</value>
+  </data>
+  <data name="Agent_ServerState_NeedsAuthentication" xml:space="preserve">
+    <value>Authentification requise</value>
+  </data>
+  <data name="Agent_ServerState_PendingApproval" xml:space="preserve">
+    <value>En attente d'approbation</value>
+  </data>
+  <data name="Agent_ServerState_Failed" xml:space="preserve">
+    <value>Échec de connexion</value>
+  </data>
+  <data name="Agent_ServerHint_Login_Format" xml:space="preserve">
+    <value>Ouvrez un terminal et lancez :  claude mcp login "{0}"</value>
+  </data>
+  <data name="Agent_ServerHint_Approve" xml:space="preserve">
+    <value>Lancez « claude » dans un terminal, puis approuvez ce serveur quand il vous le demande.</value>
+  </data>
+  <data name="Agent_ServerHint_Check" xml:space="preserve">
+    <value>Vérifiez ce serveur dans Claude Code.</value>
+  </data>
   <data name="Actions_DecouverteIllisible" xml:space="preserve">
     <value>Réponse inattendue — impossible de lister les outils.</value>
   </data>

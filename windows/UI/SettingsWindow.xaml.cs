@@ -285,8 +285,8 @@ public partial class SettingsWindow : Window
             // Lot 20 (§7.15) : correction automatique de chaque dictée
             AutoCorrectBox.IsChecked = s.Ai.AutoCorrect;
             AutoCorrectModelCombo.Items.Clear();
-            foreach (var (id, label) in AiSettings.AvailableModels)
-                AutoCorrectModelCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
+            foreach (var (id, labelKey) in AiSettings.AvailableModels)
+                AutoCorrectModelCombo.Items.Add(new ComboBoxItem { Content = Loc.T(labelKey), Tag = id });
             AutoCorrectModelCombo.SelectedIndex = Math.Max(0,
                 Array.FindIndex(AiSettings.AvailableModels, m => m.Id == s.Ai.AutoCorrectModel));
             AutoCorrectTimeoutText.Text = $"{s.Ai.AutoCorrectTimeoutSeconds} s";

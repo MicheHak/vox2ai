@@ -19,6 +19,11 @@
 //      mot, dans la source (§18.2 point 1 : les journaux restent en français) ;
 //   4. aucun appel de journalisation ne passe par le catalogue — la garde 3 dirait « le
 //      message est là », celle-ci dit « et il n'a pas été doublé d'une version traduite ».
+//
+// Annexe D 206 en ajoute une cinquième, la garde (b) du §18.5 que ce fichier n'avait pas :
+//   5. plus aucun littéral visible dans les appels RECENSÉS des trois fichiers et de ceux
+//      qui leur fournissent un texte — l'agent Claude Code, la liste des modèles, la table
+//      des préréglages —, avec sa contrefaçon qui prouve qu'elle attrape.
 
 using System;
 using System.Collections.Generic;
@@ -304,7 +309,63 @@ public class SettingsWindowCodeLocalisationTests
             "Parlez — {0}"),
         ("Param_Transcription_DicteeContinue_Libelle",
             "Dictée continue — {0} arme et désarme l'écoute"),
+
+        // Annexe D 206, relevés au commit e0a5a20 : le nom UIA d'un cran d'outil (« : »
+        // espacé, typographie française) et le masque du modèle dans l'info-bulle de
+        // puissance — ce dernier reste tel quel au JOURNAL (§18.2).
+        ("A11y_Settings_ToolMode_Format",
+            "{0} : {1}"),
+        ("Settings_Power_MaskedModel",
+            "(modèle masqué)"),
     };
+
+    /// <summary>
+    /// Annexe D 206 — les phrases rendues par le MODÈLE et par l'agent Claude Code, qui
+    /// atteignent les Paramètres (liste des modèles de correction, préréglage, onglet
+    /// Actions) et la bulle de note par <c>ActionService</c>. Le français d'avant, relevé au
+    /// commit e0a5a20 dans <c>Models/Settings.cs</c>, <c>Models/SettingsBounds.cs</c> et
+    /// <c>Services/ClaudeCodeAgent.cs</c>. Ces clés ne sont pas posées par un
+    /// <c>Loc.T("…")</c> des trois fichiers d'interface : une fonction pure peut les rendre
+    /// (<c>StateKey</c>, <c>HintKey</c>), d'où une table et une garde de placement à part.
+    /// </summary>
+    private static readonly (string Key, string French)[] ModelAndAgentReference =
+    {
+        ("Settings_Model_Sonnet5", "Claude Sonnet 5 — équilibré (recommandé)"),
+        ("Settings_Model_Opus5", "Claude Opus 5 — le plus capable"),
+        ("Settings_Model_Haiku45", "Claude Haiku 4.5 — le plus rapide et le moins cher"),
+        ("Settings_CompatPreset_Custom", "Personnalisé"),
+        ("Agent_NotInstalled", "Claude Code n'est pas installé sur cette machine."),
+        ("Agent_ServerListUnavailable",
+            "Impossible de lire la liste des connecteurs de Claude Code. Réessayez, ou cliquez sur « Actualiser » dans les paramètres."),
+        ("Agent_OutputTooLarge", "Sortie de l'agent trop volumineuse."),
+        // Emprunt : la même phrase était déjà au catalogue pour ActionService ([L3c]).
+        ("Actions_ReponseInattendue", "Réponse inattendue de l'agent."),
+        ("Agent_EndedWithError", "L'agent s'est terminé en erreur."),
+        ("Agent_TimedOut", "L'agent n'a pas répondu dans le délai imparti."),
+        ("Agent_Cancelled", "Action annulée."),
+        ("Agent_Failed", "Action impossible — voir le journal."),
+        ("Agent_Blocked_Invocation",
+            "Un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu."),
+        ("Agent_Blocked_Receipt",
+            "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu."),
+        ("Agent_ServerState_Connected", "Connecté"),
+        ("Agent_ServerState_NeedsAuthentication", "Authentification requise"),
+        ("Agent_ServerState_PendingApproval", "En attente d'approbation"),
+        ("Agent_ServerState_Failed", "Échec de connexion"),
+        ("Agent_ServerHint_Login_Format", "Ouvrez un terminal et lancez :  claude mcp login \"{0}\""),
+        ("Agent_ServerHint_Approve",
+            "Lancez « claude » dans un terminal, puis approuvez ce serveur quand il vous le demande."),
+        ("Agent_ServerHint_Check", "Vérifiez ce serveur dans Claude Code."),
+    };
+
+    /// <summary>Le périmètre de la garde n° 5 : les trois fichiers d'interface, plus ceux
+    /// qui leur fournissent un texte (Annexe D 206).</summary>
+    private static readonly string[] DisplayFiles = Files.Concat(new[]
+    {
+        "Services/ClaudeCodeAgent.cs",
+        "Models/SettingsBounds.cs",
+        "Models/Settings.cs",
+    }).ToArray();
 
     // Les messages de journal des trois fichiers, tels qu'ils étaient écrits AVANT le lot.
     // §18.2 point 1 : ils ne se localisent pas, les traduire serait une régression.
@@ -340,7 +401,7 @@ public class SettingsWindowCodeLocalisationTests
     {
         var gaps = new List<string>();
 
-        foreach (var (key, french) in Reference)
+        foreach (var (key, french) in Reference.Concat(ModelAndAgentReference))
         {
             var rendered = Loc.TIn(key, Neutral);
             if (!string.Equals(rendered, french, StringComparison.Ordinal))
@@ -383,13 +444,14 @@ public class SettingsWindowCodeLocalisationTests
             + string.Join(" | ", lost));
     }
 
-    /// <summary>Garde n° 4 — aucun appel de journalisation ne passe par le catalogue.</summary>
+    /// <summary>Garde n° 4 — aucun appel de journalisation ne passe par le catalogue. Portée
+    /// au périmètre de la garde n° 5 (Annexe D 206) : l'agent journalise beaucoup.</summary>
     [Fact]
     public void Aucun_appel_de_journal_ne_passe_par_le_catalogue()
     {
         var offenders = new List<string>();
 
-        foreach (var file in Files)
+        foreach (var file in DisplayFiles)
         {
             var rows = ReadTool(file).Split('\n');
             for (int i = 0; i < rows.Length; i++)
@@ -416,6 +478,140 @@ public class SettingsWindowCodeLocalisationTests
         Assert.True(offenders.Count == 0,
             "appel(s) de journalisation passés au catalogue (§18.2) : " + string.Join(", ", offenders));
     }
+
+    /// <summary>Garde n° 2 bis (Annexe D 206) — chaque clé de la table du modèle et de
+    /// l'agent est réellement écrite dans l'un des fichiers du périmètre : une clé témoin
+    /// que plus rien ne pose serait un témoin de rien.</summary>
+    [Fact]
+    public void Chaque_cle_du_modele_et_de_l_agent_est_posee_dans_le_code()
+    {
+        var sources = string.Join("\n", DisplayFiles.Select(ReadTool));
+        var orphans = ModelAndAgentReference
+            .Select(r => r.Key)
+            .Where(k => !sources.Contains($"\"{k}\"", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.True(orphans.Count == 0, "clés témoins posées nulle part : " + string.Join(", ", orphans));
+    }
+
+    // ─── Garde n° 5 : plus de littéral visible dans les appels recensés ─────────
+
+    /// <summary>
+    /// Annexe D 206 — la garde (b) du §18.5 portée aux Paramètres et à ce qui les nourrit,
+    /// sur le modèle de la garde 4 de <c>ServicesLocalisationTests</c> : des formes d'appel
+    /// RECENSÉES, appliquées au texte entier (<c>\s*</c> traverse les retours à la ligne),
+    /// la valeur dans le groupe <c>v</c>. Une forme qui n'est pas ici n'est pas gardée :
+    /// c'est le prix d'une garde sans faux positifs sur des valeurs persistées comme
+    /// « Clair » ou « Petite ».
+    /// </summary>
+    private static readonly string[] InterfaceCalls =
+    {
+        // Propriétés visibles d'un contrôle, en affectation ou en initialiseur.
+        @"\b(?:Text|Content|ToolTip|Header|Title)\s*=\s*\$?""(?<v>[^""]*)""",
+        // Nom accessible posé depuis le code (§18.5, Annexe D 202).
+        @"SetName\([^,()]+,\s*\$?""(?<v>[^""]*)""",
+        // Repli d'un message absent (`message ?? "…"`).
+        @"\?\?\s*\$?""(?<v>[^""]*)""",
+        // Les messages de l'agent, qui remontent jusqu'à la bulle.
+        @"AgentRunResult\.Fail\([A-Za-z0-9_.]+,\s*\$?""(?<v>[^""]*)""",
+        // Une branche choisie sur un statut, un état ou une origine (switch ou ternaire).
+        @"(?:AgentStatus|McpServerState|BlockOrigin)\.[A-Za-z]+\s*(?:=>|\?)\s*\$?""(?<v>[^""]*)""",
+        // Les libellés constants des réglages (`…Label = "…"`).
+        @"Label\s*=\s*\$?""(?<v>[^""]*)""",
+        // La liste des modèles de correction : (identifiant, libellé).
+        @"\(\s*""claude-[^""]*"",\s*\$?""(?<v>[^""]*)""",
+        // La table des préréglages : (identifiant, libellé, base URL).
+        @"\(\s*""[a-z]+"",\s*\$?""(?<v>[^""]*)"",\s*""https?://",
+    };
+
+    /// <summary>
+    /// Ce qui reste légitimement en dur, NOMMÉ et non inféré (§18.5) — chaque entrée avec
+    /// sa raison. La comparaison porte sur la valeur sans ses trous d'interpolation.
+    /// </summary>
+    private static readonly string[] Allowlist =
+    {
+        "s",                                          // le symbole des secondes (« 30 s »), le même partout
+        "Parakeet TDT 0.6B v3 int8 · sherpa-onnx",    // noms propres du modèle et du moteur
+        "(modèle masqué)",                            // MaskedModelLabel : le masque du JOURNAL (§18.2) ; l'écran lit Settings_Power_MaskedModel
+        "OpenAI", "Mistral", "Groq", "OpenRouter",    // noms propres des préréglages (§7.18.4.1)
+        "Ollama (local)",                             // idem, « local » s'écrit pareil en anglais
+        "cmd.exe",                                    // un nom de fichier (`ComSpec ?? "cmd.exe"`)
+    };
+
+    /// <summary>Une CLÉ de catalogue, pas une phrase : <c>Mot_Mot</c>, sans espace ni
+    /// accent. Même définition que la garde 4 de <c>ServicesLocalisationTests</c>.</summary>
+    private static bool IsCatalogKey(string value)
+        => Regex.IsMatch(value, @"^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$");
+
+    /// <summary>Le texte de la valeur une fois ses trous retirés : ce qui reste est ce que
+    /// le code écrit lui-même. Une lettre, ou la typographie française d'une ponctuation
+    /// espacée (« : », « ; », « ? », « ! », guillemets « »), en fait un libellé —
+    /// <c>$"{a} : {b}"</c> n'a aucune lettre et parlait pourtant français.</summary>
+    private static bool LooksLikeText(string value)
+    {
+        var own = Regex.Replace(value, @"\{[^{}]*\}", "");
+        return own.Any(char.IsLetter) || Regex.IsMatch(own, @"[   ][:;?!]|[«»]");
+    }
+
+    private static List<string> HardcodedLiterals(string file, string source)
+    {
+        // Commentaires blanchis ligne à ligne, numéros de ligne conservés.
+        var text = string.Join('\n', source.Split('\n')
+            .Select(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? "" : l));
+
+        var offenders = new List<string>();
+        foreach (var call in InterfaceCalls)
+        {
+            foreach (Match m in Regex.Matches(text, call))
+            {
+                var value = m.Groups["v"].Value;
+                if (!LooksLikeText(value)) continue;
+                if (IsCatalogKey(value)) continue;
+                if (Allowlist.Contains(Regex.Replace(value, @"\{[^{}]*\}", "").Trim(), StringComparer.Ordinal)) continue;
+                var line = text.Take(m.Index).Count(c => c == '\n') + 1;
+                offenders.Add($"{file}:{line} → « {value} »");
+            }
+        }
+
+        return offenders;
+    }
+
+    [Fact]
+    public void Aucun_litteral_visible_dans_les_appels_recenses()
+    {
+        var offenders = DisplayFiles.SelectMany(f => HardcodedLiterals(f, ReadTool(f))).ToList();
+        Assert.True(offenders.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", offenders));
+    }
+
+    /// <summary>
+    /// La garde n° 5 ne vaut que si elle ATTRAPE : chaque ligne ci-dessous est un libellé
+    /// d'avant l'Annexe D 206, réintroduit sous la forme exacte où il vivait. Sans ce
+    /// contre-test, un motif mal écrit rendrait le même vert sur un fichier sain et sur un
+    /// fichier pourri.
+    /// </summary>
+    [Theory]
+    [InlineData("            return AgentRunResult.Fail(AgentStatus.TimedOut, \"L'agent n'a pas répondu dans le délai imparti.\");")]
+    [InlineData("                                      status == AgentStatus.Unreadable\n                                          ? \"Réponse inattendue de l'agent.\"")]
+    [InlineData("        BlockOrigin.Invocation =>\n            \"Un outil inattendu a été appelé.\",")]
+    [InlineData("        McpServerState.Failed => \"Échec de connexion\",")]
+    [InlineData("            System.Windows.Automation.AutomationProperties.SetName(\n                segment, $\"{ActionService.ShortName(tool.Name)} : {label}\");")]
+    [InlineData("    internal const string CompatPresetCustomLabel = \"Personnalisé\";")]
+    [InlineData("        (\"claude-opus-5\",   \"Claude Opus 5 — le plus capable\"),")]
+    [InlineData("        (\"custom\", \"Personnalisé\", \"https://example.invalid/v1\"),")]
+    [InlineData("                ActionsStatus.Text = message ?? \"Découverte impossible.\";")]
+    [InlineData("                ToolTip = \"Cliquer pour retirer ce terme\",")]
+    public void La_garde_attrape_un_litteral_reintroduit(string forgedLine)
+        => Assert.NotEmpty(HardcodedLiterals("contrefaçon.cs", forgedLine));
+
+    /// <summary>Le pendant : une clé rendue par une fonction pure, une interpolation sans
+    /// texte propre et une entrée de la liste blanche ne sont pas des libellés.</summary>
+    [Theory]
+    [InlineData("        McpServerState.Failed => \"Agent_ServerState_Failed\",")]
+    [InlineData("        (\"claude-opus-5\",   \"Settings_Model_Opus5\"),")]
+    [InlineData("        AiPowerValue.Text = $\"{level}/{AiPower.MaxLevel}\";")]
+    [InlineData("        AutoCorrectTimeoutText.Text = $\"{next} s\";")]
+    public void La_garde_ne_confond_pas_une_cle_avec_un_libelle(string line)
+        => Assert.Empty(HardcodedLiterals("clés.cs", line));
 
     private static string ReadTool(string relative)
         => File.ReadAllText(Path.Combine(RepoRoot(), relative.Replace('/', Path.DirectorySeparatorChar)));

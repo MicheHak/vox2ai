@@ -406,12 +406,13 @@ public sealed class AiSettings
     public static readonly string[] AvailableProviders = { "anthropic", "openai-compat" };
 
     /// <summary>Modèles proposés (§7.12.3). Le libellé porte le tarif : c'est la clé de
-    /// l'utilisateur, il doit pouvoir arbitrer coût/qualité en connaissance de cause.</summary>
-    public static readonly (string Id, string Label)[] AvailableModels =
+    /// l'utilisateur, il doit pouvoir arbitrer coût/qualité en connaissance de cause. Le
+    /// libellé est une CLÉ du catalogue, résolue à l'affichage (§18, Annexe D 206).</summary>
+    public static readonly (string Id, string LabelKey)[] AvailableModels =
     {
-        ("claude-sonnet-5", "Claude Sonnet 5 — équilibré (recommandé)"),
-        ("claude-opus-5",   "Claude Opus 5 — le plus capable"),
-        ("claude-haiku-4-5", "Claude Haiku 4.5 — le plus rapide et le moins cher"),
+        ("claude-sonnet-5", "Settings_Model_Sonnet5"),
+        ("claude-opus-5",   "Settings_Model_Opus5"),
+        ("claude-haiku-4-5", "Settings_Model_Haiku45"),
     };
 }
 
@@ -716,4 +717,7 @@ public sealed class VocabularyRule
 {
     public string From { get; set; } = "";
     public string To { get; set; } = "";
+
+    // Nom UIA d'une ligne des Paramètres : sans lui, « VoxLocal.Models.VocabularyRule » (Annexe D 206).
+    public override string ToString() => $"{From} → {To}";
 }

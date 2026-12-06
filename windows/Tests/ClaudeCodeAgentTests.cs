@@ -13,6 +13,26 @@ namespace VoxLocal.Tests;
 
 public class ClaudeCodeAgentTests
 {
+    /// <summary>§7.14.3, Annexe D 206 — l'état écrit par <c>claude mcp list</c> devient une
+    /// catégorie, pas une phrase française : l'onglet Actions choisit son abrégé sur elle.
+    /// Seul un serveur connecté est utilisable et n'a pas de consigne.</summary>
+    [Theory]
+    [InlineData("✔ Connected", McpServerState.Connected)]
+    [InlineData("! Needs authentication", McpServerState.NeedsAuthentication)]
+    [InlineData("Pending approval", McpServerState.PendingApproval)]
+    [InlineData("✘ Failed to connect", McpServerState.Failed)]
+    [InlineData("? Something new", McpServerState.Other)]
+    public void L_etat_du_CLI_devient_une_categorie(string raw, McpServerState expected)
+    {
+        var server = new McpServerStatus("x", McpServerStatus.Classify(raw), raw);
+
+        Assert.Equal(expected, server.State);
+        Assert.Equal(expected == McpServerState.Connected, server.IsUsable);
+        Assert.Equal(expected == McpServerState.Connected, server.HintKey is null);
+        // Un état inconnu n'a pas de libellé : il s'affiche tel que le CLI l'écrit.
+        Assert.Equal(expected == McpServerState.Other, server.StateKey is null);
+    }
+
     [Fact]
     public void L_installation_npm_globale_est_essayee_avant_le_PATH()
     {

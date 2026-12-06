@@ -1,4 +1,6 @@
 ﻿// Models/SettingsBounds.cs — bornes, formules et défauts déclarés UNE fois (§2-O3, audit du 29/07/2026).
+using VoxLocal.Resources;
+
 namespace VoxLocal.Models;
 
 /// <summary>
@@ -92,8 +94,9 @@ internal static class SettingsBounds
 
     /// <summary>Libellé du préréglage « Personnalisé » — l'onglet IA (§9.8) le présente
     /// à la suite des cinq autres. Ici parce que la liste déroulante et la table ne
-    /// doivent pas diverger d'un nom (§2-O3).</summary>
-    internal const string CompatPresetCustomLabel = "Personnalisé";
+    /// doivent pas diverger d'un nom (§2-O3). Résolu dans la langue de l'interface : seul
+    /// l'identifiant <see cref="CompatPresetCustom"/> est enregistré (§18, Annexe D 206).</summary>
+    internal static string CompatPresetCustomLabel => Loc.T("Settings_CompatPreset_Custom");
 
     /// <summary>
     /// §7.18.4.1 (plan 27, §2.1.1 GELÉ) : les CINQ préréglages du prestataire compatible

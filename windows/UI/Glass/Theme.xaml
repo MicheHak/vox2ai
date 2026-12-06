@@ -1092,7 +1092,9 @@
         <Setter Property="Padding" Value="13,6" />
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="Margin" Value="0,0,8,8" />
-        <Setter Property="ToolTip" Value="Cliquer pour retirer ce terme" />
+        <!-- Pas d'info-bulle ici : ce dictionnaire est fusionné au démarrage, AVANT
+             Loc.Apply — l'aide est posée là où le jeton est instancié, dans
+             SettingsWindow.xaml (§18.3, Annexe D 206). -->
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">

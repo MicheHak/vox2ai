@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -231,9 +232,61 @@ public sealed record AgentCall(
     string? Model = null,
     string? Effort = null);
 
-/// <summary>Un serveur tel que le rend <c>claude mcp list</c> (§7.14.3). <see cref="Hint"/>
-/// est la manœuvre exacte à faire — dans Claude Code, jamais dans VoxLocal.</summary>
-public sealed record McpServerStatus(string Name, string State, bool IsUsable, string? Hint);
+/// <summary>§7.14.3 — l'état d'un serveur, réduit aux quatre cas que <c>claude mcp list</c>
+/// écrit et que VoxLocal sait nommer. Un ÉTAT et non une phrase (§18, Annexe D 206) : le
+/// libellé se résout à l'affichage, dans la langue de l'interface — l'onglet Actions ne
+/// reconnaît plus un état en comparant du français.</summary>
+public enum McpServerState
+{
+    Connected,
+    NeedsAuthentication,
+    PendingApproval,
+    Failed,
+
+    /// <summary>Un état que le CLI écrit et que VoxLocal ne connaît pas : rendu TEL QUEL
+    /// (<see cref="McpServerStatus.RawState"/>), jamais masqué (§7.14.3).</summary>
+    Other,
+}
+
+/// <summary>Un serveur tel que le rend <c>claude mcp list</c> (§7.14.3). <see cref="HintKey"/>
+/// nomme la manœuvre exacte à faire — dans Claude Code, jamais dans VoxLocal.</summary>
+/// <param name="RawState">L'état écrit par le CLI, affiché seulement pour
+/// <see cref="McpServerState.Other"/>.</param>
+public sealed record McpServerStatus(string Name, McpServerState State, string RawState)
+{
+    public bool IsUsable => State == McpServerState.Connected;
+
+    /// <summary>La clé du libellé de l'état, ou <c>null</c> pour un état inconnu.</summary>
+    public string? StateKey => State switch
+    {
+        McpServerState.Connected => "Agent_ServerState_Connected",
+        McpServerState.NeedsAuthentication => "Agent_ServerState_NeedsAuthentication",
+        McpServerState.PendingApproval => "Agent_ServerState_PendingApproval",
+        McpServerState.Failed => "Agent_ServerState_Failed",
+        _ => null,
+    };
+
+    /// <summary>§7.14.7, piège 9 : rien de tout cela ne se répare depuis VoxLocal — il faut
+    /// une session INTERACTIVE de Claude Code. La clé de la consigne (trou <c>{0}</c> = le
+    /// nom, guillemets compris : on n'a pas à deviner comment citer un nom à espace), ou
+    /// <c>null</c> pour un serveur connecté.</summary>
+    public string? HintKey => State switch
+    {
+        McpServerState.Connected => null,
+        McpServerState.NeedsAuthentication => "Agent_ServerHint_Login_Format",
+        McpServerState.PendingApproval => "Agent_ServerHint_Approve",
+        _ => "Agent_ServerHint_Check",
+    };
+
+    /// <summary>L'état écrit par le CLI → sa catégorie. Fonction PURE ; l'ordre des
+    /// questions est celui d'avant la localisation (« Connected » d'abord).</summary>
+    public static McpServerState Classify(string rawState)
+        => rawState.Contains("Connected", StringComparison.OrdinalIgnoreCase) ? McpServerState.Connected
+         : rawState.Contains("Needs authentication", StringComparison.OrdinalIgnoreCase) ? McpServerState.NeedsAuthentication
+         : rawState.Contains("Pending approval", StringComparison.OrdinalIgnoreCase) ? McpServerState.PendingApproval
+         : rawState.Contains("Failed", StringComparison.OrdinalIgnoreCase) ? McpServerState.Failed
+         : McpServerState.Other;
+}
 
 /// <summary>
 /// §7.14.1 (décision D1′) — VoxLocal ne parle ni à un serveur MCP, ni à l'API Claude pour
@@ -485,8 +538,7 @@ public sealed class ClaudeCodeAgent
             // inviterait à l'autoriser, ce qui garantit un interblocage.
             if (name.Equals("voxlocal", StringComparison.OrdinalIgnoreCase)) continue;
 
-            bool usable = state.Contains("Connected", StringComparison.OrdinalIgnoreCase);
-            servers.Add(new McpServerStatus(name, Normalize(state), usable, Hint(state, name)));
+            servers.Add(new McpServerStatus(name, McpServerStatus.Classify(state), state));
         }
 
         _log.Info($"Actions : {servers.Count} serveur(s) vu(s) par Claude Code, " +
@@ -499,24 +551,6 @@ public sealed class ClaudeCodeAgent
         if (servers.Count > 0)
             lock (_gate) _knownServers = servers;
         return servers;
-
-        static string Normalize(string state)
-            => state.Contains("Connected", StringComparison.OrdinalIgnoreCase) ? "Connecté"
-             : state.Contains("Needs authentication", StringComparison.OrdinalIgnoreCase) ? "Authentification requise"
-             : state.Contains("Pending approval", StringComparison.OrdinalIgnoreCase) ? "En attente d'approbation"
-             : state.Contains("Failed", StringComparison.OrdinalIgnoreCase) ? "Échec de connexion"
-             : state;
-
-        // §7.14.7, piège 9 : rien de tout cela ne se répare depuis VoxLocal — il faut une
-        // session INTERACTIVE de Claude Code. La commande exacte, guillemets compris,
-        // évite d'avoir à deviner comment citer un nom qui contient un espace.
-        static string? Hint(string state, string name)
-            => state.Contains("Needs authentication", StringComparison.OrdinalIgnoreCase)
-                ? $"Ouvrez un terminal et lancez :  claude mcp login \"{name}\""
-             : state.Contains("Pending approval", StringComparison.OrdinalIgnoreCase)
-                ? "Lancez « claude » dans un terminal, puis approuvez ce serveur quand il vous le demande."
-             : state.Contains("Connected", StringComparison.OrdinalIgnoreCase) ? null
-             : "Vérifiez ce serveur dans Claude Code.";
     }
 
     /// <summary>
@@ -536,9 +570,11 @@ public sealed class ClaudeCodeAgent
 
     private async Task<AgentRunResult> RunCoreAsync(AgentCall call, CancellationToken ct)
     {
+        // §18, Annexe D 206 : les messages rendus remontent TELS QUELS jusqu'à la bulle et
+        // aux Paramètres (ActionService les compare et les compose) — ils sont donc résolus
+        // ici, dans la langue de l'interface. Les journaux, eux, restent en français.
         if (Executable is null)
-            return AgentRunResult.Fail(AgentStatus.NotInstalled,
-                "Claude Code n'est pas installé sur cette machine.");
+            return AgentRunResult.Fail(AgentStatus.NotInstalled, Loc.T("Agent_NotInstalled"));
 
         // §7.14.7, piège 14 — le relevé est un point de défaillance unique : sans lui,
         // plus rien n'est refusé et le reçu abandonne TOUS les appels (Annexe D 92 par
@@ -549,8 +585,7 @@ public sealed class ClaudeCodeAgent
         if (_knownServers.Count == 0)
         {
             _log.Warn("Actions : relevé des serveurs indisponible — appel refusé (§7.14.7, piège 14).");
-            return AgentRunResult.Fail(AgentStatus.NoServerList,
-                "Impossible de lire la liste des connecteurs de Claude Code. Réessayez, ou cliquez sur « Actualiser » dans les paramètres.");
+            return AgentRunResult.Fail(AgentStatus.NoServerList, Loc.T("Agent_ServerListUnavailable"));
         }
 
         var plan = BuildInvocation(call, _knownServers.Select(s => s.Name).ToList());
@@ -576,7 +611,7 @@ public sealed class ClaudeCodeAgent
             {
                 _log.Warn("Actions : sortie de l'agent trop volumineuse (plafond " +
                           $"{MaxOutputChars / (1024 * 1024)} Mo cumulés) — arbre tué (§7.14.4).");
-                return AgentRunResult.Fail(AgentStatus.Unreadable, "Sortie de l'agent trop volumineuse.");
+                return AgentRunResult.Fail(AgentStatus.Unreadable, Loc.T("Agent_OutputTooLarge"));
             }
 
             double elapsed = (DateTime.UtcNow - started).TotalSeconds;
@@ -614,25 +649,26 @@ public sealed class ClaudeCodeAgent
             _log.Warn($"Actions : terminaison anormale (terminal {parsed.Terminal}, code {exit}, " +
                       $"{elapsed:F1} s, {parsed.Calls.Count} appel(s) d'outil, " +
                       $"{stderr.Length} caractère(s) sur la sortie d'erreur).");
+            // « Réponse inattendue de l'agent. » : la phrase qu'ActionService rend déjà, même clé.
             return new AgentRunResult(status, parsed.Text,
-                                      status == AgentStatus.Unreadable
-                                          ? "Réponse inattendue de l'agent."
-                                          : "L'agent s'est terminé en erreur.",
+                                      Loc.T(status == AgentStatus.Unreadable
+                                          ? "Actions_ReponseInattendue"
+                                          : "Agent_EndedWithError"),
                                       parsed.Calls, parsed.Terminal, exit, parsed.SawInit);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             _log.Warn("Actions : délai dépassé, processus arrêté.");
-            return AgentRunResult.Fail(AgentStatus.TimedOut, "L'agent n'a pas répondu dans le délai imparti.");
+            return AgentRunResult.Fail(AgentStatus.TimedOut, Loc.T("Agent_TimedOut"));
         }
         catch (OperationCanceledException)
         {
-            return AgentRunResult.Fail(AgentStatus.Cancelled, "Action annulée.");
+            return AgentRunResult.Fail(AgentStatus.Cancelled, Loc.T("Agent_Cancelled"));
         }
         catch (Exception ex)
         {
             _log.Error("Actions : échec inattendu de l'appel à l'agent", ex);
-            return AgentRunResult.Fail(AgentStatus.Failed, "Action impossible — voir le journal.");
+            return AgentRunResult.Fail(AgentStatus.Failed, Loc.T("Agent_Failed"));
         }
     }
 
@@ -774,12 +810,11 @@ public sealed class ClaudeCodeAgent
     /// annulation qu'on n'a pas obtenue (Annexe D 103, prise en défaut sur son propre
     /// terrain — Annexe D 153). Le nom de l'outil, lui, ne part qu'au journal (§13).
     /// Fonction pure : testée sans CLI.</summary>
-    internal static string BlockedMessage(BlockOrigin origin) => origin switch
+    internal static string BlockedMessage(BlockOrigin origin) => Loc.T(origin switch
     {
-        BlockOrigin.Invocation =>
-            "Un outil inattendu a été appelé — le résultat est écarté ; l'opération a pu avoir lieu.",
-        _ => "Action annulée par sécurité : l'agent a exposé ou appelé un outil inattendu.",
-    };
+        BlockOrigin.Invocation => "Agent_Blocked_Invocation",
+        _ => "Agent_Blocked_Receipt",
+    });
 
     /// <summary>
     /// §7.14.9, contrat 4 (révision AST-06) — « du texte rendu » ne vaut plus

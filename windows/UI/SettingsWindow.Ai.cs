@@ -441,6 +441,8 @@ public partial class SettingsWindow
         AiPowerMeter.Level = level;
         AiPowerValue.Text = $"{level}/{AiPower.MaxLevel}";
         AiPowerLabel.Text = $"{rung.ShortLabel} — {rung.Label}";
+        // Le masque reste français au journal (§18.2) ; à l'écran il suit la langue (Annexe D 206).
+        if (model == SettingsBounds.MaskedModelLabel) model = Loc.T("Settings_Power_MaskedModel");
         AiPowerMeter.ToolTip = Loc.F("Param_Ia_Puissance_Infobulle", level, AiPower.MaxLevel,
             model, effort ?? Loc.T("Param_Ia_Puissance_EffortAucun"));
         AiPowerScaleCaption.Text = IsCompatProvider ? OpenAiScaleCaption : ClaudeScaleCaption;

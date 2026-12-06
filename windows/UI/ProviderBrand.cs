@@ -190,4 +190,10 @@ internal static class BrandGeometry
 /// <c>ai.compat.preset</c> selon la liste.</param>
 /// <param name="Label">Le nom montré, celui de la table (§2-O3).</param>
 /// <param name="Brand">La marque peinte à gauche du nom.</param>
-public sealed record BrandChoice(string Id, string Label, ProviderBrand Brand);
+public sealed record BrandChoice(string Id, string Label, ProviderBrand Brand)
+{
+    // Le lecteur d'écran annonce une entrée de liste par ce texte : le ToString synthétisé
+    // du record (« BrandChoice { Id = … } ») était lu tel quel. ItemTemplate et
+    // DisplayMemberPath ne coexistent pas, d'où la surcharge (§18.5, Annexe D 206).
+    public override string ToString() => Label;
+}

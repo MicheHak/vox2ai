@@ -101,6 +101,7 @@ public partial class SettingsWindow
         foreach (var server in _agentServers)
         {
             string name = server.Name;
+            string? hint = ServerHint(server);
             var segment = new RadioButton
             {
                 Style = (Style)FindResource("Glass.Segment"),
@@ -109,8 +110,8 @@ public partial class SettingsWindow
                 // développé dans la carte : six libellés complets ne tiennent pas, et
                 // « claude.ai » répété quatre fois n'apprend rien.
                 Content = server.IsUsable ? ShortServerName(name)
-                                          : $"{ShortServerName(name)} · {ShortState(server.State)}",
-                ToolTip = server.Hint is null ? name : $"{name} — {server.Hint}",
+                                          : $"{ShortServerName(name)} · {ShortState(server)}",
+                ToolTip = hint is null ? name : $"{name} — {hint}",
                 GroupName = "McpServers",
                 IsChecked = name == _selectedServer,
             };
@@ -132,13 +133,22 @@ public partial class SettingsWindow
             ? name["claude.ai ".Length..]
             : name;
 
-    private static string ShortState(string state) => state switch
+    /// <summary>§18, Annexe D 206 : l'abrégé se choisit sur l'ÉTAT, plus sur un libellé
+    /// français — sous une interface anglaise, aucun des trois ne correspondait.</summary>
+    private static string ShortState(McpServerStatus server) => server.State switch
     {
-        "Authentification requise" => Loc.T("Param_Actions_EtatServeur_AAuthentifier"),
-        "En attente d'approbation" => Loc.T("Param_Actions_EtatServeur_AApprouver"),
-        "Échec de connexion" => Loc.T("Param_Actions_EtatServeur_HorsService"),
-        _ => state.ToLowerInvariant(),
+        McpServerState.NeedsAuthentication => Loc.T("Param_Actions_EtatServeur_AAuthentifier"),
+        McpServerState.PendingApproval => Loc.T("Param_Actions_EtatServeur_AApprouver"),
+        McpServerState.Failed => Loc.T("Param_Actions_EtatServeur_HorsService"),
+        _ => StateLabel(server).ToLowerInvariant(),
     };
+
+    /// <summary>L'état en toutes lettres ; un état inconnu reste celui qu'écrit le CLI.</summary>
+    private static string StateLabel(McpServerStatus server)
+        => server.StateKey is { } key ? Loc.T(key) : server.RawState;
+
+    private static string? ServerHint(McpServerStatus server)
+        => server.HintKey is { } key ? Loc.F(key, server.Name) : null;
 
     private void RefreshServerEditor()
     {
@@ -151,9 +161,10 @@ public partial class SettingsWindow
 
         ServerEditor.Visibility = Visibility.Visible;
         ServerTitle.Text = status.Name;
-        ServerStateText.Text = status.Hint is null
-            ? Loc.F("Param_Actions_Serveur_Etat", status.State)
-            : Loc.F("Param_Actions_Serveur_EtatIndice", status.State, status.Hint);
+        var hint = ServerHint(status);
+        ServerStateText.Text = hint is null
+            ? Loc.F("Param_Actions_Serveur_Etat", StateLabel(status))
+            : Loc.F("Param_Actions_Serveur_EtatIndice", StateLabel(status), hint);
 
         var permissions = SelectedPermissions();
         int known = permissions?.KnownTools.Count ?? 0;
@@ -247,9 +258,10 @@ public partial class SettingsWindow
             };
             // §9.7, correction n° 72 : un contrôle sans nom UIA est invisible pour
             // l'accessibilité — ici le libellé seul (« Lecture ») ne dirait pas de
-            // quel outil il s'agit.
+            // quel outil il s'agit. Le format vit au catalogue : « : » espacé est une
+            // typographie française (§18, Annexe D 206).
             System.Windows.Automation.AutomationProperties.SetName(
-                segment, $"{ActionService.ShortName(tool.Name)} : {label}");
+                segment, Loc.F("A11y_Settings_ToolMode_Format", ActionService.ShortName(tool.Name), label));
             int captured = mode;
             segment.Checked += (_, _) => SetToolMode(server, tool.Name, captured);
             segments.Children.Add(segment);

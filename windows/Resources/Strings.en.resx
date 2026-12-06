@@ -210,6 +210,78 @@
   <data name="A11y_Settings_History_Increase" xml:space="preserve">
     <value>Increase the number of history entries</value>
   </data>
+  <data name="A11y_Settings_ModelDownloadProgress" xml:space="preserve">
+    <value>Model download progress</value>
+  </data>
+  <data name="A11y_Settings_ToolMode_Format" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="Settings_TechTerm_RemoveTooltip" xml:space="preserve">
+    <value>Click to remove this term</value>
+  </data>
+  <data name="Settings_Model_Sonnet5" xml:space="preserve">
+    <value>Claude Sonnet 5 — balanced (recommended)</value>
+  </data>
+  <data name="Settings_Model_Opus5" xml:space="preserve">
+    <value>Claude Opus 5 — most capable</value>
+  </data>
+  <data name="Settings_Model_Haiku45" xml:space="preserve">
+    <value>Claude Haiku 4.5 — fastest and cheapest</value>
+  </data>
+  <data name="Settings_CompatPreset_Custom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Settings_Power_MaskedModel" xml:space="preserve">
+    <value>(model hidden)</value>
+  </data>
+  <data name="Agent_NotInstalled" xml:space="preserve">
+    <value>Claude Code is not installed on this computer.</value>
+  </data>
+  <data name="Agent_ServerListUnavailable" xml:space="preserve">
+    <value>Could not read Claude Code's list of connectors. Try again, or click “Refresh” in the settings.</value>
+  </data>
+  <data name="Agent_OutputTooLarge" xml:space="preserve">
+    <value>Agent output too large.</value>
+  </data>
+  <data name="Agent_EndedWithError" xml:space="preserve">
+    <value>The agent ended with an error.</value>
+  </data>
+  <data name="Agent_TimedOut" xml:space="preserve">
+    <value>The agent did not respond in time.</value>
+  </data>
+  <data name="Agent_Cancelled" xml:space="preserve">
+    <value>Action cancelled.</value>
+  </data>
+  <data name="Agent_Failed" xml:space="preserve">
+    <value>Action failed — see the log.</value>
+  </data>
+  <data name="Agent_Blocked_Invocation" xml:space="preserve">
+    <value>An unexpected tool was called — the result is discarded; the operation may have taken place.</value>
+  </data>
+  <data name="Agent_Blocked_Receipt" xml:space="preserve">
+    <value>Action cancelled for safety: the agent exposed or called an unexpected tool.</value>
+  </data>
+  <data name="Agent_ServerState_Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Agent_ServerState_NeedsAuthentication" xml:space="preserve">
+    <value>Authentication required</value>
+  </data>
+  <data name="Agent_ServerState_PendingApproval" xml:space="preserve">
+    <value>Awaiting approval</value>
+  </data>
+  <data name="Agent_ServerState_Failed" xml:space="preserve">
+    <value>Connection failed</value>
+  </data>
+  <data name="Agent_ServerHint_Login_Format" xml:space="preserve">
+    <value>Open a terminal and run:  claude mcp login "{0}"</value>
+  </data>
+  <data name="Agent_ServerHint_Approve" xml:space="preserve">
+    <value>Run “claude” in a terminal, then approve this server when it asks you to.</value>
+  </data>
+  <data name="Agent_ServerHint_Check" xml:space="preserve">
+    <value>Check this server in Claude Code.</value>
+  </data>
   <data name="Actions_DecouverteIllisible" xml:space="preserve">
     <value>Unexpected response — the tools could not be listed.</value>
   </data>

@@ -280,7 +280,7 @@
                              rouge — le clic le supprime, il faut le dire AVANT le clic. -->
                         <ScrollViewer MaxHeight="196" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
                                       PreviewMouseWheel="OnInnerScroll">
-                            <ItemsControl x:Name="TechTermItems">
+                            <ItemsControl x:Name="TechTermItems" AutomationProperties.Name="{loc:T Param_Vocabulaire_Termes_Titre}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel />
@@ -289,6 +289,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Style="{StaticResource Glass.Chip}" Content="{Binding}" Tag="{Binding}"
+                                                ToolTip="{loc:T Settings_TechTerm_RemoveTooltip}"
                                                 Click="OnTechTermRemoveClick" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -366,7 +367,7 @@
                                     <TextBlock Grid.Column="1" Text="{loc:T Param_Vocabulaire_Remplacements_EnteteInsere}" Style="{StaticResource Glass.TableHead}" />
                                 </Grid>
                                 <Rectangle Height="1" Fill="{DynamicResource Glass.Divider}" />
-                                <ItemsControl x:Name="VocabItems">
+                                <ItemsControl x:Name="VocabItems" AutomationProperties.Name="{loc:T Param_Vocabulaire_Remplacements_Titre}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Grid>
@@ -382,6 +383,7 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            FontSize="{StaticResource Glass.Size.Callout}" />
                                                 <Button Grid.Column="2" Content="✕" Tag="{Binding}"
+                                                        AutomationProperties.Name="{loc:T Param_Vocabulaire_Remplacements_Supprimer_Infobulle}"
                                                         Style="{StaticResource Glass.Stepper}"
                                                         FontSize="{StaticResource Glass.Size.Caption}"
                                                         Margin="0,3" HorizontalAlignment="Center"
@@ -1187,7 +1189,8 @@
                             <Button Content="{loc:T Param_Avance_OuvrirJournaux}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Ghost}" Click="OnOpenLogsClick" />
                         </StackPanel>
-                        <ProgressBar x:Name="DownloadProgress" Margin="0,16,0,0" Visibility="Collapsed" />
+                        <ProgressBar x:Name="DownloadProgress" Margin="0,16,0,0" Visibility="Collapsed"
+                                     AutomationProperties.Name="{loc:T A11y_Settings_ModelDownloadProgress}" />
                         <TextBlock x:Name="DownloadStatus" Style="{StaticResource Glass.Caption}" />
 
                     </StackPanel>

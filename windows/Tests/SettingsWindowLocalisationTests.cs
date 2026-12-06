@@ -242,6 +242,13 @@ public class SettingsWindowLocalisationTests
         ("A11y_Settings_CorrectionTimeout_Increase", "Augmenter le délai de correction"),
         ("A11y_Settings_History_Decrease", "Diminuer le nombre d'entrées d'historique"),
         ("A11y_Settings_History_Increase", "Augmenter le nombre d'entrées d'historique"),
+
+        // Annexe D 206 : la liste des termes, la croix d'une correction et la liste des
+        // corrections réutilisent les clés de leur libellé visible, déjà témoins plus haut.
+        // L'info-bulle d'un jeton vivait en dur dans UI/Glass/Theme.xaml (commit e0a5a20) ;
+        // la barre de progression n'avait AUCUN nom — son français est donc neuf.
+        ("Settings_TechTerm_RemoveTooltip", "Cliquer pour retirer ce terme"),
+        ("A11y_Settings_ModelDownloadProgress", "Progression du téléchargement du modèle"),
     };
 
     // ------------------------------------------------------------------ le catalogue
@@ -311,6 +318,28 @@ public class SettingsWindowLocalisationTests
         Assert.True(remaining.Count == 0, "littéraux visibles restés en dur : " + string.Join(" | ", remaining));
     }
 
+    /// <summary>
+    /// Annexe D 206 — le thème est fusionné au démarrage, AVANT <c>Loc.Apply</c> (§18.3) :
+    /// un texte posé par un <c>Setter</c> y resterait en dur, et même un <c>{loc:T}</c> y
+    /// serait résolu trop tôt. L'info-bulle du jeton de vocabulaire vivait là, en français
+    /// sous une interface anglaise ; aucun balayage ne la voyait, `UI/Glass/` étant hors
+    /// du garde des `UI/*.xaml`.
+    /// </summary>
+    [Fact]
+    public void Aucun_setter_du_theme_ne_pose_un_texte_visible()
+    {
+        var theme = WithoutComments(File.ReadAllText(Path.Combine(
+            Path.GetDirectoryName(SettingsXamlPath())!, "Glass", "Theme.xaml")));
+
+        var found = Regex.Matches(theme,
+                @"<Setter\s+Property=""(ToolTip|Content|Text|Header|Title|AutomationProperties\.Name)""\s+Value=""([^""]*)""")
+            .Where(m => m.Groups[2].Value.Any(char.IsLetter))
+            .Select(m => $"{m.Groups[1].Value}=\"{m.Groups[2].Value}\"")
+            .ToList();
+
+        Assert.True(found.Count == 0, "texte visible posé par le thème : " + string.Join(" | ", found));
+    }
+
     // ---------------------------------------------------------------------- outillage
 
     /// <summary>
@@ -320,7 +349,9 @@ public class SettingsWindowLocalisationTests
     /// le test ÉCHOUE — il ne passe jamais par défaut (un test vert faute de fichier
     /// serait pire que pas de test du tout).
     /// </summary>
-    private static string ReadSettingsXaml()
+    private static string ReadSettingsXaml() => File.ReadAllText(SettingsXamlPath());
+
+    private static string SettingsXamlPath()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "VoxLocal.csproj")))
@@ -330,7 +361,7 @@ public class SettingsWindowLocalisationTests
 
         var path = Path.Combine(folder!.FullName, "UI", "SettingsWindow.xaml");
         Assert.True(File.Exists(path), "fichier introuvable : " + path);
-        return File.ReadAllText(path);
+        return path;
     }
 
     /// <summary>Les commentaires XML retirés : ils citent des libellés et des attributs
