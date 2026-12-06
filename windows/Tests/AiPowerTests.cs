@@ -566,7 +566,7 @@ public class AiPowerTests
     public void Les_libelles_de_consentement_nomment_le_prestataire_choisi()
     {
         const string claude = AnthropicApiProvider.ProviderDisplayName;
-        const string other = OpenAiCompatProvider.ProviderDisplayName;
+        var other = OpenAiCompatProvider.ProviderDisplayName;
 
         foreach (var text in new[]
                  {

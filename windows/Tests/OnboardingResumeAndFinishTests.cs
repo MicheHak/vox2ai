@@ -331,6 +331,24 @@ public class OnboardingResumeAndFinishTests : IDisposable
         Assert.Single(_attempts);
     }
 
+    /// <summary>§18.5, Annexe D 207 : le champ de capture ne contient qu'une combinaison —
+    /// sans nom, un lecteur d'écran lisait « Ctrl + ² » sans dire à quoi elle servait.</summary>
+    [Fact]
+    public void Le_champ_de_capture_porte_un_nom_accessible()
+    {
+        OnAStaThread(() =>
+        {
+            var window = new OnboardingWindow(0)
+            {
+                Hotkey = new OnboardingHotkey(NewSettingsService(), _log, Register, "Déjà prise."),
+            };
+            window.ShowScreen(OnboardingScreen.HotkeyConflict);
+
+            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Touche_Titre"),
+                System.Windows.Automation.AutomationProperties.GetName(Probe(window)));
+        });
+    }
+
     /// <summary>
     /// Le raccordement : après un remplacement NON retenu, la vue réaffiche le libellé que
     /// le FICHIER porte — le champ de capture ne garde pas la combinaison tentée pendant

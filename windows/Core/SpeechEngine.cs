@@ -6,6 +6,7 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using SherpaOnnx;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 
 namespace VoxLocal.Core;
@@ -222,10 +223,13 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
             var validation = Validate();
             if (!validation.IsValid)
             {
-                LoadFailureMessage = "Fichier(s) de modèle manquant(s) : "
+                // §18.2 (Annexe D 207) : le JOURNAL garde les noms de fichiers et le renvoi au
+                // guide de build, en français ; l'ÉCRAN lit une phrase du catalogue qui dit
+                // quoi faire — BUILD.md ne parle pas à un utilisateur.
+                _log.Error("Fichier(s) de modèle manquant(s) : "
                     + string.Join(" ; ", validation.MissingFiles)
-                    + ". Consultez BUILD.md section 2.";
-                _log.Error(LoadFailureMessage);
+                    + ". Consultez BUILD.md section 2.");
+                LoadFailureMessage = Loc.T("Engine_ModelMissing");
                 // §3.4 point 6 (AST-09b) : l'ensemble tout juste activé ne tient pas ses
                 // promesses — on revient au précédent s'il en existe un.
                 ModelSetLayout.AfterLoad(ModelsRoot, loaded: false, Validate, _log);
@@ -265,13 +269,13 @@ public sealed class SpeechEngine : IDisposable, ISpeechDecoder
         }
         catch (Exception ex)
         {
-            // §13 (audit 29/07, S3) : libellé français FIXE à l'écran. Cette surface
+            // §13 (audit 29/07, S3) : libellé FIXE à l'écran, du catalogue (Annexe D 207). Cette surface
             // manquait à l'énumération du constat, qui n'en listait que six — elle
             // s'affiche pourtant en notification (App: échec de chargement, échec de
             // TryStart) et dans le rapport de `--transcribe`. Le détail part au journal
             // ci-dessous, filtré par S2 (§10.3) : un `ex.Message` d'IO expose un chemin
             // complet, celui d'une dépendance native expose une trace de bibliothèque.
-            LoadFailureMessage = "Échec du chargement du modèle de transcription.";
+            LoadFailureMessage = Loc.T("Engine_LoadFailed");
             _log.Error("Échec du chargement du modèle", ex);
             // Plan 25 §3.6.2 : un chargement partiellement réussi ne retient plus ses natifs.
             // Cas nominal : le partiel échoue APRÈS un final réussi — sans cette libération,

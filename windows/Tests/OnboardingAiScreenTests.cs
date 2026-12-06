@@ -288,6 +288,33 @@ public class OnboardingAiScreenTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// §18.5, Annexe D 207 : une carte a pour contenu un PANNEAU, et le champ de clé n'est
+    /// relié à son libellé par rien — UIA rendait trois boutons et une saisie sans nom.
+    /// Chaque carte porte le nom qu'elle affiche, le champ celui de son libellé.
+    /// </summary>
+    [Fact]
+    public void Les_cartes_et_le_champ_de_cle_portent_un_nom_accessible()
+    {
+        OnAStaThread(() =>
+        {
+            var window = ReadingsWindow(out _);
+            window.ShowScreen(OnboardingScreen.Ai);
+            ChooseCard(window, AiChoice.Claude);
+
+            var content = (StackPanel)((ContentControl)window.FindName("ScreenSlot")).Content;
+            foreach (var card in OnboardingAi.Cards)
+            {
+                var button = content.Children.OfType<Button>().Single(b => (AiChoice?)b.Tag == card.Choice);
+                Assert.Equal(VoxLocal.Resources.Loc.T(card.NameKey),
+                    System.Windows.Automation.AutomationProperties.GetName(button));
+            }
+
+            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Ia_Cle_Libelle"),
+                System.Windows.Automation.AutomationProperties.GetName(KeyField(window)));
+        });
+    }
+
     // ────────────────────────────────────────────────────────────────────────── outillage
 
     private static readonly RoutedEvent Click = System.Windows.Controls.Primitives.ButtonBase.ClickEvent;

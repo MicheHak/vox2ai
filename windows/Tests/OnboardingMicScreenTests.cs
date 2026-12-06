@@ -258,6 +258,24 @@ public class OnboardingMicScreenTests : IDisposable
         });
     }
 
+    /// <summary>§18.5, Annexe D 207 : le sélecteur n'avait qu'une infobulle, qui n'est pas
+    /// un nom accessible — un lecteur d'écran annonçait « liste déroulante », sans plus.</summary>
+    [Fact]
+    public void Le_selecteur_de_micro_porte_un_nom_accessible()
+    {
+        OnAStaThread(() =>
+        {
+            var mics = new MicDeviceDouble();
+            mics.Place(MicA, MicB);
+
+            var window = new OnboardingWindow(0) { MicDevice = mics, Mic = MicScreen(out _) };
+            window.ShowScreen(OnboardingScreen.Mic);
+
+            Assert.Equal(VoxLocal.Resources.Loc.T("Parcours_Micro_Peripherique"),
+                System.Windows.Automation.AutomationProperties.GetName(Selector(window)));
+        });
+    }
+
     // ══════════ §17.10 point 5 — le verdict suit une capture VIVANTE ═════════════════════
 
     /// <summary>

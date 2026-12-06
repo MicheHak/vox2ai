@@ -439,7 +439,7 @@ internal static class ImageAttachmentRule
         if (!context.SupportsImages)
             return new AttachmentPlan(
                 AttachmentPlanKind.Warning,
-                $"« {providerName} » n'accepte pas les images — la question part sans image.");
+                Loc.F("Image_ProviderNoImages_Format", providerName));
 
         // Étape 5 — le cas le plus fréquent : on dicte une question sans avoir rien
         // copié. Rien n'est affiché, rien n'est signalé.

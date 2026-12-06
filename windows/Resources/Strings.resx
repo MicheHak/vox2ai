@@ -2318,4 +2318,22 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Persist_NotSaved_Format" xml:space="preserve">
     <value>Non enregistré ({0}) — réglage actif jusqu'à la fermeture</value>
   </data>
+  <data name="Engine_ModelMissing" xml:space="preserve">
+    <value>Modèle de transcription absent ou incomplet — retéléchargez-le dans Paramètres → Avancé.</value>
+  </data>
+  <data name="Engine_LoadFailed" xml:space="preserve">
+    <value>Échec du chargement du modèle de transcription.</value>
+  </data>
+  <data name="Session_InternalError" xml:space="preserve">
+    <value>Erreur interne — voir le journal</value>
+  </data>
+  <data name="Image_ProviderNoImages_Format" xml:space="preserve">
+    <value>« {0} » n'accepte pas les images — la question part sans image.</value>
+  </data>
+  <data name="AiProvider_OpenAiCompat_Name" xml:space="preserve">
+    <value>Compatible OpenAI</value>
+  </data>
+  <data name="Action_ArgumentLine_Format" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
 </root>

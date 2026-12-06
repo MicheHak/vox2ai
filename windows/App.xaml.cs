@@ -904,7 +904,8 @@ public partial class App : Application
                 }
                 else
                 {
-                    // §4.3 Loading → Error, §13 : message nommant les fichiers manquants
+                    // §4.3 Loading → Error, §3.5 : l'écran dit quoi faire, le journal
+                    // a déjà nommé les fichiers manquants
                     _state!.TryTransition(AppState.Error, "modèle absent ou invalide");
                     ShowTrayNotification(_engine.LoadFailureMessage ?? Loc.T("App_Notif_ModeleIntrouvable"));
                 }

@@ -37,7 +37,7 @@ public sealed record ActionProposal(string Summary, string? Tool, string? Target
                     : field.Value.GetRawText();
                 value = value.Replace('\n', ' ').Replace('\r', ' ').Trim();
                 if (value.Length > maxPerValue) value = value[..maxPerValue] + "…";
-                lines.Add($"{field.Name} : {value}");
+                lines.Add(Loc.F("Action_ArgumentLine_Format", field.Name, value));
             }
             return lines.Count == 0 ? null : string.Join('\n', lines);
         }

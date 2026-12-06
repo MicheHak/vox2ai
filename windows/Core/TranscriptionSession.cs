@@ -1074,7 +1074,7 @@ public sealed class TranscriptionSession : IDisposable, IDictationSession, IDict
         {
             _log.Error("Échec de la fin de session", ex);
             _state.TryTransition(AppState.Error, "fin de session");
-            SessionEnded?.Invoke(new SessionResult("", 0, true, "Erreur interne — voir le journal",
+            SessionEnded?.Invoke(new SessionResult("", 0, true, Loc.T("Session_InternalError"),
                 SessionId: ctx.Id));
         }
         finally

@@ -9,6 +9,7 @@
 // suivants dans `Contenu` : la coquille leur laisse cet emplacement et rien d'autre.
 
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -759,6 +760,9 @@ public partial class OnboardingWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             ToolTip = Loc.T("Parcours_Micro_Peripherique"),
         };
+        // §18.5 (Annexe D 207) : sans nom, un lecteur d'écran annonce « liste déroulante »
+        // et rien d'autre — l'infobulle n'est pas un nom accessible.
+        AutomationProperties.SetName(list, Loc.T("Parcours_Micro_Peripherique"));
 
         foreach (var device in devices)
         {
@@ -1143,6 +1147,9 @@ public partial class OnboardingWindow : Window
                 Content = CardContent(card),
                 Tag = card.Choice,
             };
+            // §18.5 (Annexe D 207) : le contenu est un panneau, pas un texte — sans nom
+            // posé, UIA rend un bouton anonyme. Le nom est celui que la carte affiche.
+            AutomationProperties.SetName(line, Loc.T(card.NameKey));
             Mark(line, card.Choice == _aiChoice);
             line.Click += OnAiCardClick;
             panel.Children.Add(line);
@@ -1258,6 +1265,8 @@ public partial class OnboardingWindow : Window
         });
 
         _aiKeyBox = new PasswordBox { Style = (Style)FindResource("Parcours.Secret") };
+        // §18.5 (Annexe D 207) : le libellé au-dessus n'est relié au champ par rien.
+        AutomationProperties.SetName(_aiKeyBox, Loc.T("Parcours_Ia_Cle_Libelle"));
 
         // L'invite vit SOUS le champ plutôt qu'à l'intérieur : un `PasswordBox` n'a pas de
         // texte d'amorce, et en simuler un obligerait à afficher puis effacer du contenu
@@ -1799,6 +1808,9 @@ public partial class OnboardingWindow : Window
             Style = (Style)FindResource("Parcours.Capture"),
             Text = Hotkey?.Label ?? DictateHotkeyLabel,
         };
+        // §18.5 (Annexe D 207) : le champ ne porte qu'une combinaison — c'est le titre de
+        // l'écran qui dit à quoi elle sert.
+        AutomationProperties.SetName(field, Loc.T("Parcours_Touche_Titre"));
         field.HotkeyCaptured += OnHotkeyCaptured;
         field.Loaded += (_, _) => field.Focus();
         return field;

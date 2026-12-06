@@ -2327,4 +2327,22 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Persist_NotSaved_Format" xml:space="preserve">
     <value>Not saved ({0}) — the setting stays active until the app closes</value>
   </data>
+  <data name="Engine_ModelMissing" xml:space="preserve">
+    <value>Transcription model missing or incomplete — download it again in Settings → Advanced.</value>
+  </data>
+  <data name="Engine_LoadFailed" xml:space="preserve">
+    <value>The transcription model could not be loaded.</value>
+  </data>
+  <data name="Session_InternalError" xml:space="preserve">
+    <value>Internal error — see the log</value>
+  </data>
+  <data name="Image_ProviderNoImages_Format" xml:space="preserve">
+    <value>“{0}” does not accept images — the question will go without an image.</value>
+  </data>
+  <data name="AiProvider_OpenAiCompat_Name" xml:space="preserve">
+    <value>OpenAI-compatible</value>
+  </data>
+  <data name="Action_ArgumentLine_Format" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
 </root>

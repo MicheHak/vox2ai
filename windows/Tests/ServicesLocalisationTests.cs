@@ -82,6 +82,11 @@ public class ServicesLocalisationTests
         // raison qu'A03 : ni l'un ni l'autre n'a l'air d'un fichier d'interface.
         "Services/UpdateFeed.cs",
         "Services/Persistence.cs",
+
+        // Révision du 06/12/2026 (Annexe D 207) : le moteur. Son message d'échec de
+        // chargement s'affiche en notification, dans les Paramètres et au parcours — et il
+        // était AUSSI la ligne du journal, donc français par construction.
+        "Core/SpeechEngine.cs",
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
@@ -330,6 +335,20 @@ public class ServicesLocalisationTests
         ("Persist_Issue_Serialization", @"données non sérialisables"),
         ("Persist_Issue_Unknown", @"cause inconnue"),
         ("Persist_NotSaved_Format", @"Non enregistré ({0}) — réglage actif jusqu'à la fermeture"),
+
+        // ─── Révision du 06/12/2026, Annexe D 207 : les phrases du moteur et des services
+        // qui atteignaient l'écran sans passer par le catalogue. Le français d'avant, à UNE
+        // correction près, voulue : l'avis de modèle manquant listait des fichiers et
+        // renvoyait à « BUILD.md section 2 », un guide de DÉVELOPPEUR. Ce détail reste au
+        // journal (§18.2) ; l'écran dit désormais quoi faire, avec le bouton qui existe.
+        ("Engine_ModelMissing",
+            @"Modèle de transcription absent ou incomplet — retéléchargez-le dans Paramètres → Avancé."),
+        ("Engine_LoadFailed", @"Échec du chargement du modèle de transcription."),
+        ("Session_InternalError", @"Erreur interne — voir le journal"),
+        ("Image_ProviderNoImages_Format",
+            @"« {0} » n'accepte pas les images — la question part sans image."),
+        ("AiProvider_OpenAiCompat_Name", @"Compatible OpenAI"),
+        ("Action_ArgumentLine_Format", @"{0} : {1}"),
     };
 
     private static string Normalise(string value)
@@ -477,6 +496,15 @@ public class ServicesLocalisationTests
         @"previousWorkersInFlight\s*\?\s*\$?""",
         @"preserveClipboard\s*\?\s*\$?""",
         @"Length: 0 \}\s*\?\s*\$?""",
+
+        // Révision du 06/12/2026 (Annexe D 207) : les formes migrées par ce lot. L'avis
+        // d'une session est son QUATRIÈME argument, d'où le saut paresseux jusqu'à la
+        // première virgule suivie d'un littéral ; un nom d'affichage de prestataire est une
+        // constante, lue telle quelle par les Paramètres et les consentements.
+        @"new SessionResult\([^;]*?,\s*\$?""",
+        @"new AttachmentPlan\(\s*[A-Za-z0-9_.]+,\s*\$?""",
+        @"const string \w*DisplayName\s*=\s*\$?""",
+        @"lines\.Add\(\s*\$?""",
     };
 
     /// <summary>
@@ -492,6 +520,9 @@ public class ServicesLocalisationTests
         // `PersistResult.Describe` : la cause pour le JOURNAL, française par le §18.2 ;
         // l'écran lit `PersistResult.Label`, qui passe par le catalogue (Annexe D 204).
         "cause inconnue",
+        // `AnthropicApiProvider.ProviderDisplayName` : un nom propre, le même dans les deux
+        // langues — à l'inverse de « Compatible OpenAI », tournure française (Annexe D 207).
+        "Claude (Anthropic)",
     };
 
     /// <summary>
@@ -553,6 +584,11 @@ public class ServicesLocalisationTests
     [InlineData("            new InjectionReport(InjectionOutcome.TargetLost,\n                \"Fenêtre cible perdue\"),")]
     [InlineData("                Message: \"Image trop lourde pour être jointe.\");")]
     [InlineData("    public void Cancel(string? notice = \"Dictée annulée\")")]
+    [InlineData("            SessionEnded?.Invoke(new SessionResult(\"\", 0, true, \"Erreur interne — voir le journal\",")]
+    [InlineData("            return new AttachmentPlan(\n                AttachmentPlanKind.Warning,\n                $\"« {providerName} » n'accepte pas les images.\");")]
+    [InlineData("    public const string ProviderDisplayName = \"Compatible OpenAI\";")]
+    [InlineData("                lines.Add($\"{field.Name} : {value}\");")]
+    [InlineData("                LoadFailureMessage = \"Échec du chargement du modèle de transcription.\";")]
     public void La_garde_attrape_un_litteral_reintroduit(string forgedLine)
         => Assert.NotEmpty(HardcodedLiterals("contrefaçon.cs", forgedLine));
 

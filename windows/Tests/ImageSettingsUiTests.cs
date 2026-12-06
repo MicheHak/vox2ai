@@ -21,7 +21,7 @@ public class ImageSettingsUiTests
     public void Les_textes_image_nomment_le_prestataire_choisi()
     {
         const string claude = AnthropicApiProvider.ProviderDisplayName;
-        const string other = OpenAiCompatProvider.ProviderDisplayName;
+        var other = OpenAiCompatProvider.ProviderDisplayName;
 
         foreach (var text in new[]
                  {
