@@ -3,7 +3,8 @@
 //
 // Six fichiers y passent : `App.xaml.cs`, `UI/FavoritesWindow.xaml.cs`,
 // `UI/NoteBubbleWindow.xaml.cs`, `UI/NoteBubbleWindow.Actions.cs`,
-// `UI/NoteBubbleWindow.Edit.cs` et `UI/NoteBubbleWindow.Reveal.cs`. Le contrat est celui
+// `UI/NoteBubbleWindow.Edit.cs` et `UI/NoteBubbleWindow.Reveal.cs` — rejoints par
+// `UI/BadgeWindow.xaml.cs` et `Core/SelectionDelivery.cs` (Annexe D 205). Le contrat est celui
 // des lots [L2a] et [L3a] : la migration DÉPLACE les libellés, elle n'en réécrit aucun —
 // et elle ne touche PAS aux journaux (§18.2 point 1).
 //
@@ -48,6 +49,10 @@ public class AppAndBubbleLocalisationTests
         "UI/NoteBubbleWindow.Actions.cs",
         "UI/NoteBubbleWindow.Edit.cs",
         "UI/NoteBubbleWindow.Reveal.cs",
+
+        // Annexe D 205 : les libellés du badge et les bandeaux de remise de la bulle.
+        "UI/BadgeWindow.xaml.cs",
+        "Core/SelectionDelivery.cs",
     };
 
     /// <summary>
@@ -60,6 +65,19 @@ public class AppAndBubbleLocalisationTests
     {
         "Note_Bandeau_Pret",   // le bandeau de repos, déjà migré avec NoteBubbleWindow.xaml
         "Parcours_Bandeau_Produit", // le même nom de marque sert au menu et aux notifications
+
+        // Annexe D 205 : le badge réapplique en code ses libellés et ses noms XAML, la
+        // langue pouvant être choisie après sa construction (§18.3, A02) — témoins dans
+        // `XamlLocalisationTests`.
+        "Badge_Titre",
+        "Badge_Image_Joindre_Bouton",
+        "Badge_Image_Joindre_Infobulle",
+        "Badge_Image_Retirer_Infobulle",
+        "Badge_Continue_Arreter_Infobulle",
+        "A11y_Badge_RemoveImage",
+        "A11y_Badge_Thumbnail",
+        // « À l'écoute… » : l'aperçu des Paramètres imite ce libellé du badge, même clé.
+        "Param_Apparence_Apercu_Ecoute",
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
@@ -281,6 +299,21 @@ public class AppAndBubbleLocalisationTests
             @"Texte copié dans le presse-papiers."),
         ("Note_Statut_TexteInsere",
             @"Texte inséré."),
+
+        // Annexe D 205, relevés au commit e0a5a20 dans `UI/BadgeWindow.xaml.cs` et
+        // `Core/SelectionDelivery.cs` (« RETOUCHÉ PAR IA » y réutilise Note_Bandeau_Retouche).
+        ("Badge_Standby",
+            @"Veille"),
+        ("Badge_SayInstruction",
+            @"Dites l'instruction…"),
+        ("Badge_Error",
+            @"Erreur"),
+        ("Note_Banner_Answer",
+            @"RÉPONSE DE L'IA"),
+        ("Note_Banner_AnswerImageNotSent",
+            @"RÉPONSE DE L'IA · IMAGE NON ENVOYÉE"),
+        ("Note_Banner_Drafted",
+            @"RÉDIGÉ PAR IA"),
     };
 
     /// <summary>
@@ -427,6 +460,42 @@ public class AppAndBubbleLocalisationTests
         "Ctrl Ctrl",    // le geste, écrit avec le nom de la touche Windows
     };
 
+    /// <summary>
+    /// Annexe D 205 : le badge et le bandeau de remise posent leur texte par une expression
+    /// conditionnelle, une affectation ou un <c>return</c>, pas par un appel. Appliqués aux
+    /// six fichiers d'origine, ces motifs y prendraient des raisons de transition et des
+    /// clés de style, tous deux en français par contrat (§18.2) : d'où leur portée PAR FICHIER.
+    /// </summary>
+    private static readonly (string File, string Pattern)[] FileCalls =
+    {
+        ("UI/BadgeWindow.xaml.cs", @"[?:]\s*"""),
+        ("UI/BadgeWindow.xaml.cs", @"\.Text\s*=\s*"""),
+        ("Core/SelectionDelivery.cs", @"[?:]\s*"""),
+        ("Core/SelectionDelivery.cs", @"return\s+"""),
+    };
+
+    /// <summary>
+    /// La fonction PURE de la garde 4 : les littéraux visibles d'une ligne de
+    /// <paramref name="file"/>. Une valeur sans lettre n'est pas un libellé (un `Run` vidé,
+    /// une espace, « … ») : même règle que la garde XAML (§18.5).
+    /// </summary>
+    private static IEnumerable<string> LiteralsOn(string file, string line)
+    {
+        if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) yield break;
+
+        var patterns = InterfaceCalls.Concat(
+            FileCalls.Where(f => f.File == file).Select(f => f.Pattern));
+        foreach (var call in patterns)
+        {
+            var m = Regex.Match(line, call + @"([^""]*)""");
+            if (!m.Success) continue;
+            var text = m.Groups[1].Value;
+            if (!text.Any(char.IsLetter)) continue;
+            if (Allowlist.Contains(text, StringComparer.Ordinal)) continue;
+            yield return text;
+        }
+    }
+
     [Fact]
     public void Aucun_litteral_visible_en_dur_dans_les_appels_d_interface()
     {
@@ -435,20 +504,8 @@ public class AppAndBubbleLocalisationTests
         {
             var rows = Source(file).Split('\n');
             for (int i = 0; i < rows.Length; i++)
-            {
-                var line = rows[i];
-                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                if (line.TrimStart().StartsWith("///", StringComparison.Ordinal)) continue;
-
-                foreach (var call in InterfaceCalls)
-                {
-                    var m = Regex.Match(line, call + @"([^""]*)""");
-                    if (!m.Success) continue;
-                    var text = m.Groups[1].Value;
-                    if (Allowlist.Contains(text, StringComparer.Ordinal)) continue;
+                foreach (var text in LiteralsOn(file, rows[i]))
                     offenders.Add($"{file}:{i + 1} → « {text} »");
-                }
-            }
         }
 
         Assert.Empty(offenders);
@@ -461,16 +518,35 @@ public class AppAndBubbleLocalisationTests
     /// comme sur un fichier pourri (leçon du `[A-Z_]*` de la campagne Astra).
     /// </summary>
     [Theory]
-    [InlineData(@"            ShowTrayNotification(""Le modèle se charge encore."");")]
-    [InlineData(@"        ShowStatus(""Texte inséré."");")]
-    [InlineData(@"        var quit = new MenuItem { Header = ""Quitter"" };")]
-    public void La_garde_attrape_un_litteral_reintroduit(string forgedLine)
+    [InlineData("App.xaml.cs", @"            ShowTrayNotification(""Le modèle se charge encore."");")]
+    [InlineData("UI/NoteBubbleWindow.xaml.cs", @"        ShowStatus(""Texte inséré."");")]
+    [InlineData("App.xaml.cs", @"        var quit = new MenuItem { Header = ""Quitter"" };")]
+    // Annexe D 205 : les lignes d'avant la migration, telles quelles.
+    [InlineData("UI/BadgeWindow.xaml.cs", @"        ? ""Veille""   // §7.19.3 : la veille continue se nomme — et reste calme")]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"        : _session.IsInstruction ? ""Dites l'instruction…"" : ""À l'écoute…"";")]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"                PartialRun.Text = reason.Length > 0 ? reason : ""Erreur"";")]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"                PartialRun.Text = ""Erreur"";")]
+    [InlineData("Core/SelectionDelivery.cs", @"            return imageOmitted ? ""RÉPONSE DE L'IA · IMAGE NON ENVOYÉE"" : ""RÉPONSE DE L'IA"";")]
+    [InlineData("Core/SelectionDelivery.cs", @"        return kind == AiOutputKind.Draft ? ""RÉDIGÉ PAR IA"" : ""RETOUCHÉ PAR IA"";")]
+    [InlineData("Core/SelectionDelivery.cs", @"        return ""RÉDIGÉ PAR IA"";")]
+    public void La_garde_attrape_un_litteral_reintroduit(string file, string forgedLine)
     {
-        var caught = InterfaceCalls
-            .Select(call => Regex.Match(forgedLine, call + @"([^""]*)"""))
-            .Where(m => m.Success)
-            .Any(m => !Allowlist.Contains(m.Groups[1].Value, StringComparer.Ordinal));
+        Assert.NotEmpty(LiteralsOn(file, forgedLine));
+    }
 
-        Assert.True(caught);
+    /// <summary>
+    /// L'envers, sans quoi une garde qui hurlerait sur tout passerait pour discriminante : un
+    /// `Run` vidé, une clé du catalogue, et une raison de transition d'App.xaml.cs — en
+    /// français par contrat (§18.2), hors de portée des motifs propres au badge.
+    /// </summary>
+    [Theory]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"                HeadRun.Text = """";")]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"            SetLiveText(accumulated.Length > 0 ? accumulated + "" "" : """", partial);")]
+    [InlineData("UI/BadgeWindow.xaml.cs", @"        ? Loc.T(""Badge_Standby"")   // §7.19.3 : la veille continue se nomme — et reste calme")]
+    [InlineData("Core/SelectionDelivery.cs", @"            return imageOmitted ? Loc.T(""Note_Banner_AnswerImageNotSent"") : Loc.T(""Note_Banner_Answer"");")]
+    [InlineData("App.xaml.cs", @"                reason: question ? ""question à l'IA"" : ""instruction de retouche de sélection"",")]
+    public void La_garde_laisse_passer_le_vide_les_cles_et_les_raisons(string file, string line)
+    {
+        Assert.Empty(LiteralsOn(file, line));
     }
 }

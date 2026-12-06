@@ -6,6 +6,7 @@
 // vers une fonction PURE et testée — même doctrine que `AiRewriteService.TryReadOutput`
 // et `ClaudeCodeAgent.BuildInvocation` (Annexe D 92-93) : ce qui décide d'un écrasement
 // de texte ne doit jamais rester enfoui dans une méthode à effets, sans prise de test.
+using VoxLocal.Resources;
 using VoxLocal.Services;
 
 namespace VoxLocal.Core;
@@ -65,11 +66,15 @@ public static class SelectionDelivery
     /// jamais jointe (décision gelée du §7.13.9 — ni la retouche de sélection, ni la dictée
     /// `Ctrl+²`, ni la correction automatique), donc la fonction l'ignore plutôt que de
     /// promettre une dégradation qui n'a pas pu avoir lieu (Annexe D 103).</para>
+    ///
+    /// <para>Le libellé vient du catalogue (§18.5, Annexe D 205) : le bandeau s'affiche dans
+    /// la bulle, donc dans la langue de l'interface. « RETOUCHÉ PAR IA » réutilise la clé
+    /// que la bulle pose elle-même après une retouche : un seul texte pour un seul sens.</para>
     /// </summary>
     public static string Banner(AiOutputKind kind, bool question, bool imageOmitted)
     {
         if (question)
-            return imageOmitted ? "RÉPONSE DE L'IA · IMAGE NON ENVOYÉE" : "RÉPONSE DE L'IA";
-        return kind == AiOutputKind.Draft ? "RÉDIGÉ PAR IA" : "RETOUCHÉ PAR IA";
+            return imageOmitted ? Loc.T("Note_Banner_AnswerImageNotSent") : Loc.T("Note_Banner_Answer");
+        return kind == AiOutputKind.Draft ? Loc.T("Note_Banner_Drafted") : Loc.T("Note_Bandeau_Retouche");
     }
 }

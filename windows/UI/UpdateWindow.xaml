@@ -26,6 +26,7 @@
                        Style="{StaticResource Glass.Caption}" Margin="0,10,0,0" />
 
             <ProgressBar x:Name="Progress" Margin="0,22,0,0"
+                         AutomationProperties.Name="{loc:T A11y_Update_Progress}"
                          Minimum="0" Maximum="100" Visibility="Collapsed" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,0"
                        FontSize="{StaticResource Glass.Size.Callout}"

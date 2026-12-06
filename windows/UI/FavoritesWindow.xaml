@@ -246,12 +246,17 @@
                                                Foreground="#8C15171C" />
                                 </glass:SquircleBorder>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <!-- §18.5, Annexe D 205 : sans nom, un lecteur d'écran
+                                         annonçait le glyphe ; l'infobulle dit déjà l'action. -->
                                     <Button Content="⧉" Style="{StaticResource Board.CardIcon}"
                                             Tag="{Binding Entry.Id}" ToolTip="{loc:T Favoris_Carte_Copier_Infobulle}"
+                                            AutomationProperties.Name="{loc:T Favoris_Carte_Copier_Infobulle}"
                                             Click="OnCopyClick" />
                                     <Button Content="✕" Style="{StaticResource Board.CardIcon.Danger}"
                                             Margin="6,0,0,0" Tag="{Binding Entry.Id}"
-                                            ToolTip="{loc:T Favoris_Carte_Retirer_Infobulle}" Click="OnUnpinClick" />
+                                            ToolTip="{loc:T Favoris_Carte_Retirer_Infobulle}"
+                                            AutomationProperties.Name="{loc:T Favoris_Carte_Retirer_Infobulle}"
+                                            Click="OnUnpinClick" />
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -372,7 +377,9 @@
                     <Button Grid.Column="2" x:Name="SearchClear" Content="✕"
                             Style="{StaticResource Board.Button}" Padding="7,3"
                             FontSize="10" Visibility="Collapsed"
-                            ToolTip="{loc:T Favoris_Recherche_Effacer_Infobulle}" Click="OnClearSearchClick" />
+                            ToolTip="{loc:T Favoris_Recherche_Effacer_Infobulle}"
+                            AutomationProperties.Name="{loc:T Favoris_Recherche_Effacer_Infobulle}"
+                            Click="OnClearSearchClick" />
                 </Grid>
             </glass:SquircleBorder>
 
@@ -439,7 +446,9 @@
                                        Foreground="#42E7E9EE" />
                         </StackPanel>
 
+                        <!-- Le couloir prête son nom à sa rangée de cases (§18.5, Annexe D 205). -->
                         <ItemsControl Grid.Column="1" ItemsSource="{Binding Slots}"
+                                      AutomationProperties.Name="{Binding Name}"
                                       ItemTemplate="{StaticResource Board.SlotTemplate}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -475,6 +484,7 @@
                     Style="{StaticResource Board.Button}" Padding="12,5"
                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
                     ToolTip="{loc:T Favoris_EpinglerPressePapiers_Infobulle}"
+                    AutomationProperties.Name="{loc:T A11y_Favorites_PinClipboard}"
                     Click="OnPinClipboardClick" />
         </Grid>
 

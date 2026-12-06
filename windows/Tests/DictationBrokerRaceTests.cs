@@ -172,6 +172,25 @@ public class DictationBrokerRaceTests
         Assert.Equal(0, session.Subscribers);
     }
 
+    /// <summary>Annexe D 205 : le badge ne dit plus que « Erreur ». Une dictée d'agent qui
+    /// ne démarre pas doit donc porter sa cause jusqu'à l'humain, pas seulement à l'agent.</summary>
+    [Fact]
+    public async Task Demarrage_refuse_par_un_agent_la_cause_remonte_a_l_ecran()
+    {
+        using var driver = new ControlledDispatcher();
+        var session = new FakeSession { StartError = "Aucun micro détecté." };
+        var broker = new DictationBroker(session, driver.Dispatcher, TestLog.Create());
+        using var server = new VoxLocal.Services.McpPipeServer(broker, TestLog.Create());
+        string? shown = null;
+        server.DictationFailed += cause => shown = cause;
+
+        var response = await server.ProcessRequestAsync("{\"op\":\"dictate\",\"reason\":\"question\"}",
+                                                        CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal("Aucun micro détecté.", shown);
+        Assert.Contains("\"failed\"", response, StringComparison.Ordinal);
+    }
+
     /// <summary>TryStart qui JETTE : le handler part quand même, sur le fil du dispatcher.
     /// Un abonnement résiduel capterait la dictée suivante, celle de quelqu'un d'autre.</summary>
     [Fact]

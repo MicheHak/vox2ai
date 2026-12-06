@@ -17,10 +17,13 @@
 // `StackOverflowException` termine le processus sans passer par un `catch`, donc ce
 // test ne « rougirait » pas — il ferait tomber l'hôte xUnit tout entier. C'est une
 // détection valable (la série échoue, bruyamment), et c'est la seule possible.
+using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using VoxLocal.Core;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI;
 using Xunit;
@@ -205,6 +208,63 @@ public class BadgeStateSmokeTests
                 "OnClosed doit arrêter _flashTimer (B7, §7.13.5).");
 
             state.Dispose();
+        });
+    }
+
+    /// <summary>§18.2, Annexe D 205 : la raison d'une transition vers Error est un diagnostic
+    /// en français (« aucun micro », un nom de type d'exception). Le badge l'affichait telle
+    /// quelle, donc en français sous une interface anglaise ; il montre le libellé du
+    /// catalogue, la cause étant dite ailleurs dans la langue de l'écran.</summary>
+    [Fact]
+    public void En_erreur_le_badge_montre_le_catalogue_jamais_la_raison_de_transition()
+    {
+        RunOnStaThread(() =>
+        {
+            var badge = NewBadge(out var state);
+
+            Assert.True(state.TryTransition(AppState.Error, "aucun micro"));
+            Pump();
+            Assert.Equal(Loc.T("Badge_Error"), badge.PartialRun.Text);
+
+            state.Dispose();
+            badge.Close();
+        });
+    }
+
+    /// <summary>§18.3 (A02), Annexe D 205 : le badge naît avant le choix de la langue. Ses
+    /// noms accessibles se réappliquent avec ses libellés ; sinon un lecteur d'écran les
+    /// annoncerait dans la langue d'avant le choix.</summary>
+    [Fact]
+    public void Les_noms_accessibles_du_badge_suivent_la_langue_choisie_apres_sa_construction()
+    {
+        RunOnStaThread(() =>
+        {
+            var before = Loc.Culture;
+            // `Loc.Apply` pose aussi les cultures PAR DÉFAUT du processus (§18.3).
+            var uiDefault = CultureInfo.DefaultThreadCurrentUICulture;
+            var formatsDefault = CultureInfo.DefaultThreadCurrentCulture;
+            try
+            {
+                Loc.Apply("fr");
+                var badge = NewBadge(out var state);
+
+                Loc.Apply("en");
+                badge.ApplyLabels();
+
+                var english = CultureInfo.GetCultureInfo("en");
+                Assert.Equal(Loc.TIn("A11y_Badge_RemoveImage", english), AutomationProperties.GetName(badge.RemoveButton));
+                Assert.Equal(Loc.TIn("A11y_Badge_Thumbnail", english), AutomationProperties.GetName(badge.Thumb));
+                Assert.Equal(Loc.TIn("Badge_Continue_Arreter_Infobulle", english), AutomationProperties.GetName(badge.StandbyClose));
+
+                state.Dispose();
+                badge.Close();
+            }
+            finally
+            {
+                Loc.Apply(before.TwoLetterISOLanguageName);
+                CultureInfo.DefaultThreadCurrentUICulture = uiDefault;
+                CultureInfo.DefaultThreadCurrentCulture = formatsDefault;
+            }
         });
     }
 }

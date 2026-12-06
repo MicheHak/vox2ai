@@ -130,7 +130,9 @@
                                           BorderBrush="{DynamicResource Glass.OnMaterial.Stroke}"
                                           BorderThickness="1"
                                           VerticalAlignment="Center">
-                        <Image x:Name="Thumb" Stretch="UniformToFill" Width="30" Height="20">
+                        <!-- Noms accessibles réappliqués par `ApplyLabels` (§18.3, A02). -->
+                        <Image x:Name="Thumb" Stretch="UniformToFill" Width="30" Height="20"
+                               AutomationProperties.Name="{loc:T A11y_Badge_Thumbnail}">
                             <Image.Clip>
                                 <RectangleGeometry Rect="0,0,30,20" RadiusX="5" RadiusY="5" />
                             </Image.Clip>
@@ -168,6 +170,7 @@
                             Style="{StaticResource Glass.Button.Material.ChipClose}"
                             Focusable="False"
                             ToolTip="{loc:T Badge_Image_Retirer_Infobulle}"
+                            AutomationProperties.Name="{loc:T A11y_Badge_RemoveImage}"
                             Click="OnRemoveClick" />
                 </StackPanel>
 <!-- §7.16.5 : aucun indicateur de puissance ICI. Il vit dans sa propre bulle
@@ -215,6 +218,7 @@
                         Style="{StaticResource Glass.Button.Material.ChipClose}"
                         Focusable="False" Visibility="Collapsed" Opacity="0.35"
                         ToolTip="{loc:T Badge_Continue_Arreter_Infobulle}"
+                        AutomationProperties.Name="{loc:T Badge_Continue_Arreter_Infobulle}"
                         Click="OnStandbyCloseClick" />
             </StackPanel>
         </glass:GlassSurface>

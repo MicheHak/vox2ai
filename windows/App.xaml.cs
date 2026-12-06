@@ -882,6 +882,8 @@ public partial class App : Application
                     try
                     {
                         _pipeServer = new McpPipeServer(_broker!, _log!);
+                        _pipeServer.DictationFailed += error =>
+                            Dispatcher.BeginInvoke(() => ShowTrayNotification(error));
                         _pipeServer.Start();
                     }
                     catch (Exception ex)

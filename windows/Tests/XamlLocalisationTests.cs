@@ -99,6 +99,20 @@ public class XamlLocalisationTests
         // Annexe D 202 : les noms accessibles, relevés au commit 90de920.
         ("UI/FavoritesWindow.xaml", "AutomationProperties.Name", "A11y_Favorites_Search", "Rechercher dans les favoris"),
         ("UI/FavoritesWindow.xaml", "AutomationProperties.Name", "A11y_Favorites_Board", "Plateau des favoris"),
+
+        // Annexe D 205 : les contrôles qu'un lecteur d'écran annonçait par leur glyphe, ou
+        // pas du tout. Ces noms n'avaient pas de français d'avant : le témoin est celui posé
+        // ce jour-là. Les noms qui reprennent une infobulle réutilisent sa clé, déjà témoin.
+        ("UI/FavoritesWindow.xaml", "AutomationProperties.Name", "A11y_Favorites_PinClipboard", "Épingler le presse-papiers"),
+        ("UI/NoteBubbleWindow.xaml", "AutomationProperties.Name", "A11y_Note_Pin", "Épingler dans les favoris"),
+        ("UI/NoteBubbleWindow.xaml", "AutomationProperties.Name", "A11y_Note_Close", "Fermer la note"),
+        ("UI/NoteBubbleWindow.xaml", "AutomationProperties.Name", "A11y_Note_Ai", "IA"),
+        ("UI/NoteBubbleWindow.xaml", "AutomationProperties.Name", "A11y_Note_Act", "Agir"),
+        ("UI/NoteBubbleWindow.xaml", "AutomationProperties.Name", "A11y_Note_Editor", "Texte de la note"),
+        ("UI/BadgeWindow.xaml", "AutomationProperties.Name", "A11y_Badge_RemoveImage", "Retirer l'image"),
+        ("UI/BadgeWindow.xaml", "AutomationProperties.Name", "A11y_Badge_Thumbnail", "Image du presse-papiers"),
+        ("UI/UpdateWindow.xaml", "AutomationProperties.Name", "A11y_Update_Progress", "Progression de la mise à jour"),
+        ("UI/ModelDownloadWindow.xaml", "AutomationProperties.Name", "A11y_ModelDownload_Progress", "Progression du téléchargement du modèle"),
     };
 
     // ------------------------------------------------------------------- la garde (b)

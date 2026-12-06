@@ -10,6 +10,7 @@
 //
 // Aucun de ces tests n'atteint le réseau, le micro, ni une fenêtre réelle.
 using VoxLocal.Core;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using Xunit;
 
@@ -85,7 +86,7 @@ public class SelectionDeliveryTests
     public void UneReponseSansSonImageLeDitDansLeBandeau()
     {
         Assert.Equal(
-            "RÉPONSE DE L'IA · IMAGE NON ENVOYÉE",
+            Loc.T("Note_Banner_AnswerImageNotSent"),
             SelectionDelivery.Banner(AiOutputKind.Draft, question: true, imageOmitted: true));
     }
 
@@ -97,18 +98,19 @@ public class SelectionDeliveryTests
     public void UneReponseAvecSonImageGardeLeBandeauDuChapitre7137()
     {
         Assert.Equal(
-            "RÉPONSE DE L'IA",
+            Loc.T("Note_Banner_Answer"),
             SelectionDelivery.Banner(AiOutputKind.Draft, question: true, imageOmitted: false));
     }
 
     // Non-régression des deux libellés du lot 21 : hors chemin question, la NATURE décide,
-    // et elle seule. Ce sont les chaînes exactes qu'affichait `HandOffSelectionRewrite`.
+    // et elle seule. Leur français d'avant est figé par `AppAndBubbleLocalisationTests`
+    // (§18.5, Annexe D 205) ; ici, c'est le CHOIX du libellé qui est gardé.
     [Theory]
-    [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
-    [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
-    public void HorsQuestionLaNatureDecideDuBandeau(AiOutputKind kind, string expected)
+    [InlineData(AiOutputKind.Draft, "Note_Banner_Drafted")]
+    [InlineData(AiOutputKind.Rewrite, "Note_Bandeau_Retouche")]
+    public void HorsQuestionLaNatureDecideDuBandeau(AiOutputKind kind, string expectedKey)
     {
-        Assert.Equal(expected, SelectionDelivery.Banner(kind, question: false, imageOmitted: false));
+        Assert.Equal(Loc.T(expectedKey), SelectionDelivery.Banner(kind, question: false, imageOmitted: false));
     }
 
     // Décision GELÉE du §7.13.9 : aucune image n'est jamais jointe à une retouche de
@@ -117,11 +119,11 @@ public class SelectionDeliveryTests
     // Sans cette garde, un futur appelant passant `imageOmitted: true` par mégarde ferait
     // dire à une retouche qu'elle a perdu une image qu'elle n'a jamais eue.
     [Theory]
-    [InlineData(AiOutputKind.Draft, "RÉDIGÉ PAR IA")]
-    [InlineData(AiOutputKind.Rewrite, "RETOUCHÉ PAR IA")]
-    public void HorsQuestionLeDrapeauImageEstIgnore(AiOutputKind kind, string expected)
+    [InlineData(AiOutputKind.Draft, "Note_Banner_Drafted")]
+    [InlineData(AiOutputKind.Rewrite, "Note_Bandeau_Retouche")]
+    public void HorsQuestionLeDrapeauImageEstIgnore(AiOutputKind kind, string expectedKey)
     {
-        Assert.Equal(expected, SelectionDelivery.Banner(kind, question: false, imageOmitted: true));
+        Assert.Equal(Loc.T(expectedKey), SelectionDelivery.Banner(kind, question: false, imageOmitted: true));
     }
 
     // Le chemin QUESTION prime sur la NATURE : `AiOutputKind.Rewrite` sur une question
@@ -131,7 +133,7 @@ public class SelectionDeliveryTests
     public void LeCheminQuestionPrimeSurLaNature()
     {
         Assert.Equal(
-            "RÉPONSE DE L'IA",
+            Loc.T("Note_Banner_Answer"),
             SelectionDelivery.Banner(AiOutputKind.Rewrite, question: true, imageOmitted: false));
     }
 

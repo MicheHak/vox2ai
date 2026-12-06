@@ -13,6 +13,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 
 namespace VoxLocal.UI;
 
@@ -92,6 +93,10 @@ public sealed class BoardSlot : INotifyPropertyChanged
         ? new Thickness(-5, -5, 11, 11)
         : new Thickness(0, 0, 16, 16);
 
+    /// <summary>Le nom UIA de la case : l'élément d'un <c>ItemsControl</c> s'annonce par son
+    /// <c>ToString()</c>, qui disait « VoxLocal.UI.BoardSlot » (§18.5, Annexe D 205).</summary>
+    public override string ToString() => Entry?.Title ?? Loc.T("A11y_Favorites_EmptySlot");
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Le nom de la propriété d'abord, les dérivées ensuite : en C# un
@@ -136,4 +141,7 @@ public sealed class BoardLane
 
     /// <summary>Halo de la pastille — la maquette pose une lueur sous chaque point.</summary>
     public Color DotGlow => Dot;
+
+    /// <summary>Le nom UIA du couloir, même raison que <see cref="BoardSlot.ToString"/>.</summary>
+    public override string ToString() => Name;
 }

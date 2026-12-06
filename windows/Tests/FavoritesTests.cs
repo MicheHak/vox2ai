@@ -403,6 +403,35 @@ public class BoardSlotTests
         slot.IsOver = true;
         Assert.Equal(0, after);
     }
+
+    // §18.5, Annexe D 205 : un élément d'`ItemsControl` s'annonce par son `ToString()`. Le
+    // lecteur d'écran disait « VoxLocal.UI.BoardSlot » sur chaque case du plateau.
+    [Fact]
+    public void Une_case_occupee_s_annonce_par_le_titre_de_son_favori()
+    {
+        var slot = new BoardSlot
+        {
+            Index = 0,
+            Entry = new FavoriteEntry { Id = "1", Text = "  Bonjour  ", Label = "" },
+        };
+        Assert.Equal("Bonjour", slot.ToString());
+    }
+
+    [Fact]
+    public void Une_case_libre_s_annonce_par_le_catalogue()
+    {
+        Assert.Equal(VoxLocal.Resources.Loc.T("A11y_Favorites_EmptySlot"), new BoardSlot { Index = 0 }.ToString());
+        Assert.Equal("Emplacement libre",
+            VoxLocal.Resources.Loc.TIn("A11y_Favorites_EmptySlot", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Empty slot",
+            VoxLocal.Resources.Loc.TIn("A11y_Favorites_EmptySlot", System.Globalization.CultureInfo.GetCultureInfo("en")));
+    }
+
+    [Fact]
+    public void Un_couloir_s_annonce_par_son_nom()
+    {
+        Assert.Equal("Écriture", new BoardLane { Name = "Écriture" }.ToString());
+    }
 }
 
 /// <summary>Le stock (§7.17.2) — dans un dossier temporaire, jamais dans %APPDATA%.</summary>

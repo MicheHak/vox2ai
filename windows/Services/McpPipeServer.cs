@@ -56,6 +56,14 @@ public sealed class McpPipeServer : IDisposable
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>
+    /// Une dictée demandée par un agent n'a pas pu démarrer (pas de micro, moteur absent…),
+    /// avec sa cause, déjà dans la langue de l'interface. L'agent la reçoit dans sa réponse,
+    /// l'humain devant l'écran ne la verrait nulle part : le badge ne dit que « Erreur »
+    /// (§18.5, Annexe D 205). Levé sur un fil de travail : l'abonné marshale.
+    /// </summary>
+    public event Action<string>? DictationFailed;
+
     public McpPipeServer(DictationBroker broker, Logger log)
     {
         _broker = broker;
@@ -324,7 +332,7 @@ public sealed class McpPipeServer : IDisposable
         }
     }
 
-    private async Task<string> ProcessRequestAsync(string line, CancellationToken ct)
+    internal async Task<string> ProcessRequestAsync(string line, CancellationToken ct)
     {
         PipeRequest? req;
         try { req = JsonSerializer.Deserialize<PipeRequest>(line, JsonOpts); }
@@ -335,6 +343,9 @@ public sealed class McpPipeServer : IDisposable
 
         var timeout = TimeSpan.FromMilliseconds(req.TimeoutMs > 0 ? req.TimeoutMs : DefaultTimeoutMs);
         var outcome = await _broker.DictateAsync(req.Reason ?? "", timeout, ct).ConfigureAwait(false);
+
+        if (outcome.Kind == DictationOutcomeKind.Failed && outcome.Error is not null)
+            DictationFailed?.Invoke(outcome.Error);
 
         return outcome.Kind switch
         {

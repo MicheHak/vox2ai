@@ -81,6 +81,57 @@
   <data name="A11y_Favorites_Board" xml:space="preserve">
     <value>Plateau des favoris</value>
   </data>
+  <data name="A11y_Favorites_PinClipboard" xml:space="preserve">
+    <value>Épingler le presse-papiers</value>
+  </data>
+  <data name="A11y_Favorites_EmptySlot" xml:space="preserve">
+    <value>Emplacement libre</value>
+  </data>
+  <data name="A11y_Note_Pin" xml:space="preserve">
+    <value>Épingler dans les favoris</value>
+  </data>
+  <data name="A11y_Note_Close" xml:space="preserve">
+    <value>Fermer la note</value>
+  </data>
+  <data name="A11y_Note_Ai" xml:space="preserve">
+    <value>IA</value>
+  </data>
+  <data name="A11y_Note_Act" xml:space="preserve">
+    <value>Agir</value>
+  </data>
+  <data name="A11y_Note_Editor" xml:space="preserve">
+    <value>Texte de la note</value>
+  </data>
+  <data name="A11y_Badge_RemoveImage" xml:space="preserve">
+    <value>Retirer l'image</value>
+  </data>
+  <data name="A11y_Badge_Thumbnail" xml:space="preserve">
+    <value>Image du presse-papiers</value>
+  </data>
+  <data name="A11y_Update_Progress" xml:space="preserve">
+    <value>Progression de la mise à jour</value>
+  </data>
+  <data name="A11y_ModelDownload_Progress" xml:space="preserve">
+    <value>Progression du téléchargement du modèle</value>
+  </data>
+  <data name="Badge_Standby" xml:space="preserve">
+    <value>Veille</value>
+  </data>
+  <data name="Badge_SayInstruction" xml:space="preserve">
+    <value>Dites l'instruction…</value>
+  </data>
+  <data name="Badge_Error" xml:space="preserve">
+    <value>Erreur</value>
+  </data>
+  <data name="Note_Banner_Answer" xml:space="preserve">
+    <value>RÉPONSE DE L'IA</value>
+  </data>
+  <data name="Note_Banner_AnswerImageNotSent" xml:space="preserve">
+    <value>RÉPONSE DE L'IA · IMAGE NON ENVOYÉE</value>
+  </data>
+  <data name="Note_Banner_Drafted" xml:space="preserve">
+    <value>RÉDIGÉ PAR IA</value>
+  </data>
   <data name="A11y_Settings_SegmentSilence" xml:space="preserve">
     <value>Durée de silence avant fin de segment, en millisecondes</value>
   </data>

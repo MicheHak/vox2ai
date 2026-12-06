@@ -3,6 +3,7 @@
 // WS_EX_TOOLWINDOW, Focusable=False partout, ShowActivated=False, et jamais
 // d'appel à Activate()/Focus().
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -65,6 +66,11 @@ public partial class BadgeWindow : Window
         AttachButton.ToolTip = Loc.T("Badge_Image_Joindre_Infobulle");
         RemoveButton.ToolTip = Loc.T("Badge_Image_Retirer_Infobulle");
         StandbyClose.ToolTip = Loc.T("Badge_Continue_Arreter_Infobulle");
+        // Les noms accessibles suivent la même règle : un lecteur d'écran les prononce
+        // (§18.5, Annexe D 205).
+        AutomationProperties.SetName(Thumb, Loc.T("A11y_Badge_Thumbnail"));
+        AutomationProperties.SetName(RemoveButton, Loc.T("A11y_Badge_RemoveImage"));
+        AutomationProperties.SetName(StandbyClose, Loc.T("Badge_Continue_Arreter_Infobulle"));
     }
 
     public BadgeWindow(
@@ -232,19 +238,22 @@ public partial class BadgeWindow : Window
     // ─── États visuels (§7.5) ────────────────────────────────────────────────
 
     private void OnStateChanged(object? sender, AppStateChangedEventArgs e)
-        => Dispatcher.BeginInvoke(new Action(() => HandleState(e.To, e.Reason)));
+        => Dispatcher.BeginInvoke(new Action(() => HandleState(e.To)));
 
     /// <summary>
     /// §7.11.3 — une dictée d'instruction le DIT, elle ne se contente pas de le colorer :
     /// la règle 7.6 interdit à la couleur de porter seule une information. C'est le seul
     /// moment de la séquence où le libellé ne l'annonçait pas déjà — partout ailleurs, le
     /// bandeau de la bulle ou le libellé d'activité s'en chargent.
+    ///
+    /// <para>« À l'écoute… » emprunte la clé de l'aperçu des Paramètres (§9.4) : cet aperçu
+    /// imite ce libellé-ci, et les deux doivent rester le même texte (Annexe D 205).</para>
     /// </summary>
     private string ListeningLabel => _session.IsContinuous
-        ? "Veille"   // §7.19.3 : la veille continue se nomme — et reste calme
-        : _session.IsInstruction ? "Dites l'instruction…" : "À l'écoute…";
+        ? Loc.T("Badge_Standby")   // §7.19.3 : la veille continue se nomme — et reste calme
+        : _session.IsInstruction ? Loc.T("Badge_SayInstruction") : Loc.T("Param_Apparence_Apercu_Ecoute");
 
-    private void HandleState(AppState state, string reason)
+    private void HandleState(AppState state)
     {
         // §7.19.3 : la veille continue peut durer des HEURES — aucune horloge (leçon
         // Annexe D 116) : ni liquide, ni curseur, ni impulsion, ni aura. Tout revient
@@ -372,7 +381,15 @@ public partial class BadgeWindow : Window
                 EndLiveWidth();   // un message d'erreur a sa propre longueur
                 HeadRun.Text = "";
                 AccumRun.Text = "";
-                PartialRun.Text = reason.Length > 0 ? reason : "Erreur";
+                // §18.2 : la raison de transition est un diagnostic en français (« aucun
+                // micro », un nom de type d'exception), pas un texte d'écran. Chaque cause
+                // qui parle à l'utilisateur le dit déjà ailleurs, dans sa langue :
+                // notification (micro, modèle, fin de session, dictée d'un agent MCP), écran
+                // du parcours, onglet Avancé. Seule l'exception non gérée du Dispatcher n'a
+                // rien d'autre, et son
+                // nom de type n'expliquait rien : il reste au journal. Le badge s'en tient au
+                // libellé du catalogue (Annexe D 205).
+                PartialRun.Text = Loc.T("Badge_Error");
                 ShowBadge();
                 break;
         }
