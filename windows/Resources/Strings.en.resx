@@ -1661,6 +1661,54 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Param_Vocabulaire_Termes_Vide" xml:space="preserve">
     <value>No technical term. Fuzzy correction is inactive.</value>
   </data>
+  <data name="Power_Claude_Rung1" xml:space="preserve">
+    <value>Claude Haiku 4.5 — mechanical corrections, no rewriting</value>
+  </data>
+  <data name="Power_Claude_Rung2" xml:space="preserve">
+    <value>Claude Sonnet 5 · low effort</value>
+  </data>
+  <data name="Power_Claude_Rung3" xml:space="preserve">
+    <value>Claude Sonnet 5 · medium effort</value>
+  </data>
+  <data name="Power_Claude_Rung4" xml:space="preserve">
+    <value>Claude Opus 5 · medium effort</value>
+  </data>
+  <data name="Power_Claude_Rung5" xml:space="preserve">
+    <value>Claude Opus 5 · high effort</value>
+  </data>
+  <data name="Power_NoScale" xml:space="preserve">
+    <value>No scale for this preset</value>
+  </data>
+  <data name="Power_OpenAi_Rung1" xml:space="preserve">
+    <value>GPT-5.6 Luna · low effort — mechanical corrections</value>
+  </data>
+  <data name="Power_OpenAi_Rung2" xml:space="preserve">
+    <value>GPT-5.6 Luna · medium effort</value>
+  </data>
+  <data name="Power_OpenAi_Rung3" xml:space="preserve">
+    <value>GPT-5.6 Terra · medium effort</value>
+  </data>
+  <data name="Power_OpenAi_Rung4" xml:space="preserve">
+    <value>GPT-5.6 Sol · medium effort</value>
+  </data>
+  <data name="Power_OpenAi_Rung5" xml:space="preserve">
+    <value>GPT-5.6 Sol · high effort</value>
+  </data>
+  <data name="Power_Rung_Balanced" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="Power_Rung_Careful" xml:space="preserve">
+    <value>Careful</value>
+  </data>
+  <data name="Power_Rung_Fast" xml:space="preserve">
+    <value>Fast</value>
+  </data>
+  <data name="Power_Rung_Maximum" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="Power_Rung_Minimum" xml:space="preserve">
+    <value>Minimum</value>
+  </data>
   <data name="Puissance_Titre" xml:space="preserve">
     <value>Vox2AI Power</value>
   </data>

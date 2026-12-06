@@ -1,5 +1,6 @@
 // Services/AiPower.cs — l'échelle de puissance de l'IA (§7.16, lot 22)
 using VoxLocal.Models;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -14,15 +15,23 @@ namespace VoxLocal.Services;
 /// Annexe D 113. Faire porter l'omission par le TYPE plutôt que par un <c>if</c> enfoui
 /// est l'unique raison pour laquelle ce champ est nullable.
 /// </param>
-/// <param name="Label">Libellé complet, pour l'info-bulle et le journal.</param>
-/// <param name="ShortLabel">Un mot, pour la légende du pas-à-pas.</param>
+/// <param name="LabelKey">Clé du libellé complet (§18), pour la bulle de puissance et
+/// l'onglet IA.</param>
+/// <param name="ShortLabelKey">Clé du mot de la légende du pas-à-pas.</param>
 public readonly record struct AiRung(
-    int Level, string Model, string? Effort, string Label, string ShortLabel)
+    int Level, string Model, string? Effort, string LabelKey, string ShortLabelKey)
 {
     /// <summary>Le thinking adaptatif suit exactement l'effort : les deux sont arrivés
     /// avec la génération 4.6 et le modèle du cran 1 n'accepte ni l'un ni l'autre.
     /// Dérivé plutôt que stocké — deux champs à tenir en phase finissent déphasés.</summary>
     public bool Thinking => Effort is not null;
+
+    /// <summary>Annexe D 201 : résolus à la LECTURE, jamais dans la table. Celle-ci est
+    /// statique, et rien ne garantit qu'elle ne soit pas construite avant que la langue
+    /// soit posée (§18.3) — elle figerait alors le français pour toute la session.</summary>
+    public string Label => Loc.T(LabelKey);
+
+    public string ShortLabel => Loc.T(ShortLabelKey);
 }
 
 /// <summary>
@@ -76,11 +85,11 @@ public static class AiPower
     /// </summary>
     private static readonly AiRung[] Scale =
     {
-        new(1, ModelHaiku,  "medium", "Claude Haiku 4.5 — corrections mécaniques, pas de réécriture", "Minimal"),
-        new(2, ModelSonnet, "low",    "Claude Sonnet 5 · effort faible",  "Rapide"),
-        new(3, ModelSonnet, "medium", "Claude Sonnet 5 · effort moyen",   "Équilibré"),
-        new(4, ModelOpus,   "medium", "Claude Opus 5 · effort moyen",     "Soigné"),
-        new(5, ModelOpus,   "high",   "Claude Opus 5 · effort élevé",     "Maximal"),
+        new(1, ModelHaiku,  "medium", "Power_Claude_Rung1", "Power_Rung_Minimum"),
+        new(2, ModelSonnet, "low",    "Power_Claude_Rung2", "Power_Rung_Fast"),
+        new(3, ModelSonnet, "medium", "Power_Claude_Rung3", "Power_Rung_Balanced"),
+        new(4, ModelOpus,   "medium", "Power_Claude_Rung4", "Power_Rung_Careful"),
+        new(5, ModelOpus,   "high",   "Power_Claude_Rung5", "Power_Rung_Maximum"),
     };
 
     /// <summary>Le cran <paramref name="level"/>, borné. Ne lève jamais.</summary>
@@ -268,11 +277,11 @@ public static class AiPower
     /// forcée de Haiku (Annexe D 113), il a l'effort le plus bas.</summary>
     private static readonly AiRung[] OpenAiScale =
     {
-        new(1, ModelLuna,  "low",    "GPT-5.6 Luna · effort faible — corrections mécaniques", "Minimal"),
-        new(2, ModelLuna,  "medium", "GPT-5.6 Luna · effort moyen",  "Rapide"),
-        new(3, ModelTerra, "medium", "GPT-5.6 Terra · effort moyen", "Équilibré"),
-        new(4, ModelSol,   "medium", "GPT-5.6 Sol · effort moyen",   "Soigné"),
-        new(5, ModelSol,   "high",   "GPT-5.6 Sol · effort élevé",   "Maximal"),
+        new(1, ModelLuna,  "low",    "Power_OpenAi_Rung1", "Power_Rung_Minimum"),
+        new(2, ModelLuna,  "medium", "Power_OpenAi_Rung2", "Power_Rung_Fast"),
+        new(3, ModelTerra, "medium", "Power_OpenAi_Rung3", "Power_Rung_Balanced"),
+        new(4, ModelSol,   "medium", "Power_OpenAi_Rung4", "Power_Rung_Careful"),
+        new(5, ModelSol,   "high",   "Power_OpenAi_Rung5", "Power_Rung_Maximum"),
     };
 
     private static AiRung[]? CompatScale(string? preset)
@@ -289,7 +298,9 @@ public static class AiPower
     public static AiRung CompatRung(string? preset, int level)
     {
         var scale = CompatScale(preset);
-        if (scale is null) return new AiRung(DefaultLevel, "", null, "Pas d'échelle sur ce préréglage", "—");
+        // Légende vide : ce cran ne s'affiche jamais, la section et la bulle sont masquées
+        // sans échelle (§7.16.4).
+        if (scale is null) return new AiRung(DefaultLevel, "", null, "Power_NoScale", "");
         return scale[Math.Clamp(level, MinLevel, MaxLevel) - 1];
     }
 

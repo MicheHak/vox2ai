@@ -12,9 +12,11 @@
 //
 // Rien ici n'atteint le réseau : ce sont des fonctions pures, exactement comme
 // `SupportsEffort`, `ShouldAutoCorrect` et `BuildInvocation`.
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using VoxLocal.Models;
+using VoxLocal.Resources;
 using VoxLocal.Services;
 using VoxLocal.UI;
 using VoxLocal.UI.Glass;
@@ -158,6 +160,45 @@ public class AiPowerTests
             Assert.True(modelRank[r.Model] >= previous, $"le cran {n} recule de modèle");
             previous = modelRank[r.Model];
         }
+    }
+
+    /// <summary>Annexe D 201 — les libellés des deux échelles passent par le catalogue
+    /// (§18). Table témoin : le français est celui d'AVANT, mot pour mot (la migration
+    /// DÉPLACE, elle ne réécrit pas), et l'anglais n'est pas le français recopié. Lu par
+    /// <c>Loc.TIn</c> : basculer la culture du processus ferait courir les tests qui
+    /// tournent en parallèle.</summary>
+    [Fact]
+    public void Les_libelles_des_crans_viennent_du_catalogue_et_le_francais_n_a_pas_bouge()
+    {
+        var french = CultureInfo.InvariantCulture;
+        var english = CultureInfo.GetCultureInfo("en");
+        var cases = new (AiRung Rung, string FrenchLabel, string FrenchShort, string EnglishLabel, string EnglishShort)[]
+        {
+            (AiPower.Rung(1), "Claude Haiku 4.5 — corrections mécaniques, pas de réécriture", "Minimal",
+                "Claude Haiku 4.5 — mechanical corrections, no rewriting", "Minimum"),
+            (AiPower.Rung(2), "Claude Sonnet 5 · effort faible", "Rapide", "Claude Sonnet 5 · low effort", "Fast"),
+            (AiPower.Rung(3), "Claude Sonnet 5 · effort moyen", "Équilibré", "Claude Sonnet 5 · medium effort", "Balanced"),
+            (AiPower.Rung(4), "Claude Opus 5 · effort moyen", "Soigné", "Claude Opus 5 · medium effort", "Careful"),
+            (AiPower.Rung(5), "Claude Opus 5 · effort élevé", "Maximal", "Claude Opus 5 · high effort", "Maximum"),
+            (AiPower.CompatRung("openai", 1), "GPT-5.6 Luna · effort faible — corrections mécaniques", "Minimal",
+                "GPT-5.6 Luna · low effort — mechanical corrections", "Minimum"),
+            (AiPower.CompatRung("openai", 2), "GPT-5.6 Luna · effort moyen", "Rapide", "GPT-5.6 Luna · medium effort", "Fast"),
+            (AiPower.CompatRung("openai", 3), "GPT-5.6 Terra · effort moyen", "Équilibré", "GPT-5.6 Terra · medium effort", "Balanced"),
+            (AiPower.CompatRung("openai", 4), "GPT-5.6 Sol · effort moyen", "Soigné", "GPT-5.6 Sol · medium effort", "Careful"),
+            (AiPower.CompatRung("openai", 5), "GPT-5.6 Sol · effort élevé", "Maximal", "GPT-5.6 Sol · high effort", "Maximum"),
+        };
+
+        foreach (var (rung, frenchLabel, frenchShort, englishLabel, englishShort) in cases)
+        {
+            Assert.Equal(frenchLabel, Loc.TIn(rung.LabelKey, french));
+            Assert.Equal(frenchShort, Loc.TIn(rung.ShortLabelKey, french));
+            Assert.Equal(englishLabel, Loc.TIn(rung.LabelKey, english));
+            Assert.Equal(englishShort, Loc.TIn(rung.ShortLabelKey, english));
+        }
+
+        var neutralRung = AiPower.CompatRung("ollama", 3);
+        Assert.Equal("Pas d'échelle sur ce préréglage", Loc.TIn(neutralRung.LabelKey, french));
+        Assert.Equal("No scale for this preset", Loc.TIn(neutralRung.LabelKey, english));
     }
 
     /// <summary>L'invariant qui rend sûre la DÉDUCTION du cran (Annexe D 120) : rien n'est
