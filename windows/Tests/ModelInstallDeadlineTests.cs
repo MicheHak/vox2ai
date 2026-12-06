@@ -121,16 +121,23 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
         // On annule dès que la PREMIÈRE entrée est sortie : la décompression est donc
         // déjà commencée — c'est ce que `Task.Run(action, ct)` ne pouvait pas arrêter.
+        // Le guetteur ne dort pas : `Task.Delay(1)` dure ~15 ms sous Windows, assez pour
+        // qu'un runner rapide sorte des centaines d'entrées avant l'annulation (CI du
+        // 06/12/2026).
         var first = Name(0);
         using var seen = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var watcher = Task.Run(async () =>
+        var watcher = Task.Run(() =>
         {
             while (Directory.GetFiles(_dir, first, SearchOption.AllDirectories).Length == 0 && !seen.IsCancellationRequested)
-                await Task.Delay(1, CancellationToken.None);
+                Thread.Yield();
             cts.Cancel();
         }, CancellationToken.None);
 
-        var issue = await Installer(Downloader(transport), cts.Token);
+        // La borne d'entrées (AST-09b, 512) est venue après ce test : sans ce relèvement, un
+        // guetteur en retard faisait sortir « hors bornes » au lieu d'« annulée », et le
+        // test ne prouvait plus rien sur l'annulation.
+        var limits = ModelInstallLimits.Default with { MaxEntries = Entries };
+        var issue = await Installer(Downloader(transport, limits: limits), cts.Token);
         await watcher;
 
         Assert.Equal(ModelInstallIssue.Canceled, issue.Issue);
@@ -233,12 +240,14 @@ public sealed class ModelInstallDeadlineTests : IDisposable
 
     private static string Name(int i) => "entree-" + i.ToString("0000", CultureInfo.InvariantCulture) + ".bin";
 
-    private ModelDownloader Downloader(HttpMessageHandler transport, bool validModel = true)
+    private ModelDownloader Downloader(HttpMessageHandler transport, bool validModel = true,
+                                       ModelInstallLimits? limits = null)
         => new(_log, transport, _dir,
             d => new ModelValidation(validModel, d, null, null,
                 validModel ? Array.Empty<string>() : Missing),
             TimeSpan.FromSeconds(30),
-            TimeSpan.FromMilliseconds(300));
+            TimeSpan.FromMilliseconds(300),
+            limits);
 
     private static Task<ModelInstallResult> Installer(ModelDownloader downloader, CancellationToken ct)
         => downloader.DownloadAndInstallAsync(
