@@ -209,6 +209,39 @@ public class SettingsWindowLocalisationTests
         ("Param_Avance_Modele_Annuler", "Annuler"),
         ("Param_Avance_OuvrirJournaux", "Ouvrir le dossier des journaux"),
         ("Param_EtatEnregistre", "Modifications enregistrées"),
+
+        // Annexe D 202 : les noms accessibles (correction n° 72), relevés au commit 90de920.
+        // Ceux qui répétaient un libellé visible réutilisent sa clé, déjà témoin plus haut,
+        // sauf celle-ci, jusque-là posée seulement depuis le C# (SettingsWindow.Ai.cs).
+        ("Param_Ia_CleTitre_Compat", "Clé API du prestataire"),
+        ("A11y_Settings_SegmentSilence", "Durée de silence avant fin de segment, en millisecondes"),
+        ("A11y_Settings_AutoStopSilence", "Durée de silence avant arrêt automatique, en millisecondes"),
+        ("A11y_Settings_PreviewInterval", "Intervalle des aperçus, en millisecondes"),
+        ("A11y_Settings_RemoveHesitations", "Retirer les hésitations"),
+        ("A11y_Settings_NewTerm", "Nouveau terme technique"),
+        ("A11y_Settings_ReplacementSpoken", "Mot dicté à corriger"),
+        ("A11y_Settings_ReplacementInserted", "Mot inséré à la place"),
+        ("A11y_Settings_Opacity", "Opacité du matériau, en pourcentage"),
+        ("A11y_Settings_Bubbles_Decrease", "Diminuer le nombre de bulles"),
+        ("A11y_Settings_Bubbles_Increase", "Augmenter le nombre de bulles"),
+        ("A11y_Settings_AiProvider", "Prestataire d'IA"),
+        ("A11y_Settings_CompatPreset", "Préréglage du prestataire compatible"),
+        ("A11y_Settings_CompatBaseUrl", "Base URL du prestataire compatible"),
+        ("A11y_Settings_CompatModelsToggle", "Afficher ou masquer les modèles du prestataire compatible"),
+        ("A11y_Settings_CompatModel", "Modèle du prestataire compatible"),
+        ("A11y_Settings_CompatFastModel", "Modèle rapide du prestataire compatible"),
+        ("A11y_Settings_Power_Decrease", "Diminuer la puissance de l'IA"),
+        ("A11y_Settings_Power_Increase", "Augmenter la puissance de l'IA"),
+        ("A11y_Settings_PowerWheel", "Régler la puissance à Ctrl + Alt + molette partout"),
+        ("A11y_Settings_RewriteTimeout_Decrease", "Diminuer le délai de la retouche"),
+        ("A11y_Settings_RewriteTimeout_Increase", "Augmenter le délai de la retouche"),
+        ("A11y_Settings_SelectionHotkey", "Raccourci de retouche de la sélection"),
+        ("A11y_Settings_SelectionLength_Decrease", "Diminuer la longueur maximale de la sélection"),
+        ("A11y_Settings_SelectionLength_Increase", "Augmenter la longueur maximale de la sélection"),
+        ("A11y_Settings_CorrectionTimeout_Decrease", "Diminuer le délai de correction"),
+        ("A11y_Settings_CorrectionTimeout_Increase", "Augmenter le délai de correction"),
+        ("A11y_Settings_History_Decrease", "Diminuer le nombre d'entrées d'historique"),
+        ("A11y_Settings_History_Increase", "Augmenter le nombre d'entrées d'historique"),
     };
 
     // ------------------------------------------------------------------ le catalogue
@@ -261,7 +294,8 @@ public class SettingsWindowLocalisationTests
         var xaml = WithoutComments(ReadSettingsXaml());
         var remaining = new List<string>();
 
-        foreach (Match m in Regex.Matches(xaml, @"\b(Text|Content|Header|ToolTip|Title)=""([^""]*)"""))
+        // AutomationProperties.Name : un lecteur d'écran le prononce (§18.5, Annexe D 202).
+        foreach (Match m in Regex.Matches(xaml, @"\b(Text|Content|Header|ToolTip|Title|AutomationProperties\.Name)=""([^""]*)"""))
         {
             var value = m.Groups[2].Value;
 

@@ -67,7 +67,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,14"
                                            Text="{loc:T Param_General_Raccourci_Aide}" />
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:HotkeyRecorder x:Name="Recorder" Width="250" Height="52" AutomationProperties.Name="Raccourci d'activation"
+                                    <controls:HotkeyRecorder x:Name="Recorder" Width="250" Height="52" AutomationProperties.Name="{loc:T Param_General_Raccourci_Titre}"
                                                              FontSize="{StaticResource Glass.Size.Heading}" />
                                     <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Glass.Caption}"
                                                Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="330"
@@ -100,7 +100,7 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="{loc:T Param_General_Peripherique_Actualiser}"
                                             Margin="10,0,0,0" Click="OnRefreshDevicesClick" />
-                                    <ComboBox x:Name="DeviceCombo" AutomationProperties.Name="Périphérique d'entrée" SelectionChanged="OnDeviceSelectionChanged" />
+                                    <ComboBox x:Name="DeviceCombo" AutomationProperties.Name="{loc:T Param_General_Peripherique_Titre}" SelectionChanged="OnDeviceSelectionChanged" />
                                 </DockPanel>
 
                                 <Rectangle Height="1" Margin="0,18" Fill="{DynamicResource Glass.Divider}" />
@@ -135,7 +135,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=SilenceSlider, StringFormat={}{0:0} ms}" />
                         </Grid>
-                        <Slider x:Name="SilenceSlider" AutomationProperties.Name="Durée de silence avant fin de segment, en millisecondes" Minimum="200" Maximum="1500" TickFrequency="50"
+                        <Slider x:Name="SilenceSlider" AutomationProperties.Name="{loc:T A11y_Settings_SegmentSilence}" Minimum="200" Maximum="1500" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                    Text="{loc:T Param_Transcription_SilenceSegment_Aide}" />
@@ -154,7 +154,7 @@
                                 <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                            Text="{Binding Value, ElementName=AutoStopSlider, StringFormat={}{0:0} ms}" />
                             </Grid>
-                            <Slider x:Name="AutoStopSlider" AutomationProperties.Name="Durée de silence avant arrêt automatique, en millisecondes" Minimum="1000" Maximum="5000" TickFrequency="250"
+                            <Slider x:Name="AutoStopSlider" AutomationProperties.Name="{loc:T A11y_Settings_AutoStopSilence}" Minimum="1000" Maximum="5000" TickFrequency="250"
                                     IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                        Text="{loc:T Param_Transcription_SilenceArret_Aide}" />
@@ -178,7 +178,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=PartialSlider, StringFormat={}{0:0} ms}" />
                         </Grid>
-                        <Slider x:Name="PartialSlider" AutomationProperties.Name="Intervalle des aperçus, en millisecondes" Minimum="200" Maximum="1000" TickFrequency="50"
+                        <Slider x:Name="PartialSlider" AutomationProperties.Name="{loc:T A11y_Settings_PreviewInterval}" Minimum="200" Maximum="1000" TickFrequency="50"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,24"
                                    Text="{loc:T Param_Transcription_IntervalleApercus_Aide}" />
@@ -189,7 +189,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=ThreadsSlider, StringFormat={}{0:0}}" />
                         </Grid>
-                        <Slider x:Name="ThreadsSlider" AutomationProperties.Name="Threads du décodage final" Minimum="1" Maximum="8" TickFrequency="1"
+                        <Slider x:Name="ThreadsSlider" AutomationProperties.Name="{loc:T Param_Transcription_Threads_Titre}" Minimum="1" Maximum="8" TickFrequency="1"
                                 IsSnapToTickEnabled="True" ValueChanged="OnTranscriptionValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,20"
                                    Text="{loc:T Param_Transcription_Threads_Aide}" />
@@ -198,7 +198,7 @@
                             <CheckBox x:Name="ShowPartialBox" Style="{StaticResource Glass.Switch}"
                                       Content="{loc:T Param_Transcription_AfficherApercus}"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged" />
-                            <CheckBox x:Name="LowMemoryBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Mode mémoire réduite"
+                            <CheckBox x:Name="LowMemoryBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="{loc:T Param_Transcription_MemoireReduite_Titre}"
                                       Checked="OnTranscriptionCheckChanged" Unchecked="OnTranscriptionCheckChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Transcription_MemoireReduite_Titre}" />
@@ -236,7 +236,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,10,0,0"
                                            Text="{loc:T Param_Vocabulaire_Mode_Aide}" />
                                 <StackPanel Margin="-12,8,-12,-6">
-                                    <CheckBox x:Name="RemoveHesitationsBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Retirer les hésitations"
+                                    <CheckBox x:Name="RemoveHesitationsBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="{loc:T A11y_Settings_RemoveHesitations}"
                                               Checked="OnPostProcessChanged" Unchecked="OnPostProcessChanged">
                                         <StackPanel>
                                             <TextBlock Text="{loc:T Param_Vocabulaire_Hesitations_Titre}" />
@@ -257,7 +257,7 @@
                             <Button DockPanel.Dock="Right" Content="{loc:T Param_Vocabulaire_Termes_Ajouter}" Margin="10,0,0,0"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnTechTermAddClick" />
                             <Grid>
-                                <TextBox x:Name="TechTermBox" AutomationProperties.Name="Nouveau terme technique" KeyDown="OnTechTermKeyDown" />
+                                <TextBox x:Name="TechTermBox" AutomationProperties.Name="{loc:T A11y_Settings_NewTerm}" KeyDown="OnTechTermKeyDown" />
                                 <TextBlock Text="{loc:T Param_Vocabulaire_Termes_Invite}" Margin="12,0,0,0" IsHitTestVisible="False"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -311,7 +311,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Grid>
-                                <TextBox x:Name="VocabFromBox" AutomationProperties.Name="Mot dicté à corriger" KeyDown="OnVocabKeyDown" />
+                                <TextBox x:Name="VocabFromBox" AutomationProperties.Name="{loc:T A11y_Settings_ReplacementSpoken}" KeyDown="OnVocabKeyDown" />
                                 <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_InviteSource}" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -330,7 +330,7 @@
                             <TextBlock Grid.Column="1" Text="→" Margin="10,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Glass.Text.Secondary}" />
                             <Grid Grid.Column="2">
-                                <TextBox x:Name="VocabToBox" AutomationProperties.Name="Mot inséré à la place" KeyDown="OnVocabKeyDown" />
+                                <TextBox x:Name="VocabToBox" AutomationProperties.Name="{loc:T A11y_Settings_ReplacementInserted}" KeyDown="OnVocabKeyDown" />
                                 <TextBlock Text="{loc:T Param_Vocabulaire_Remplacements_InviteCible}" Margin="12,0,0,0"
                                            IsHitTestVisible="False" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Glass.Text.Disabled}">
@@ -435,7 +435,7 @@
                              ses effets de transparence sont coupés au niveau système. -->
                         <TextBlock Text="{loc:T Param_Apparence_Verre_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,26,0,8" />
-                        <ComboBox x:Name="GlassEffectsCombo" AutomationProperties.Name="Effets de verre" Width="420" HorizontalAlignment="Left"
+                        <ComboBox x:Name="GlassEffectsCombo" AutomationProperties.Name="{loc:T Param_Apparence_Verre_Titre}" Width="420" HorizontalAlignment="Left"
                                   SelectionChanged="OnGlassEffectsChanged">
                             <ComboBoxItem Content="{loc:T Param_Apparence_Verre_Auto}" />
                             <ComboBoxItem Content="{loc:T Param_Apparence_Verre_Toujours}" />
@@ -513,7 +513,7 @@
                             <TextBlock HorizontalAlignment="Right" Style="{StaticResource Glass.Value}"
                                        Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:0} %}" />
                         </Grid>
-                        <Slider x:Name="OpacitySlider" AutomationProperties.Name="Opacité du matériau, en pourcentage" Minimum="60" Maximum="100" TickFrequency="2"
+                        <Slider x:Name="OpacitySlider" AutomationProperties.Name="{loc:T A11y_Settings_Opacity}" Minimum="60" Maximum="100" TickFrequency="2"
                                 IsSnapToTickEnabled="True" ValueChanged="OnBadgeValueChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,6,0,0"
                                    Text="{loc:T Param_Apparence_Opacite_Aide}" />
@@ -538,7 +538,7 @@
                         <!-- §7.9.7 : bulles de notes -->
                         <TextBlock Text="{loc:T Param_Apparence_Bulles_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Margin="-12,4,-12,0">
-                            <CheckBox x:Name="BubbleEnabledBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Afficher une bulle quand aucun champ de saisie n'a le focus"
+                            <CheckBox x:Name="BubbleEnabledBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="{loc:T Param_Apparence_Bulles_Afficher}"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Apparence_Bulles_Afficher}" />
@@ -546,7 +546,7 @@
                                                Text="{loc:T Param_Apparence_Bulles_Afficher_Aide}" />
                                 </StackPanel>
                             </CheckBox>
-                            <CheckBox x:Name="BubbleCloseAfterUseBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Fermer la bulle après insertion ou dépôt"
+                            <CheckBox x:Name="BubbleCloseAfterUseBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="{loc:T Param_Apparence_Bulles_Fermer}"
                                       Checked="OnBubbleChanged" Unchecked="OnBubbleChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Apparence_Bulles_Fermer}" />
@@ -561,12 +561,12 @@
                                        Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1" AutomationProperties.Name="Diminuer le nombre de bulles"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1" AutomationProperties.Name="{loc:T A11y_Settings_Bubbles_Decrease}"
                                             Click="OnBubbleMaxStep" />
                                     <TextBlock x:Name="BubbleMaxText" Style="{StaticResource Glass.Value}"
                                                MinWidth="34" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1" AutomationProperties.Name="Augmenter le nombre de bulles"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1" AutomationProperties.Name="{loc:T A11y_Settings_Bubbles_Increase}"
                                             Click="OnBubbleMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -596,7 +596,7 @@
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,12"
                                    MaxWidth="620" HorizontalAlignment="Left"
                                    Text="{loc:T Param_Ia_Prestataire_Aide}" />
-                        <ComboBox x:Name="AiProviderCombo" AutomationProperties.Name="Prestataire d'IA"
+                        <ComboBox x:Name="AiProviderCombo" AutomationProperties.Name="{loc:T A11y_Settings_AiProvider}"
                                   HorizontalAlignment="Left" MinWidth="300"
                                   ItemTemplate="{StaticResource Ai.BrandChoice}"
                                   SelectionChanged="OnAiProviderChanged" />
@@ -609,14 +609,14 @@
                             <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                        MaxWidth="620" HorizontalAlignment="Left"
                                        Text="{loc:T Param_Ia_Prereglage_Aide}" />
-                            <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="Préréglage du prestataire compatible"
+                            <ComboBox x:Name="CompatPresetCombo" AutomationProperties.Name="{loc:T A11y_Settings_CompatPreset}"
                                       HorizontalAlignment="Left" MinWidth="300"
                                       ItemTemplate="{StaticResource Ai.BrandChoice}"
                                       SelectionChanged="OnCompatPresetChanged" />
 
                             <TextBlock Text="{loc:T Param_Ia_BaseUrl_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                        Margin="0,20,0,8" />
-                            <TextBox x:Name="CompatBaseUrlBox" AutomationProperties.Name="Base URL du prestataire compatible"
+                            <TextBox x:Name="CompatBaseUrlBox" AutomationProperties.Name="{loc:T A11y_Settings_CompatBaseUrl}"
                                      MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                      LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
 
@@ -628,7 +628,7 @@
                                  Personnalisé). -->
                             <Button x:Name="CompatAdvancedToggle" Content="{loc:T Param_Ia_Avance_Bascule}" Margin="0,20,0,0"
                                     HorizontalAlignment="Left" Style="{StaticResource Glass.Button.Ghost}"
-                                    AutomationProperties.Name="Afficher ou masquer les modèles du prestataire compatible"
+                                    AutomationProperties.Name="{loc:T A11y_Settings_CompatModelsToggle}"
                                     Click="OnCompatAdvancedToggle" />
                             <StackPanel x:Name="CompatAdvancedPanel" Visibility="Collapsed">
                                 <TextBlock Text="{loc:T Param_Ia_Modele_Titre}" Style="{StaticResource Glass.SectionTitle}"
@@ -636,7 +636,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                            MaxWidth="620" HorizontalAlignment="Left"
                                            Text="{loc:T Param_Ia_Modele_Aide}" />
-                                <TextBox x:Name="CompatModelBox" AutomationProperties.Name="Modèle du prestataire compatible"
+                                <TextBox x:Name="CompatModelBox" AutomationProperties.Name="{loc:T A11y_Settings_CompatModel}"
                                          MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                          LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
 
@@ -645,7 +645,7 @@
                                 <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,0,0,10"
                                            MaxWidth="620" HorizontalAlignment="Left"
                                            Text="{loc:T Param_Ia_ModeleRapide_Aide}" />
-                                <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="Modèle rapide du prestataire compatible"
+                                <TextBox x:Name="CompatFastModelBox" AutomationProperties.Name="{loc:T A11y_Settings_CompatFastModel}"
                                          MaxWidth="620" HorizontalAlignment="Left" MinWidth="440"
                                          LostFocus="OnCompatFieldCommitted" KeyDown="OnCompatFieldKeyDown" />
                             </StackPanel>
@@ -664,7 +664,7 @@
                             <StackPanel x:Name="SpeakAnswerPanel" Visibility="Collapsed"
                                         Margin="-12,16,-12,-6">
                                 <CheckBox x:Name="SpeakAnswerBox" Style="{StaticResource Glass.Switch}"
-                                          AutomationProperties.Name="Lire la réponse à voix haute"
+                                          AutomationProperties.Name="{loc:T Param_Ia_Voix_Titre}"
                                           Checked="OnSpeakAnswerChanged" Unchecked="OnSpeakAnswerChanged">
                                     <StackPanel>
                                         <TextBlock Text="{loc:T Param_Ia_Voix_Titre}" />
@@ -686,7 +686,7 @@
                                            Text="{loc:T Param_Ia_Retouche_Aide}" />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="AiEnabledBox" Style="{StaticResource Glass.Switch}"
-                                              AutomationProperties.Name="Activer la retouche IA"
+                                              AutomationProperties.Name="{loc:T Param_Ia_Retouche_Activer}"
                                               Checked="OnAiEnabledChanged" Unchecked="OnAiEnabledChanged">
                                         <StackPanel>
                                             <TextBlock Text="{loc:T Param_Ia_Retouche_Activer}" />
@@ -710,7 +710,7 @@
                                     Margin="10,0,0,0" MinWidth="104"
                                     Style="{StaticResource Glass.Button.Accent}" Click="OnAiKeyActionClick" />
                             <Grid>
-                                <TextBox x:Name="AiKeyBox" AutomationProperties.Name="Clé API du prestataire"
+                                <TextBox x:Name="AiKeyBox" AutomationProperties.Name="{loc:T Param_Ia_CleTitre_Compat}"
                                          KeyDown="OnAiKeyKeyDown" />
                                 <TextBlock x:Name="AiKeyPlaceholder" Text="sk-ant-…" Margin="12,0,0,0" IsHitTestVisible="False"
                                            VerticalAlignment="Center"
@@ -769,7 +769,7 @@
                                                   PreviewMouseWheel="OnAiPowerWheel">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1"
-                                            AutomationProperties.Name="Diminuer la puissance de l'IA"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_Power_Decrease}"
                                             Click="OnAiPowerStep" />
                                     <controls:PowerMeter x:Name="AiPowerMeter" VerticalAlignment="Center"
                                                          Margin="10,0,8,0" />
@@ -777,7 +777,7 @@
                                                MinWidth="40" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
                                     <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1"
-                                            AutomationProperties.Name="Augmenter la puissance de l'IA"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_Power_Increase}"
                                             Click="OnAiPowerStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -795,7 +795,7 @@
                              les applications. Il doit donc être repris d'un clic. -->
                         <StackPanel Margin="-12,14,-12,-6">
                             <CheckBox x:Name="PowerWheelBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Régler la puissance à Ctrl + Alt + molette partout"
+                                      AutomationProperties.Name="{loc:T A11y_Settings_PowerWheel}"
                                       Checked="OnPowerWheelChanged" Unchecked="OnPowerWheelChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Molette_Titre}"
@@ -818,13 +818,13 @@
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-5"
-                                            AutomationProperties.Name="Diminuer le délai de la retouche"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_RewriteTimeout_Decrease}"
                                             Click="OnRewriteTimeoutStep" />
                                     <TextBlock x:Name="RewriteTimeoutText" Style="{StaticResource Glass.Value}"
                                                MinWidth="60" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
                                     <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="5"
-                                            AutomationProperties.Name="Augmenter le délai de la retouche"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_RewriteTimeout_Increase}"
                                             Click="OnRewriteTimeoutStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -849,7 +849,7 @@
                                    Text="{loc:T Param_Ia_Selection_Aide}" />
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="SelectionRewriteBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Retoucher la sélection au raccourci"
+                                      AutomationProperties.Name="{loc:T Param_Ia_Selection_Titre}"
                                       Checked="OnSelectionRewriteChanged" Unchecked="OnSelectionRewriteChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Selection_Activer}" />
@@ -862,7 +862,7 @@
 
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                             <controls:HotkeyRecorder x:Name="SelectionRecorder" Width="250" Height="52"
-                                                     AutomationProperties.Name="Raccourci de retouche de la sélection"
+                                                     AutomationProperties.Name="{loc:T A11y_Settings_SelectionHotkey}"
                                                      FontSize="{StaticResource Glass.Size.Heading}" />
                             <TextBlock x:Name="SelectionHotkeyStatus" Style="{StaticResource Glass.Caption}"
                                        Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="330"
@@ -875,13 +875,13 @@
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-5000"
-                                            AutomationProperties.Name="Diminuer la longueur maximale de la sélection"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_SelectionLength_Decrease}"
                                             Click="OnSelectionMaxStep" />
                                     <TextBlock x:Name="SelectionMaxText" Style="{StaticResource Glass.Value}"
                                                MinWidth="76" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
                                     <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="5000"
-                                            AutomationProperties.Name="Augmenter la longueur maximale de la sélection"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_SelectionLength_Increase}"
                                             Click="OnSelectionMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -894,7 +894,7 @@
                              dont il dépend, et pas ailleurs : c'est le MÊME raccourci. -->
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="AskWhenNoSelectionBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Sans sélection, poser une question à l'IA"
+                                      AutomationProperties.Name="{loc:T Param_Ia_Question_Titre}"
                                       Checked="OnAskWhenNoSelectionChanged" Unchecked="OnAskWhenNoSelectionChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Question_Titre}" />
@@ -915,7 +915,7 @@
                              d'image (décisions §2.1-4 du plan). -->
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="AttachImagesBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Joindre une image du presse-papiers à la question"
+                                      AutomationProperties.Name="{loc:T Param_Ia_Image_Titre}"
                                       Checked="OnAttachImagesChanged" Unchecked="OnAttachImagesChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Image_Titre}" />
@@ -935,7 +935,7 @@
                              promet qu'il servira un jour. -->
                         <StackPanel x:Name="ImagesAttestPanel" Margin="-12,10,-12,-6">
                             <CheckBox x:Name="ImagesAttestBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Mon modèle accepte les images"
+                                      AutomationProperties.Name="{loc:T Param_Ia_Image_Attestation}"
                                       Checked="OnImagesAttestedChanged" Unchecked="OnImagesAttestedChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Image_Attestation}" />
@@ -960,7 +960,7 @@
                                    Text="{loc:T Param_Ia_Correction_Aide}" />
                         <StackPanel Margin="-12,10,-12,-6">
                             <CheckBox x:Name="AutoCorrectBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Corriger automatiquement chaque dictée"
+                                      AutomationProperties.Name="{loc:T Param_Ia_Correction_Titre}"
                                       Checked="OnAutoCorrectChanged" Unchecked="OnAutoCorrectChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Ia_Correction_Activer}" />
@@ -972,7 +972,7 @@
 
                         <TextBlock Text="{loc:T Param_Ia_Correction_Modele_Titre}" Style="{StaticResource Glass.SectionTitle}"
                                    Margin="0,20,0,8" />
-                        <ComboBox x:Name="AutoCorrectModelCombo" AutomationProperties.Name="Modèle de correction"
+                        <ComboBox x:Name="AutoCorrectModelCombo" AutomationProperties.Name="{loc:T Param_Ia_Correction_Modele_Titre}"
                                   Width="420" HorizontalAlignment="Left"
                                   SelectionChanged="OnAutoCorrectModelChanged" />
                         <TextBlock Style="{StaticResource Glass.Caption}" Margin="0,8,0,0" MaxWidth="620"
@@ -985,13 +985,13 @@
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-1"
-                                            AutomationProperties.Name="Diminuer le délai de correction"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_CorrectionTimeout_Decrease}"
                                             Click="OnAutoCorrectTimeoutStep" />
                                     <TextBlock x:Name="AutoCorrectTimeoutText" Style="{StaticResource Glass.Value}"
                                                MinWidth="54" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
                                     <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="1"
-                                            AutomationProperties.Name="Augmenter le délai de correction"
+                                            AutomationProperties.Name="{loc:T A11y_Settings_CorrectionTimeout_Increase}"
                                             Click="OnAutoCorrectTimeoutStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -1026,7 +1026,7 @@
                                            Text="{loc:T Param_Actions_Aide}" />
                                 <StackPanel Margin="-12,10,-12,-6">
                                     <CheckBox x:Name="ActionsEnabledBox" Style="{StaticResource Glass.Switch}"
-                                              AutomationProperties.Name="Activer les actions"
+                                              AutomationProperties.Name="{loc:T Param_Actions_Activer}"
                                               Checked="OnActionsEnabledChanged" Unchecked="OnActionsEnabledChanged">
                                         <StackPanel>
                                             <TextBlock Text="{loc:T Param_Actions_Activer}" />
@@ -1110,7 +1110,7 @@
                     <StackPanel Margin="30,84,30,28">
 
                         <StackPanel Margin="-12,0,-12,0">
-                            <CheckBox x:Name="PreserveClipboardBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="Préserver le presse-papiers après l'injection"
+                            <CheckBox x:Name="PreserveClipboardBox" Style="{StaticResource Glass.Switch}" AutomationProperties.Name="{loc:T Param_Avance_PressePapiers_Titre}"
                                       Checked="OnAdvancedChanged" Unchecked="OnAdvancedChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Avance_PressePapiers_Titre}" />
@@ -1140,12 +1140,12 @@
                             <TextBlock Text="{loc:T Param_Avance_Historique_Entrees}" VerticalAlignment="Center" Margin="0,0,16,0" />
                             <glass:SquircleBorder Style="{StaticResource Glass.SegmentTrack}">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-25" AutomationProperties.Name="Diminuer le nombre d'entrées d'historique"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="−" Tag="-25" AutomationProperties.Name="{loc:T A11y_Settings_History_Decrease}"
                                             Click="OnHistoryMaxStep" />
                                     <TextBlock x:Name="HistoryMaxText" Style="{StaticResource Glass.Value}"
                                                MinWidth="46" TextAlignment="Center"
                                                Foreground="{DynamicResource Glass.Text.Primary}" />
-                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="25" AutomationProperties.Name="Augmenter le nombre d'entrées d'historique"
+                                    <Button Style="{StaticResource Glass.Stepper}" Content="+" Tag="25" AutomationProperties.Name="{loc:T A11y_Settings_History_Increase}"
                                             Click="OnHistoryMaxStep" />
                                 </StackPanel>
                             </glass:SquircleBorder>
@@ -1162,7 +1162,7 @@
                         <TextBlock Text="{loc:T Param_Avance_Favoris_Titre}" Style="{StaticResource Glass.SectionTitle}" />
                         <StackPanel Margin="-12,4,-12,0">
                             <CheckBox x:Name="FavoritesPaletteBox" Style="{StaticResource Glass.Switch}"
-                                      AutomationProperties.Name="Ouvrir les favoris par un double-appui sur Ctrl"
+                                      AutomationProperties.Name="{loc:T Param_Avance_Favoris_DoubleCtrl}"
                                       Checked="OnFavoritesPaletteChanged" Unchecked="OnFavoritesPaletteChanged">
                                 <StackPanel>
                                     <TextBlock Text="{loc:T Param_Avance_Favoris_DoubleCtrl}" />

@@ -95,6 +95,10 @@ public class XamlLocalisationTests
         ("UI/BadgeWindow.xaml", "ToolTip", "Badge_Image_Retirer_Infobulle", "Retirer l'image — la question partira seule"),
         ("UI/BadgeWindow.xaml", "ToolTip", "Badge_Continue_Arreter_Infobulle", "Arrêter la dictée continue"),
         ("UI/PowerHudWindow.xaml", "Title", "Puissance_Titre", "Vox2AI Puissance"),
+
+        // Annexe D 202 : les noms accessibles, relevés au commit 90de920.
+        ("UI/FavoritesWindow.xaml", "AutomationProperties.Name", "A11y_Favorites_Search", "Rechercher dans les favoris"),
+        ("UI/FavoritesWindow.xaml", "AutomationProperties.Name", "A11y_Favorites_Board", "Plateau des favoris"),
     };
 
     // ------------------------------------------------------------------- la garde (b)
@@ -130,15 +134,17 @@ public class XamlLocalisationTests
                 <TextBlock Text="{loc:T Fixture_Aide}" />
                 <Button Content="Enregistrer" Click="OnSaveClick" />
                 <Button Content="{loc:T Fixture_Annuler}" ToolTip="Ferme sans rien garder" />
+                <TextBox AutomationProperties.Name="Nom du fichier" />
               </StackPanel>
             </Window>
             """;
 
         var found = Locate(fixture, AllowedSymbols);
 
-        Assert.Equal(2, found.Count);
+        Assert.Equal(3, found.Count);
         Assert.Contains(found, t => t.Contains("Enregistrer", StringComparison.Ordinal));
         Assert.Contains(found, t => t.Contains("Ferme sans rien garder", StringComparison.Ordinal));
+        Assert.Contains(found, t => t.Contains("Nom du fichier", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -153,6 +159,7 @@ public class XamlLocalisationTests
               <TextBlock Text="{Binding Nom}" />
               <TextBlock Text="sk-ant-…" />
               <Button Content="{StaticResource Rien}" ToolTip="{loc:T Fixture_Infobulle}" />
+              <TextBox AutomationProperties.Name="{loc:T Fixture_Nom}" />
               <!-- Un commentaire qui cite Content="Enregistrer" n'affiche rien. -->
             </Window>
             """;
@@ -247,13 +254,14 @@ public class XamlLocalisationTests
     /// <summary>
     /// La fonction PURE de la garde (b) du §18.5 : rend les attributs visibles qui
     /// portent encore un littéral. Aucun accès disque, aucun état — c'est ce qui permet
-    /// de la prouver sur une fixture autant que sur l'arbre réel.
+    /// de la prouver sur une fixture autant que sur l'arbre réel. Le nom accessible en
+    /// fait partie : un lecteur d'écran le prononce (§18.5, Annexe D 202).
     /// </summary>
     private static List<string> Locate(string xaml, IReadOnlyCollection<string> allowlist)
     {
         var found = new List<string>();
 
-        foreach (Match m in Regex.Matches(WithoutComments(xaml), @"\b(Text|Content|Header|ToolTip|Title)=""([^""]*)"""))
+        foreach (Match m in Regex.Matches(WithoutComments(xaml), @"\b(Text|Content|Header|ToolTip|Title|AutomationProperties\.Name)=""([^""]*)"""))
         {
             // Les entités XML décodées AVANT le test des lettres : « &#x2715; » porte
             // un « x » dans le fichier et pas la moindre lettre à l'écran.

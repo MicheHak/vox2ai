@@ -363,7 +363,7 @@
                                VerticalAlignment="Center" Foreground="#6BE7E9EE" />
                     <Grid Grid.Column="1">
                         <TextBox x:Name="SearchBox" Style="{StaticResource Board.Search}"
-                                 AutomationProperties.Name="Rechercher dans les favoris"
+                                 AutomationProperties.Name="{loc:T A11y_Favorites_Search}"
                                  TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown" />
                         <TextBlock x:Name="SearchHint" IsHitTestVisible="False"
                                    VerticalAlignment="Center" FontSize="14"
@@ -401,7 +401,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <ItemsControl x:Name="Board"
                       Background="Transparent"
-                      AutomationProperties.Name="Plateau des favoris"
+                      AutomationProperties.Name="{loc:T A11y_Favorites_Board}"
                       MouseLeftButtonUp="OnCardsClick"
                       PreviewMouseLeftButtonDown="OnCardsMouseDown"
                       PreviewMouseMove="OnCardsMouseMove"

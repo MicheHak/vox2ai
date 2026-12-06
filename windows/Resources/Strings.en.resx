@@ -69,6 +69,96 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="A11y_Favorites_Search" xml:space="preserve">
+    <value>Search the favorites</value>
+  </data>
+  <data name="A11y_Favorites_Board" xml:space="preserve">
+    <value>Favorites board</value>
+  </data>
+  <data name="A11y_Settings_SegmentSilence" xml:space="preserve">
+    <value>Silence duration before end of segment, in milliseconds</value>
+  </data>
+  <data name="A11y_Settings_AutoStopSilence" xml:space="preserve">
+    <value>Silence duration before automatic stop, in milliseconds</value>
+  </data>
+  <data name="A11y_Settings_PreviewInterval" xml:space="preserve">
+    <value>Preview interval, in milliseconds</value>
+  </data>
+  <data name="A11y_Settings_RemoveHesitations" xml:space="preserve">
+    <value>Remove hesitations</value>
+  </data>
+  <data name="A11y_Settings_NewTerm" xml:space="preserve">
+    <value>New technical term</value>
+  </data>
+  <data name="A11y_Settings_ReplacementSpoken" xml:space="preserve">
+    <value>Dictated word to correct</value>
+  </data>
+  <data name="A11y_Settings_ReplacementInserted" xml:space="preserve">
+    <value>Word inserted instead</value>
+  </data>
+  <data name="A11y_Settings_Opacity" xml:space="preserve">
+    <value>Material opacity, in percent</value>
+  </data>
+  <data name="A11y_Settings_Bubbles_Decrease" xml:space="preserve">
+    <value>Decrease the number of bubbles</value>
+  </data>
+  <data name="A11y_Settings_Bubbles_Increase" xml:space="preserve">
+    <value>Increase the number of bubbles</value>
+  </data>
+  <data name="A11y_Settings_AiProvider" xml:space="preserve">
+    <value>AI provider</value>
+  </data>
+  <data name="A11y_Settings_CompatPreset" xml:space="preserve">
+    <value>Compatible provider preset</value>
+  </data>
+  <data name="A11y_Settings_CompatBaseUrl" xml:space="preserve">
+    <value>Compatible provider base URL</value>
+  </data>
+  <data name="A11y_Settings_CompatModelsToggle" xml:space="preserve">
+    <value>Show or hide the compatible provider models</value>
+  </data>
+  <data name="A11y_Settings_CompatModel" xml:space="preserve">
+    <value>Compatible provider model</value>
+  </data>
+  <data name="A11y_Settings_CompatFastModel" xml:space="preserve">
+    <value>Compatible provider fast model</value>
+  </data>
+  <data name="A11y_Settings_Power_Decrease" xml:space="preserve">
+    <value>Decrease the AI power</value>
+  </data>
+  <data name="A11y_Settings_Power_Increase" xml:space="preserve">
+    <value>Increase the AI power</value>
+  </data>
+  <data name="A11y_Settings_PowerWheel" xml:space="preserve">
+    <value>Set the power with Ctrl + Alt + wheel, everywhere</value>
+  </data>
+  <data name="A11y_Settings_RewriteTimeout_Decrease" xml:space="preserve">
+    <value>Decrease the rewrite timeout</value>
+  </data>
+  <data name="A11y_Settings_RewriteTimeout_Increase" xml:space="preserve">
+    <value>Increase the rewrite timeout</value>
+  </data>
+  <data name="A11y_Settings_SelectionHotkey" xml:space="preserve">
+    <value>Selection rewrite shortcut</value>
+  </data>
+  <data name="A11y_Settings_SelectionLength_Decrease" xml:space="preserve">
+    <value>Decrease the maximum length of the selection</value>
+  </data>
+  <data name="A11y_Settings_SelectionLength_Increase" xml:space="preserve">
+    <value>Increase the maximum length of the selection</value>
+  </data>
+  <data name="A11y_Settings_CorrectionTimeout_Decrease" xml:space="preserve">
+    <value>Decrease the correction timeout</value>
+  </data>
+  <data name="A11y_Settings_CorrectionTimeout_Increase" xml:space="preserve">
+    <value>Increase the correction timeout</value>
+  </data>
+  <data name="A11y_Settings_History_Decrease" xml:space="preserve">
+    <value>Decrease the number of history entries</value>
+  </data>
+  <data name="A11y_Settings_History_Increase" xml:space="preserve">
+    <value>Increase the number of history entries</value>
+  </data>
   <data name="Actions_DecouverteIllisible" xml:space="preserve">
     <value>Unexpected response — the tools could not be listed.</value>
   </data>

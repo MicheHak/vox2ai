@@ -75,6 +75,96 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="A11y_Favorites_Search" xml:space="preserve">
+    <value>Rechercher dans les favoris</value>
+  </data>
+  <data name="A11y_Favorites_Board" xml:space="preserve">
+    <value>Plateau des favoris</value>
+  </data>
+  <data name="A11y_Settings_SegmentSilence" xml:space="preserve">
+    <value>Durée de silence avant fin de segment, en millisecondes</value>
+  </data>
+  <data name="A11y_Settings_AutoStopSilence" xml:space="preserve">
+    <value>Durée de silence avant arrêt automatique, en millisecondes</value>
+  </data>
+  <data name="A11y_Settings_PreviewInterval" xml:space="preserve">
+    <value>Intervalle des aperçus, en millisecondes</value>
+  </data>
+  <data name="A11y_Settings_RemoveHesitations" xml:space="preserve">
+    <value>Retirer les hésitations</value>
+  </data>
+  <data name="A11y_Settings_NewTerm" xml:space="preserve">
+    <value>Nouveau terme technique</value>
+  </data>
+  <data name="A11y_Settings_ReplacementSpoken" xml:space="preserve">
+    <value>Mot dicté à corriger</value>
+  </data>
+  <data name="A11y_Settings_ReplacementInserted" xml:space="preserve">
+    <value>Mot inséré à la place</value>
+  </data>
+  <data name="A11y_Settings_Opacity" xml:space="preserve">
+    <value>Opacité du matériau, en pourcentage</value>
+  </data>
+  <data name="A11y_Settings_Bubbles_Decrease" xml:space="preserve">
+    <value>Diminuer le nombre de bulles</value>
+  </data>
+  <data name="A11y_Settings_Bubbles_Increase" xml:space="preserve">
+    <value>Augmenter le nombre de bulles</value>
+  </data>
+  <data name="A11y_Settings_AiProvider" xml:space="preserve">
+    <value>Prestataire d'IA</value>
+  </data>
+  <data name="A11y_Settings_CompatPreset" xml:space="preserve">
+    <value>Préréglage du prestataire compatible</value>
+  </data>
+  <data name="A11y_Settings_CompatBaseUrl" xml:space="preserve">
+    <value>Base URL du prestataire compatible</value>
+  </data>
+  <data name="A11y_Settings_CompatModelsToggle" xml:space="preserve">
+    <value>Afficher ou masquer les modèles du prestataire compatible</value>
+  </data>
+  <data name="A11y_Settings_CompatModel" xml:space="preserve">
+    <value>Modèle du prestataire compatible</value>
+  </data>
+  <data name="A11y_Settings_CompatFastModel" xml:space="preserve">
+    <value>Modèle rapide du prestataire compatible</value>
+  </data>
+  <data name="A11y_Settings_Power_Decrease" xml:space="preserve">
+    <value>Diminuer la puissance de l'IA</value>
+  </data>
+  <data name="A11y_Settings_Power_Increase" xml:space="preserve">
+    <value>Augmenter la puissance de l'IA</value>
+  </data>
+  <data name="A11y_Settings_PowerWheel" xml:space="preserve">
+    <value>Régler la puissance à Ctrl + Alt + molette partout</value>
+  </data>
+  <data name="A11y_Settings_RewriteTimeout_Decrease" xml:space="preserve">
+    <value>Diminuer le délai de la retouche</value>
+  </data>
+  <data name="A11y_Settings_RewriteTimeout_Increase" xml:space="preserve">
+    <value>Augmenter le délai de la retouche</value>
+  </data>
+  <data name="A11y_Settings_SelectionHotkey" xml:space="preserve">
+    <value>Raccourci de retouche de la sélection</value>
+  </data>
+  <data name="A11y_Settings_SelectionLength_Decrease" xml:space="preserve">
+    <value>Diminuer la longueur maximale de la sélection</value>
+  </data>
+  <data name="A11y_Settings_SelectionLength_Increase" xml:space="preserve">
+    <value>Augmenter la longueur maximale de la sélection</value>
+  </data>
+  <data name="A11y_Settings_CorrectionTimeout_Decrease" xml:space="preserve">
+    <value>Diminuer le délai de correction</value>
+  </data>
+  <data name="A11y_Settings_CorrectionTimeout_Increase" xml:space="preserve">
+    <value>Augmenter le délai de correction</value>
+  </data>
+  <data name="A11y_Settings_History_Decrease" xml:space="preserve">
+    <value>Diminuer le nombre d'entrées d'historique</value>
+  </data>
+  <data name="A11y_Settings_History_Increase" xml:space="preserve">
+    <value>Augmenter le nombre d'entrées d'historique</value>
+  </data>
   <data name="Actions_DecouverteIllisible" xml:space="preserve">
     <value>Réponse inattendue — impossible de lister les outils.</value>
   </data>
