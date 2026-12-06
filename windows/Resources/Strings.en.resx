@@ -2150,4 +2150,58 @@ The engine will be unavailable during the operation, then reloaded.</value>
   <data name="Update_Indisponible" xml:space="preserve">
     <value>This update is no longer available. It will be checked again at the next startup.</value>
   </data>
+  <data name="UpdateStatus_NeverChecked" xml:space="preserve">
+    <value>Updates: not checked yet.</value>
+  </data>
+  <data name="UpdateStatus_NotConfigured" xml:space="preserve">
+    <value>Updates: no feed is configured for this version — Vox2AI works normally.</value>
+  </data>
+  <data name="UpdateStatus_NotApplicable" xml:space="preserve">
+    <value>Updates: handled outside the app for this installation.</value>
+  </data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve">
+    <value>Vox2AI is up to date — checked on {0}.</value>
+  </data>
+  <data name="UpdateStatus_Available" xml:space="preserve">
+    <value>Version {0} is available — waiting for your choice.</value>
+  </data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve">
+    <value>Downloading version {0}…</value>
+  </data>
+  <data name="UpdateStatus_Ready" xml:space="preserve">
+    <value>Version {0} is ready: it will be installed when the app closes (checked on {1}).</value>
+  </data>
+  <data name="UpdateStatus_PackageRejected" xml:space="preserve">
+    <value>Version {0} was announced, but its package could not be prepared ({1}) — Vox2AI works normally.</value>
+  </data>
+  <data name="UpdateStatus_Unavailable" xml:space="preserve">
+    <value>Could not check for updates ({0}) — Vox2AI works normally.</value>
+  </data>
+  <data name="UpdateStatus_Unknown" xml:space="preserve">
+    <value>Updates: unknown status.</value>
+  </data>
+  <data name="UpdateStatus_UnknownDate" xml:space="preserve">
+    <value>unknown date</value>
+  </data>
+  <data name="Persist_Issue_None" xml:space="preserve">
+    <value>saved</value>
+  </data>
+  <data name="Persist_Issue_DestinationUnavailable" xml:space="preserve">
+    <value>destination folder unreachable</value>
+  </data>
+  <data name="Persist_Issue_DiskFull" xml:space="preserve">
+    <value>disk full</value>
+  </data>
+  <data name="Persist_Issue_AccessDenied" xml:space="preserve">
+    <value>access to the file denied</value>
+  </data>
+  <data name="Persist_Issue_Serialization" xml:space="preserve">
+    <value>data could not be serialized</value>
+  </data>
+  <data name="Persist_Issue_Unknown" xml:space="preserve">
+    <value>unknown cause</value>
+  </data>
+  <data name="Persist_NotSaved_Format" xml:space="preserve">
+    <value>Not saved ({0}) — the setting stays active until the app closes</value>
+  </data>
 </root>

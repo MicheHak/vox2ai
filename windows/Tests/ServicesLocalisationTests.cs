@@ -76,6 +76,12 @@ public class ServicesLocalisationTests
         "Core/HotkeyManager.cs",
         "Core/AudioDeviceManager.cs",
         "UI/Controls/HotkeyRecorder.cs",
+
+        // Révision du 06/12/2026 (Annexe D 204) : l'état des mises à jour et l'accusé
+        // d'enregistrement des Paramètres, écrits en français DANS le code — la même
+        // raison qu'A03 : ni l'un ni l'autre n'a l'air d'un fichier d'interface.
+        "Services/UpdateFeed.cs",
+        "Services/Persistence.cs",
     };
 
     // Table témoin — clé du catalogue, puis le français d'AVANT la migration.
@@ -297,6 +303,33 @@ public class ServicesLocalisationTests
         ("Hotkey_Touche_Ctrl", @"Ctrl"),
         ("Hotkey_Touche_Maj", @"Maj"),
         ("Hotkey_Touche_Win", @"Win"),
+
+        // ─── Révision du 06/12/2026, Annexe D 204 : l'état des mises à jour et l'accusé
+        // d'enregistrement. Le français d'avant, à UNE correction près, voulue : la marque
+        // visible est Vox2AI (§18.5), le code écrivait encore « VoxLocal ».
+        ("UpdateStatus_NeverChecked", @"Mises à jour : pas encore vérifiées."),
+        ("UpdateStatus_NotConfigured",
+            @"Mises à jour : aucun flux configuré pour cette version — Vox2AI fonctionne normalement."),
+        ("UpdateStatus_NotApplicable",
+            @"Mises à jour : gérées hors de l'application pour cette installation."),
+        ("UpdateStatus_UpToDate", @"Vox2AI est à jour — vérifié le {0}."),
+        ("UpdateStatus_Available", @"Version {0} disponible — en attente de votre choix."),
+        ("UpdateStatus_Downloading", @"Téléchargement de la version {0} en cours…"),
+        ("UpdateStatus_Ready",
+            @"Version {0} prête : elle s'installera à la fermeture (vérifié le {1})."),
+        ("UpdateStatus_PackageRejected",
+            @"Version {0} annoncée, mais son paquet n'a pas pu être préparé ({1}) — Vox2AI fonctionne normalement."),
+        ("UpdateStatus_Unavailable", @"Vérification impossible ({0}) — Vox2AI fonctionne normalement."),
+        ("UpdateStatus_Unknown", @"Mises à jour : état inconnu."),
+        ("UpdateStatus_UnknownDate", @"date inconnue"),
+        ("Param_EtatEnregistre", @"Modifications enregistrées"),
+        ("Persist_Issue_None", @"enregistré"),
+        ("Persist_Issue_DestinationUnavailable", @"dossier de destination inaccessible"),
+        ("Persist_Issue_DiskFull", @"disque plein"),
+        ("Persist_Issue_AccessDenied", @"accès au fichier refusé"),
+        ("Persist_Issue_Serialization", @"données non sérialisables"),
+        ("Persist_Issue_Unknown", @"cause inconnue"),
+        ("Persist_NotSaved_Format", @"Non enregistré ({0}) — réglage actif jusqu'à la fermeture"),
     };
 
     private static string Normalise(string value)
@@ -453,7 +486,13 @@ public class ServicesLocalisationTests
     /// §18.2. Un motif qui devinerait « ça ressemble à du technique » laisserait passer
     /// le prochain libellé oublié.
     /// </summary>
-    private static readonly string[] Allowlist = { "", "omis", "OK", "…" };
+    private static readonly string[] Allowlist =
+    {
+        "", "omis", "OK", "…",
+        // `PersistResult.Describe` : la cause pour le JOURNAL, française par le §18.2 ;
+        // l'écran lit `PersistResult.Label`, qui passe par le catalogue (Annexe D 204).
+        "cause inconnue",
+    };
 
     /// <summary>
     /// Une valeur qui est une CLÉ de catalogue, et non une phrase : `Mot_Mot`, sans espace

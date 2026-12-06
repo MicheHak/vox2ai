@@ -2141,4 +2141,58 @@ Copiez un texte puis cliquez « ★ Épingler le presse-papiers » en bas à dro
   <data name="Update_Indisponible" xml:space="preserve">
     <value>Cette mise à jour n’est plus disponible. Elle sera vérifiée au prochain démarrage.</value>
   </data>
+  <data name="UpdateStatus_NeverChecked" xml:space="preserve">
+    <value>Mises à jour : pas encore vérifiées.</value>
+  </data>
+  <data name="UpdateStatus_NotConfigured" xml:space="preserve">
+    <value>Mises à jour : aucun flux configuré pour cette version — Vox2AI fonctionne normalement.</value>
+  </data>
+  <data name="UpdateStatus_NotApplicable" xml:space="preserve">
+    <value>Mises à jour : gérées hors de l'application pour cette installation.</value>
+  </data>
+  <data name="UpdateStatus_UpToDate" xml:space="preserve">
+    <value>Vox2AI est à jour — vérifié le {0}.</value>
+  </data>
+  <data name="UpdateStatus_Available" xml:space="preserve">
+    <value>Version {0} disponible — en attente de votre choix.</value>
+  </data>
+  <data name="UpdateStatus_Downloading" xml:space="preserve">
+    <value>Téléchargement de la version {0} en cours…</value>
+  </data>
+  <data name="UpdateStatus_Ready" xml:space="preserve">
+    <value>Version {0} prête : elle s'installera à la fermeture (vérifié le {1}).</value>
+  </data>
+  <data name="UpdateStatus_PackageRejected" xml:space="preserve">
+    <value>Version {0} annoncée, mais son paquet n'a pas pu être préparé ({1}) — Vox2AI fonctionne normalement.</value>
+  </data>
+  <data name="UpdateStatus_Unavailable" xml:space="preserve">
+    <value>Vérification impossible ({0}) — Vox2AI fonctionne normalement.</value>
+  </data>
+  <data name="UpdateStatus_Unknown" xml:space="preserve">
+    <value>Mises à jour : état inconnu.</value>
+  </data>
+  <data name="UpdateStatus_UnknownDate" xml:space="preserve">
+    <value>date inconnue</value>
+  </data>
+  <data name="Persist_Issue_None" xml:space="preserve">
+    <value>enregistré</value>
+  </data>
+  <data name="Persist_Issue_DestinationUnavailable" xml:space="preserve">
+    <value>dossier de destination inaccessible</value>
+  </data>
+  <data name="Persist_Issue_DiskFull" xml:space="preserve">
+    <value>disque plein</value>
+  </data>
+  <data name="Persist_Issue_AccessDenied" xml:space="preserve">
+    <value>accès au fichier refusé</value>
+  </data>
+  <data name="Persist_Issue_Serialization" xml:space="preserve">
+    <value>données non sérialisables</value>
+  </data>
+  <data name="Persist_Issue_Unknown" xml:space="preserve">
+    <value>cause inconnue</value>
+  </data>
+  <data name="Persist_NotSaved_Format" xml:space="preserve">
+    <value>Non enregistré ({0}) — réglage actif jusqu'à la fermeture</value>
+  </data>
 </root>

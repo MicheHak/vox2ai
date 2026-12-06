@@ -9,6 +9,7 @@
 // utilisées avec la version ÉPINGLÉE du paquet (§12.5 point 6) : rien n'est extrapolé
 // d'une version plus récente — ni délai, ni signature, ni rollback.
 using Velopack;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -89,7 +90,8 @@ public sealed record UpdateCheckState(
 /// <summary>
 /// Mise en mots de l'état pour les Paramètres — fonction PURE, testée (§12.5 point 3).
 /// Le ton est celui du §7.13.5 : un empêchement s'affiche, il n'alarme pas, et il dit
-/// toujours que l'application, elle, fonctionne.
+/// toujours que l'application, elle, fonctionne. Les phrases vivent dans le catalogue
+/// (§18, Annexe D 204) ; <c>formats</c> ne règle que l'écriture de la date.
 /// </summary>
 public static class UpdateStatusPresenter
 {
@@ -99,34 +101,30 @@ public static class UpdateStatusPresenter
         ArgumentNullException.ThrowIfNull(state);
         var when = When(state, formats);
 
+        var version = state.ReadyVersion;
+
         return state.Outcome switch
         {
-            UpdateCheckOutcome.NeverChecked =>
-                "Mises à jour : pas encore vérifiées.",
-            UpdateCheckOutcome.NotConfigured =>
-                "Mises à jour : aucun flux configuré pour cette version — VoxLocal fonctionne normalement.",
-            UpdateCheckOutcome.NotApplicable =>
-                "Mises à jour : gérées hors de l'application pour cette installation.",
-            UpdateCheckOutcome.UpToDate =>
-                $"VoxLocal est à jour — vérifié le {when}.",
-            UpdateCheckOutcome.UpdateAvailable =>
-                $"Version {state.ReadyVersion} disponible — en attente de votre choix.",
-            UpdateCheckOutcome.Downloading =>
-                $"Téléchargement de la version {state.ReadyVersion} en cours…",
-            UpdateCheckOutcome.UpdateReady =>
-                $"Version {state.ReadyVersion} prête : elle s'installera à la fermeture (vérifié le {when}).",
-            UpdateCheckOutcome.PackageRejected =>
-                $"Version {state.ReadyVersion} annoncée, mais son paquet n'a pas pu être préparé ({when}) — VoxLocal fonctionne normalement.",
-            UpdateCheckOutcome.Unavailable =>
-                $"Vérification impossible ({when}) — VoxLocal fonctionne normalement.",
-            _ => "Mises à jour : état inconnu.",
+            UpdateCheckOutcome.NeverChecked => Loc.T("UpdateStatus_NeverChecked"),
+            UpdateCheckOutcome.NotConfigured => Loc.T("UpdateStatus_NotConfigured"),
+            UpdateCheckOutcome.NotApplicable => Loc.T("UpdateStatus_NotApplicable"),
+            UpdateCheckOutcome.UpToDate => Compose(formats, Loc.T("UpdateStatus_UpToDate"), when),
+            UpdateCheckOutcome.UpdateAvailable => Compose(formats, Loc.T("UpdateStatus_Available"), version),
+            UpdateCheckOutcome.Downloading => Compose(formats, Loc.T("UpdateStatus_Downloading"), version),
+            UpdateCheckOutcome.UpdateReady => Compose(formats, Loc.T("UpdateStatus_Ready"), version, when),
+            UpdateCheckOutcome.PackageRejected => Compose(formats, Loc.T("UpdateStatus_PackageRejected"), version, when),
+            UpdateCheckOutcome.Unavailable => Compose(formats, Loc.T("UpdateStatus_Unavailable"), when),
+            _ => Loc.T("UpdateStatus_Unknown"),
         };
     }
+
+    private static string Compose(IFormatProvider formats, string template, params object?[] arguments)
+        => string.Format(formats, template, arguments);
 
     private static string When(UpdateCheckState state, IFormatProvider formats) =>
         state.LastAttempt is { } instant
             ? instant.ToLocalTime().ToString("g", formats)
-            : "date inconnue";
+            : Loc.T("UpdateStatus_UnknownDate");
 }
 
 /// <summary>Flux réel : enveloppe mince d'<see cref="UpdateManager"/> (§12.5).</summary>

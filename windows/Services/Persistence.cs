@@ -16,6 +16,7 @@
 // destination n'existe pas. Pas de `FileShare.ReadWrite`, pas de réessai automatique.
 using System.IO;
 using System.Text.Json;
+using VoxLocal.Resources;
 
 namespace VoxLocal.Services;
 
@@ -56,7 +57,8 @@ public readonly record struct PersistResult(bool Succeeded, PersistIssue Issue)
     public static PersistResult Failed(PersistIssue issue) =>
         new(false, issue == PersistIssue.None ? PersistIssue.Unknown : issue);
 
-    /// <summary>Libellé FIXE de la cause, pour l'écran et pour le journal. Fonction pure :
+    /// <summary>Libellé FIXE de la cause, pour le JOURNAL — en français, comme tout le
+    /// journal (§18.2) ; l'écran lit <see cref="Label"/>, qui passe par le catalogue. Fonction pure :
     /// aucun chemin, aucun message d'exception, aucune donnée utilisateur (§13). Elle est
     /// PARTAGÉE par tous les services de persistance (réglages, historique, favoris) : elle
     /// ne nomme donc JAMAIS l'un d'eux, sans quoi un échec d'écriture de l'historique
@@ -72,8 +74,17 @@ public readonly record struct PersistResult(bool Succeeded, PersistIssue Issue)
         _ => "cause inconnue",
     };
 
-    /// <summary>Le libellé de CE résultat.</summary>
-    public string Label => Describe(Issue);
+    /// <summary>Le libellé de CE résultat, pour l'ÉCRAN : même cause, dans la langue de
+    /// l'interface (§18, Annexe D 204). Les mêmes contraintes que <see cref="Describe"/>.</summary>
+    public string Label => Issue switch
+    {
+        PersistIssue.None => Loc.T("Persist_Issue_None"),
+        PersistIssue.DestinationUnavailable => Loc.T("Persist_Issue_DestinationUnavailable"),
+        PersistIssue.DiskFull => Loc.T("Persist_Issue_DiskFull"),
+        PersistIssue.AccessDenied => Loc.T("Persist_Issue_AccessDenied"),
+        PersistIssue.Serialization => Loc.T("Persist_Issue_Serialization"),
+        _ => Loc.T("Persist_Issue_Unknown"),
+    };
 }
 
 /// <summary>Ce que l'écran DIT d'une écriture (§9.7, §10.1 contrat 4). Fonction pure, et
@@ -84,12 +95,12 @@ public readonly record struct PersistResult(bool Succeeded, PersistIssue Issue)
 public static class PersistAnnouncement
 {
     /// <summary>L'accusé de réception historique du §9.7 — il s'efface au bout de 2,4 s.</summary>
-    public const string Saved = "Modifications enregistrées";
+    public static string Saved => Loc.T("Param_EtatEnregistre");
 
     /// <summary>La phrase à afficher. Aucun chemin, aucun message d'exception (§13).</summary>
     public static string For(PersistResult result) => result.Succeeded
         ? Saved
-        : "Non enregistré (" + result.Label + ") — réglage actif jusqu'à la fermeture";
+        : Loc.F("Persist_NotSaved_Format", result.Label);
 
     /// <summary>Un accusé de SUCCÈS s'efface tout seul ; un état « non enregistré » RESTE
     /// affiché jusqu'à la prochaine écriture réussie. Le faire disparaître au bout de
