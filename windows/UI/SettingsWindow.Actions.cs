@@ -109,8 +109,7 @@ public partial class SettingsWindow
                 // inutilisable doit se voir. Abrégé ici (« Gmail · à authentifier ») et
                 // développé dans la carte : six libellés complets ne tiennent pas, et
                 // « claude.ai » répété quatre fois n'apprend rien.
-                Content = server.IsUsable ? ShortServerName(name)
-                                          : $"{ShortServerName(name)} · {ShortState(server)}",
+                Content = SegmentLabel(server),
                 ToolTip = hint is null ? name : $"{name} — {hint}",
                 GroupName = "McpServers",
                 IsChecked = name == _selectedServer,
@@ -124,6 +123,14 @@ public partial class SettingsWindow
             ServerSelector.Children.Add(segment);
         }
     }
+
+    /// <summary>§7.14.3, Annexe D 208 : le libellé d'une pastille. Le `Content` texte d'un
+    /// `RadioButton` passe par une touche d'accès : WPF y efface le premier « _ »
+    /// (« MCP_DOCKER » s'affichait et s'annonçait « MCPDOCKER »). Ils sont donc doublés,
+    /// comme dans le menu de l'icône.</summary>
+    internal static string SegmentLabel(McpServerStatus server)
+        => (server.IsUsable ? ShortServerName(server.Name)
+                            : $"{ShortServerName(server.Name)} · {ShortState(server)}").Replace("_", "__");
 
     /// <summary>« claude.ai Linear » → « Linear ». Le préfixe est le même pour tous les
     /// connecteurs de compte : répété quatre fois, il n'apprend rien et fait déborder la
