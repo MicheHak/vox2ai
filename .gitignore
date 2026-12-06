@@ -38,6 +38,11 @@ desktop.ini
 # machine. Ça atterrit à la racine du dépôt et ça n'a rien à y faire.
 *.stackdump
 
+# Sorties locales de Playwright (CLI et serveur MCP) : captures et instantanés de
+# pages pris pendant une vérification, propres à une machine.
+.playwright-cli/
+.playwright-mcp/
+
 # Harness de correction (audit du 29/07/2026). Tout le dossier logs/, pas
 # seulement *.log : les traces brutes sont des .jsonl et turns.tsv un .tsv —
 # sans cette ligne, le « git add -A » de l'agent les commiterait.
