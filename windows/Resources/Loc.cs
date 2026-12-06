@@ -37,7 +37,11 @@ public static class Loc
 
     private static CultureInfo _culture = LocalizationCatalog.ResolveCulture(LocalizationCatalog.Neutral);
 
-    /// <summary>La culture d'interface en vigueur. Posée par <see cref="Appliquer"/>.</summary>
+    // Le format régional de Windows, relevé AVANT tout `Apply` : l'écran ① du parcours
+    // rappelle `Apply`, et la culture courante serait alors déjà la nôtre (§18.3).
+    private static readonly CultureInfo Regional = CultureInfo.CurrentCulture;
+
+    /// <summary>La culture d'interface en vigueur. Posée par <see cref="Apply"/>.</summary>
     public static CultureInfo Culture => _culture;
 
     /// <summary>
@@ -55,28 +59,35 @@ public static class Loc
         // le thread d'interface, déjà démarré quand on arrive ici.
         CultureInfo.DefaultThreadCurrentUICulture = _culture;
         CultureInfo.CurrentUICulture = _culture;
+
+        // Les formats affichés suivent la même règle de propagation (§18.3, révision du
+        // 06/12/2026) : le régional s'il parle la langue de l'interface, elle sinon.
+        var formats = LocalizationCatalog.FormatCulture(Regional, _culture);
+        CultureInfo.DefaultThreadCurrentCulture = formats;
+        CultureInfo.CurrentCulture = formats;
         return _culture;
     }
 
-    /// <summary>La chaîne visible de <paramref name="cle"/> dans la culture en vigueur.</summary>
+    /// <summary>La chaîne visible de <paramref name="key"/> dans la culture en vigueur.</summary>
     public static string T(string key) => TIn(key, _culture);
 
     /// <summary>
-    /// La chaîne visible de <paramref name="cle"/>, composée avec <paramref name="arguments"/>
+    /// La chaîne visible de <paramref name="key"/>, composée avec <paramref name="arguments"/>
     /// — pour les libellés qui portent une valeur (« Périphérique sélectionné : {0} »).
     ///
     /// <para>Point du contrat (§18.3) : le texte à trous vit ENTIER dans le catalogue, avec
     /// ses trous numérotés, pour qu'une traduction puisse en changer l'ordre des mots. Une
     /// interpolation C# découperait la phrase en morceaux intraduisibles.</para>
     ///
-    /// <para>La composition est faite dans la culture COURANTE : les nombres et les dates
-    /// s'écrivent comme l'utilisateur les lit (§ CA1305).</para>
+    /// <para>La composition est faite dans la culture COURANTE, que <see cref="Apply"/>
+    /// aligne sur la langue de l'interface : les nombres et les dates s'écrivent comme
+    /// l'utilisateur les lit, et un nom de mois dans la langue de l'écran (§18.3).</para>
     /// </summary>
     public static string F(string key, params object?[] arguments)
         => string.Format(CultureInfo.CurrentCulture, T(key), arguments);
 
     /// <summary>
-    /// La chaîne visible de <paramref name="cle"/> dans une culture DONNÉE — réservée
+    /// La chaîne visible de <paramref name="key"/> dans une culture DONNÉE — réservée
     /// aux tests et aux rares rendus hors culture courante : elle évite de muter la
     /// culture du processus pour lire un libellé.
     ///

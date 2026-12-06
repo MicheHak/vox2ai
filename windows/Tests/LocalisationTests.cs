@@ -173,6 +173,30 @@ public class LocalisationTests
     public void ResoudreCulture_retombe_sur_la_neutre_pour_toute_culture_inconnue(string? language)
         => Assert.Equal("fr", LocalizationCatalog.ResolveCulture(language).Name);
 
+    // ------------------------------------------- culture des formats (§18.3, Annexe D 203)
+
+    [Theory]
+    [InlineData("fr-FR", "fr", "fr-FR")]   // le cas courant : rien ne change
+    [InlineData("fr-CA", "fr", "fr-CA")]   // un Québécois garde ses dates
+    [InlineData("en-GB", "en", "en-GB")]   // un Britannique aussi
+    [InlineData("fr-FR", "en", "en")]      // l'écran anglais l'emporte sur la région
+    [InlineData("de-DE", "en", "en")]
+    [InlineData("en-US", "fr", "fr")]
+    public void La_culture_des_formats_garde_le_regional_qui_parle_la_langue_de_l_interface(
+        string regional, string language, string expected)
+        => Assert.Equal(expected, LocalizationCatalog.FormatCulture(
+            CultureInfo.GetCultureInfo(regional), LocalizationCatalog.ResolveCulture(language)).Name);
+
+    /// <summary>Le témoin du défaut vu le 06/12/2026 sur le plateau des favoris : une
+    /// interface anglaise sur un Windows au format français écrivait « 28 août ».</summary>
+    [Fact]
+    public void Une_date_affichee_sous_une_interface_anglaise_ne_parle_plus_francais()
+    {
+        var formats = LocalizationCatalog.FormatCulture(
+            CultureInfo.GetCultureInfo("fr-FR"), LocalizationCatalog.ResolveCulture("en"));
+        Assert.Equal("28 Aug", new DateTime(2026, 8, 28).ToString("d MMM", formats));
+    }
+
     // ------------------------------------------------------- catalogue réel (§18.5)
 
     private static readonly CultureInfo Neutral = CultureInfo.InvariantCulture;

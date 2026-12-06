@@ -77,8 +77,9 @@ public sealed class FavoriteEntry
 
     /// <summary>Étiquette de la carte — la maquette y met une catégorie, nous la date
     /// d'épinglage : VoxLocal n'a pas de catégories, et en inventer une taxonomie serait
-    /// une fonctionnalité entière déguisée en décoration. Culture COURANTE, contrairement
-    /// aux règles du §10.3 : ceci s'affiche, ça ne part ni au journal ni dans un rapport.</summary>
+    /// une fonctionnalité entière déguisée en décoration. Culture COURANTE, et non
+    /// l'invariante du journal (§10.3) : ceci s'affiche, et `Loc.Apply` aligne la culture
+    /// courante sur la langue de l'interface — « 28 Aug » sur un écran anglais (§18.3).</summary>
     [JsonIgnore]
     public string Tag => CreatedAt == default ? "" : CreatedAt.ToString("d MMM", CultureInfo.CurrentCulture);
 }

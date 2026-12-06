@@ -92,6 +92,19 @@ internal static class LocalizationCatalog
     }
 
     /// <summary>
+    /// La culture des FORMATS affichés — dates, heures, nombres (§18.3, révision du
+    /// 06/12/2026). Le format régional de Windows est gardé quand il parle la langue de
+    /// l'interface : un Québécois garde ses dates, un Britannique les siennes. Sinon il
+    /// cède à la culture de l'interface, parce qu'un nom de mois est un MOT de
+    /// l'interface : « 28 août » sur un écran anglais, c'était la langue qui fuyait.
+    /// </summary>
+    public static CultureInfo FormatCulture(CultureInfo regional, CultureInfo interfaceCulture)
+        => string.Equals(regional.TwoLetterISOLanguageName,
+                         interfaceCulture.TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase)
+            ? regional
+            : interfaceCulture;
+
+    /// <summary>
     /// Garde n° 1 du §18.5 — la PARITÉ du catalogue. Rend la liste des anomalies,
     /// vide quand tout va bien : clé du neutre absente de la traduction, clé orpheline
     /// (présente dans la traduction seulement), valeur vide d'un côté ou de l'autre.

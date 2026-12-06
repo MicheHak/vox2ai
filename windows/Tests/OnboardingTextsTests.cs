@@ -119,6 +119,10 @@ public class OnboardingTextsTests : IDisposable
         OnAStaThread(() =>
         {
             var before = Loc.Culture;
+            // `Loc.Apply` pose aussi les cultures PAR DÉFAUT du processus (§18.3) : les
+            // remettre telles quelles, sinon les tests suivants formateraient autrement.
+            var uiDefault = CultureInfo.DefaultThreadCurrentUICulture;
+            var formatsDefault = CultureInfo.DefaultThreadCurrentCulture;
             try
             {
                 Loc.Apply("fr");
@@ -132,6 +136,8 @@ public class OnboardingTextsTests : IDisposable
             finally
             {
                 Loc.Apply(before.TwoLetterISOLanguageName);
+                CultureInfo.DefaultThreadCurrentUICulture = uiDefault;
+                CultureInfo.DefaultThreadCurrentCulture = formatsDefault;
             }
         });
     }
