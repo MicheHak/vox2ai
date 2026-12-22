@@ -1,0 +1,109 @@
+name: Model mirror
+
+# Copies the speech model from its publisher to the public download bucket, at a
+# fixed address: the application refuses any file whose SHA-256 is not the expected one.
+# Runs once per model version. It only writes under models/, and never replaces a file.
+on:
+  push:
+    branches: [model-mirror]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    environment: windows-release
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      AWS_DEFAULT_REGION: auto
+      AWS_EC2_METADATA_DISABLED: 'true'
+      SOURCE_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+      PUBLIC_URL: https://fls-a2d13828-6ca1-4a27-88cb-52fcc1d9ad8b.laravel.cloud
+      PREFIX: models/parakeet-tdt-0.6b-v3-int8-2026-12-14
+      ARCHIVE: sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+    steps:
+      - name: Download from the publisher and check the files
+        run: |
+          mkdir files && cd files
+          curl -fsSL --retry 3 -O "$SOURCE_URL/$ARCHIVE" -O "$SOURCE_URL/silero_vad.onnx"
+
+          cat > LICENSES.txt <<'EOF'
+          Speech model files used by Vox2AI, copied without modification from
+          https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+
+          sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+            Original work: "parakeet-tdt-0.6b-v3" by NVIDIA
+              https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+            License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+              https://creativecommons.org/licenses/by/4.0/
+            Changes: converted to ONNX and quantized to int8 by the k2-fsa /
+              sherpa-onnx project. Vox2AI made no further change.
+            Provided as-is, without warranties. No endorsement by NVIDIA is implied.
+
+          silero_vad.onnx
+            Original work: Silero VAD, Copyright (c) 2020-present Silero Team
+              https://github.com/snakers4/silero-vad
+            License: MIT
+
+            Permission is hereby granted, free of charge, to any person obtaining a copy
+            of this software and associated documentation files (the "Software"), to deal
+            in the Software without restriction, including without limitation the rights
+            to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+            copies of the Software, and to permit persons to whom the Software is
+            furnished to do so, subject to the following conditions:
+
+            The above copyright notice and this permission notice shall be included in all
+            copies or substantial portions of the Software.
+
+            THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+            IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+            FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+            AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+            LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+            OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+            SOFTWARE.
+          EOF
+
+          sha256sum -c <<EOF
+          a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1  $ARCHIVE
+          9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  silero_vad.onnx
+          EOF
+          sha256sum -- * > ../SHA256SUMS
+
+      - name: Upload the files that are not there yet
+        env:
+          ENDPOINT: ${{ secrets.DOWNLOADS_AWS_ENDPOINT }}
+          BUCKET: ${{ secrets.DOWNLOADS_AWS_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_AWS_SECRET_ACCESS_KEY }}
+        run: |
+          present=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX/" \
+            --endpoint-url "$ENDPOINT" --query 'Contents[].Key' --output text)
+          for file in files/*; do
+            key="$PREFIX/$(basename "$file")"
+            if tr '\t' '\n' <<<"$present" | grep -qxF "$key"; then
+              echo "Already there, left untouched: $key"
+              continue
+            fi
+            aws s3 cp "$file" "s3://$BUCKET/$key" --endpoint-url "$ENDPOINT" \
+              --cache-control 'public,max-age=31536000,immutable' --only-show-errors
+          done
+
+      - name: Check the public files as a user would receive them
+        run: |
+          mkdir received && cd received
+          for file in "$ARCHIVE" silero_vad.onnx LICENSES.txt; do
+            curl -fsSL --retry 3 -O "$PUBLIC_URL/$PREFIX/$file"
+          done
+          sha256sum -c ../SHA256SUMS
+          # The application resumes an interrupted download with a Range request.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -r 1000-1999 "$PUBLIC_URL/$PREFIX/$ARCHIVE")
+          [ "$code" = 206 ] || { echo "Range request answered $code instead of 206"; exit 1; }
